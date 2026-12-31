@@ -24,6 +24,19 @@ export function momentCopy(date: Date): string {
   });
 }
 
+// "today at 14:02", or the day with "on" before it; the year only when it is another one.
+export function whenCopy(date: Date, now = new Date()): string {
+  if (date.toDateString() === now.toDateString()) {
+    return `today at ${timeCopy(date)}`;
+  }
+  const day = date.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+  });
+  return `on ${day}`;
+}
+
 export function atOf(item: DisplayRow): string | undefined {
   switch (item.kind) {
     case "row":

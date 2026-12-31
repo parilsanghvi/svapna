@@ -167,9 +167,9 @@ impl Fault {
             Self::ChangedWhileWaiting => {
                 format!("{server} was changed while the question waited, so nothing was sent.")
             }
-            Self::ListUnreadable => "The list of tool servers can't be read now.".to_owned(),
+            Self::ListUnreadable => "The list of MCP servers can't be read now.".to_owned(),
             Self::KeyUnavailable => {
-                format!("The key of {server} can't be read from Windows' key store now.")
+                format!("The key of {server} can't be read from Windows Credential Manager now.")
             }
             Self::EnterKeyAgain { .. } => {
                 format!("The saved key of {server} can't be used. Enter it again in Settings.")
@@ -195,15 +195,15 @@ impl Fault {
             Self::ServerError { status } => {
                 format!("{server} failed with the HTTP status {status}.")
             }
-            Self::NotAToolServer => format!("{server} doesn't answer like a tool server."),
+            Self::NotAToolServer => format!("{server} doesn't answer like an MCP server."),
             Self::TooOld { theirs, ours } if theirs.is_empty() => format!(
                 "{server} uses a version of MCP that svapna doesn't know. svapna knows {}.",
-                ours.join(" and ")
+                ours.join(", ")
             ),
             Self::TooOld { theirs, ours } => format!(
                 "{server} and svapna share no version of MCP: it knows {}, svapna knows {}.",
                 theirs.join(", "),
-                ours.join(" and ")
+                ours.join(", ")
             ),
             Self::TooLarge { limit_mb } => {
                 format!("{server} sent more than {limit_mb} MB in one message.")

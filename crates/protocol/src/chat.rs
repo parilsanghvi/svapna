@@ -17,6 +17,7 @@ use crate::gate::{
 use crate::permission::{ChatMode, PermissionAnswer, PermissionReason};
 use crate::project_config::{ProjectConfigProposal, ReviewLevel};
 use crate::review::{ReviewAnswer, ReviewCardTask, ReviewReason, ReviewSection, TaskReview};
+use crate::tool_servers::{OutsideAsk, OutsideLine, OutsideResult, OutsideStage};
 use crate::workspace::{TaskFlag, WorkspaceState};
 
 /// Params of `chat.create` (M1): the folder the chat works in.
@@ -615,6 +616,9 @@ pub struct ChatToolResultParams {
     /// The seq of a `toolResult` event.
     #[ts(type = "number")]
     pub seq: u64,
+    /// Whether the whole kept text of an outside tool's result is wanted too (V2.6 MCP5 D5).
+    #[serde(default)]
+    pub with_kept: bool,
 }
 
 /// Result of `chat.toolResult` (P1.6 I5).
@@ -624,6 +628,10 @@ pub struct ChatToolResultParams {
 pub struct ChatToolResultResult {
     /// The result exactly as given to the model.
     pub model_copy: Value,
+    /// For a use of an outside tool: what was sent and what came back, apart (V2.6 MCP5 D5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub outside: Option<OutsideResult>,
 }
 
 /// Params of the `chat.subscriptionEnded` notification (P1.5 P5).
@@ -702,6 +710,23 @@ pub enum ChatEvent {
         outcome: ToolResultOutcome,
         /// A one-line summary for the collapsed tool line.
         display: String,
+        /// How a use of an outside tool went (V2.6 MCP5 D4).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional = nullable)]
+        outside: Option<OutsideLine>,
+    },
+    /// Where a use of an outside tool is: its program starts, or the call goes out (V2.6 MCP5 D4a).
+    ToolProgress {
+        /// The call.
+        call_id: String,
+        /// The step.
+        stage: OutsideStage,
+        /// The server's name.
+        server: String,
+        /// The tool that is called now.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional = nullable)]
+        tool: Option<String>,
     },
     /// A model message ended; `finishReason` is Gemini's raw reason, or `error` (G3).
     MessageEnded {
@@ -798,6 +823,9 @@ pub enum ChatEvent {
         /// The project check it holds, whose command `summary` shows redacted (O3 P5).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         gate_check: Option<PromptGateCheck>,
+        /// The outside tool it holds, or the program that wants to start (V2.6 MCP3).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        outside: Option<OutsideAsk>,
     },
     /// A prompt or init offer was answered (P2.4 A3, N2).
     PermissionAnswered {

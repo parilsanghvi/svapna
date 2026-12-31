@@ -217,9 +217,7 @@ impl Admitted {
                 command: command.name.clone(),
             })?;
         let named = named_files(&command, &program, place);
-        if !named.is_empty() {
-            (place.gate)(named.clone()).await?;
-        }
+        (place.gate)(named.clone()).await?;
         Ok(Self {
             command,
             program,

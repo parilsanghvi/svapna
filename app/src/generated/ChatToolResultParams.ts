@@ -11,4 +11,4 @@ chatId: string,
 /**
  * The seq of a `toolResult` event.
  */
-seq: number, };
+seq: number, withKept?: boolean, };

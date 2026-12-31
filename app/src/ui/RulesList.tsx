@@ -1,13 +1,17 @@
 // The settings page's Rules section: the project's rules with Remove, Add for deny and ask rules only, and what is built in (O9 R).
 import { useState } from "react";
+import type { OutsideRuleView } from "../generated/OutsideRuleView";
 import type { RuleClass } from "../generated/RuleClass";
+import type { RuleVerdict } from "../generated/RuleVerdict";
 import type { RuleView } from "../generated/RuleView";
 import { AUTO_COPY, RULES_LIST_COPY } from "../model/copy";
+import { SERVER_COPY } from "../model/serverCopy";
 import { type AppStore, useAppState } from "../model/store";
-import { Escaped } from "./AskCard";
+import { Escaped, Named } from "./AskCard";
 import { RulesLine } from "./Chrome";
 import { Confirm } from "./Confirm";
 import { Button } from "./parts/Button";
+import { Say } from "./servers/Say";
 import { Choice, FieldError, FieldGroup, TextField } from "./parts/Field";
 
 function madeOn(createdAt: string | null | undefined): string {
@@ -22,11 +26,13 @@ function RuleRow({
   projectId,
   rule,
   disabled,
+  outside,
 }: {
   store: AppStore;
   projectId: string;
   rule: RuleView;
   disabled: boolean;
+  outside?: OutsideRuleView;
 }) {
   const [confirming, setConfirming] = useState(false);
   const evidence = useAppState(store, (s) => s.autoAvailability !== "off");
@@ -34,25 +40,31 @@ function RuleRow({
   return (
     <>
       <tr>
-        <td>
-          <code>
-            <Escaped text={rule.display} />
-          </code>
-          {allow && evidence && <> {AUTO_COPY.evidence}</>}
-          {rule.interpreter !== null && (
-            <div className="help">
-              {RULES_LIST_COPY.interpreter[0]}
+        {outside !== undefined ? (
+          <OutsideCells rule={outside} verdict={rule.verdict} />
+        ) : (
+          <>
+            <td>
               <code>
-                <Escaped text={rule.interpreter} />
+                <Escaped text={rule.display} />
               </code>
-              {RULES_LIST_COPY.interpreter[1]}
-            </div>
-          )}
-        </td>
-        <td>
-          {typeof rule.exact === "boolean" &&
-            (rule.exact ? RULES_LIST_COPY.exact : RULES_LIST_COPY.prefix)}
-        </td>
+              {allow && evidence && <> {AUTO_COPY.evidence}</>}
+              {rule.interpreter !== null && (
+                <div className="help">
+                  {RULES_LIST_COPY.interpreter[0]}
+                  <code>
+                    <Escaped text={rule.interpreter} />
+                  </code>
+                  {RULES_LIST_COPY.interpreter[1]}
+                </div>
+              )}
+            </td>
+            <td>
+              {typeof rule.exact === "boolean" &&
+                (rule.exact ? RULES_LIST_COPY.exact : RULES_LIST_COPY.prefix)}
+            </td>
+          </>
+        )}
         <td>{madeOn(rule.createdAt)}</td>
         <td>
           <Button
@@ -90,6 +102,129 @@ function RuleRow({
           </td>
         </tr>
       )}
+    </>
+  );
+}
+
+const RESTS = {
+  changed: "rules.restsChanged",
+  noRecord: "rules.restsRecord",
+} as const;
+
+function OutsideCells({
+  rule,
+  verdict,
+}: {
+  rule: OutsideRuleView;
+  verdict: RuleVerdict;
+}) {
+  const note =
+    rule.rests != null ? (
+      SERVER_COPY[RESTS[rule.rests]]
+    ) : rule.isUnknown ? (
+      <Say
+        k="rules.unknown"
+        fill={{ server: <Named text={rule.server ?? ""} /> }}
+      />
+    ) : null;
+  return (
+    <>
+      <td>
+        {rule.tool == null ? (
+          SERVER_COPY["rules.every"]
+        ) : (
+          <code>
+            <Named text={rule.tool} />
+          </code>
+        )}
+        {note !== null && <div className="help">{note}</div>}
+      </td>
+      <td className="fact">{SERVER_COPY[`rules.${verdict}`]}</td>
+    </>
+  );
+}
+
+interface ServerRules {
+  id: string;
+  first: OutsideRuleView;
+  rules: { rule: RuleView; outside: OutsideRuleView }[];
+}
+
+// By server, in the order of the file.
+function byServer(rules: readonly RuleView[]): ServerRules[] {
+  const groups = new Map<string, ServerRules>();
+  for (const rule of rules) {
+    const { outside } = rule;
+    if (outside != null) {
+      const id = outside.serverId;
+      const group = groups.get(id) ?? { id, first: outside, rules: [] };
+      group.rules.push({ rule, outside });
+      groups.set(id, group);
+    }
+  }
+  return [...groups.values()];
+}
+
+// V2.6 MCP5 D7: what the user said of MCP tools.
+function OutsideRules({
+  store,
+  projectId,
+  rules,
+  disabled,
+}: {
+  store: AppStore;
+  projectId: string;
+  rules: readonly RuleView[];
+  disabled: boolean;
+}) {
+  return (
+    <>
+      <h3 className="out-group">{SERVER_COPY["rules.title"]}</h3>
+      <p className="help">{SERVER_COPY["rules.help"]}</p>
+      <table className="rules-table out-rules">
+        <thead>
+          <tr>
+            <th scope="col">{SERVER_COPY["rules.tool"]}</th>
+            <th scope="col">{SERVER_COPY["rules.rule"]}</th>
+            <th scope="col">{RULES_LIST_COPY.added}</th>
+            <td />
+          </tr>
+        </thead>
+        {byServer(rules).map(({ id, first, rules: own }) => (
+          <tbody key={id}>
+            <tr>
+              <th colSpan={4} scope="rowgroup">
+                {first.serverState === "gone" || first.server == null ? (
+                  <>
+                    {SERVER_COPY["rules.gone"]}{" "}
+                    <code>
+                      <Named text={id} />
+                    </code>
+                    <div className="help">{SERVER_COPY["rules.goneHelp"]}</div>
+                  </>
+                ) : (
+                  <>
+                    <Named text={first.server} />
+                    {first.serverState === "off" && (
+                      <div className="help">{SERVER_COPY["rules.off"]}</div>
+                    )}
+                  </>
+                )}
+              </th>
+            </tr>
+            {own.map(({ rule, outside }) => (
+              <RuleRow
+                key={rule.ruleId}
+                store={store}
+                projectId={projectId}
+                rule={rule}
+                outside={outside}
+                disabled={disabled}
+              />
+            ))}
+          </tbody>
+        ))}
+      </table>
     </>
   );
 }
@@ -179,13 +314,15 @@ export function RulesSection({
   const held = useAppState(store, () => store.rulesHeld(projectId));
   const connected = useAppState(store, (s) => s.connection === "connected");
   const disabled = !connected || busy || held || list === undefined;
+  const plain = (list?.rules ?? []).filter((rule) => rule.outside == null);
+  const outside = (list?.rules ?? []).filter((rule) => rule.outside != null);
   return (
     <section>
       <h2 data-section="rules" tabIndex={-1}>
         {RULES_LIST_COPY.title}
       </h2>
       {status !== undefined && <RulesLine store={store} status={status} />}
-      {list !== undefined && list.rules.length > 0 && (
+      {plain.length > 0 && (
         <table className="rules-table">
           <thead>
             <tr>
@@ -196,7 +333,7 @@ export function RulesSection({
             </tr>
           </thead>
           <tbody>
-            {list.rules.map((rule) => (
+            {plain.map((rule) => (
               <RuleRow
                 key={rule.ruleId}
                 store={store}
@@ -210,6 +347,14 @@ export function RulesSection({
       )}
       {list?.rules.length === 0 && list.state !== "unreadable" && (
         <p className="help">{RULES_LIST_COPY.none}</p>
+      )}
+      {outside.length > 0 && (
+        <OutsideRules
+          store={store}
+          projectId={projectId}
+          rules={outside}
+          disabled={disabled}
+        />
       )}
       {(error?.at === "list" || error?.at === "load") && (
         <FieldError text={error.text} />

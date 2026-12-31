@@ -4469,7 +4469,7 @@ Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plu
         'dream.notes', 'dream.noteSeen', 'dream.runs', 'dream.run', 'dream.marks', 'dream.memory', 'dream.items', 'dream.report'
         'dream.consent', 'dream.settings', 'dream.setSettings', 'dream.stop', 'dream.startFresh'
         'dream.reject', 'dream.dropRejection', 'dream.accept', 'dream.undoPreview', 'dream.undo', 'chat.deletePreview'
-        'toolServers.acceptChange', 'toolServers.add', 'toolServers.edit', 'toolServers.list', 'toolServers.putBack', 'toolServers.remove', 'toolServers.setOn'
+        'toolServers.acceptChange', 'toolServers.add', 'toolServers.edit', 'toolServers.list', 'toolServers.putBack', 'toolServers.refresh', 'toolServers.remove', 'toolServers.setOn', 'toolServers.tools'
     )
     $want = @($l1 | Sort-Object)
     $types = Read-Text 'app/src/relay/types.ts'

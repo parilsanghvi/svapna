@@ -124,6 +124,55 @@ pub enum RuleClass {
     Write,
     /// Shell commands.
     Shell,
+    /// Tools of outside servers (V2.6 MCP4 M1).
+    Outside,
+}
+
+/// What an outside rule is for (V2.6 MCP4 U2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OutsideRuleView {
+    /// The server's id.
+    pub server_id: String,
+    /// Its name; absent when it isn't in the list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+    /// The tool's name, odd characters as codes; absent for every tool of the server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    /// Why an allow rule doesn't count now; absent when it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub rests: Option<OutsideRests>,
+    /// Absent for a server this project has and that is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub server_state: Option<OutsideServerState>,
+    /// Whether the server's last list, if one was read, has no such tool (V2.6 MCP5 D7).
+    pub is_unknown: bool,
+}
+
+/// Why a remembered approval doesn't count now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum OutsideRests {
+    /// The server was changed since.
+    Changed,
+    /// svapna has no record of an approval on a card.
+    NoRecord,
+}
+
+/// How the server of a rule stands in the project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum OutsideServerState {
+    /// It is off.
+    Off,
+    /// The project doesn't have it.
+    Gone,
 }
 
 /// One user rule in the rules list (O9 RW1).
@@ -147,6 +196,9 @@ pub struct RuleView {
     pub created_at: Option<String>,
     /// For a prefix shell allow rule on one of P2.1 P4's interpreters: its command word.
     pub interpreter: Option<String>,
+    /// For an outside rule: what it is for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside: Option<OutsideRuleView>,
 }
 
 /// Params of `rules.list` (O9 RW1).
@@ -313,6 +365,9 @@ pub struct RuleChange {
     /// For `changed`: the rule as it was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous: Option<String>,
+    /// True for an allow rule of an outside tool that svapna has no approval of, so it won't count (V2.6 MCP4 U2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rests: Option<bool>,
 }
 
 /// Params of the `rules.status` notification (P2.4 R7).

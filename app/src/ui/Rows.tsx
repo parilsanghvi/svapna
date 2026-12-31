@@ -53,6 +53,7 @@ import { ReviewCard } from "./Review";
 import { DateLine, RowTime } from "./RowTime";
 import { TaskActions, TaskDiscarded, TaskEnd } from "./Tasks";
 import { ToolGroupLine } from "./ToolGroup";
+import { OutsideToolLine } from "./OutsideLine";
 import { CopyButton, readOnlyLine } from "./Workspace";
 
 const WRITE_TOOLS = ["edit_file", "write_file", "run_shell"];
@@ -134,6 +135,9 @@ function StopRow({
     </div>
   );
 }
+
+// The two tools that reach every MCP server (V2.6 MCP3); what the agent wrote for them is never drawn as it is.
+const OUTSIDE_TOOLS: ReadonlySet<string> = new Set(["find_tool", "call_tool"]);
 
 function ToolLine({
   row,
@@ -301,7 +305,12 @@ const RowView = memo(function RowView({
         </div>
       );
     case "tool":
-      return <ToolLine row={row} chatId={chatId} store={store} />;
+      return OUTSIDE_TOOLS.has(row.name) &&
+        (row.outcome === null || row.outside !== null) ? (
+        <OutsideToolLine row={row} chatId={chatId} store={store} />
+      ) : (
+        <ToolLine row={row} chatId={chatId} store={store} />
+      );
     case "retry":
       return live ? (
         <Countdown row={row} />
@@ -560,7 +569,14 @@ export function ChatRows({
   const followAfter = useRef(false);
   const tallCard = (el: HTMLElement) => {
     const card = el.querySelector<HTMLElement>("[data-ask-live]");
-    return card !== null && card.offsetHeight > el.clientHeight ? card : null;
+    if (card === null) {
+      return null;
+    }
+    // The first line of an MCP tool's card says whose tool it is, so the chat's end never cuts it off (V2.6 MCP5).
+    const isCutOff =
+      card.classList.contains("out-card") &&
+      topOf(el, card) < el.scrollHeight - el.clientHeight;
+    return card.offsetHeight > el.clientHeight || isCutOff ? card : null;
   };
   const topOf = (el: HTMLElement, card: HTMLElement) =>
     el.scrollTop +

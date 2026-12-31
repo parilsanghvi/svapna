@@ -331,7 +331,7 @@ describe("C: the Auto prompt card", () => {
     const lines: [PromptStop, string][] = [
       [
         { kind: "mcpNoEvidence" },
-        "This calls a tool server that no rule of yours allows, so svapna asks.",
+        "This calls an MCP server that no rule of yours allows, so svapna asks.",
       ],
       [
         { kind: "deniedInTask" },

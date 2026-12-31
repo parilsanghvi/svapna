@@ -905,6 +905,7 @@ describe("F8, F9: Accept, Reload, Skip and Close", () => {
         "project.preferences",
         "projectConfig.get",
         "provider.hasKey",
+        "toolServers.list",
       ]).toContain(method);
     }
   });

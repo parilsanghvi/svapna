@@ -160,6 +160,7 @@ fn t75_wire_shapes() {
                 name: "list".to_owned(),
                 outcome: ToolResultOutcome::Ok,
                 display: "list . (0 entries)".to_owned(),
+                outside: None,
             },
             "toolResult",
         ),

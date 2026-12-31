@@ -27,7 +27,7 @@ header: string,
 /**
  * The key; absent for none.
  */
-key?: ToolServerSecret | null, } | { "kind": "program", 
+key?: ToolServerSecret | null, headers: Array<NewToolServerEnv>, } | { "kind": "program", 
 /**
  * A bare name or a full path.
  */

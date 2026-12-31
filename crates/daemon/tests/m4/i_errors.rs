@@ -62,6 +62,7 @@ fn t136_the_same_list_as_a_commands() {
         agent_job: &AgentJob::new().expect("a job"),
         stop: &|| false,
         git_login_off: false,
+        also_hidden: &[],
     });
     assert!(ran.ok, "{}", ran.model_text);
     let mut names = BTreeSet::new();

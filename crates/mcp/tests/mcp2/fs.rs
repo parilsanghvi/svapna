@@ -87,6 +87,10 @@ pub enum Era {
     OldSession,
     /// Refuses 2026-07-28 and lists a version that doesn't exist.
     NoneShared,
+    /// Knows no first question of 2026, and answers the old one with this version.
+    Old(&'static str),
+    /// Refuses 2026-07-28 and lists this version only.
+    Lists(&'static str),
     /// Knows only the form of 2024 with two addresses.
     TwoAddresses,
 }
@@ -417,6 +421,7 @@ pub fn usual(seen: &Seen, era: Era, tools: &Value) -> Reply {
             }),
         ),
         ("server/discover", Era::ListsOld) => refused("2025-11-25"),
+        ("server/discover", Era::Lists(version)) => refused(version),
         ("server/discover", Era::NoneShared) => refused("2099-01-01"),
         ("server/discover", Era::OldEmpty) => text_page(400, ""),
         ("server/discover", _) => {
@@ -424,8 +429,12 @@ pub fn usual(seen: &Seen, era: Era, tools: &Value) -> Reply {
             error(seen, 400, -32000, message, &Value::Null)
         }
         ("initialize", _) => {
+            let version = match era {
+                Era::Old(version) | Era::Lists(version) => version,
+                _ => "2025-11-25",
+            };
             let result = json!({
-                "protocolVersion": "2025-11-25", "capabilities": { "tools": {} },
+                "protocolVersion": version, "capabilities": { "tools": {} },
                 "serverInfo": { "name": "fs", "version": "1" },
             });
             let session = [("mcp-session-id", "session-1")];

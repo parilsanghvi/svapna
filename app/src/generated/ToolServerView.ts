@@ -21,7 +21,7 @@ name: string,
 /**
  * The project it was added in.
  */
-projectId: string, 
+projectId: string, projectFolder?: string | null, 
 /**
  * Whether every project has it.
  */

@@ -101,6 +101,7 @@ export function TextField({
         rows={oneLine ? 1 : 5}
         value={value}
         spellCheck={!oneLine}
+        autoComplete="off"
         aria-label={hideLabel ? label : undefined}
         aria-invalid={error !== null}
         aria-describedby={about.length === 0 ? undefined : about.join(" ")}
@@ -132,6 +133,112 @@ export function TextField({
         </div>
       )}
       <Help>{help}</Help>
+    </div>
+  );
+}
+
+// A box for a secret: never shown, never filled in by the browser (V2.6 MCP5 B1).
+export function SecretField({
+  label,
+  hideLabel = false,
+  value,
+  error,
+  help,
+  focusKey,
+  boxRef,
+  onChange,
+}: {
+  label: string;
+  hideLabel?: boolean;
+  value: string;
+  error: ReactNode;
+  help?: ReactNode;
+  focusKey?: string;
+  boxRef?: Ref<HTMLInputElement>;
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="field">
+      {!hideLabel && (
+        <label className="field-label" htmlFor={id}>
+          {label}
+        </label>
+      )}
+      <input
+        ref={boxRef}
+        id={id}
+        className="key-input"
+        type="password"
+        autoComplete="off"
+        spellCheck={false}
+        value={value}
+        aria-label={hideLabel ? label : undefined}
+        aria-invalid={error !== null}
+        aria-describedby={error === null ? undefined : `${id}-error`}
+        data-focus={focusKey}
+        onPaste={(e) => {
+          const pasted = e.clipboardData
+            .getData("text/plain")
+            .replaceAll("\r\n", "\n");
+          // The box would join the lines without a word.
+          if (pasted.trim().includes("\n")) {
+            e.preventDefault();
+            const { selectionStart, selectionEnd } = e.currentTarget;
+            onChange(
+              value.slice(0, selectionStart ?? 0) +
+                pasted +
+                value.slice(selectionEnd ?? value.length),
+            );
+          }
+        }}
+        onChange={(e) => {
+          onChange(e.currentTarget.value);
+        }}
+      />
+      <FieldError id={`${id}-error`} text={error} />
+      <Help>{help}</Help>
+    </div>
+  );
+}
+
+// A box for text that is read by a machine, such as pasted JSON; `isPaste` tells a paste from typing (V2.6 MCP5).
+export function CodeField({
+  label,
+  value,
+  error,
+  about,
+  focusKey,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  error: string | null;
+  about: string;
+  focusKey: string;
+  onChange: (value: string, isPaste: boolean) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="field">
+      <label className="field-label" htmlFor={id}>
+        {label}
+      </label>
+      <textarea
+        id={id}
+        data-focus={focusKey}
+        rows={value === "" ? 3 : 7}
+        spellCheck={false}
+        autoComplete="off"
+        value={value}
+        aria-invalid={error !== null}
+        aria-describedby={error === null ? about : `${id}-error`}
+        onChange={(e) => {
+          const { inputType } = e.nativeEvent as InputEvent;
+          onChange(e.currentTarget.value, inputType === "insertFromPaste");
+        }}
+      />
+      <FieldError id={`${id}-error`} text={error} />
     </div>
   );
 }

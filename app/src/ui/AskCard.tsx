@@ -10,7 +10,13 @@ import type { DiffEntry } from "../generated/DiffEntry";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PromptStop } from "../generated/PromptStop";
 import type { ScriptView } from "../generated/ScriptView";
-import { type AskRow, changeOf, choicesFor, liveAsk } from "../model/chat";
+import {
+  type AskRow,
+  type AskStatus,
+  changeOf,
+  choicesFor,
+  liveAsk,
+} from "../model/chat";
 import {
   AUTO_COPY,
   CARD_COPY,
@@ -25,9 +31,18 @@ import {
   reasonLines,
   sizeCopy,
 } from "../model/copy";
-import { escapePieces } from "../model/escape";
+import { type Piece, escapePieces, namePieces } from "../model/escape";
+import { SERVER_COPY } from "../model/serverCopy";
 import { type AppStore, scriptKey, useAppState } from "../model/store";
+import {
+  MoreBelow,
+  OutsideBody,
+  coversText,
+  foldedText,
+  isWarning,
+} from "./OutsideAsk";
 import { Button } from "./parts/Button";
+import { folderName } from "./servers/Row";
 
 export function Escaped({
   text,
@@ -39,6 +54,34 @@ export function Escaped({
   return (
     <>
       {escapePieces(text, oneLine).map((p, i) =>
+        "text" in p ? (
+          p.text
+        ) : (
+          <span key={i} className="esc">
+            {p.escape}
+          </span>
+        ),
+      )}
+    </>
+  );
+}
+
+// The name of a server or a tool, on every screen that says whose words follow (V2.6 MCP5 B2).
+export function Named({
+  text,
+  lines = false,
+}: {
+  text: string;
+  // A longer text of others, whose line breaks stay.
+  lines?: boolean;
+}) {
+  return <Pieces pieces={namePieces(text, lines)} />;
+}
+
+export function Pieces({ pieces }: { pieces: readonly Piece[] }) {
+  return (
+    <>
+      {pieces.map((p, i) =>
         "text" in p ? (
           p.text
         ) : (
@@ -96,7 +139,9 @@ function label(row: AskRow, choice: PermissionAnswer): string {
   }
   switch (choice) {
     case "allowOnce":
-      return CARD_COPY.allowOnce;
+      return row.outside?.kind === "start"
+        ? SERVER_COPY["start.yes"]
+        : CARD_COPY.allowOnce;
     case "allowForTask":
       return CARD_COPY.allowForTask;
     case "alwaysAllow":
@@ -308,11 +353,14 @@ function Script({
   chatId,
   askId,
   script,
+  isStartFile = false,
 }: {
   store: AppStore;
   chatId: string;
   askId: string;
   script: ScriptView;
+  // A file an MCP server's command names; the daemon gives no more of it than this.
+  isStartFile?: boolean;
 }) {
   const [all, setAll] = useState(false);
   const whole = useAppState(
@@ -330,8 +378,24 @@ function Script({
         typeof script.lines === "number" && (
           <> · {CARD_COPY.lines(script.lines)}</>
         )}
+      {isStartFile && script.content != null && (
+        <> · {SERVER_COPY["start.new"]}</>
+      )}
     </div>
   );
+  if (
+    isStartFile &&
+    script.binary !== true &&
+    script.content == null &&
+    script.diff == null
+  ) {
+    return (
+      <div className="ask-script">
+        {header}
+        <div className="ask-count">{SERVER_COPY["start.notShown"]}</div>
+      </div>
+    );
+  }
   if (script.unheld != null) {
     return (
       <div className="ask-script">
@@ -366,11 +430,11 @@ function Script({
   const { shown, cut } = firstLines(content);
   const total =
     diff === null ? (script.lines ?? content.length) : content.length;
-  const expandable = cut || truncated;
+  const expandable = cut || (truncated && !isStartFile);
   const loaded = whole?.state === "done" ? whole.content : null;
   const showAll = () => {
     setAll(true);
-    if (truncated) {
+    if (truncated && !isStartFile) {
       void store.loadScriptText(chatId, askId, script.path);
     }
   };
@@ -419,6 +483,9 @@ function Script({
     <div className="ask-script">
       {header}
       {block}
+      {isStartFile && truncated && (all || !cut) && (
+        <div className="ask-count">{SERVER_COPY["start.cut"]}</div>
+      )}
       {expandable && !all && (
         <div className="ask-count">
           {SCRIPT_COPY.shown(shown.length, total)}{" "}
@@ -451,11 +518,13 @@ function Body({
   chatId,
   row,
   workspace,
+  covers,
 }: {
   store: AppStore;
   chatId: string;
   row: AskRow;
   workspace: string | undefined;
+  covers: React.ReactNode;
 }) {
   if (row.offer === "init") {
     const [a, git, b, end] = CARD_COPY.initWhere;
@@ -469,6 +538,24 @@ function Body({
         </code>
         {end}
       </p>
+    );
+  }
+  if (row.outside !== null) {
+    const { outside } = row;
+    return (
+      <OutsideBody ask={outside} covers={covers}>
+        {outside.kind === "start" &&
+          outside.files.map((file) => (
+            <Script
+              key={file.path}
+              store={store}
+              chatId={chatId}
+              askId={row.askId}
+              script={file}
+              isStartFile
+            />
+          ))}
+      </OutsideBody>
     );
   }
   const lines = stopLines(row, row.stop);
@@ -512,6 +599,22 @@ function Body({
   );
 }
 
+function foldText(
+  row: AskRow,
+  status: Exclude<AskStatus, { state: "waiting" }>,
+): React.ReactNode {
+  if (row.outside !== null && status.state === "answered") {
+    const { answer, ruleId } = status;
+    if (row.outside.kind === "start" && answer !== "deny") {
+      return foldedText(row.outside, "start");
+    }
+    if (answer === "alwaysAllow" && ruleId !== null) {
+      return foldedText(row.outside, "remembered");
+    }
+  }
+  return foldCopy(row.offer, status);
+}
+
 function Folded({
   store,
   chatId,
@@ -533,7 +636,7 @@ function Folded({
   if (row.status.state === "waiting") {
     return null;
   }
-  const text = foldCopy(row.offer, row.status);
+  const text = foldText(row, row.status);
   const ruleId =
     row.status.state === "answered" && row.status.answer === "alwaysAllow"
       ? row.status.ruleId
@@ -572,6 +675,7 @@ function Folded({
   );
 }
 
+const NEW_CARD_MS = 300;
 const PIN_ROOM_LINES = 4;
 const PIN_RULE_LINES = 2;
 
@@ -585,6 +689,7 @@ function usePinned(
   card: RefObject<HTMLElement | null>,
   foot: RefObject<HTMLElement | null>,
   live: boolean,
+  roomLines = PIN_ROOM_LINES,
 ): boolean {
   const [pinned, setPinned] = useState(false);
   useLayoutEffect(() => {
@@ -610,7 +715,7 @@ function usePinned(
       const room =
         pane.clientHeight - (footEl.offsetHeight - ruleNow + rulePinned);
       const line = lineHeight(cardEl.querySelector(".ask-block") ?? cardEl);
-      setPinned(whole > pane.clientHeight && room >= PIN_ROOM_LINES * line);
+      setPinned(whole > pane.clientHeight && room >= roomLines * line);
     };
     measure();
     const watch = new ResizeObserver(measure);
@@ -620,7 +725,7 @@ function usePinned(
     return () => {
       watch.disconnect();
     };
-  }, [card, foot, live]);
+  }, [card, foot, live, roomLines]);
   return pinned && live;
 }
 
@@ -643,7 +748,18 @@ export function AskView({
   const inAuto = useAppState(store, () => store.raisedInAuto(chatId, row.seq));
   const card = useRef<HTMLDivElement>(null);
   const foot = useRef<HTMLDivElement>(null);
-  const pinned = usePinned(card, foot, live);
+  const { outside } = row;
+  // A card for an MCP tool keeps its buttons in view in every window (V2.6 MCP5 B4).
+  const pinned = usePinned(card, foot, live, outside === null ? undefined : 1);
+  const project = useAppState(store, (s) =>
+    folderName(s.sidebar[chatId]?.info.folder ?? ""),
+  );
+  const isShown = outside !== null && live && row.status.state === "waiting";
+  useLayoutEffect(() => {
+    if (isShown && card.current !== null) {
+      card.current.dataset.since = String(performance.now());
+    }
+  }, [isShown]);
   if (row.status.state !== "waiting") {
     return <Folded store={store} chatId={chatId} row={row} />;
   }
@@ -651,16 +767,40 @@ export function AskView({
     return null;
   }
   const chosen = answer?.choice ?? null;
+  const covers =
+    outside === null
+      ? null
+      : coversText(
+          outside,
+          choicesFor(row).includes("alwaysAllow"),
+          <Escaped text={project} oneLine />,
+        );
+  const classes = [
+    "row ask-card",
+    ...(chosen === null ? [] : ["pending"]),
+    ...(outside === null ? [] : ["out-card"]),
+    ...(outside !== null && !connected ? ["off"] : []),
+  ];
   return (
     <div
       ref={card}
-      className={chosen === null ? "row ask-card" : "row ask-card pending"}
+      className={classes.join(" ")}
       data-ask-live={row.askId}
       data-card={row.id}
       tabIndex={-1}
     >
-      <Body store={store} chatId={chatId} row={row} workspace={workspace} />
+      <Body
+        store={store}
+        chatId={chatId}
+        row={row}
+        workspace={workspace}
+        covers={covers}
+      />
       <div ref={foot} className={pinned ? "ask-foot pinned" : "ask-foot"}>
+        {outside !== null && (
+          <MoreBelow card={card} foot={foot} isPinned={pinned} />
+        )}
+        {covers !== null && <div className="ask-rule">{covers}</div>}
         {row.offer !== "init" &&
           row.alwaysAllow !== null &&
           choicesFor(row).includes("alwaysAllow") && (
@@ -676,7 +816,12 @@ export function AskView({
           {choicesFor(row).map((choice) => (
             <Button
               key={choice}
-              kind={choice === "allowOnce" ? "accent" : "secondary"}
+              kind={
+                choice === "allowOnce" &&
+                (outside === null || (connected && !isWarning(outside)))
+                  ? "accent"
+                  : "secondary"
+              }
               disabled={!connected || chosen !== null}
               aria-pressed={chosen === choice}
               onClick={() => {
@@ -764,7 +909,11 @@ export function useAskKeys(
         return;
       }
       const choice = choiceOfKey(e);
-      if (choice === null || isTextField(document.activeElement)) {
+      if (
+        choice === null ||
+        isTextField(document.activeElement) ||
+        document.activeElement?.matches(".out-in .all") === true
+      ) {
         return;
       }
       if (
@@ -787,6 +936,15 @@ export function useAskKeys(
         ...(scroller.current?.querySelectorAll("[data-ask-live]") ?? []),
       ].find((el) => el.getAttribute("data-ask-live") === ask.askId);
       if (!inView(card ?? null, scroller.current)) {
+        return;
+      }
+      // A key meant for what stood there before mustn't answer a card that just came (V2.6 MCP5 B3).
+      const since =
+        card instanceof HTMLElement ? card.dataset.since : undefined;
+      if (
+        since !== undefined &&
+        performance.now() - Number(since) < NEW_CARD_MS
+      ) {
         return;
       }
       e.preventDefault();
