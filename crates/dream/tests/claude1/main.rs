@@ -1,4 +1,4 @@
-//! Claude C1 dream tests (T-C1-02, 04, 13, 17, 18, 22, 28), written by the test agent from claude1-neutral-tests.md: the real caller and reading over scripted transports, no network and no paid call.
+//! Claude C1 dream tests (T-C1-02, 04, 13, 17, 18, 22, 28) and the answer formats of Claude C2 (T-C2-20, 21), written by the test agent from claude1-neutral-tests.md and claude2-client-tests.md: the real caller and reading over scripted transports, no network and no paid call.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_collect,
@@ -43,5 +43,9 @@ mod tf;
 
 mod other;
 
+#[path = "../../../provider/tests/claude2/schema.rs"]
+mod schema;
+
 mod asks;
+mod formats;
 mod whole;

@@ -231,8 +231,8 @@ Test agent, 29 Dec 2026, changed 31 Dec 2026 after step 0. Source: `specs/c2-cla
 - Runs: [U].
 
 **T-C2-35 Retries and their number**
-- Promise 4. Covers X1, CN4. Rows on FC: 429 five times; 529 four times; 429, 529, 429, then an answer; 429 with `enforced_spend_limit_reached`; a refused connection, then an answer.
-- Expect: 5 attempts, 4 attempts, one counter for the third, 1 attempt, 2 attempts. Waits as P1.3 E2. Each call is one meter row with its `attempts`. `retrying` names the attempt and the reason.
+- Promise 4. Covers X1, CN4. Rows on FC: 429 five times; 529 five times; 429, 529, 429, then an answer; five failures of mixed kinds; 429 with `enforced_spend_limit_reached`; a refused connection, then an answer.
+- Expect: 5 attempts, 5 attempts, one counter for the third, 5 attempts, 1 attempt, 2 attempts ([pol1](pol1-try-again.md) TA1; 4 only when no answer began, TA1a, T-C2-03). Waits as P1.3 E2. Each call is one meter row with its `attempts`. `retrying` names the attempt and the reason.
 - Runs: [F].
 
 **T-C2-36 Claude's own word on retrying**
@@ -273,7 +273,7 @@ Test agent, 29 Dec 2026, changed 31 Dec 2026 after step 0. Source: `specs/c2-cla
 - Runs: [C].
 
 **T-C2-42 No other model steps in**
-- Promise 4. Covers CN2. Do: OPUS answers `refusal`, then 529 four times, then 404, then an overload inside a 200.
+- Promise 4. Covers CN2. Do: OPUS answers `refusal`, then 529 five times, then 404, then an overload inside a 200.
 - Expect: every request names OPUS; no field or header asks Claude for a fallback; the error reaches the caller.
 - Runs: [F].
 
