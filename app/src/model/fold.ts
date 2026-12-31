@@ -389,7 +389,7 @@ function inOrder(rows: Row[]): Row[] {
   return out;
 }
 
-// Claude C5 C2: Claude's texts in a message that also called a tool, told by the model of their time.
+// Claude C5 C2: Claude's texts in a message that also called a tool, told by the model of their time; beside finish_task stands the answer.
 function remarks(rows: Row[], now: string | null): ReadonlySet<Row> {
   const found = new Set<Row>();
   const calling = new Set<string>();
@@ -398,6 +398,9 @@ function remarks(rows: Row[], now: string | null): ReadonlySet<Row> {
     if (row.kind === "model") {
       model = row.before;
     } else if (row.kind === "tool" && row.messageId !== null) {
+      if (row.name === FINISH_TASK) {
+        continue;
+      }
       calling.add(row.messageId);
     } else if (
       row.kind === "text" &&

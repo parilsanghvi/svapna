@@ -196,6 +196,12 @@ function WayButtons({
     store,
     (s) => s.connection !== "connected" || s.tryingAgain[chatId] === stopId,
   );
+  const isPicking = useAppState(
+    store,
+    (s) => s.models.pending[chatId] !== undefined,
+  );
+  const isOff = (way: Way) =>
+    way !== "write" && (off || (way === "switchGemini" && isPicking));
   const act: Record<Way, () => void> = {
     write: () => {
       store.focusMessageBox();
@@ -223,9 +229,9 @@ function WayButtons({
     <Button
       key={way}
       data-way={way}
-      aria-disabled={(off && way !== "write") || undefined}
+      aria-disabled={isOff(way) || undefined}
       onClick={() => {
-        if (!off || way === "write") {
+        if (!isOff(way)) {
           act[way]();
         }
       }}

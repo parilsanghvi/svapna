@@ -94,7 +94,7 @@ function AllOfSvapna({
 }) {
   const model = useAppState(store, () => store.picks.modelOf(chatId));
   const pending = useAppState(store, (s) => s.models.pendingJobs);
-  const isOff = useAppState(store, (s) => s.dreams.settings?.enabled === false);
+  const isOff = useAppState(store, () => store.areDreamsOff());
   const hasDreams = useAppState(store, (s) => s.dreams.on);
   const chat = model === null ? null : providerOf(model);
   const hint = (job: ModelJob) => {
@@ -232,6 +232,9 @@ function ModelMenu({
       opener={opener}
       onClose={() => {
         store.picks.closeMenu();
+      }}
+      giveFocus={() => {
+        store.focusMessageBox();
       }}
       onUp={
         job === null

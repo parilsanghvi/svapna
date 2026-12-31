@@ -714,6 +714,7 @@ describe("Protocol and must-nots", () => {
         ...D10B_METHODS,
         "autoNotice.acknowledge",
         "chat.moveBranch",
+        "chat.setModel",
         "gate.answer",
         "memory.acknowledge",
         "memory.cancelCheck",
@@ -743,11 +744,13 @@ describe("Protocol and must-nots", () => {
         "memory.scopes",
         "memory.startFresh",
         "memory.version",
+        "models.set",
         "onboarding.start",
         "permission.scriptText",
         "projectConfig.acknowledge",
         "projectConfig.get",
         "projectConfig.set",
+        "provider.removeKey",
         "review.answer",
         "review.diff",
         "rules.add",
@@ -760,7 +763,7 @@ describe("Protocol and must-nots", () => {
         "toolServers.remove",
         "toolServers.setOn",
       ].sort(),
-    ); // O1 P7 added its three after A4, O3 P8 gate.answer, O6 P8 the review's two, O7 P6 onboarding.start, O9 L3 and RW4 the rules list's two, M4 WT5 memory's 28, catch-up M1 chat.moveBranch, V2.5 D10b its 26, V2.6 MCP1 seven
+    ); // O1 P7 added its three after A4, O3 P8 gate.answer, O6 P8 the review's two, O7 P6 onboarding.start, O9 L3 and RW4 the rules list's two, M4 WT5 memory's 28, catch-up M1 chat.moveBranch, V2.5 D10b its 26, V2.6 MCP1 seven, Claude C3 and C4 three
     expect(
       beforeA3.filter(
         (m) => !(ALLOWED_METHODS as readonly string[]).includes(m),
