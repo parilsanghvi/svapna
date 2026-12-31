@@ -6,6 +6,7 @@ mod conn;
 mod dreams;
 pub mod log;
 mod memory;
+mod models;
 mod onboarding;
 mod outbox;
 mod pending;
@@ -49,6 +50,8 @@ pub use dreams::{
     AtLogin, DreamChoice, DreamSeams, Held, Pc, StepsMaker, ThisPc, at_login, is_installed,
 };
 
+pub use models::ModelSeams;
+
 pub use auto::{AutoSetup, DefaultNotTaken, FirstMode, NewChatKind, first_mode};
 
 /// Exit code for a failed start-up before the pipe exists.
@@ -85,6 +88,8 @@ pub struct Services {
     pub memory: MemorySeams,
     /// The trial that `main` read of, and test-only parts of dreams (V2.5 D6).
     pub dreams: DreamSeams,
+    /// Test-only: what this build lets Claude's models do; empty in the product (Claude C3 J5).
+    pub models: ModelSeams,
 }
 
 /// A gate queued resumes wait behind until it opens (P1.5 W6, test-only).
@@ -160,6 +165,7 @@ impl Services {
             gate: svapna_agent::gate::GateSeams::default(),
             memory: MemorySeams::default(),
             dreams: DreamSeams::default(),
+            models: ModelSeams::default(),
         })
     }
 }
@@ -444,9 +450,11 @@ fn make_shared(
         Arc::clone(&services.clock),
         services.memory.clone(),
     );
+    let models = models::ModelBook::open(&store, &config, &services.provider, services.models);
     let pending = pending::PendingHub::open(&store, &memory, &chats, &services.provider);
     let dreams = dreams::Dreams::new(
         &config,
+        &models,
         &store,
         &chats,
         Arc::clone(&services.clock),
@@ -478,6 +486,7 @@ fn make_shared(
         memory,
         pending,
         dreams,
+        models,
     });
     let weak = Arc::downgrade(&shared);
     shared.chats.set_workspace_hook(Arc::new(move |chat| {
@@ -530,6 +539,7 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
             &repair_shared.store,
             &repair_shared.chats,
             &repair_shared.config,
+            &repair_shared.models,
         );
         // P2.2 Y9: a chat found preparing counts as a failed attempt, before any client sees it.
         let failed = svapna_agent::workspace::recover_at_start(

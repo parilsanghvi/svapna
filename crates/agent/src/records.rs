@@ -11,6 +11,10 @@ pub const TEXT_FIELD: &str = "text";
 pub const MODEL_COPY_FIELD: &str = "modelCopy";
 /// The stored-only field of a `messageEnded` record: what its `finishReason` means (Claude C1 N9); a record without it is Gemini's.
 pub const FINISH_KIND_FIELD: &str = "finishKind";
+/// The stored-only field of a `messageStarted` record: the model that was called (Claude C3 M4).
+pub const MODEL_FIELD: &str = "model";
+/// The `finishReason` of a message whose model declined to answer (Claude C3 D2).
+pub const DECLINED: &str = "declined";
 /// The stored-only field of a `userMessage` record (P1.2 R7).
 pub const AUTHOR_FIELD: &str = "author";
 /// The `type` of a `/remember`'s record; nothing that builds a context may read one (V2.5 D9 M1).
@@ -24,6 +28,7 @@ pub fn stored_only_fields(record_type: &str) -> &'static [&'static str] {
     match record_type {
         "partEnd" => &[PROVIDER_FIELD, TEXT_FIELD],
         "toolCall" => &[PROVIDER_FIELD],
+        "messageStarted" => &[MODEL_FIELD],
         "messageEnded" => &[FINISH_KIND_FIELD],
         "toolResult" => &[
             MODEL_COPY_FIELD,

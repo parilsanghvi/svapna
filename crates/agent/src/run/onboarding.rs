@@ -7,7 +7,7 @@ use svapna_protocol::{
     ChatEvent, HarnessNoteKind, ProjectConfigProposal, StopReason, TaskClosedAs, TaskClosedBy,
     TaskRunState, ToolResultOutcome,
 };
-use svapna_provider::{ProviderError, ToolDeclaration, ToolOutcome};
+use svapna_provider::{ProviderError, ToolDeclaration, ToolOutcome, provider_of};
 use svapna_store::{ChatId, ChatState, Store, StoreError};
 
 use super::call::{Done, model_copy};
@@ -199,6 +199,7 @@ impl Recorder {
             ChatEvent::Error {
                 kind: reason,
                 message: message.to_owned(),
+                auth: None,
             },
             Map::new(),
             Some(ChatState::Stopped),
@@ -268,7 +269,7 @@ impl Loop {
             &self.rec.now_rfc3339(),
             seq,
             prompt_version,
-            &self.settings.model,
+            self.settings.model.as_deref(),
         );
         let store = Arc::clone(&self.rec.store);
         let chat = self.rec.chat_id.clone();
@@ -293,10 +294,7 @@ impl Loop {
     /// What the run's requests share, with the history's budget fixed at R6's cap or below.
     fn onboarding_frame(&self) -> Frame {
         let slots = Slots::default();
-        let context_tokens = self
-            .provider
-            .capabilities(&self.settings.model)
-            .context_tokens;
+        let context_tokens = self.provider.capabilities(&self.model).context_tokens;
         let budget = history_budget(
             &self.system_prompt,
             &slots,
@@ -312,6 +310,9 @@ impl Loop {
 
     /// The run's calls, within R5's and R6's caps, until a proposal passes or a stop.
     async fn onboarding_calls(&mut self, tally: &mut Tally) -> Result<RunOutcome, Fault> {
+        if self.settings.model.is_none() {
+            return self.no_model().await;
+        }
         let frame = self.onboarding_frame();
         let mut reasks: u32 = 0;
         let mut repeat = RepeatGuard::default();
@@ -342,19 +343,16 @@ impl Loop {
             }
             tally.calls += 1;
             tally.history_tokens = history_tokens;
-            let started_at = self.rec.now_rfc3339();
-            let turn = self.model_call(request).await?;
-            self.account(&turn, started_at).await;
-            self.end_message(&turn).await?;
+            let turn = self.ask_model(request).await?;
             let (errors, results, malformation) = match &turn.ending {
                 Ending::Cancelled => return self.user_stop(&turn.calls).await,
-                Ending::Error(ProviderError::MalformedToolCall) => (
-                    vec![copy::MALFORMED_TOOL_CALL.to_owned()],
-                    vec![None; turn.calls.len()],
-                    Some(copy::MALFORMED_TOOL_CALL),
-                ),
+                Ending::Error(ProviderError::MalformedToolCall) => {
+                    let malformed = copy::malformed_tool_call(provider_of(&self.model));
+                    let results = vec![None; turn.calls.len()];
+                    (vec![malformed.clone()], results, Some(malformed))
+                }
                 Ending::Error(e) => return self.provider_stop(&turn.calls, e).await,
-                Ending::Finished(_) => {
+                Ending::Finished(..) => {
                     let results: Vec<Option<String>> = turn
                         .calls
                         .iter()
@@ -365,7 +363,7 @@ impl Loop {
                 }
             };
             if !errors.is_empty() {
-                self.invalid_turn(&turn.calls, &results, malformation)
+                self.invalid_turn(&turn.calls, &results, malformation.as_deref())
                     .await?;
                 // R9: the last call gets no re-ask.
                 if last {
@@ -466,7 +464,7 @@ impl Loop {
         }
         preview.apply(&record_body(&last_call_note(&self.rec.task_id), Map::new()));
         let mut request = self.request(&frame.system, &frame.declarations);
-        request.messages = preview.request_messages(self.task_start);
+        request.messages = self.messages_of(&preview);
         estimate_history(&request)
     }
 

@@ -57,6 +57,42 @@ pub struct ChatMeta {
     pub last_activity_at: Option<String>,
     /// What the chat is for, set at creation (O7 H1).
     pub kind: ChatKind,
+    /// The model it was created on; its `modelChanged` records come after it (Claude C3 M1, M3).
+    pub start_model: StartModel,
+}
+
+/// The model a chat was created on (Claude C3 M1, M2).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum StartModel {
+    /// The chat is from before chats had one.
+    #[default]
+    Before,
+    /// None yet, for want of a key.
+    Open,
+    /// This one.
+    Named(String),
+}
+
+impl StartModel {
+    const fn is_before(&self) -> bool {
+        matches!(self, Self::Before)
+    }
+}
+
+impl Serialize for StartModel {
+    fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Named(name) => to.serialize_some(name),
+            Self::Before | Self::Open => to.serialize_none(),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for StartModel {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        let name = Option::<String>::deserialize(from)?;
+        Ok(name.map_or(Self::Open, Self::Named))
+    }
 }
 
 /// The on-disk form of `meta.json`.
@@ -77,6 +113,9 @@ struct MetaFile {
     /// Written only for an onboarding chat, so a plain chat's file keeps its bytes (O7 H1).
     #[serde(default, skip_serializing_if = "is_plain")]
     kind: ChatKind,
+    /// Absent in a chat from before chats had one, `null` while there is none.
+    #[serde(default, skip_serializing_if = "StartModel::is_before")]
+    model: StartModel,
 }
 
 #[expect(
@@ -100,6 +139,7 @@ impl MetaFile {
             title: meta.title.clone(),
             last_activity_at: meta.last_activity_at.clone(),
             kind: meta.kind,
+            model: meta.start_model.clone(),
         }
     }
 }
@@ -339,6 +379,7 @@ fn decode_meta(file: &Path, folder: &ChatId, bytes: &[u8]) -> Result<ChatMeta, S
         title: raw.title,
         last_activity_at: raw.last_activity_at,
         kind: raw.kind,
+        start_model: raw.model,
     })
 }
 
@@ -633,6 +674,20 @@ impl Store {
         folder: &str,
         kind: ChatKind,
     ) -> Result<ChatMeta, StoreError> {
+        self.create_chat_on(chat_id, project, folder, kind, StartModel::Before)
+    }
+
+    /// As [`Store::create_chat_as`], on a model (Claude C3 M1).
+    /// # Errors
+    /// As for [`Store::create_chat`].
+    pub fn create_chat_on(
+        &self,
+        chat_id: &ChatId,
+        project: &ProjectId,
+        folder: &str,
+        kind: ChatKind,
+        start_model: StartModel,
+    ) -> Result<ChatMeta, StoreError> {
         let now = self.now();
         let meta = ChatMeta {
             chat_id: chat_id.clone(),
@@ -644,6 +699,7 @@ impl Store {
             title: None,
             last_activity_at: Some(rfc3339_utc(now)),
             kind,
+            start_model,
         };
         let slot = self.chat_slot(chat_id);
         let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
@@ -652,6 +708,24 @@ impl Store {
         slot.state_unwritten = false;
         slot.last_task = None;
         Ok(meta)
+    }
+
+    /// Gives a chat created without a model its first one, and says whether it did; any other chat keeps what it has (Claude C3 M1).
+    /// # Errors
+    /// As for [`Store::load_chat`], or when `meta.json` can't be written; the chat then still has none.
+    pub fn set_start_model(&self, id: &ChatId, model: &str) -> Result<bool, StoreError> {
+        let slot = self.chat_slot(id);
+        let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        let meta = self.ensure_loaded(&mut slot, id)?;
+        if meta.start_model != StartModel::Open {
+            return Ok(false);
+        }
+        let mut named = meta.clone();
+        named.start_model = StartModel::Named(model.to_owned());
+        self.write_meta(&named)?;
+        *meta = named;
+        slot.state_unwritten = false;
+        Ok(true)
     }
 
     /// Loads a chat's meta, with `last_seq` reconciled (R8), and its transcript; a torn last line is skipped (R3).

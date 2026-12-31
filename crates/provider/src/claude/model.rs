@@ -5,6 +5,12 @@ use crate::types::ModelCapabilities;
 /// The output limit of a model svapna doesn't list.
 pub const UNLISTED_OUTPUT_TOKENS: u32 = 64_000;
 
+/// The model a Claude user starts on, and the one that does svapna's other jobs on Claude (Claude C3 M1, J3).
+pub const SONNET_MODEL: &str = "claude-sonnet-5-6";
+
+/// The larger model offered for a chat.
+pub const OPUS_MODEL: &str = "claude-opus-5-6";
+
 const LEVELS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 
 const fn listed(default_level: &'static str) -> ModelCapabilities {
@@ -33,8 +39,8 @@ const UNLISTED: ModelCapabilities = ModelCapabilities {
 
 /// The table: what each listed model supports, and whether it writes notes when asked.
 const TABLE: &[(&str, ModelCapabilities, bool)] = &[
-    ("claude-opus-5-6", listed("medium"), true),
-    ("claude-sonnet-5-6", listed("medium"), true),
+    (OPUS_MODEL, listed("medium"), true),
+    (SONNET_MODEL, listed("medium"), true),
     ("claude-haiku-5-5", listed("medium"), false),
     ("claude-fable-5-2", listed("high"), true),
 ];

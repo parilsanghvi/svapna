@@ -8,9 +8,10 @@ use tokio::sync::mpsc;
 
 use crate::call::{Call, Counted, EventStream, Provider, UsageHandle};
 use crate::claude::ClaudeProvider;
+use crate::claude::model::{OPUS_MODEL, SONNET_MODEL};
 use crate::decide::{Decide, DecideRequest};
 use crate::gemini::GeminiProvider;
-use crate::gemini::model::UNKNOWN_MODEL;
+use crate::gemini::model::{DEFAULT_WAKE_MODEL, UNKNOWN_MODEL};
 use crate::keychain::{KeyEntry, KeyStore, KeyStoreError};
 use crate::secrets::Secrets;
 use crate::types::{CallRequest, Event, ModelCapabilities, ProviderError};
@@ -22,6 +23,18 @@ pub fn provider_of(model: &str) -> ProviderId {
         ProviderId::Claude
     } else {
         ProviderId::Gemini
+    }
+}
+
+/// The models offered for a chat (Claude C5 W2).
+pub const OFFERED_MODELS: [&str; 3] = [DEFAULT_WAKE_MODEL, OPUS_MODEL, SONNET_MODEL];
+
+/// The model a chat starts on when only this provider has a key (Claude C3 M1).
+#[must_use]
+pub const fn start_model(provider: ProviderId) -> &'static str {
+    match provider {
+        ProviderId::Gemini => DEFAULT_WAKE_MODEL,
+        ProviderId::Claude => SONNET_MODEL,
     }
 }
 

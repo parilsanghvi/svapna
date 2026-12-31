@@ -59,10 +59,7 @@ impl Loop {
             tracing::warn!(chat = %self.rec.chat_id, "the plan request is past the context budget, so the card has no plan");
             return Ok(Some(()));
         }
-        let started_at = self.rec.now_rfc3339();
-        let turn = self.model_call(request).await?;
-        self.account(&turn, started_at).await;
-        self.end_message(&turn).await?;
+        let turn = self.ask_model(request).await?;
         Ok((!matches!(turn.ending, Ending::Cancelled)).then_some(()))
     }
 

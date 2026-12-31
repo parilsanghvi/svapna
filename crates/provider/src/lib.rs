@@ -31,7 +31,7 @@ pub use fake::{BodyStep, FakeExchange, FakeResponse, FakeTransport, RecordedRequ
 pub use fixture::Fixture;
 pub use gemini::{GeminiOptions, GeminiParts, GeminiProvider};
 pub use keychain::{KeyEntry, KeyStore, KeyStoreError, MemoryKeyStore, WindowsKeyStore};
-pub use providers::{Providers, provider_of};
+pub use providers::{OFFERED_MODELS, Providers, provider_of, start_model};
 pub use secrets::{Hide, KeyPattern, Secrets};
 pub use svapna_protocol::ProviderId;
 pub use transport::{

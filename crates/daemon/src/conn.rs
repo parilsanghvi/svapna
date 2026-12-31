@@ -94,6 +94,8 @@ pub struct Shared {
     pub pending: crate::pending::PendingHub,
     /// When dreams run (V2.5 D6).
     pub dreams: crate::dreams::Dreams,
+    /// Which model does what (Claude C3 J1).
+    pub models: Arc<crate::models::ModelBook>,
 }
 
 /// The shell commands run in, found now if it was not yet (P2.3 B3). Blocking.
@@ -1327,15 +1329,14 @@ impl Connection {
         // A request under way may still hold the replaced key, which stays hidden (Claude C1 N5).
         let before = providers.key(provider);
         providers.secrets().add(&key);
-        // The card about dreams waits for the first key of their provider (V2.5 D10a CO1).
-        let is_first = self.shared.dreams.may_ask() && matches!(before, Ok(None));
         let stored = store.set(entry, &key);
         drop(key);
         match stored {
             Ok(()) => {
                 tracing::info!(conn = self.conn, %provider, "provider key stored");
                 self.shared.dreams.new_key();
-                if is_first {
+                // The card about dreams waits for the first key of their provider (V2.5 D10a CO1).
+                if matches!(before, Ok(None)) && self.shared.dreams.may_ask_on(provider) {
                     self.shared.dreams.asks();
                 }
                 let result =

@@ -151,6 +151,8 @@ pub enum InvalidParamsReason {
     SeqAhead,
     /// `chat.resume`: the chat has no restart-interrupted task waiting for the user (P1.5 R3).
     NotResumable,
+    /// `chat.resume`: the chat's model may not go on after what Claude declined; a new message may (Claude C3 D5).
+    Declined,
     /// `chat.send` after a `replace` shutdown was accepted (P1.5 T2).
     ShuttingDown,
     /// `chat.unqueue`: no pending or returned entry has that id (P1.6 Q1).

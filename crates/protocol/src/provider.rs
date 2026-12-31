@@ -16,6 +16,30 @@ pub enum ProviderId {
     Claude,
 }
 
+/// Why no key could be used (P1.3 E1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum AuthCause {
+    /// No key is stored (P1.3 K4).
+    KeyMissing,
+    /// The provider rejected the key (P1.3 E5).
+    KeyRejected,
+    /// There may be one, but it can't be read (Claude C3 K6).
+    KeyUnreadable,
+}
+
+/// The key a run that stopped with `authFailed` needs (Claude C3 K6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AuthStop {
+    /// What was wrong.
+    pub cause: AuthCause,
+    /// Whose key; null in a chat that has no model yet, which any provider's key gives it.
+    pub provider: Option<ProviderId>,
+}
+
 impl ProviderId {
     /// Every provider, the first one svapna had first.
     pub const ALL: [Self; 2] = [Self::Gemini, Self::Claude];

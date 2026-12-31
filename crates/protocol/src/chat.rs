@@ -16,6 +16,7 @@ use crate::gate::{
 };
 use crate::permission::{ChatMode, PermissionAnswer, PermissionReason};
 use crate::project_config::{ProjectConfigProposal, ReviewLevel};
+use crate::provider::{AuthStop, ProviderId};
 use crate::review::{ReviewAnswer, ReviewCardTask, ReviewReason, ReviewSection, TaskReview};
 use crate::workspace::{TaskFlag, WorkspaceState};
 
@@ -157,6 +158,12 @@ pub struct ChatInfo {
     /// The pending gate card's id, while one waits (UI-2 GC1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_gate_card_id: Option<String>,
+    /// The model its next request goes to; null while there is none, for want of a key (Claude C3 M1).
+    #[serde(default)]
+    pub model: Option<String>,
+    /// That model's provider.
+    #[serde(default)]
+    pub provider: Option<ProviderId>,
 }
 
 /// The shell commands and checks run in (O7 P2, P2.3 B2).
@@ -217,6 +224,9 @@ pub struct ChatGetResult {
     /// The chat's meta.
     #[serde(flatten)]
     pub chat: ChatInfo,
+    /// The model the chat started on, when the menu doesn't have it (Claude C5 W2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_model: Option<String>,
     /// Every stored event, in `seq` order.
     pub events: Vec<StoredChatEvent>,
 }
@@ -367,9 +377,9 @@ pub enum HarnessNoteKind {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum StopReason {
-    /// Gemini's daily quota for the key is used up.
+    /// The provider's quota for the key, or the account's credit, is used up.
     QuotaExhausted,
-    /// Gemini is rate-limiting the key.
+    /// The provider is rate-limiting the key.
     RateLimited,
     /// The request is over the account's per-minute token limit.
     RequestTooLarge,
@@ -379,7 +389,9 @@ pub enum StopReason {
     ModelNotFound,
     /// Gemini blocked the response.
     Blocked,
-    /// Gemini rejected the request.
+    /// Claude declined to answer (Claude C3 D1).
+    Declined,
+    /// The provider rejected the request.
     InvalidRequest,
     /// A temporary provider failure.
     Transient,
@@ -603,6 +615,12 @@ pub struct ChatStateChangedParams {
     /// The pending gate card's id, while one waits (UI-2 GC1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_gate_card_id: Option<String>,
+    /// The model its next request goes to, when it was given or changed since the daemon started (Claude C3 M1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// That model's provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<ProviderId>,
 }
 
 /// Params of `chat.toolResult` (P1.6 I5).
@@ -718,6 +736,9 @@ pub enum ChatEvent {
         wait_seconds: f64,
         /// Why.
         reason: RetryingReason,
+        /// The provider called; absent for Gemini (Claude C3 W1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provider: Option<ProviderId>,
     },
     /// The model's turn failed layer 1 and is asked again (V2).
     Layer1Reask {
@@ -742,6 +763,9 @@ pub enum ChatEvent {
         kind: StopReason,
         /// What to tell the user.
         message: String,
+        /// The key it needs, for `authFailed` (Claude C3 K6).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        auth: Option<AuthStop>,
     },
     /// The user asked to stop (`chat.cancel` or Quit); stored first so a restart sees a user stop (W1).
     CancelRequested {
@@ -861,6 +885,20 @@ pub enum ChatEvent {
     ModeChanged {
         /// The new mode.
         mode: ChatMode,
+    },
+    /// The chat's model changed; no request tells of it (Claude C3 M3).
+    ModelChanged {
+        /// The new model.
+        model: String,
+    },
+    /// What the model said it does between its tool calls; no part of its answer (Claude C3 T1).
+    AgentNote {
+        /// The message.
+        message_id: String,
+        /// Its place among the message's parts.
+        part_index: u32,
+        /// The note.
+        text: String,
     },
     /// The project's checks start on the task; stored before anything of the run (O3 D2).
     GateStarted {

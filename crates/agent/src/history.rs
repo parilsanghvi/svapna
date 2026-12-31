@@ -6,10 +6,12 @@ use std::fmt::Write as _;
 use serde_json::{Map, Value};
 use svapna_protocol::TaskRunState;
 use svapna_provider::sizes::{ResultSizes, text_tokens};
-use svapna_provider::{Message, Part, Role, ToolOutcome};
+use svapna_provider::{Message, Part, ProviderId, Role, ToolOutcome};
 
+use crate::decline::{DECLINED_MESSAGE, DECLINED_RESULT, DeclineBook};
 use crate::memory::{MemoryBook, holds_memory};
-use crate::records::{MODEL_COPY_FIELD, PROVIDER_FIELD};
+use crate::records::{DECLINED, MODEL_COPY_FIELD, MODEL_FIELD, PROVIDER_FIELD};
+use crate::repair::ends_waiting;
 use crate::tail::Tail;
 use crate::tools::FINISH_TASK;
 
@@ -26,7 +28,10 @@ pub struct TaskMark {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ChatHistory {
     messages: Vec<Message>,
-    open_model: Option<Vec<Part>>,
+    /// The parts of a model message still open, each with its place in the message.
+    open_model: Option<Vec<(u64, Part)>>,
+    /// The model that writes it, where its record says so.
+    open_by: Option<String>,
     last_task: Option<TaskMark>,
     tail: Tail,
     user_starts: Vec<(u64, usize)>,
@@ -34,6 +39,7 @@ pub struct ChatHistory {
     /// The calls whose results hold a memory's text (M3 TD7).
     opened_memories: HashSet<String>,
     auto: crate::auto::AutoBook,
+    declines: DeclineBook,
 }
 
 /// The harness note a resume stores after its `taskState running` (P1.5 R3, W4).
@@ -350,28 +356,71 @@ impl ChatHistory {
     /// The conversation to send in the task whose opening user message is at `task_start` (CB1): earlier tasks' long arguments and results, and every memory they opened, shortened (CB2 to CB5, M3 TD7), the task's own entries as stored.
     #[must_use]
     pub fn request_messages(&self, task_start: Option<u64>) -> Vec<Message> {
-        let boundary = task_start
-            .and_then(|seq| {
-                self.user_starts
-                    .iter()
-                    .find(|(s, _)| *s == seq)
-                    .map(|(_, index)| *index)
+        self.messages_for(ProviderId::Gemini, task_start)
+    }
+
+    /// As [`Self::request_messages`], for `provider`: Claude gets a short text in the place of each entry it declined (Claude C3 D4).
+    #[must_use]
+    pub fn messages_for(&self, provider: ProviderId, task_start: Option<u64>) -> Vec<Message> {
+        let boundary = self.place_of(task_start);
+        let sizes = ResultSizes::of(&self.messages[..boundary]);
+        let hides = provider == ProviderId::Claude;
+        let part_for = |at: usize, part: &Part| {
+            let left_out = hides.then(|| self.left_out(at, part)).flatten();
+            left_out.unwrap_or_else(|| {
+                if at < boundary {
+                    self.shortened(part, &sizes)
+                } else {
+                    part.clone()
+                }
             })
-            .unwrap_or(0);
-        let (earlier, current) = self.messages.split_at(boundary.min(self.messages.len()));
-        let sizes = ResultSizes::of(earlier);
-        earlier
-            .iter()
-            .map(|message| Message {
+        };
+        let messages = self.messages.iter().enumerate();
+        messages
+            .map(|(at, message)| Message {
                 role: message.role,
                 parts: message
                     .parts
                     .iter()
-                    .map(|part| self.shortened(part, &sizes))
+                    .map(|part| part_for(at, part))
                     .collect(),
             })
-            .chain(current.iter().cloned())
             .collect()
+    }
+
+    /// The place in the history of the user message with this seq; the start for none or an unknown one.
+    #[must_use]
+    pub fn place_of(&self, seq: Option<u64>) -> usize {
+        let start = |seq| self.user_starts.iter().find(|(s, _)| *s == seq);
+        let place = seq.and_then(start).map_or(0, |(_, index)| *index);
+        place.min(self.messages.len())
+    }
+
+    /// What stands for a declined entry.
+    fn left_out(&self, at: usize, part: &Part) -> Option<Part> {
+        match part {
+            Part::Text { .. } if self.declines.has_message(at) => Some(Part::Text {
+                text: DECLINED_MESSAGE.to_owned(),
+                provider: None,
+            }),
+            Part::ToolResult { call_id, name, .. } if self.declines.has_result(call_id) => {
+                Some(Part::ToolResult {
+                    call_id: call_id.clone(),
+                    name: name.clone(),
+                    outcome: ToolOutcome::Ok {
+                        output: Value::from(DECLINED_RESULT),
+                    },
+                    provider: None,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// What Claude declined in the chat (Claude C3 D).
+    #[must_use]
+    pub fn declines(&self) -> &DeclineBook {
+        &self.declines
     }
 
     fn display_of(&self, call_id: &str, name: &str) -> String {
@@ -466,12 +515,14 @@ impl ChatHistory {
     }
 
     fn close_model(&mut self) {
-        if let Some(parts) = self.open_model.take()
+        if let Some(mut parts) = self.open_model.take()
             && !parts.is_empty()
         {
+            // Claude's calls are recorded after the parts that follow them.
+            parts.sort_by_key(|(place, _)| *place);
             self.messages.push(Message {
                 role: Role::Model,
-                parts,
+                parts: parts.into_iter().map(|(_, part)| part).collect(),
             });
         }
     }
@@ -507,6 +558,7 @@ impl ChatHistory {
         self.auto.apply(record);
         let text = |key: &str| record.get(key).and_then(Value::as_str).map(str::to_owned);
         let provider = record.get(PROVIDER_FIELD).filter(|v| !v.is_null()).cloned();
+        let place = record.get("partIndex").and_then(Value::as_u64).unwrap_or(0);
         match record.get("type").and_then(Value::as_str) {
             Some("userMessage") => {
                 self.close_model();
@@ -522,18 +574,21 @@ impl ChatHistory {
                             .collect()
                     },
                 );
+                self.declines.user_message(self.messages.len());
                 self.push_user_text(joined);
             }
             Some("messageStarted") => {
                 self.close_model();
                 self.open_model = Some(Vec::new());
+                self.open_by = text(MODEL_FIELD);
             }
             Some("partEnd") => {
                 if let Some(parts) = self.open_model.as_mut() {
-                    parts.push(Part::Text {
+                    let part = Part::Text {
                         text: text("text").unwrap_or_default(),
                         provider,
-                    });
+                    };
+                    parts.push((place, part));
                 }
             }
             Some("toolCall") => {
@@ -545,15 +600,27 @@ impl ChatHistory {
                 if let (Some(parts), Some(call_id), Some(name)) =
                     (self.open_model.as_mut(), text("callId"), text("name"))
                 {
-                    parts.push(Part::ToolCall {
+                    let part = Part::ToolCall {
                         call_id,
                         name,
                         args,
                         provider,
-                    });
+                    };
+                    parts.push((place, part));
                 }
             }
-            Some("messageEnded") => self.close_model(),
+            Some("messageEnded") => {
+                match text("finishReason").as_deref() {
+                    Some(DECLINED) => {
+                        self.open_model = None;
+                        let model = self.open_by.take().unwrap_or_default();
+                        self.declines.declined(&model);
+                    }
+                    Some(reason) if !ends_waiting(reason) => self.declines.cut(),
+                    _ => self.declines.answered(),
+                }
+                self.close_model();
+            }
             Some("toolResult") => {
                 let outcome = record
                     .get(MODEL_COPY_FIELD)
@@ -568,6 +635,7 @@ impl ChatHistory {
                 if let (Some(call_id), Some(name), Some(outcome)) =
                     (text("callId"), text("name"), outcome)
                 {
+                    self.declines.tool_result(&call_id);
                     self.push_tool_result(Part::ToolResult {
                         call_id,
                         name,
@@ -580,6 +648,7 @@ impl ChatHistory {
                 self.push_user_text(text("text").unwrap_or_default());
             }
             Some("layer1Reask") => {
+                self.declines.asked_again();
                 let error = text("error").unwrap_or_default();
                 self.push_user_text(harness_note(&error));
             }

@@ -229,7 +229,7 @@ async fn dream(shared: &Arc<Shared>, state: &Arc<DreamState>, way: Way) {
             return;
         }
         known.doing = Doing::Working(None);
-        (trigger, known.models.clone(), known.settings.nightly_tokens)
+        (trigger, board.models(&known), known.settings.nightly_tokens)
     };
     let provider = match shared.dreams.provider(&shared.services.provider) {
         Ok(provider) => provider,
@@ -323,7 +323,9 @@ impl PauseCheck for Gate {
         board.look(&mut known, true);
         board.tell(&mut known);
         let mut facts = board.facts(&known);
-        facts.provider_agreed = board.is_agreed(&known, Some(model));
+        facts.provider_agreed = facts.provider_agreed
+            && board.is_agreed(&known, Some(model))
+            && board.models.may_dream(model);
         let moved = known.memory_moved;
         drop(known);
         let mut way = locked(&self.way);
@@ -336,7 +338,7 @@ impl PauseCheck for Gate {
     fn wanted(&self) -> Option<Wanted> {
         let known = self.board.known();
         Some(Wanted {
-            models: known.models.clone(),
+            models: self.board.models(&known),
             cap: known.settings.nightly_tokens,
             stopped: known.finish && !known.wish,
         })

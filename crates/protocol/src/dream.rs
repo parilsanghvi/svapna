@@ -35,6 +35,8 @@ pub enum DreamNowRefusal {
     AlreadyRunning,
     /// The user's yes doesn't name the model's provider.
     ProviderNotAgreed,
+    /// This svapna's dreams haven't been tried with the model's provider (Claude C3 J5).
+    NotReady,
     /// A deleted chat's cleaning waits.
     PurgeWaiting,
     /// Memory waits for the user.
@@ -116,6 +118,8 @@ pub enum DreamWhy {
     Provider,
     /// The cleaning after a chat delete.
     Purge,
+    /// A svapna whose dreams have been tried with the model's provider (Claude C3 J5).
+    NotReady,
 }
 
 /// Params of `window.open`: a window of svapna is there until its connection ends (D6 S8).

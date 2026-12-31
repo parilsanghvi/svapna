@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+pub use svapna_protocol::AuthCause;
 
 /// Who a message is from (I2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -397,16 +398,6 @@ impl FinishKind {
     }
 }
 
-/// Why the key was not accepted (E1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum AuthCause {
-    /// No key is stored (K4).
-    KeyMissing,
-    /// Gemini rejected the key (E5).
-    KeyRejected,
-}
-
 /// What an account ran out of (Claude C2 X1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -520,6 +511,9 @@ impl fmt::Display for ProviderError {
             Self::AuthFailed {
                 cause: AuthCause::KeyRejected,
             } => f.write_str("the API key was rejected"),
+            Self::AuthFailed {
+                cause: AuthCause::KeyUnreadable,
+            } => f.write_str("the API key could not be read"),
             Self::Blocked { reason } => write!(f, "blocked: {reason}"),
             Self::MalformedToolCall => f.write_str("malformed tool call"),
             Self::ModelNotFound => f.write_str("model not found"),

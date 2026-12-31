@@ -16,13 +16,14 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 use svapna_policy::Engine;
 use svapna_protocol::{
-    AutoDegraded, ChatEvent, ChatMode, HarnessNoteKind, MessageRole, PermissionAnswer,
-    PermissionAnswerResult, ReadOnlyReason, ResumeCause, RetryingReason, Secret, StopReason,
-    TaskActionResult, TaskClosedAs, TaskClosedBy, TaskRunState, ToolResultOutcome,
+    AuthCause, AuthStop, AutoDegraded, ChatEvent, ChatMode, HarnessNoteKind, MessageRole,
+    PermissionAnswer, PermissionAnswerResult, ProviderId, ReadOnlyReason, ResumeCause,
+    RetryingReason, Secret, StopReason, TaskActionResult, TaskClosedAs, TaskClosedBy, TaskRunState,
+    ToolResultOutcome,
 };
 use svapna_provider::{
-    AttemptErrorKind, AttemptFailure, CallRequest, Clock, Event, FinishKind, Provider,
-    ProviderError, RetryReason, ToolOutcome, Usage, provider_of,
+    AttemptErrorKind, AttemptFailure, CacheUse, CallOptions, CallRequest, Clock, Event, FinishKind,
+    Provider, ProviderError, RetryReason, ToolOutcome, Usage, provider_of,
 };
 use svapna_store::{
     Appended, ChatId, ChatState, ContextBudgets, ModelCall, ProjectId, QUEUE_ID_FIELD, QueueEntry,
@@ -38,7 +39,8 @@ use crate::history::ChatHistory;
 use crate::memory::{self, FinishedMemory, RunMemory, RunView, StartMemory};
 use crate::project_config::{ProjectConfigBook, project_config_summary};
 use crate::records::{
-    FINISH_KIND_FIELD, MODEL_COPY_FIELD, PROVIDER_FIELD, TEXT_FIELD, record_body,
+    DECLINED, FINISH_KIND_FIELD, MODEL_COPY_FIELD, MODEL_FIELD, PROVIDER_FIELD, TEXT_FIELD,
+    record_body,
 };
 use crate::rules::RulesBook;
 use crate::shell::{AgentJob, Shell};
@@ -91,6 +93,34 @@ pub trait EventSink: Send + Sync {
     fn has_queued(&self, chat_id: &ChatId) -> bool {
         let _ = chat_id;
         false
+    }
+
+    /// The place in the history from which on Claude takes its own reasoning in this task, once it refused some (Claude C3 R4).
+    fn reasoning_from(&self, chat_id: &ChatId, task_id: &str) -> Option<usize> {
+        let _ = (chat_id, task_id);
+        None
+    }
+
+    /// Claude refused the reasoning before this place of the task's history (Claude C3 R3).
+    fn reasoning_refused(&self, chat_id: &ChatId, task_id: &str, before: usize) {
+        let _ = (chat_id, task_id, before);
+    }
+
+    /// Whether this model refused the setting that asks for notes (Claude C3 T2).
+    fn are_notes_refused(&self, model: &str) -> bool {
+        let _ = model;
+        false
+    }
+
+    /// This model refused that setting.
+    fn notes_refused(&self, model: &str) {
+        let _ = model;
+    }
+
+    /// Whether the user has stored a key for this provider.
+    fn has_key(&self, provider: ProviderId) -> bool {
+        let _ = provider;
+        true
     }
 
     /// The chat's workspace record changed, as when a close found it damaged (P2.2 S2).
@@ -296,8 +326,8 @@ impl std::fmt::Debug for RunServices {
 /// The settings a run takes from config (L4, V3, C4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunSettings {
-    /// `models.wake`.
-    pub model: String,
+    /// The chat's model; `None` while there is no key to give it one (Claude C3 M1, K6).
+    pub model: Option<String>,
     /// `agent.layer1_retries`.
     pub layer1_retries: u32,
     /// `context.budget_tokens.*`.
@@ -488,6 +518,8 @@ enum Ending {
 struct Turn {
     message_id: Option<String>,
     calls: Vec<TurnCall>,
+    /// What it said it does between its calls, each with its part's place (Claude C3 T1).
+    notes: Vec<(usize, String)>,
     /// Whether it wrote any visible text.
     said: bool,
     ending: Ending,
@@ -779,6 +811,7 @@ impl Recorder {
             ChatEvent::Error {
                 kind: reason,
                 message: copy::USER_STOPPED.to_owned(),
+                auth: None,
             },
             Map::new(),
         )
@@ -789,6 +822,16 @@ impl Recorder {
 
     /// A stop that meets an accepted Stop ends as the user's Stop instead (G3, H6, B2).
     async fn stop(&mut self, reason: StopReason, message: String) -> Result<RunOutcome, Fault> {
+        self.stop_for(reason, message, None).await
+    }
+
+    /// As [`Recorder::stop`], with the key the run needs to go on (Claude C3 K6).
+    async fn stop_for(
+        &mut self,
+        reason: StopReason,
+        message: String,
+        auth: Option<AuthStop>,
+    ) -> Result<RunOutcome, Fault> {
         if reason == StopReason::UserStopped {
             return self.user_stopped().await;
         }
@@ -797,6 +840,7 @@ impl Recorder {
                 ChatEvent::Error {
                     kind: reason,
                     message,
+                    auth,
                 },
                 Map::new(),
                 None,
@@ -926,6 +970,8 @@ fn error_kind(error: &ProviderError) -> String {
 
 struct Loop {
     rec: Recorder,
+    /// The model the request under way goes to.
+    model: String,
     cancel: Arc<CancelToken>,
     resume: Option<ResumeCause>,
     tool_hook: Option<ToolHook>,
@@ -939,6 +985,8 @@ struct Loop {
     services: Arc<RunServices>,
     /// The seq of the task's opening user message; entries before it are earlier tasks' (CB1).
     task_start: Option<u64>,
+    /// As `task_start`, for the task before (Claude C2 Q12).
+    previous_start: Option<u64>,
     mode: RunMode,
     memory: RunMemory,
     /// The task's start record, `None` when it has no memory (M3 PN6, PN7).
@@ -997,35 +1045,83 @@ impl Loop {
             .map(|_| ())
     }
 
-    /// Stores `messageStarted` for a new model message (M5, M7).
+    /// Stores `messageStarted` for a new model message, with the model called (M5, M7, Claude C3 M4).
     async fn start_message(&mut self) -> Result<String, Fault> {
         let id = new_message_id();
+        let mut stored = Map::new();
+        stored.insert(MODEL_FIELD.to_owned(), json!(self.model));
         self.rec
             .put(
                 ChatEvent::MessageStarted {
                     message_id: id.clone(),
                     role: MessageRole::Model,
                 },
-                Map::new(),
+                stored,
             )
             .await?;
         Ok(id)
     }
 
-    /// Runs one model call and stores its stream (M7, M8, H3, H4, H30).
+    /// Asks the model, once more without what Claude refused of the request itself, and stores its answer (Claude C3 R3, T2).
+    async fn ask_model(&mut self, mut request: CallRequest) -> Result<Turn, Fault> {
+        let mut message_id = None;
+        loop {
+            let started_at = self.rec.now_rfc3339();
+            let turn = self.model_call(request.clone(), message_id.take()).await?;
+            self.account(&turn, started_at).await;
+            if !self.drops_refused(&turn, &mut request) {
+                self.end_message(&turn).await?;
+                return Ok(turn);
+            }
+            message_id = turn.message_id;
+        }
+    }
+
+    /// Takes out of `request` what `turn` says was refused, for good; false when there is nothing to take out.
+    fn drops_refused(&self, turn: &Turn, request: &mut CallRequest) -> bool {
+        let Ending::Error(error) = &turn.ending else {
+            return false;
+        };
+        let (chat, task) = (&self.rec.chat_id, self.rec.task_id.as_str());
+        match error {
+            ProviderError::ReasoningRejected { message }
+                if request.options.reasoning_from < request.messages.len() =>
+            {
+                tracing::warn!(chat = %chat, task, message, "earlier reasoning was refused; the request is sent again without it");
+                request.options.reasoning_from = request.messages.len();
+                self.rec
+                    .sink
+                    .reasoning_refused(chat, task, request.messages.len());
+                true
+            }
+            ProviderError::SettingRefused if request.options.notes => {
+                tracing::warn!(chat = %chat, task, model = self.model.as_str(), "the setting for notes was refused; the request is sent again without it");
+                request.options.notes = false;
+                self.rec.sink.notes_refused(&self.model);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Runs one model call and stores its stream (M7, M8, H3, H4, H30), in the message already started for it if there is one.
     #[expect(
         clippy::too_many_lines,
         reason = "one match over the stream's event kinds reads best in one place"
     )]
-    async fn model_call(&mut self, request: CallRequest) -> Result<Turn, Fault> {
+    async fn model_call(
+        &mut self,
+        request: CallRequest,
+        mut message_id: Option<String>,
+    ) -> Result<Turn, Fault> {
         let text_only = request.no_tool_calls;
         let call = self.provider.call(request);
         let mut events = call.events;
         let handle = call.usage;
-        let mut message_id: Option<String> = None;
         let mut open_text = TextParts::new();
         let mut pending: Option<PendingDelta> = None;
         let mut calls = Vec::new();
+        let mut notes = Vec::new();
         let mut said = false;
         let mut usage: Option<Usage> = None;
         let ending = loop {
@@ -1155,12 +1251,14 @@ impl Loop {
                                 attempt,
                                 wait_seconds,
                                 reason: retry_reason(reason),
+                                provider: Some(provider_of(&self.model))
+                                    .filter(|p| *p != ProviderId::Gemini),
                             },
                             Map::new(),
                         )
                         .await?;
                 }
-                Event::Note { .. } => {}
+                Event::Note { part_index, text } => notes.push((part_index, text)),
                 Event::Usage(u) => usage = Some(u),
                 Event::Finished { reason, kind } => break Ending::Finished(reason, kind),
                 Event::Error(e) => break Ending::Error(e),
@@ -1178,23 +1276,34 @@ impl Loop {
         Ok(Turn {
             message_id,
             calls,
+            notes,
             said,
             ending,
             usage: usage.unwrap_or_else(|| handle.get()),
         })
     }
 
-    /// Stores `messageEnded` for a call that started a message (M5, M7).
+    /// Stores `messageEnded` for a call that started a message (M5, M7), after its notes unless it was declined (Claude C3 T1, D2).
     async fn end_message(&mut self, turn: &Turn) -> Result<(), Fault> {
         let Some(id) = &turn.message_id else {
             return Ok(());
         };
+        let is_declined = matches!(turn.ending, Ending::Error(ProviderError::Declined { .. }));
+        for (part_index, text) in turn.notes.iter().filter(|_| !is_declined) {
+            let note = ChatEvent::AgentNote {
+                message_id: id.clone(),
+                part_index: u32_of(*part_index),
+                text: text.clone(),
+            };
+            self.rec.put(note, Map::new()).await?;
+        }
         let mut stored = Map::new();
         let finish_reason = match &turn.ending {
             Ending::Finished(reason, kind) => {
                 stored.insert(FINISH_KIND_FIELD.to_owned(), json!(kind.as_str()));
                 reason.clone()
             }
+            Ending::Error(_) if is_declined => DECLINED.to_owned(),
             Ending::Error(_) => "error".to_owned(),
             Ending::Cancelled => INTERRUPTED_BY_USER.to_owned(),
         };
@@ -1220,8 +1329,8 @@ impl Loop {
         };
         if usage.attempts > 0 {
             let row = ModelCall {
-                provider: provider_of(&self.settings.model).into(),
-                model: self.settings.model.clone(),
+                provider: provider_of(&self.model).into(),
+                model: self.model.clone(),
                 calls: 1,
                 attempts: u64::from(usage.attempts),
                 input_tokens: usage.input_tokens,
@@ -1243,7 +1352,7 @@ impl Loop {
                 "type": "modelCall",
                 "taskId": self.rec.task_id,
                 "messageId": turn.message_id,
-                "model": self.settings.model,
+                "model": self.model,
                 "modelVersion": usage.model_version,
                 "attempts": usage.attempts,
                 "usage": {
@@ -1268,11 +1377,11 @@ impl Loop {
                 chat = %self.rec.chat_id,
                 task = self.rec.task_id.as_str(),
                 message_id = turn.message_id.as_deref(),
-                model = self.settings.model.as_str(),
+                model = self.model.as_str(),
                 attempt = f.attempt,
                 http_status = %f.http_status.map_or_else(|| NETWORK.to_owned(), |s| s.to_string()),
                 error_kind = f.error_kind.map(AttemptErrorKind::as_str),
-                provider = provider_of(&self.settings.model).as_str(),
+                provider = provider_of(&self.model).as_str(),
                 provider_status = f.provider_status.as_deref(),
                 provider_message = f.provider_message.as_deref(),
                 "provider attempt failed"
@@ -1282,7 +1391,7 @@ impl Loop {
             chat = %self.rec.chat_id,
             task = self.rec.task_id.as_str(),
             message_id = turn.message_id.as_deref(),
-            model = self.settings.model.as_str(),
+            model = self.model.as_str(),
             model_version = usage.model_version.as_deref(),
             attempts = usage.attempts,
             ended_with = ended_with.as_str(),
@@ -1320,15 +1429,40 @@ impl Loop {
         declarations: &[svapna_provider::ToolDeclaration],
     ) -> CallRequest {
         CallRequest {
-            model: self.settings.model.clone(),
+            model: self.model.clone(),
             system: system.to_owned(),
-            messages: self.rec.history.request_messages(self.task_start),
+            messages: self.messages_of(&self.rec.history),
             tools: declarations.to_vec(),
             retry: svapna_provider::RetryPolicy::Standard,
             deadline: None,
             thinking_level: None,
             no_tool_calls: false,
-            options: svapna_provider::CallOptions::default(),
+            options: self.options(),
+        }
+    }
+
+    /// A history as the model called gets it.
+    fn messages_of(&self, history: &ChatHistory) -> Vec<svapna_provider::Message> {
+        history.messages_for(provider_of(&self.model), self.task_start)
+    }
+
+    /// What Claude is told of its own reasoning, its notes and what comes again (Claude C3 R1, R3, T1); nothing for Gemini.
+    fn options(&self) -> CallOptions {
+        if provider_of(&self.model) != ProviderId::Claude {
+            return CallOptions::default();
+        }
+        let history = &self.rec.history;
+        let sink = &self.rec.sink;
+        let current_task = history.place_of(self.task_start);
+        let refused = sink.reasoning_from(&self.rec.chat_id, &self.rec.task_id);
+        CallOptions {
+            reasoning_from: current_task.max(refused.unwrap_or(0)),
+            notes: !sink.are_notes_refused(&self.model),
+            cache: CacheUse::Conversation {
+                previous_task: history.place_of(self.previous_start),
+                current_task,
+            },
+            ..CallOptions::default()
         }
     }
 
@@ -1351,7 +1485,7 @@ impl Loop {
             };
             preview.apply(&record_body(&event, Map::new()));
         }
-        preview.request_messages(self.task_start)
+        self.messages_of(&preview)
     }
 
     /// Records the taken queued messages, in order, then lets the queue file drop them (P1.6 Q3, Q5).
@@ -1724,9 +1858,10 @@ impl Loop {
         error: &ProviderError,
     ) -> Result<RunOutcome, Fault> {
         let reason = copy::provider_reason(error);
+        let provider = provider_of(&self.model);
         for call in calls {
             self.rec
-                .not_run(call, copy::not_run_stopped(reason))
+                .not_run(call, copy::not_run_stopped(reason, provider))
                 .await?;
         }
         let copy_of = if self.onboarding() {
@@ -1734,8 +1869,36 @@ impl Loop {
         } else {
             copy::provider_copy
         };
-        let message = copy_of(error, &self.settings.model);
-        self.rec.stop(reason, message).await
+        let is_picked = self.rec.history.tail().model.is_some();
+        let message = match error {
+            ProviderError::Declined { explanation, .. } => copy::declined(
+                explanation.as_deref(),
+                self.rec.history.declines().needs_gemini(),
+                self.rec.sink.has_key(ProviderId::Gemini),
+            ),
+            ProviderError::ModelNotFound if is_picked => copy::picked_unknown(&self.model),
+            _ => copy_of(error, &self.model),
+        };
+        let auth = match error {
+            ProviderError::AuthFailed { cause } => Some(AuthStop {
+                cause: *cause,
+                provider: Some(provider),
+            }),
+            _ => None,
+        };
+        self.rec.stop_for(reason, message, auth).await
+    }
+
+    /// Ends the run of a chat that no key has given a model yet (Claude C3 K6).
+    async fn no_model(&mut self) -> Result<RunOutcome, Fault> {
+        let auth = AuthStop {
+            cause: AuthCause::KeyMissing,
+            provider: None,
+        };
+        let message = copy::NO_KEY.to_owned();
+        self.rec
+            .stop_for(StopReason::AuthFailed, message, Some(auth))
+            .await
     }
 
     /// The results of a turn that failed layer 1 (V2, G5): the error of each invalid call, `notRun` for the rest.
@@ -1819,7 +1982,10 @@ impl Loop {
         let reason = StopReason::RepeatedToolFailure;
         for later in rest {
             self.rec
-                .not_run(later, copy::not_run_stopped(reason))
+                .not_run(
+                    later,
+                    copy::not_run_stopped(reason, provider_of(&self.model)),
+                )
                 .await?;
         }
         let shown = tools::text::one_line(args, 200);
@@ -1930,10 +2096,10 @@ impl Loop {
         }
         let slots = self.slots().await;
         let system = system_instruction(&self.system_prompt, &slots);
-        let context_tokens = self
-            .provider
-            .capabilities(&self.settings.model)
-            .context_tokens;
+        if self.settings.model.is_none() {
+            return self.no_model().await;
+        }
+        let context_tokens = self.provider.capabilities(&self.model).context_tokens;
         let mut reasks: u32 = 0;
         let mut repeat = RepeatGuard::default();
         // P1.6 Q5: the run's start and every finished tool turn are boundaries; a re-ask is not.
@@ -1984,18 +2150,15 @@ impl Loop {
                 request = self.request(&system, &declarations);
             }
             at_boundary = false;
-            let started_at = self.rec.now_rfc3339();
-            let turn = self.model_call(request).await?;
-            self.account(&turn, started_at).await;
-            self.end_message(&turn).await?;
+            let turn = self.ask_model(request).await?;
             // Layer 1 (V1, V2, G5): every call of the turn is checked first.
             let failure = match &turn.ending {
                 // P1.5 S3, S4: what was produced stays; every unanswered call gets `notRun`.
                 Ending::Cancelled => return self.user_stop(&turn.calls).await,
                 Ending::Error(ProviderError::MalformedToolCall) => {
-                    let errors = vec![copy::MALFORMED_TOOL_CALL.to_owned()];
+                    let malformed = copy::malformed_tool_call(provider_of(&self.model));
                     let results: Vec<Option<String>> = turn.calls.iter().map(|_| None).collect();
-                    Some((errors, results, Some(copy::MALFORMED_TOOL_CALL)))
+                    Some((vec![malformed.clone()], results, Some(malformed)))
                 }
                 Ending::Error(e) => return self.provider_stop(&turn.calls, e).await,
                 Ending::Finished(_, kind) if turn.calls.is_empty() => {
@@ -2034,7 +2197,7 @@ impl Loop {
                 }
             };
             if let Some((errors, results, malformation)) = failure {
-                self.invalid_turn(&turn.calls, &results, malformation)
+                self.invalid_turn(&turn.calls, &results, malformation.as_deref())
                     .await?;
                 if let Some(stopped) = self.reask(&mut reasks, &errors).await? {
                     return Ok(stopped);
@@ -2123,7 +2286,7 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
             }
         }
     };
-    let (task_start, start_memory) = {
+    let (task_start, previous_start, start_memory) = {
         let store = Arc::clone(&store);
         let chat = chat_id.clone();
         let task = task_id.clone();
@@ -2131,6 +2294,7 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
             let tasks = store.read_tasks(&chat).unwrap_or_default();
             (
                 task::request_seq_of(&tasks, &task),
+                task::previous_request_seq(&tasks, &task),
                 task::start_memory_of(&tasks, &task).map(Box::new),
             )
         })
@@ -2153,6 +2317,7 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
     };
     let mut agent = Loop {
         rec,
+        model: settings.model.clone().unwrap_or_default(),
         cancel,
         resume,
         tool_hook,
@@ -2166,6 +2331,7 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         workspace,
         services,
         task_start,
+        previous_start,
         mode,
         memory,
         start_memory,

@@ -50,7 +50,7 @@ impl KeyEntry {
     }
 }
 
-/// Reads a provider's key for one request (K3, K4) and hides it from then on; a store failure is logged and treated as no key.
+/// Reads a provider's key for one request (K3, K4) and hides it from then on; a store failure is logged, and for Gemini treated as no key.
 pub(crate) fn read_key(
     provider: ProviderId,
     keys: &dyn KeyStore,
@@ -68,7 +68,12 @@ pub(crate) fn read_key(
         Ok(_) => Err(missing),
         Err(e) => {
             tracing::warn!(error = %e, "the {} key could not be read", provider.name());
-            Err(missing)
+            Err(match provider {
+                ProviderId::Gemini => missing,
+                ProviderId::Claude => ProviderError::AuthFailed {
+                    cause: AuthCause::KeyUnreadable,
+                },
+            })
         }
     }
 }

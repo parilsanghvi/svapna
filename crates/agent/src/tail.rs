@@ -7,7 +7,7 @@ use svapna_protocol::{ChatMode, GateResult, ResumeCause, StopReason, TaskClosedB
 
 use crate::gate::{GATE_FIELD, GateBook, GateEnd, MARK_FAILED, MARK_HELD};
 use crate::memory::MemoryBook;
-use crate::records::MODEL_COPY_FIELD;
+use crate::records::{DECLINED, MODEL_COPY_FIELD, MODEL_FIELD};
 use crate::tools::{FINISH_TASK, PROPOSE_PROJECT_CONFIG};
 
 /// The provider-error stops `chat.resume` also accepts (P1.6 I8).
@@ -21,6 +21,7 @@ pub fn is_provider_error_stop(reason: StopReason) -> bool {
             | StopReason::RequestTooLarge
             | StopReason::ModelNotFound
             | StopReason::Blocked
+            | StopReason::Declined
             | StopReason::InvalidRequest
             | StopReason::Transient
     )
@@ -61,6 +62,8 @@ pub struct OpenMessage {
     pub open_parts: BTreeMap<u32, String>,
     /// How many `retrying` records it has (W8).
     pub retries: u32,
+    /// The model that writes it, where its record says so.
+    pub model: Option<String>,
 }
 
 /// A stored `taskFinished` or `taskDiscarded` with no terminal `taskState` after it yet (P2.5 C7).
@@ -132,6 +135,8 @@ pub struct Tail {
     pub pending_ask: Option<String>,
     /// The chat's mode from its last `modeChanged` record (P2.4 M2).
     pub mode: ChatMode,
+    /// The model of its last `modelChanged` record (Claude C3 M3).
+    pub model: Option<String>,
     /// A close or discard whose terminal `taskState` is missing (P2.5 C7).
     pub pending_close: Option<PendingClose>,
     /// A user's close or discard whose terminal `taskState` is stored and whose Q7 note is not yet.
@@ -276,6 +281,13 @@ impl Tail {
             )
     }
 
+    /// Whether the last model message was declined (Claude C3 D1).
+    #[must_use]
+    pub fn is_declined(&self) -> bool {
+        let last = self.last_ended.as_ref();
+        last.is_some_and(|(reason, _)| reason == DECLINED)
+    }
+
     /// Whether `chat.resume` may resume the task (R3, W9, P1.6 I8): a restart stop, a second cut-off included, or a provider-error stop.
     #[must_use]
     pub fn is_resumable(&self) -> bool {
@@ -409,6 +421,7 @@ impl Tail {
             "messageStarted" => {
                 self.open_message = Some(OpenMessage {
                     message_id: text("messageId").unwrap_or_default(),
+                    model: text(MODEL_FIELD),
                     ..OpenMessage::default()
                 });
                 self.tool_calls_in_open = false;
@@ -543,6 +556,10 @@ impl Tail {
                 {
                     self.mode = mode;
                 }
+                return;
+            }
+            "modelChanged" => {
+                self.model = text("model").or(self.model.take());
                 return;
             }
             "permissionRuleUndone" => return,

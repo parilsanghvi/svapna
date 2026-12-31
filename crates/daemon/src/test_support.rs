@@ -52,6 +52,8 @@ pub struct TestOptions {
     pub auto: Option<crate::AutoSetup>,
     /// The transport of Claude's client (Claude C3); absent, the one of `TestParts`.
     pub claude: Option<Arc<dyn Transport>>,
+    /// What this build lets Claude's models do (Claude C3 J5); as the product when absent.
+    pub models: Option<crate::ModelSeams>,
 }
 
 impl std::fmt::Debug for TestOptions {
@@ -192,6 +194,7 @@ impl TestDaemon {
             shell,
             auto,
             claude,
+            models,
         } = options;
         let clones_root =
             clones_root.unwrap_or_else(|| home.join(svapna_agent::workspace::CLONES_FOLDER));
@@ -239,6 +242,7 @@ impl TestDaemon {
             gate,
             memory,
             dreams,
+            models: models.unwrap_or_default(),
         };
         let (listener, shared) = make_shared(bound, services, shutdown);
         let task = tokio::spawn({

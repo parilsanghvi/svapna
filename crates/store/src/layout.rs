@@ -114,6 +114,12 @@ pub fn memory_state_path(root: &Path) -> PathBuf {
     root.join("memory.state.json")
 }
 
+/// `models.state.json`: the models kept from before chats had their own (Claude C3 M2, J7).
+#[must_use]
+pub fn model_state_path(root: &Path) -> PathBuf {
+    root.join("models.state.json")
+}
+
 /// `memory-tmp\`: temporary folders for memory's git calls, and their working folder (M1 L1, G4).
 #[must_use]
 pub fn memory_tmp_dir(root: &Path) -> PathBuf {

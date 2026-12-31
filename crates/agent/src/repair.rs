@@ -12,7 +12,7 @@ use crate::copy;
 use crate::gate::{self, GateEnd};
 use crate::history::ChatHistory;
 use crate::memory::StartMemory;
-use crate::records::{MODEL_COPY_FIELD, TEXT_FIELD, record_body};
+use crate::records::{DECLINED, MODEL_COPY_FIELD, TEXT_FIELD, record_body};
 use crate::tail::{
     INTERRUPTED_BY_USER, INTERRUPTED_TEXT, OpenMessage, PendingClose, RunStart, Tail,
 };
@@ -38,8 +38,8 @@ pub const FILE_INTERRUPTED: &str = "interrupted: the file may have been written;
 /// What a repair needs besides the records.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepairSettings {
-    /// The model the repair meter row names (`models.wake`).
-    pub model: String,
+    /// The chat's model, for a row or record that doesn't say which was called (Claude C3 M5); `None` in a chat that has none.
+    pub model: Option<String>,
     /// The system prompt's version, for a task record the repair must add.
     pub prompt_version: u32,
 }
@@ -139,6 +139,7 @@ impl Repairer<'_> {
             ChatEvent::Error {
                 kind,
                 message: message.to_owned(),
+                auth: None,
             },
             Map::new(),
         )
@@ -278,7 +279,8 @@ fn task_of_run(
         return Ok(task.clone());
     }
     let task = crate::new_task_id();
-    let mut record = crate::task_record(&task, &now, seq, settings.prompt_version, &settings.model);
+    let model = settings.model.as_deref();
+    let mut record = crate::task_record(&task, &now, seq, settings.prompt_version, model);
     let start = StartMemory {
         offered: tail.memory().called_when_offered(&records),
         ..StartMemory::not_ready()
@@ -327,7 +329,7 @@ fn started_calls(store: &Store, chat: &ChatId) -> Started {
 pub(crate) fn ends_waiting(reason: &str) -> bool {
     !matches!(
         reason,
-        "error" | INTERRUPTED_BY_USER | INTERRUPTED_BY_RESTART
+        "error" | INTERRUPTED_BY_USER | INTERRUPTED_BY_RESTART | DECLINED
     )
 }
 
@@ -607,6 +609,10 @@ fn repair(
                 r.error(StopReason::UserStopped, copy::USER_STOPPED)?;
                 StopReason::UserStopped
             }
+            None if r.target.tail().is_declined() => {
+                r.error(StopReason::Declined, copy::DECLINED)?;
+                StopReason::Declined
+            }
             None => {
                 r.error(StopReason::InterruptedByRestart, RESTART_COPY)?;
                 StopReason::InterruptedByRestart
@@ -628,10 +634,11 @@ fn cut_call_row(
 ) {
     if let Some(open) = open
         && !usage_logged(store, chat, &open.message_id)
+        && let Some(model) = open.model.as_ref().or(settings.model.as_ref())
     {
         let row = ModelCall {
-            provider: svapna_provider::provider_of(&settings.model).into(),
-            model: settings.model.clone(),
+            provider: svapna_provider::provider_of(model).into(),
+            model: model.clone(),
             calls: 1,
             attempts: 1 + u64::from(open.retries),
             input_tokens: None,
