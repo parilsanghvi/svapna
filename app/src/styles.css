@@ -4562,3 +4562,8 @@ dialog.card h3 {
     padding-bottom: 0;
   }
 }
+
+.ts-rest-remove {
+  color: var(--text);
+  font-size: var(--text-base);
+}

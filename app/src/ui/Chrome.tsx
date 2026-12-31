@@ -472,7 +472,10 @@ export function Sidebar({
   const open = useAppState(store, (s) =>
     s.mainView.kind === "chat" ? s.openChatId : null,
   );
-  const settings = useAppState(store, () => store.settingsProject());
+  const settings = useAppState(
+    store,
+    () => store.settingsProject() ?? store.serversProject(),
+  );
   const memory = useAppState(store, ({ mainView: v }) =>
     v.kind !== "memory"
       ? null

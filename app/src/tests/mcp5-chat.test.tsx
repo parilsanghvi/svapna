@@ -556,12 +556,18 @@ describe("T-MCP5-83 the rules by server", () => {
   test("the rules are read again when a server's tools were read, or the list changed", async () => {
     const s = await openRules([outsideRule("typo", { isUnknown: true })]);
     const stale: string[] = [];
-    must(s.srv.rules.p1).rules = [outsideRule("typo", {})];
+    s.srv.rules.p1 = {
+      ...must(s.srv.rules.p1),
+      rules: [outsideRule("typo", {})],
+    };
     await push(s, [note("toolServers.listRead", { serverId: "s1" })]);
     if (words(table()).includes(t("rules.unknown", { server: "Tracker" }))) {
       stale.push("toolServers.listRead");
     }
-    must(s.srv.rules.p1).rules = [outsideRule("typo", { serverState: "off" })];
+    s.srv.rules.p1 = {
+      ...must(s.srv.rules.p1),
+      rules: [outsideRule("typo", { serverState: "off" })],
+    };
     await changed(s);
     if (!words(table()).includes(t("rules.off"))) {
       stale.push("toolServers.changed");

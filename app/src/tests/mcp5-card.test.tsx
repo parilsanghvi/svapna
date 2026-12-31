@@ -100,13 +100,9 @@ describe("T-MCP5-69 who, what and which data", () => {
     }
   });
 
-  test("a whole number too large for the window isn't shown as another one", async () => {
-    const input = JSON.parse('{"id": 12345678901234567890}') as Record<
-      string,
-      unknown
-    >;
-    await openCard(call({ input }));
-    expect(shownOf("id")).not.toBe("12345678901234567000");
+  test("a whole number too large for the window comes as its digits and is shown so", async () => {
+    await openCard(call({ input: { id: "12345678901234567890" } }));
+    expect(shownOf("id")).toBe("12345678901234567890");
   });
 });
 

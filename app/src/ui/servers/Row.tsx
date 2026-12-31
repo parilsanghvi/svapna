@@ -329,6 +329,13 @@ export function ServerRow({
   const isHeld = useAppState(store, (s) =>
     isInChange(s.servers.status, serverId),
   );
+  // Then the change is about every row, and the page says so once.
+  const isGoneList = useAppState(
+    store,
+    (s) =>
+      s.servers.status?.state === "changedOutside" &&
+      s.servers.status.hash === "missing",
+  );
   const isLocked = !isConnected || isUnreadable || work !== null;
   return (
     <li className="ts-row" data-server={serverId}>
@@ -404,6 +411,7 @@ export function ServerRow({
           }
         />
         {isHeld &&
+          !isGoneList &&
           ` ${SERVER_COPY[server.on ? "state.held" : "state.heldOff"]}`}
         <FieldError text={error} />
       </div>

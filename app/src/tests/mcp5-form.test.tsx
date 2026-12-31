@@ -406,7 +406,7 @@ describe("T-MCP5-56 a pasted block", () => {
     expect(later?.value?.value).toBe("");
     const told = words(view().querySelector(".notice"));
     expect(told).toContain(t("form.leftEmpty", { fields: "LATER" }));
-    expect(told).toContain(t("form.toFill", { fields: "Argument 3" }));
+    expect(told).toContain(t("form.toFill", { fields: "argument 3" }));
     expect(told).toContain(t("form.unused", { fields: "disabled" }));
     expect(told).toContain("${workspaceFolder}");
     expect(words()).not.toContain("MARK-1");

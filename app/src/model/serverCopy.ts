@@ -190,6 +190,7 @@ export const SERVER_COPY = {
   "form.args": "Arguments",
   "form.argsHelp":
     "One in each box, in this order. Without the Secret tick, svapna stores the text and shows it in plain.",
+  "form.argIn": "argument {n}",
   "form.arg": "Argument {n}",
   "form.addArg": "Add an argument",
   "form.env": "Environment variables",

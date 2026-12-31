@@ -37,7 +37,7 @@ type Call = Extract<OutsideAsk, { kind: "call" }>;
 const MAX_TITLE = 200;
 const MAX_CHANGED = 4;
 const PLACE_LINES = 2;
-const PLACE_NOTE = 32;
+const PLACE_NOTE = 46;
 
 const num = (n: number): string => n.toLocaleString();
 
@@ -446,6 +446,10 @@ export function OutsideBody({
   );
 }
 
+// The foot's ground begins a little above it, and covers the card from there.
+const aboveOf = (foot: HTMLElement): number =>
+  parseFloat(getComputedStyle(foot, "::before").top) || 0;
+
 // "More below", while the card goes on under its pinned buttons.
 export function MoreBelow({
   card,
@@ -472,7 +476,7 @@ export function MoreBelow({
         footEl !== null &&
           last !== undefined &&
           last.getBoundingClientRect().bottom >
-            footEl.getBoundingClientRect().top + 1,
+            footEl.getBoundingClientRect().top + aboveOf(footEl) + 1,
       );
     };
     look();

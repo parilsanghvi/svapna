@@ -142,6 +142,7 @@ function RestLine({ form, saved, edit }: Omit<PartProps, "faults">) {
           <span>{SERVER_COPY[isPath ? "more.pathHidden" : "edit.rest"]}</span>
           <Button
             kind="ghost"
+            className="ts-rest-remove"
             onClick={() => {
               edit({ rest: null });
             }}
@@ -407,6 +408,7 @@ export function useServerForm({
   const [isSaving, setIsSaving] = useState(false);
   const [leaving, setLeaving] = useState<(() => unknown) | null>(null);
   const [hasPaste, setHasPaste] = useState(false);
+  const [isPicking, setIsPicking] = useState(false);
   const [round, setRound] = useState(0);
   const page = useRef<HTMLDivElement>(null);
   const isMounted = useRef(true);
@@ -585,6 +587,7 @@ export function useServerForm({
       {!isEdit && filled === null && (
         <PasteBox
           onHolds={setHasPaste}
+          onPicks={setIsPicking}
           onFill={(server, came) => {
             setHasPaste(false);
             setForm(formOfBlock(server));
@@ -592,95 +595,107 @@ export function useServerForm({
             setIsChecked(false);
             setRefused(null);
             setResult(null);
-          }}
-        />
-      )}
-      {!isEdit && (
-        <section>
-          <Choice
-            label={SERVER_COPY["form.kind"]}
-            options={[
-              { value: "program", label: SERVER_COPY["form.program"] },
-              { value: "service", label: SERVER_COPY["form.service"] },
-            ]}
-            value={form.kind}
-            onPick={(kind) => {
-              edit({ kind });
-            }}
-          />
-        </section>
-      )}
-      <Risk form={form} />
-      {filled !== null && (
-        <FilledNotice
-          filled={filled}
-          onAgain={() => {
-            setFilled(null);
             requestAnimationFrame(() => {
               page.current
-                ?.querySelector<HTMLElement>('[data-focus="paste"]')
+                ?.querySelector<HTMLElement>('[data-focus="name"]')
                 ?.focus();
             });
           }}
         />
       )}
-      <section>
-        <TextField
-          label={SERVER_COPY["form.name"]}
-          value={form.name}
-          error={faultText(nameFault)}
-          help={
-            nameFault === undefined ? SERVER_COPY["form.nameHelp"] : undefined
-          }
-          onChange={(name) => {
-            edit({ name });
-          }}
-        />
-        {mixed?.name === form.name && (
-          <div className="field">
+      {!isPicking && (
+        <>
+          {!isEdit && (
+            <section>
+              <Choice
+                label={SERVER_COPY["form.kind"]}
+                options={[
+                  { value: "program", label: SERVER_COPY["form.program"] },
+                  { value: "service", label: SERVER_COPY["form.service"] },
+                ]}
+                value={form.kind}
+                onPick={(kind) => {
+                  edit({ kind });
+                }}
+              />
+            </section>
+          )}
+          <Risk form={form} />
+          {filled !== null && (
+            <FilledNotice
+              filled={filled}
+              onAgain={() => {
+                setFilled(null);
+                requestAnimationFrame(() => {
+                  page.current
+                    ?.querySelector<HTMLElement>('[data-focus="paste"]')
+                    ?.focus();
+                });
+              }}
+            />
+          )}
+          <section>
+            <TextField
+              label={SERVER_COPY["form.name"]}
+              value={form.name}
+              focusKey="name"
+              error={faultText(nameFault)}
+              help={
+                nameFault === undefined
+                  ? SERVER_COPY["form.nameHelp"]
+                  : undefined
+              }
+              onChange={(name) => {
+                edit({ name });
+              }}
+            />
+            {mixed?.name === form.name && (
+              <div className="field">
+                <Tick
+                  checked={form.isNameConfirmed}
+                  onChange={() => {
+                    edit({ isNameConfirmed: !form.isNameConfirmed });
+                  }}
+                >
+                  {SERVER_COPY["err.mixedYes"]}
+                </Tick>
+              </div>
+            )}
+            {form.kind === "program" ? (
+              <ProgramFields {...props} />
+            ) : (
+              <ServiceFields
+                {...props}
+                opensMore={filled !== null && form.headers.length > 0}
+              />
+            )}
+          </section>
+          <section>
+            <h2>{SERVER_COPY["form.where"]}</h2>
             <Tick
-              checked={form.isNameConfirmed}
+              checked={form.allProjects}
               onChange={() => {
-                edit({ isNameConfirmed: !form.isNameConfirmed });
+                edit({ allProjects: !form.allProjects });
               }}
             >
-              {SERVER_COPY["err.mixedYes"]}
+              {SERVER_COPY["form.all"]}
             </Tick>
-          </div>
-        )}
-        {form.kind === "program" ? (
-          <ProgramFields {...props} />
-        ) : (
-          <ServiceFields
-            {...props}
-            opensMore={filled !== null && form.headers.length > 0}
-          />
-        )}
-      </section>
-      <section>
-        <h2>{SERVER_COPY["form.where"]}</h2>
-        <Tick
-          checked={form.allProjects}
-          onChange={() => {
-            edit({ allProjects: !form.allProjects });
-          }}
-        >
-          {SERVER_COPY["form.all"]}
-        </Tick>
-        <div className="help">
-          <Say
-            k="form.allHelp"
-            fill={{
-              project: (
-                <Escaped
-                  text={folder == null ? project : folderName(folder)}
-                  oneLine
-                />
-              ),
-            }}
-          />
-        </div>
-      </section>
+            <div className="help">
+              <Say
+                k="form.allHelp"
+                fill={{
+                  project: (
+                    <Escaped
+                      text={folder == null ? project : folderName(folder)}
+                      oneLine
+                    />
+                  ),
+                }}
+              />
+            </div>
+          </section>
+        </>
+      )}
     </div>
   );
 

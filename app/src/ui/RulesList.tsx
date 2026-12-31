@@ -65,10 +65,13 @@ function RuleRow({
             </td>
           </>
         )}
-        <td>{madeOn(rule.createdAt)}</td>
+        <td className={outside === undefined ? undefined : "fact"}>
+          {madeOn(rule.createdAt)}
+        </td>
         <td>
           <Button
             kind="ghost"
+            className={outside === undefined ? "" : "flush-end"}
             disabled={disabled || confirming}
             onClick={() => {
               setConfirming(true);
