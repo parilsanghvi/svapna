@@ -1,6 +1,9 @@
 //! Repairing a cut-off run from its records (P1.5 R1, R2, W1 to W3, W8); idempotent and blocking.
 
-use serde_json::{Map, Value};
+use std::collections::{HashMap, HashSet};
+use std::ops::ControlFlow;
+
+use serde_json::{Map, Value, json};
 use svapna_protocol::{
     ChatEvent, GateCardAnswer, GateResult, StopReason, TaskClosedBy, TaskRunState,
     ToolResultOutcome,
@@ -8,6 +11,7 @@ use svapna_protocol::{
 use svapna_provider::ToolOutcome;
 use svapna_store::{Appended, ChatId, ChatState, ModelCall, Store, StoreError, rfc3339_utc};
 
+use crate::auto::book::ACTION_FIELD;
 use crate::copy;
 use crate::gate::{self, GateEnd};
 use crate::history::ChatHistory;
@@ -108,6 +112,7 @@ struct Repairer<'a> {
     chat: &'a ChatId,
     target: Target<'a>,
     stored: Vec<(Appended, ChatEvent)>,
+    actions: HashMap<String, Value>,
 }
 
 impl Repairer<'_> {
@@ -171,6 +176,9 @@ impl Repairer<'_> {
         display: String,
         mut stored: Map<String, Value>,
     ) -> Result<(), StoreError> {
+        if let Some(action) = self.actions.remove(&call_id) {
+            stored.insert(ACTION_FIELD.to_owned(), action);
+        }
         stored.insert(
             MODEL_COPY_FIELD.to_owned(),
             serde_json::to_value(ToolOutcome::Error {
@@ -301,20 +309,27 @@ fn usage_logged(store: &Store, chat: &ChatId, message_id: &str) -> bool {
 }
 
 /// What `started` records say of calls that began (P2.4 L8): call id to the temporary file's name and folder, `None` for a shell command.
-type Started = std::collections::HashMap<String, Option<(String, String)>>;
+type Started = HashMap<String, Option<(String, String)>>;
 
-fn started_calls(store: &Store, chat: &ChatId) -> Started {
+/// What the log tells of the calls: those that began, and those that got a verdict.
+fn logged_calls(store: &Store, chat: &ChatId) -> (Started, HashSet<String>) {
     let mut out = Started::new();
+    let mut judged = HashSet::new();
     let Ok(log) = store.read_log(chat) else {
-        return out;
+        return (out, judged);
     };
     for r in log {
-        if r.get("type").and_then(Value::as_str) != Some("started") {
-            continue;
-        }
         let Some(call) = r.get("callId").and_then(Value::as_str) else {
             continue;
         };
+        match r.get("type").and_then(Value::as_str) {
+            Some("permission") => {
+                judged.insert(call.to_owned());
+                continue;
+            }
+            Some("started") => {}
+            _ => continue,
+        }
         let temp = r.get("tempName").and_then(Value::as_str).map(str::to_owned);
         let folder = r.get("folder").and_then(Value::as_str).map(str::to_owned);
         out.insert(
@@ -322,7 +337,36 @@ fn started_calls(store: &Store, chat: &ChatId) -> Started {
             temp.map(|t| (t, folder.unwrap_or_default())),
         );
     }
-    out
+    (out, judged)
+}
+
+/// A3 J1: what the judge is later told of each judged call a restart cut off, from the call's own record.
+fn cut_actions(
+    store: &Store,
+    chat: &ChatId,
+    judged: &HashSet<String>,
+) -> Result<HashMap<String, Value>, StoreError> {
+    let mut out = HashMap::new();
+    if judged.is_empty() {
+        return Ok(out);
+    }
+    store.scan_messages(chat, |record| {
+        let text = |key: &str| record.get(key).and_then(Value::as_str);
+        if text("type") == Some("toolCall")
+            && let (Some(call), Some(tool)) = (text("callId"), text("name"))
+            && judged.contains(call)
+        {
+            let args = record.get("args").and_then(Value::as_object);
+            let summary = ["command", "path"]
+                .iter()
+                .find_map(|key| args?.get(*key)?.as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or(".");
+            out.insert(call.to_owned(), json!({ "tool": tool, "summary": summary }));
+        }
+        ControlFlow::Continue(())
+    })?;
+    Ok(out)
 }
 
 /// The finish reasons P1.4 T2 maps to `waiting` when the turn had no tool call (W2).
@@ -365,6 +409,7 @@ fn repair_close(
         chat,
         target,
         stored: Vec::new(),
+        actions: HashMap::new(),
     };
     // O3 R8: the card's answer comes right after the commit point.
     if !pending.card_answered
@@ -447,6 +492,7 @@ fn repair(
             chat,
             target,
             stored: Vec::new(),
+            actions: HashMap::new(),
         };
         r.put(crate::task::user_action_note(&task_id, state), Map::new())?;
         return Ok(r.stored);
@@ -460,6 +506,7 @@ fn repair(
             chat,
             target,
             stored: Vec::new(),
+            actions: HashMap::new(),
         };
         r.put(note, Map::new())?;
         return Ok(r.stored);
@@ -469,6 +516,7 @@ fn repair(
         chat,
         target,
         stored: Vec::new(),
+        actions: HashMap::new(),
     };
     // O3 R9: Let it try again, cut before the note that starts its run.
     if let Some(task_id) = r.target.tail().retry_due.clone() {
@@ -552,11 +600,13 @@ fn repair(
         } else {
             copy::NOT_RUN_RESTART
         };
-        let started = if unanswered.is_empty() {
-            Started::new()
+        let (started, mut judged) = if unanswered.is_empty() {
+            (Started::new(), HashSet::new())
         } else {
-            started_calls(store, chat)
+            logged_calls(store, chat)
         };
+        judged.retain(|call| unanswered.iter().any(|(c, _)| c == call));
+        r.actions = cut_actions(store, chat, &judged)?;
         for (call_id, name) in unanswered {
             if let Some(gate) = pending_gate.as_ref().filter(|g| g.call_id == call_id) {
                 finishing = answer_gate(&mut r, call_id, name, gate.end.as_ref())?;
