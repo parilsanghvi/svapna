@@ -484,6 +484,10 @@ impl Connection {
                     let outcome = chats::set_mode(&self.shared, params.as_ref()).await;
                     self.reply_chat(id, method::CHAT_SET_MODE, outcome).await;
                 }
+                method::CHAT_RENAME => {
+                    let outcome = chats::rename(&self.shared, params.as_ref()).await;
+                    self.reply_chat(id, method::CHAT_RENAME, outcome).await;
+                }
                 method::RULES_REMOVE => {
                     let outcome = chats::rules_remove(&self.shared, params.as_ref()).await;
                     self.reply_chat(id, method::RULES_REMOVE, outcome).await;

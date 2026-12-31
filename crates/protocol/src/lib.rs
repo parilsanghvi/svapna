@@ -33,14 +33,15 @@ pub use chat::{
     BringBackChoice, BringBackClash, BringBackClashKind, BringBackHeldReason, BringBackKeep,
     ChatCancelParams, ChatCancelResult, ChatCreateParams, ChatCreateResult, ChatEvent,
     ChatGetParams, ChatGetResult, ChatInfo, ChatKind, ChatListParams, ChatListResult,
-    ChatQueueChangedParams, ChatQueueParams, ChatQueueResult, ChatResumeParams, ChatResumeResult,
-    ChatSendParams, ChatSendResult, ChatState, ChatStateChangedParams, ChatSubscribeParams,
-    ChatSubscribeResult, ChatToolResultParams, ChatToolResultResult, ChatUnqueueParams,
-    ChatUnqueueResult, ChatUnsubscribeParams, ChatUnsubscribeResult, HarnessNoteKind, MessageRole,
-    QueueNotice, QueuedMessage, ResumeCause, RetryingReason, ShellName, StopReason,
-    StoredChatEvent, SubscriptionEndedParams, SubscriptionEndedReason, TaskActionParams,
-    TaskActionResult, TaskBringBackParams, TaskBringBackResult, TaskChecks, TaskClosedAs,
-    TaskClosedBy, TaskMemory, TaskMemoryScope, TaskRunState, ToolResultOutcome,
+    ChatQueueChangedParams, ChatQueueParams, ChatQueueResult, ChatRenameParams, ChatRenameResult,
+    ChatResumeParams, ChatResumeResult, ChatSendParams, ChatSendResult, ChatState,
+    ChatStateChangedParams, ChatSubscribeParams, ChatSubscribeResult, ChatToolResultParams,
+    ChatToolResultResult, ChatUnqueueParams, ChatUnqueueResult, ChatUnsubscribeParams,
+    ChatUnsubscribeResult, ChatWaitsFor, HarnessNoteKind, MessageRole, QueueNotice, QueuedMessage,
+    ResumeCause, RetryingReason, ShellName, StopReason, StoredChatEvent, SubscriptionEndedParams,
+    SubscriptionEndedReason, TaskActionParams, TaskActionResult, TaskBringBackParams,
+    TaskBringBackResult, TaskChecks, TaskClosedAs, TaskClosedBy, TaskMemory, TaskMemoryScope,
+    TaskRunState, ToolResultOutcome,
 };
 pub use dream::{
     DreamActivity, DreamNowParams, DreamNowRefusal, DreamNowResult, DreamStatus, DreamStatusParams,
@@ -227,6 +228,8 @@ pub mod method {
     pub const RULES_ACKNOWLEDGE: &str = "rules.acknowledge";
     /// Sets a chat's permission mode (P2.4 M2).
     pub const CHAT_SET_MODE: &str = "chat.setMode";
+    /// Gives a chat the user's own name (pol6 RN6).
+    pub const CHAT_RENAME: &str = "chat.rename";
     /// The notification of a project's rules state (P2.4 R7).
     pub const RULES_STATUS: &str = "rules.status";
     /// Closes a chat's open task as done (P2.5 X2).
