@@ -1,6 +1,6 @@
 # Small repairs from the open issues (31 Dec 2026)
 
-Paril asked on 31 Dec 2026 to solve the open issues before he tests svapna on 2 and 3 January. This spec covers the small ones: issues 156, 153, 358, the four stale text anchors of 239, and 142. Issue 142 changes rule K20 of [P1.1](p1.1-protocol.md), so SR5 is built only after Paril's yes. Everything else changes no behaviour a user sees.
+Paril asked on 31 Dec 2026 to solve the open issues before he tests svapna on 2 and 3 January. This spec covers the small ones: issues 156, 153, 358, the four stale text anchors of 239, and 142. Issue 142 changes rule K20 of [P1.1](p1.1-protocol.md); Paril said yes to it on 31 Dec 2026. SR1 to SR4 were merged first (PR 387), SR5 and SR6 follow. Only SR5 changes behaviour a user sees.
 
 ## SR1 A push from a linked worktree (issue 156)
 
@@ -38,9 +38,9 @@ Paril asked on 31 Dec 2026 to solve the open issues before he tests svapna on 2 
 
 **Rule.** Each plants its mistake in today's text, and the case it names is the one that checks it today (window permissions moved to T-P1.6-96). Where it can, the anchor leaves out version numbers.
 
-**Acceptance.** Each of the four fails `static.ps1` in the named case, and the unmodified clone passes. The slow cases of 239 (99, 104, 93 and 88) stay open.
+**Acceptance.** Each of the four fails `static.ps1` in the named case, and the unmodified clone passes. The slow cases of 239 are SR6.
 
-## SR5 A key left by a crashed daemon (issue 142, waits for Paril)
+## SR5 A key left by a crashed daemon (issue 142, approved by Paril, 31 Dec 2026)
 
 **Problem.** A daemon creates its pipe first and writes its token a moment later (H2). After a crash the old token file is still there. A client that did not start the daemon and connects in that moment sends the old token, gets -32002 and gives up at once. K20 lets such a client wait up to 4 seconds only when the file is missing.
 
@@ -64,6 +64,14 @@ Paril asked on 31 Dec 2026 to solve the open issues before he tests svapna on 2 
 5. The server check fails on the second connection: no second hello (a test in the ipc crate, with a check of its own).
 6. The daemon ends after the rejection: a call that may start one starts it and connects; one that may not gets the error for no daemon.
 7. The test holds the file locked for about 300 ms after the rejection, then writes the new token: the client connects, with two hellos.
+
+## SR6 The slow cases of issue 239
+
+**Problem.** Five cases of the CI script harness fail on prelive as well as on branches, so they prove nothing: T-P1.0-99, 104, 93 and 88 in `scripts/tests/ci-modes-harness.ps1`, and 48b in `scripts/tests/ci-harness.ps1`. They carry old seeds or expect an old set of steps.
+
+**Rule.** Each case is seeded and expects what `scripts/ci.ps1` does today. What the case is there to prove stays the same. If a case fails because `ci.ps1` really does the wrong thing, the script isn't adapted to it: that is a fault to report. A case whose rule is now proved by another case is removed, with that case named.
+
+**Acceptance.** All five pass on an unchanged clone. For each, a mistake planted in `ci.ps1` against its rule makes it fail.
 
 ## Updates in a pull request of their own
 
