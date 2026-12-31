@@ -200,6 +200,7 @@ impl Recorder {
                 kind: reason,
                 message: message.to_owned(),
                 auth: None,
+                declined: None,
             },
             Map::new(),
             Some(ChatState::Stopped),

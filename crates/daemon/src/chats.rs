@@ -2223,6 +2223,7 @@ pub fn chat_info(meta: &ChatMeta, hub: &ChatHub, models: &ModelBook) -> ChatInfo
         pending_gate_card_id: hub.pending_gate(&meta.chat_id),
         provider: model.as_deref().map(provider_of),
         model,
+        start_model: models.unlisted_start(meta),
     }
 }
 
@@ -2363,11 +2364,7 @@ pub async fn get(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, 
     chat.project_path = project_path;
     chat.auto_notice_version = auto.auto_notice_version;
     chat.auto_degraded = auto.auto_degraded;
-    let result = ChatGetResult {
-        chat,
-        start_model: shared.models.unlisted_start(&loaded.meta),
-        events,
-    };
+    let result = ChatGetResult { chat, events };
     serde_json::to_value(result).map_err(|_| ChatError::Internal)
 }
 
@@ -2520,6 +2517,7 @@ fn store_unstarted(
         kind,
         message: message.to_owned(),
         auth: None,
+        declined: None,
     };
     append_and_publish(store, hub, chat, vec![event])?;
     store.set_chat_state(chat, ChatState::Stopped)?;
@@ -3484,6 +3482,7 @@ fn queued_stop_events(task_id: &str) -> Vec<ChatEvent> {
             kind: StopReason::UserStopped,
             message: USER_STOPPED.to_owned(),
             auth: None,
+            declined: None,
         },
         ChatEvent::TaskState {
             task_id: task_id.to_owned(),
@@ -5491,13 +5490,15 @@ fn store_model(
     if !OFFERED_MODELS.contains(&model) && models.first_of(&meta).as_deref() != Some(model) {
         return Err(ChatError::Reason(InvalidParamsReason::UnknownModel));
     }
-    if models.of_chat(&meta, hub).as_deref() == Some(model) {
+    let before = models.of_chat(&meta, hub);
+    if before.as_deref() == Some(model) {
         return Ok(ChatSetModelResult::default());
     }
     let lock = hub.write_lock(chat);
     let guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
     let event = ChatEvent::ModelChanged {
         model: model.to_owned(),
+        before,
     };
     let stored = store.append_message_quiet(chat, &records::record_body(&event, Map::new()))?;
     hub.set_model(chat, Some(model.to_owned()));

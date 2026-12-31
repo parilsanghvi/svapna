@@ -17,7 +17,7 @@ use crate::gate::{
 use crate::models::JobModels;
 use crate::permission::{ChatMode, PermissionAnswer, PermissionReason};
 use crate::project_config::{ProjectConfigProposal, ReviewLevel};
-use crate::provider::{AuthStop, ProviderId};
+use crate::provider::{AuthStop, DeclineStop, ProviderId};
 use crate::review::{ReviewAnswer, ReviewCardTask, ReviewReason, ReviewSection, TaskReview};
 use crate::workspace::{TaskFlag, WorkspaceState};
 
@@ -165,6 +165,9 @@ pub struct ChatInfo {
     /// That model's provider.
     #[serde(default)]
     pub provider: Option<ProviderId>,
+    /// The model the chat started on, when the menu doesn't have it (Claude C5 W2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_model: Option<String>,
 }
 
 /// The shell commands and checks run in (O7 P2, P2.3 B2).
@@ -228,9 +231,6 @@ pub struct ChatGetResult {
     /// The chat's meta.
     #[serde(flatten)]
     pub chat: ChatInfo,
-    /// The model the chat started on, when the menu doesn't have it (Claude C5 W2).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub start_model: Option<String>,
     /// Every stored event, in `seq` order.
     pub events: Vec<StoredChatEvent>,
 }
@@ -772,6 +772,9 @@ pub enum ChatEvent {
         /// The key it needs, for `authFailed` (Claude C3 K6).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         auth: Option<AuthStop>,
+        /// What was declined, for `declined` (Claude C3 D1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        declined: Option<DeclineStop>,
     },
     /// The user asked to stop (`chat.cancel` or Quit); stored first so a restart sees a user stop (W1).
     CancelRequested {
@@ -896,6 +899,9 @@ pub enum ChatEvent {
     ModelChanged {
         /// The new model.
         model: String,
+        /// The one before; absent when the chat had none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<String>,
     },
     /// Auto asks the user about each command that svapna's rules don't settle, for as long as the check's model stays; once per chat and model of the chat (Claude C3 J5, J6).
     AutoCheckOff {

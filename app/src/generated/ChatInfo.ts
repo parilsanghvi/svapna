@@ -3,6 +3,7 @@ import type { AutoDegraded } from "./AutoDegraded";
 import type { ChatKind } from "./ChatKind";
 import type { ChatMode } from "./ChatMode";
 import type { ChatState } from "./ChatState";
+import type { ProviderId } from "./ProviderId";
 import type { WorkspaceState } from "./WorkspaceState";
 
 /**
@@ -92,4 +93,16 @@ pendingReviewMode?: ChatMode | null,
 /**
  * The pending gate card's id, while one waits (UI-2 GC1).
  */
-pendingGateCardId?: string | null, };
+pendingGateCardId?: string | null, 
+/**
+ * The model its next request goes to; null while there is none, for want of a key (Claude C3 M1).
+ */
+model: string | null, 
+/**
+ * That model's provider.
+ */
+provider: ProviderId | null, 
+/**
+ * The model the chat started on, when the menu doesn't have it (Claude C5 W2).
+ */
+startModel?: string | null, };

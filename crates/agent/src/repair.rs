@@ -140,6 +140,7 @@ impl Repairer<'_> {
                 kind,
                 message: message.to_owned(),
                 auth: None,
+                declined: None,
             },
             Map::new(),
         )

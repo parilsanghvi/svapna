@@ -141,7 +141,7 @@ pub use project_config::{
     ProjectConfigProposal, ProjectConfigSetParams, ProjectConfigSetResult, ProjectConfigState,
     ProjectConfigStatusParams, ProposedCheck, ReviewLevel,
 };
-pub use provider::{AuthCause, AuthStop, ProviderId};
+pub use provider::{AuthCause, AuthStop, DeclineStop, ProviderId};
 pub use review::{
     AgentReview, ReviewAnswer, ReviewAnswerParams, ReviewCardTask, ReviewDetail, ReviewDiffParams,
     ReviewDiffResult, ReviewReason, ReviewRow, ReviewSection, ReviewSectionKind, TaskReview,
@@ -459,6 +459,10 @@ pub struct ProviderUsage {
     /// The part of the input tokens served from the provider's cache.
     #[ts(type = "number")]
     pub cached_input_tokens: u64,
+    /// The part of the input tokens written to the provider's cache; absent when it never says (Claude C5 U2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(type = "number | null")]
+    pub cache_write_tokens: Option<u64>,
     /// Output tokens.
     #[ts(type = "number")]
     pub output_tokens: u64,

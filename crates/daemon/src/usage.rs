@@ -29,6 +29,7 @@ pub fn usage_params(store: &Store) -> Option<UsageTotalsParams> {
                     calls: t.calls,
                     input_tokens: t.input_tokens,
                     cached_input_tokens: t.cached_input_tokens,
+                    cache_write_tokens: t.cache_write_tokens,
                     output_tokens: t.output_tokens,
                 })
                 .collect(),

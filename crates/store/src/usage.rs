@@ -105,6 +105,9 @@ pub struct RoleTotals {
     /// Cached input tokens; unknown counts count as 0 (P1.5 C2).
     #[serde(default)]
     pub cached_input_tokens: u64,
+    /// Input tokens written to the provider's cache; absent when no call said (Claude C5 U2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_tokens: Option<u64>,
     /// Calls whose input or output tokens are unknown (S40).
     pub unknown_token_calls: u64,
 }
@@ -151,11 +154,17 @@ impl UsageTotals {
         t.input_tokens += row.input_tokens.unwrap_or(0);
         t.output_tokens += row.output_tokens.unwrap_or(0);
         t.cached_input_tokens += row.cached_input_tokens.unwrap_or(0);
+        t.cache_write_tokens = both(t.cache_write_tokens, row.cache_write_tokens);
         if row.input_tokens.is_none() || row.output_tokens.is_none() {
             t.unknown_token_calls += row.calls;
         }
         self.last_row_id = Some(row.id.clone());
     }
+}
+
+/// The sum of two counts, absent only when both are.
+fn both(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    a.zip(b).map(|(a, b)| a + b).or(a).or(b)
 }
 
 /// Every meter file, oldest month first.
@@ -383,6 +392,7 @@ impl Store {
                 sum.input_tokens += t.input_tokens;
                 sum.output_tokens += t.output_tokens;
                 sum.cached_input_tokens += t.cached_input_tokens;
+                sum.cache_write_tokens = both(sum.cache_write_tokens, t.cache_write_tokens);
                 sum.unknown_token_calls += t.unknown_token_calls;
             }
             out.push((provider, sum));

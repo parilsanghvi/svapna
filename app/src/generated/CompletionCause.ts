@@ -3,4 +3,4 @@
 /**
  * Why the completion judge gave no answer (O5 V6).
  */
-export type CompletionCause = "rateLimited" | "quotaExhausted" | "timeout" | "transient" | "authFailed" | "modelNotFound" | "invalidRequest" | "requestTooLarge" | "blocked" | "malformedVerdict";
+export type CompletionCause = "rateLimited" | "quotaExhausted" | "timeout" | "transient" | "authFailed" | "modelNotFound" | "invalidRequest" | "requestTooLarge" | "blocked" | "malformedVerdict" | "notReady";

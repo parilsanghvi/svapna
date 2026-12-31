@@ -40,6 +40,20 @@ pub struct AuthStop {
     pub provider: Option<ProviderId>,
 }
 
+/// What Claude declined, for the ways to go on (Claude C3 D1, D5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DeclineStop {
+    /// Claude's own words, when it gave any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explanation: Option<String>,
+    /// The model that declined.
+    pub model: String,
+    /// Whether only a Gemini model may go on without a new message; else any but the one that declined.
+    pub needs_gemini: bool,
+}
+
 impl ProviderId {
     /// Every provider, the first one svapna had first.
     pub const ALL: [Self; 2] = [Self::Gemini, Self::Claude];

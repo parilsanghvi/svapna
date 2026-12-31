@@ -16,8 +16,8 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 use svapna_policy::Engine;
 use svapna_protocol::{
-    AuthCause, AuthStop, AutoDegraded, ChatEvent, ChatMode, HarnessNoteKind, MessageRole,
-    PermissionAnswer, PermissionAnswerResult, ProviderId, ReadOnlyReason, ResumeCause,
+    AuthCause, AuthStop, AutoDegraded, ChatEvent, ChatMode, DeclineStop, HarnessNoteKind,
+    MessageRole, PermissionAnswer, PermissionAnswerResult, ProviderId, ReadOnlyReason, ResumeCause,
     RetryingReason, Secret, StopReason, TaskActionResult, TaskClosedAs, TaskClosedBy, TaskRunState,
     ToolResultOutcome,
 };
@@ -590,6 +590,22 @@ struct PendingDelta {
     deadline: Duration,
 }
 
+/// What a stopped run needs to go on, for the window (Claude C3 K6, D1).
+#[derive(Default)]
+struct WayOn {
+    auth: Option<AuthStop>,
+    declined: Option<DeclineStop>,
+}
+
+impl WayOn {
+    fn with_key(cause: AuthCause, provider: Option<ProviderId>) -> Self {
+        Self {
+            auth: Some(AuthStop { cause, provider }),
+            declined: None,
+        }
+    }
+}
+
 /// Stores records, applies them to the history and publishes them.
 struct Recorder {
     store: Arc<Store>,
@@ -866,6 +882,7 @@ impl Recorder {
                 kind: reason,
                 message: copy::USER_STOPPED.to_owned(),
                 auth: None,
+                declined: None,
             },
             Map::new(),
         )
@@ -876,15 +893,15 @@ impl Recorder {
 
     /// A stop that meets an accepted Stop ends as the user's Stop instead (G3, H6, B2).
     async fn stop(&mut self, reason: StopReason, message: String) -> Result<RunOutcome, Fault> {
-        self.stop_for(reason, message, None).await
+        self.stop_for(reason, message, WayOn::default()).await
     }
 
-    /// As [`Recorder::stop`], with the key the run needs to go on (Claude C3 K6).
+    /// As [`Recorder::stop`], with what the run needs to go on (Claude C3 K6, D1).
     async fn stop_for(
         &mut self,
         reason: StopReason,
         message: String,
-        auth: Option<AuthStop>,
+        way_on: WayOn,
     ) -> Result<RunOutcome, Fault> {
         if reason == StopReason::UserStopped {
             return self.user_stopped().await;
@@ -894,7 +911,8 @@ impl Recorder {
                 ChatEvent::Error {
                     kind: reason,
                     message,
-                    auth,
+                    auth: way_on.auth,
+                    declined: way_on.declined,
                 },
                 Map::new(),
                 None,
@@ -1984,25 +2002,27 @@ impl Loop {
             ProviderError::ModelNotFound if is_picked => copy::picked_unknown(&self.model),
             _ => copy_of(error, &self.model),
         };
-        let auth = match error {
-            ProviderError::AuthFailed { cause } => Some(AuthStop {
-                cause: *cause,
-                provider: Some(provider),
-            }),
-            _ => None,
+        let way_on = match error {
+            ProviderError::AuthFailed { cause } => WayOn::with_key(*cause, Some(provider)),
+            ProviderError::Declined { explanation, .. } => WayOn {
+                declined: Some(DeclineStop {
+                    explanation: explanation.clone(),
+                    model: self.model.clone(),
+                    needs_gemini: self.rec.history.declines().needs_gemini(),
+                }),
+                ..WayOn::default()
+            },
+            _ => WayOn::default(),
         };
-        self.rec.stop_for(reason, message, auth).await
+        self.rec.stop_for(reason, message, way_on).await
     }
 
     /// Ends the run of a chat that no key has given a model yet (Claude C3 K6).
     async fn no_model(&mut self) -> Result<RunOutcome, Fault> {
-        let auth = AuthStop {
-            cause: AuthCause::KeyMissing,
-            provider: None,
-        };
+        let way_on = WayOn::with_key(AuthCause::KeyMissing, None);
         let message = copy::NO_KEY.to_owned();
         self.rec
-            .stop_for(StopReason::AuthFailed, message, Some(auth))
+            .stop_for(StopReason::AuthFailed, message, way_on)
             .await
     }
 

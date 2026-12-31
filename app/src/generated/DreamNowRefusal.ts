@@ -3,4 +3,4 @@
 /**
  * Why `dream.now` starts nothing (D6 N3).
  */
-export type DreamNowRefusal = "notAnswered" | "off" | "alreadyRunning" | "providerNotAgreed" | "purgeWaiting" | "memoryHeld" | "memoryUnavailable" | "capUsed" | "dreamStateUnavailable";
+export type DreamNowRefusal = "notAnswered" | "off" | "alreadyRunning" | "providerNotAgreed" | "notReady" | "purgeWaiting" | "memoryHeld" | "memoryUnavailable" | "capUsed" | "dreamStateUnavailable";
