@@ -54,7 +54,7 @@ export interface ModelsState {
   pending: Readonly<Record<string, string>>;
   pendingJobs: Readonly<Partial<Record<ModelJob, { to: string | null }>>>;
   // By the chat whose message box says that the connection dropped.
-  unsure: Readonly<Record<string, Pick>>;
+  unsure: Readonly<Record<string, readonly Pick[]>>;
   menu: { chatId: string; job: ModelJob | null } | null;
   card: KeyCard | null;
   keyList: KeyList | null;
@@ -102,6 +102,11 @@ const REFUSED: Partial<Record<string, KeyError>> = {
   notAnApiKey: "notAnApiKey",
 };
 
+const ALL_JOBS = ["autoChecks", "endCheck", "dreams"] as const;
+
+const placeOf = (pick: Pick): string =>
+  pick.kind === "chat" ? `chat:${pick.chatId}` : `job:${pick.job}`;
+
 function without<T>(rec: Readonly<Record<string, T>>, key: string) {
   return Object.fromEntries(Object.entries(rec).filter(([k]) => k !== key));
 }
@@ -126,6 +131,12 @@ const newCard = (
 export class ModelPicks {
   private auto: { key: string; card: KeyCard } | null = null;
   private waysMade: { of: readonly unknown[]; ways: Ways | null } | null = null;
+
+  // Picks sent and neither answered nor seen made, by chat and by job; one stays here also when another window's change hides it.
+  private readonly sent = new Map<string, { pick: Pick; at: string }>();
+  // How often svapna has said what the jobs use.
+  private told = 0;
+  private closings = 0;
 
   constructor(private readonly host: PicksHost) {}
 
@@ -157,6 +168,7 @@ export class ModelPicks {
     for (const { chatId, model, lastSeq } of chats) {
       const was = known[chatId];
       if (was === undefined || lastSeq >= was.seq) {
+        this.seen({ kind: "chat", chatId, model: model ?? "" });
         if (was !== undefined && was.model !== (model ?? null)) {
           pending = without(pending, chatId);
         }
@@ -171,11 +183,34 @@ export class ModelPicks {
   }
 
   onJobs(jobs: JobModels): void {
+    this.told += 1;
     this.host.set({ jobs });
+    for (const job of ALL_JOBS) {
+      this.seen({ kind: "job", job, model: jobs[job].picked });
+    }
     if (jobs.keys.length > 0) {
       this.host.setHasKey(true);
     }
     this.confirm();
+    this.endAnswered(jobs.keys);
+  }
+
+  // W5: another window stored the key this card asks for, so the pick that waited for it goes on.
+  private endAnswered(keys: readonly ProviderId[]): void {
+    const { card } = this.m;
+    if (card === null || card.isBusy || card.step !== "ask") {
+      return;
+    }
+    const isThere = card.isOpen
+      ? keys.length > 0
+      : keys.includes(card.provider);
+    if (!isThere || card.isReplacing || card.from === "keys") {
+      return;
+    }
+    this.host.set({ card: null });
+    if (card.pick !== null) {
+      void this.pick(card.pick);
+    }
   }
 
   onModel(chatId: string, model: string | null, seq: number): void {
@@ -183,6 +218,7 @@ export class ModelPicks {
     if (known !== undefined && known.seq > seq) {
       return;
     }
+    this.seen({ kind: "chat", chatId, model: model ?? "" });
     this.host.set({
       chats: { ...this.m.chats, [chatId]: { model, seq } },
       ...(known?.model === model
@@ -204,16 +240,38 @@ export class ModelPicks {
 
   // V3: the line about a dropped connection goes once the change turns out to be made.
   private confirm(): void {
-    for (const [chatId, pick] of Object.entries(this.m.unsure)) {
-      const isMade =
-        pick.kind === "chat"
-          ? this.modelOf(pick.chatId) === pick.model
-          : this.m.jobs?.[pick.job].picked === pick.model;
-      if (isMade) {
-        this.host.set({ unsure: without(this.m.unsure, chatId) });
-        this.host.settle(chatId);
+    for (const [chatId, picks] of Object.entries(this.m.unsure)) {
+      const left = picks.filter((pick) => !this.isMade(pick));
+      if (left.length === 0) {
+        this.forget(chatId);
+      } else if (left.length < picks.length) {
+        this.host.set({ unsure: { ...this.m.unsure, [chatId]: left } });
       }
     }
+  }
+
+  private isMade(pick: Pick): boolean {
+    return pick.kind === "chat"
+      ? this.modelOf(pick.chatId) === pick.model
+      : this.m.jobs?.[pick.job].picked === pick.model;
+  }
+
+  // The line above the message box goes, with what it was about.
+  private forget(chatId: string): void {
+    this.host.set({ unsure: without(this.m.unsure, chatId) });
+    this.host.settle(chatId);
+  }
+
+  private seen(pick: Pick): void {
+    if (this.sent.get(placeOf(pick))?.pick.model === pick.model) {
+      this.sent.delete(placeOf(pick));
+    }
+  }
+
+  // Whether this pick was still waiting for svapna's word.
+  private answered(pick: Pick): boolean {
+    const place = placeOf(pick);
+    return this.sent.get(place)?.pick === pick && this.sent.delete(place);
   }
 
   onConnected(): void {
@@ -227,8 +285,7 @@ export class ModelPicks {
   }
 
   onDisconnected(): void {
-    const { pending, menu, card, keyList, pendingJobs } = this.m;
-    const open = this.host.openView()?.chatId;
+    const { menu, card, keyList } = this.m;
     this.host.set({
       menu: null,
       pending: {},
@@ -239,19 +296,18 @@ export class ModelPicks {
     if (menu !== null) {
       this.host.toMessageBox();
     }
-    for (const [chatId, model] of Object.entries(pending)) {
-      this.isLost(chatId, { kind: "chat", chatId, model });
-    }
-    for (const job of ["autoChecks", "endCheck", "dreams"] as const) {
-      const pick = pendingJobs[job];
-      if (pick !== undefined && open !== undefined) {
-        this.isLost(open, { kind: "job", job, model: pick.to });
-      }
+    const lost = [...this.sent.values()];
+    this.sent.clear();
+    for (const { at, pick } of lost) {
+      this.isLost(at, pick);
     }
   }
 
   private isLost(chatId: string, pick: Pick): void {
-    this.host.set({ unsure: { ...this.m.unsure, [chatId]: pick } });
+    const others = this.m.unsure[chatId] ?? [];
+    this.host.set({
+      unsure: { ...this.m.unsure, [chatId]: [...others, pick] },
+    });
     this.host.fail(chatId, MODEL_COPY.dropped);
   }
 
@@ -273,11 +329,10 @@ export class ModelPicks {
 
   // W5, W6: without a key the card comes first; else the pick shows as pending until svapna confirms it.
   async setModel(chatId: string, model: string): Promise<void> {
-    const now = this.modelOf(chatId);
     if (
       !this.isConnected() ||
       this.m.pending[chatId] !== undefined ||
-      model === now
+      model === this.modelOf(chatId)
     ) {
       return;
     }
@@ -285,28 +340,37 @@ export class ModelPicks {
       this.askKey({ kind: "chat", chatId, model });
       return;
     }
-    this.host.settle(chatId);
+    this.forget(chatId);
+    const pick: Pick = { kind: "chat", chatId, model };
+    this.sent.set(placeOf(pick), { pick, at: chatId });
     this.host.set({ pending: { ...this.m.pending, [chatId]: model } });
     try {
       const answer = await this.host.req<ChatSetModelResult>("chat.setModel", {
         chatId,
         model,
       });
+      this.answered(pick);
       if (answer.newChatsKeepTheirs === true) {
         this.host.fail(chatId, MODEL_COPY.newChats);
       }
     } catch (e) {
-      const { pending } = this.host.models();
+      const isWaiting = this.answered(pick);
+      this.endWaiting(chatId, model);
       if (relayTag(e) !== "disconnected") {
-        this.host.set({ pending: without(this.m.pending, chatId) });
+        const now = this.modelOf(chatId);
         this.host.fail(
           chatId,
           MODEL_COPY.failed(now === null ? null : modelName(now)),
         );
-      } else if (pending[chatId] === model) {
-        this.host.set({ pending: without(this.m.pending, chatId) });
-        this.isLost(chatId, { kind: "chat", chatId, model });
+      } else if (isWaiting) {
+        this.isLost(chatId, pick);
       }
+    }
+  }
+
+  private endWaiting(chatId: string, model: string): void {
+    if (this.m.pending[chatId] === model) {
+      this.host.set({ pending: without(this.m.pending, chatId) });
     }
   }
 
@@ -335,9 +399,12 @@ export class ModelPicks {
       this.host.set({ dreamPick: model });
       return;
     }
+    const pick: Pick = { kind: "job", job, model };
     if (chatId !== undefined) {
-      this.host.settle(chatId);
+      this.forget(chatId);
+      this.sent.set(placeOf(pick), { pick, at: chatId });
     }
+    const { told } = this;
     this.host.set({ pendingJobs: { ...pendingJobs, [job]: { to: model } } });
     let failed: unknown = null;
     try {
@@ -345,21 +412,24 @@ export class ModelPicks {
     } catch (e) {
       failed = e;
     }
-    const isStillWaiting = this.m.pendingJobs[job] !== undefined;
+    const isWaiting = this.answered(pick);
     this.endJob(job);
     if (failed === null) {
       const now = this.m.jobs ?? jobs;
-      this.host.set({
-        jobs: { ...now, [job]: { ...now[job], picked: model } },
-      });
+      // What svapna has said since then is newer than this answer.
+      if (told === this.told) {
+        this.host.set({
+          jobs: { ...now, [job]: { ...now[job], picked: model } },
+        });
+      }
     } else if (reasonOf(failed) === "needsYes") {
       this.host.set({ dreamPick: model });
     } else if (relayTag(failed) !== "disconnected") {
       if (chatId !== undefined) {
         this.host.fail(chatId, MODEL_COPY.jobFailed);
       }
-    } else if (isStillWaiting && chatId !== undefined) {
-      this.isLost(chatId, { kind: "job", job, model });
+    } else if (isWaiting && chatId !== undefined) {
+      this.isLost(chatId, pick);
     }
   }
 
@@ -540,12 +610,15 @@ export class ModelPicks {
       return false;
     }
     const provider = as ?? card.provider;
+    const { closings } = this;
     this.patchCard({ isBusy: true, error: null });
     try {
       await this.host.storeKey(provider, key);
     } catch (e) {
       const error = REFUSED[reasonOf(e) ?? ""] ?? "notStored";
-      this.patchCard({ isBusy: false, error });
+      if (closings === this.closings) {
+        this.patchCard({ isBusy: false, error });
+      }
       return false;
     }
     const { jobs, storedAt } = this.m;
@@ -557,7 +630,9 @@ export class ModelPicks {
           jobs: { ...jobs, keys: [...jobs.keys, provider] },
         }),
     });
-    await this.afterSave(card, provider);
+    if (closings === this.closings) {
+      await this.afterSave(card, provider);
+    }
     return true;
   }
 
@@ -595,6 +670,7 @@ export class ModelPicks {
   // Closed, a pick that waited for the key is dropped (W5).
   closeCard(): void {
     const from = this.card()?.from;
+    this.closings += 1;
     this.host.set({ card: null });
     if (from === "keys") {
       this.openKeys();

@@ -40,18 +40,22 @@ function useMenu({
   onClose,
   page = "",
   onUp = null,
+  giveFocus = () => {
+    opener()?.focus();
+  },
 }: {
   opener: () => HTMLElement | null;
   onClose: () => void;
   page?: string;
   onUp?: (() => void) | null;
+  giveFocus?: () => void;
 }): MenuKeys {
   const menu = useRef<HTMLDivElement>(null);
-  const latest = useRef({ opener, onClose, onUp });
-  latest.current = { opener, onClose, onUp };
+  const latest = useRef({ opener, onClose, onUp, giveFocus });
+  latest.current = { opener, onClose, onUp, giveFocus };
   const back = () => {
     latest.current.onClose();
-    latest.current.opener()?.focus();
+    latest.current.giveFocus();
   };
   useLayoutEffect(() => {
     fadeIn(menu.current);
@@ -107,7 +111,7 @@ function useMenu({
       window.setTimeout(() => {
         const active = document.activeElement;
         if (active === null || active === document.body) {
-          from?.focus();
+          latest.current.giveFocus();
         }
       }, 0);
     };
@@ -138,6 +142,7 @@ export function GroupedMenu({
   page,
   opener,
   onUp,
+  giveFocus,
   onClose,
   children,
 }: {
@@ -147,9 +152,16 @@ export function GroupedMenu({
   opener: () => HTMLElement | null;
   onUp: (() => void) | null;
   onClose: () => void;
+  giveFocus: () => void;
   children: (back: () => void) => ReactNode;
 }) {
-  const { menu, back, onBlur } = useMenu({ opener, onClose, page, onUp });
+  const { menu, back, onBlur } = useMenu({
+    opener,
+    onClose,
+    page,
+    onUp,
+    giveFocus,
+  });
   return (
     <div
       ref={menu}

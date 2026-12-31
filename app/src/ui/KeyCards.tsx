@@ -23,8 +23,11 @@ const ERROR_COPY = {
   notStored: KEYS_COPY.notStored,
 };
 
+// An admin key or a login token is no API key of either provider, which svapna says itself.
+const CLAUDE_KEY = /^sk-ant-(?!admin|oat)/;
+
 const isWrongCard = (provider: ProviderId, key: string): boolean =>
-  provider === "gemini" && key.trim().startsWith("sk-ant-");
+  provider === "gemini" && CLAUDE_KEY.test(key.trim());
 
 function thenCopy(card: KeyCardState, isAgreed: boolean): string | null {
   const { pick, provider } = card;
