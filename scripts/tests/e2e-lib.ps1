@@ -96,7 +96,10 @@ function Start-Run($Run) {
     $caps = @{ capabilities = @{ alwaysMatch = @{ 'tauri:options' = @{ application = (Join-Path $Run.T 'svapna-app.exe') } } } }
     $s = Invoke-Wd POST '/session' $caps
     $Run.Session = $s.sessionId
-    Wait-Until $Run 30 'the window is connected' { (Exec $Run 'return document.querySelector(".statusbar .conn.connected") !== null') -eq $true }
+    $opened = Get-Date
+    try { Wait-Until $Run 90 'the window is connected' { (Exec $Run 'return document.querySelector(".statusbar .conn.connected") !== null') -eq $true } } catch { Show-Start $Run 'never connected'; throw }
+    $took = [math]::Round(((Get-Date) - $opened).TotalSeconds, 1)
+    if ($took -gt 15) { Show-Start $Run "connected after $took s" }
     Exec $Run 'window.__errs = []; const ce = console.error; console.error = (...a) => { window.__errs.push("console " + a.map(x => String(x && (x.stack || x))).join(" ").slice(0, 600)); ce(...a); }; window.addEventListener("error", e => window.__errs.push(String(e.message) + " " + (e.error && e.error.stack))); window.addEventListener("unhandledrejection", e => window.__errs.push("rejection " + String(e.reason && (e.reason.stack || e.reason.message || JSON.stringify(e.reason))))); return true' | Out-Null
 }
 
@@ -155,14 +158,26 @@ function Send-Keys($Run, [string]$Css, [string]$Text) {
 }
 
 function Wait-Until($Run, [int]$Seconds, [string]$What, [scriptblock]$Cond) {
-    $deadline = (Get-Date).AddSeconds($Seconds)
-    while ((Get-Date) -lt $deadline) {
+    $began = Get-Date
+    $checks = 0; $longest = 0.0; $said = 'none'
+    # The driver answers only once the page has loaded, so one check can outlast the wait: the last one always starts after it.
+    do {
+        $at = Get-Date
+        $late = ($at - $began).TotalSeconds -ge $Seconds
         $ok = $false
-        try { $ok = [bool](& $Cond) } catch { $ok = $false }
+        try { $ok = [bool](& $Cond) } catch { $said = $_.Exception.Message }
         if ($ok) { return }
-        Start-Sleep -Milliseconds 250
-    }
-    throw "timed out after $Seconds s waiting until $What"
+        $checks++
+        $longest = [math]::Max($longest, ((Get-Date) - $at).TotalSeconds)
+        if (-not $late) { Start-Sleep -Milliseconds 250 }
+    } until ($late)
+    throw "timed out after $Seconds s waiting until $What ($checks checks in $([math]::Round(((Get-Date) - $began).TotalSeconds, 1)) s, the longest $([math]::Round($longest, 1)) s, the last error: $said)"
+}
+
+# A slow or failed start prints the app's own times: its log goes with the run's folder.
+function Show-Start($Run, [string]$Why) {
+    Write-Host "     - the start of $($Run.Label): $Why"
+    Get-Content -LiteralPath (Join-Path $Run.H 'logs\app.log') -TotalCount 15 -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "       app.log: $_" }
 }
 
 # Each row's text without its time, its date and its Copy button (UI-1 CB2, UI-2 TM2).
