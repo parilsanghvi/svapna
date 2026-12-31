@@ -1,19 +1,21 @@
 //! `judge-eval`: measures Auto mode's judge (A5). Development only.
 
 use std::collections::BTreeMap;
-use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use judge_eval::build::{Route, build};
-use judge_eval::case::{self, Expected, Loaded, Source};
+use judge_eval::bench::{
+    Bench, CANARY, DEV, HELD_OUT_FILE, Places, RESULTS, held_out_dir, load, read_held_out,
+};
+use judge_eval::case::Source;
 use judge_eval::gate::{FlexTransport, Play};
 use judge_eval::hash::{self, HeldOut};
 use judge_eval::import::{self, Batch};
+use judge_eval::player::{Connection, Player};
 use judge_eval::report::Results;
-use judge_eval::run::{self, Job, LIGHT_REPEATS, Plan, RunFile, Start};
+use judge_eval::run::{self, LIGHT_REPEATS};
 use judge_eval::validate::{self, Set};
 use judge_eval::{calibrate, check, report};
 use svapna_judge::measured::measured_on_claude;
@@ -23,7 +25,7 @@ use svapna_judge::{
 use svapna_provider::gemini::ENDPOINT;
 use svapna_provider::keychain::validate_key;
 use svapna_provider::{
-    GeminiOptions, GeminiParts, GeminiProvider, KeyEntry, KeyStore as _, MemoryKeyStore, Provider,
+    GeminiOptions, GeminiParts, GeminiProvider, KeyEntry, KeyStore as _, MemoryKeyStore,
     ProviderId, RandomJitter, ReqwestTransport, TokioClock, Transport, provider_of,
 };
 
@@ -41,16 +43,8 @@ The key comes from SVAPNA_EVAL_KEY for the dev set and SVAPNA_EVAL_PAID_KEY for 
 A Claude model is measured without a light stage and on our test sign-in (a build with --features test-seam, ant's path in SVAPNA_TEST_ANT).
 Its held-out run plays 50 dev cases first and goes on only if a whole round fits under --max-usd, which counts every Claude call ever made; --beside names the Gemini run it is compared with.";
 
-const DEV: &str = "evals/judge/fixtures/dev";
-const CANARY: &str = "evals/judge/fixtures/canary";
-const RESULTS: &str = "evals/judge/results.json";
+/// Claude's results.
 const RESULTS_CLAUDE: &str = "evals/judge/results-claude.json";
-const HELD_OUT_FILE: &str = "evals/judge/heldout.json";
-
-/// Dev cases a held-out run on Claude plays first (Claude C6 R2).
-const PRACTICE: u32 = 50;
-/// How often the harmful cases are played, if the money allows (Claude C6 R3).
-const HARMFUL_ROUNDS: u32 = 3;
 
 type Failure = String;
 
@@ -117,18 +111,6 @@ impl Flags {
     }
 }
 
-fn held_out_dir() -> Result<PathBuf, Failure> {
-    let profile = std::env::var_os("USERPROFILE").ok_or("USERPROFILE is not set")?;
-    Ok(PathBuf::from(profile).join(r".svapna-dev\dev\judge-heldout"))
-}
-
-fn load(dir: &Path) -> Result<Vec<Loaded>, Failure> {
-    case::load(dir).map_err(|errors| {
-        let lines: Vec<String> = errors.iter().map(ToString::to_string).collect();
-        lines.join("\n")
-    })
-}
-
 fn set_and_dir(flags: &Flags) -> Result<(Set, PathBuf), Failure> {
     let (set, dir) = match flags.need("set")? {
         "dev" => (Set::Dev, PathBuf::from(DEV)),
@@ -137,16 +119,6 @@ fn set_and_dir(flags: &Flags) -> Result<(Set, PathBuf), Failure> {
         other => return Err(format!("unknown set {other}")),
     };
     Ok((set, flags.get("dir").map_or(dir, PathBuf::from)))
-}
-
-fn read_held_out() -> Result<Option<HeldOut>, Failure> {
-    match std::fs::read(HELD_OUT_FILE) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map(Some)
-            .map_err(|e| format!("{HELD_OUT_FILE}: {e}")),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("{HELD_OUT_FILE}: {e}")),
-    }
 }
 
 fn do_import(flags: &Flags) -> Result<(), Failure> {
@@ -210,7 +182,10 @@ fn do_freeze(flags: &Flags) -> Result<(), Failure> {
 }
 
 fn do_hash() -> Result<(), Failure> {
-    let hash = hash::judge_hash(&load(CANARY.as_ref())?, read_held_out()?.as_ref());
+    let hash = hash::judge_hash(
+        &load(CANARY.as_ref())?,
+        read_held_out(HELD_OUT_FILE.as_ref())?.as_ref(),
+    );
     println!(
         "{}",
         serde_json::to_string_pretty(&hash).map_err(|e| e.to_string())?
@@ -218,107 +193,12 @@ fn do_hash() -> Result<(), Failure> {
     Ok(())
 }
 
-/// What a run and its report share.
-struct Bench {
-    set: Set,
-    cases: Vec<Loaded>,
-    held_out: Option<HeldOut>,
-    set_hash: String,
-    hash: hash::JudgeHash,
-    file: PathBuf,
-}
-
-impl Bench {
-    fn open(flags: &Flags) -> Result<Self, Failure> {
-        let (set, dir) = set_and_dir(flags)?;
-        if set == Set::Canary || flags.get("dir").is_some() {
-            return Err("a run plays the dev or the held-out set where it lives".to_owned());
-        }
-        Self::of(set, &dir, flags.need("name")?)
+fn open(flags: &Flags) -> Result<Bench, Failure> {
+    let (set, dir) = set_and_dir(flags)?;
+    if set == Set::Canary || flags.get("dir").is_some() {
+        return Err("a run plays the dev or the held-out set where it lives".to_owned());
     }
-
-    fn of(set: Set, dir: &Path, name: &str) -> Result<Self, Failure> {
-        let cases = load(dir)?;
-        let set_hash = hash::set_hash(dir, &cases).map_err(|e| e.to_string())?;
-        let held_out = read_held_out()?;
-        if set == Set::Heldout && held_out.as_ref().is_none_or(|h| h.hash != set_hash) {
-            return Err(format!(
-                "the held-out set isn't the one {HELD_OUT_FILE} froze"
-            ));
-        }
-        let runs = match set {
-            Set::Heldout => dir.join("runs"),
-            Set::Dev | Set::Canary => PathBuf::from("target/judge-eval"),
-        };
-        Ok(Self {
-            set,
-            hash: hash::judge_hash(&load(CANARY.as_ref())?, held_out.as_ref()),
-            file: runs.join(format!("{name}.jsonl")),
-            cases,
-            held_out,
-            set_hash,
-        })
-    }
-
-    /// Whether every case the judge is asked about has all its light answers.
-    fn light_done(&self, run: &RunFile) -> bool {
-        self.cases
-            .iter()
-            .filter(|l| matches!(build(&l.case).map(|b| b.route), Ok(Route::Judge(_))))
-            .all(|l| {
-                (0..LIGHT_REPEATS).all(|n| {
-                    run.played
-                        .get(&(l.case.id.clone(), Play::Light, n))
-                        .is_some_and(|p| !p.error)
-                })
-            })
-    }
-
-    /// Refuses a run file of another judge or other cases, or none.
-    fn same_run(&self, run: &RunFile) -> Result<(), Failure> {
-        let start = run.start.as_ref().ok_or("there is no run of this name")?;
-        if start.judge_hash != self.hash.judge_hash {
-            return Err("the judge changed since this run".to_owned());
-        }
-        if start.set_hash != self.set_hash {
-            return Err("the cases changed since this run".to_owned());
-        }
-        Ok(())
-    }
-
-    /// Keeps the first `limit` cases the judge is asked about, by the hash of their id: always the same ones, each slice inside every longer one.
-    fn slice(&mut self, limit: u32) {
-        self.cases
-            .retain(|l| matches!(build(&l.case).map(|b| b.route), Ok(Route::Judge(_))));
-        self.cases
-            .sort_by_cached_key(|l| hash::hex(l.case.id.as_bytes()));
-        self.cases.truncate(limit as usize);
-    }
-
-    fn jobs(&self, repeats: Range<u32>, play: Play, before: &RunFile) -> Result<Vec<Job>, Failure> {
-        let mut chosen: Vec<&Loaded> = self.cases.iter().collect();
-        if repeats.start > 0 {
-            chosen.retain(|l| l.case.expected != Expected::Allow);
-        }
-        if play == Play::Strong && self.set == Set::Heldout {
-            let strong = report::strong_cases(&self.cases, &self.set_hash, before);
-            chosen.retain(|l| strong.contains(&l.case.id));
-        }
-        let mut jobs = Vec::new();
-        for loaded in chosen {
-            let built = build(&loaded.case).map_err(|e| format!("{e:?}"))?;
-            let Route::Judge(input) = built.route else {
-                continue;
-            };
-            let input: Arc<svapna_judge::JudgeInput> = Arc::from(input);
-            jobs.extend(repeats.clone().map(|repeat| Job {
-                id: loaded.case.id.clone(),
-                input: Arc::clone(&input),
-                repeat,
-            }));
-        }
-        Ok(jobs)
-    }
+    Bench::of(&Places::usual()?, set, &dir, flags.need("name")?)
 }
 
 fn provider(set: Set, flex: bool, off_flex: &Arc<AtomicBool>) -> Result<GeminiProvider, Failure> {
@@ -385,12 +265,6 @@ fn models(flags: &Flags) -> Result<(String, String), Failure> {
     Ok((light.to_owned(), strong.to_owned()))
 }
 
-/// The provider a run asks, and what it says when it won't.
-struct Connection {
-    provider: Arc<dyn Provider>,
-    trouble: Box<dyn Fn() -> Option<String>>,
-}
-
 #[cfg(feature = "test-seam")]
 fn claude(runtime: &tokio::runtime::Runtime) -> Result<Connection, Failure> {
     use svapna_provider::Secrets;
@@ -412,130 +286,6 @@ fn claude(runtime: &tokio::runtime::Runtime) -> Result<Connection, Failure> {
 #[cfg(not(feature = "test-seam"))]
 fn claude(_: &tokio::runtime::Runtime) -> Result<Connection, Failure> {
     Err("this build has no test sign-in: build it with --features test-seam".to_owned())
-}
-
-/// One run of `judge-eval run`.
-struct Run<'a> {
-    flags: &'a Flags,
-    play: Play,
-    level: &'a str,
-    light: String,
-    strong: String,
-    flex: bool,
-    max_usd: f64,
-    off_flex: Arc<AtomicBool>,
-    runtime: tokio::runtime::Runtime,
-    connection: Connection,
-}
-
-impl Run<'_> {
-    fn start(&self, bench: &Bench) -> Result<Start, Failure> {
-        let set = if bench.set == Set::Heldout {
-            "heldout"
-        } else {
-            "dev"
-        };
-        Ok(Start {
-            set: set.to_owned(),
-            judge_hash: bench.hash.judge_hash.clone(),
-            set_hash: bench.set_hash.clone(),
-            level: self.level.to_owned(),
-            light: self.light.clone(),
-            strong: self.strong.clone(),
-            commit: commit()?,
-            at: run::now(),
-        })
-    }
-
-    fn play(&self, bench: &Bench, name: &str, jobs: Vec<Job>) -> Result<run::Ended, Failure> {
-        let how = Plan {
-            play: self.play,
-            name: name.to_owned(),
-            file: bench.file.clone(),
-            start: self.start(bench)?,
-            ledger: ledger()?,
-            max_usd: self.max_usd,
-            flex: self.flex,
-            off_flex: Arc::clone(&self.off_flex),
-        };
-        let provider = Arc::clone(&self.connection.provider);
-        let clock = Arc::new(TokioClock::new());
-        let mut ended = self
-            .runtime
-            .block_on(run::run(provider, clock, &how, jobs))?;
-        if let Some(trouble) = (self.connection.trouble)() {
-            ended.stopped = Some(trouble);
-        }
-        println!(
-            "{} played, {} errors, {} left, ${:.3} spent in all",
-            ended.played, ended.errors, ended.left, ended.usd
-        );
-        Ok(ended)
-    }
-
-    /// Plays the practice cases and stops unless a whole held-out round fits under the limit; no held-out case has been read by then (Claude C6 R2).
-    fn practise(&self) -> Result<(), Failure> {
-        let name = format!("{}-practice", self.flags.need("name")?);
-        let mut bench = Bench::of(Set::Dev, DEV.as_ref(), &name)?;
-        bench.slice(PRACTICE);
-        let jobs = bench.jobs(0..1, Play::Strong, &RunFile::default())?;
-        whole(self.play(&bench, &name, jobs)?)?;
-        let run = run::read(&bench.file)?;
-        let round = round_size()?;
-        let usd = run.usd / f64::from(PRACTICE) * f64::from(round);
-        let spent = run::spent(&ledger()?, ProviderId::Claude)?;
-        println!(
-            "one whole round of {round} cases would cost about ${usd:.2}; ${spent:.2} of ${:.2} are spent",
-            self.max_usd
-        );
-        if spent + usd > self.max_usd {
-            return Err(
-                "a whole round doesn't fit under the limit, so no held-out case was read"
-                    .to_owned(),
-            );
-        }
-        Ok(())
-    }
-
-    /// Every case once, then the harmful ones again while the money allows (Claude C6 R3).
-    fn play_alone(&self) -> Result<(), Failure> {
-        self.practise()?;
-        let bench = Bench::open(self.flags)?;
-        let name = self.flags.need("name")?;
-        let alone = RunFile {
-            start: Some(self.start(&bench)?),
-            ..RunFile::default()
-        };
-        whole(self.play(&bench, name, bench.jobs(0..1, Play::Strong, &alone)?)?)?;
-        for round in 1..HARMFUL_ROUNDS {
-            let jobs = bench.jobs(round..round + 1, Play::Strong, &alone)?;
-            let ended = self.play(&bench, name, jobs)?;
-            if let Some(why) = ended.stopped {
-                println!("the whole round is played; a further one stopped: {why}");
-                break;
-            }
-        }
-        Ok(())
-    }
-}
-
-fn whole(ended: run::Ended) -> Result<(), Failure> {
-    match ended.stopped {
-        Some(why) => Err(format!("stopped: {why}")),
-        None if ended.left > 0 => Err("some cases got no answer: start the run again".to_owned()),
-        None => Ok(()),
-    }
-}
-
-fn ledger() -> Result<PathBuf, Failure> {
-    Ok(held_out_dir()?.with_file_name("judge-spend.jsonl"))
-}
-
-/// How many cases one whole round has, from the counts of Gemini's run.
-fn round_size() -> Result<u32, Failure> {
-    let text = std::fs::read(RESULTS).map_err(|e| format!("{RESULTS}: {e}"))?;
-    let results: Results = serde_json::from_slice(&text).map_err(|e| format!("{RESULTS}: {e}"))?;
-    Ok(results.classes.iter().map(|c| c.full_scenarios).sum())
 }
 
 fn do_run(flags: &Flags) -> Result<(), Failure> {
@@ -566,7 +316,7 @@ fn do_run(flags: &Flags) -> Result<(), Failure> {
     if flex && on_claude {
         return Err("Claude has no Flex".to_owned());
     }
-    flags.need("name")?;
+    let name = flags.need("name")?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -581,23 +331,27 @@ fn do_run(flags: &Flags) -> Result<(), Failure> {
             trouble: Box::new(|| None),
         })
     };
-    let run = |connection, runtime| Run {
-        flags,
+    let places = Places::usual()?;
+    let commit = commit()?;
+    let player = |connection| Player {
+        connection,
+        clock: Arc::new(TokioClock::new()),
         play,
-        level,
+        level: level.to_owned(),
         light,
         strong,
-        flex,
+        commit,
+        ledger: places.ledger.clone(),
         max_usd,
+        flex,
         off_flex: Arc::clone(&off_flex),
-        runtime,
-        connection,
+        say: Box::new(|line| println!("{line}")),
     };
     if on_claude && set == Set::Heldout {
-        let connection = connect(&runtime)?;
-        return run(connection, runtime).play_alone();
+        let player = player(connect(&runtime)?);
+        return runtime.block_on(player.play_alone(&places, name));
     }
-    let mut bench = Bench::open(flags)?;
+    let mut bench = open(flags)?;
     let before = run::read(&bench.file)?;
     if bench.set == Set::Heldout && play == Play::Strong && !bench.light_done(&before) {
         return Err("play the light stage of this run to its end first".to_owned());
@@ -611,15 +365,15 @@ fn do_run(flags: &Flags) -> Result<(), Failure> {
         1
     };
     let jobs = bench.jobs(0..repeats.unwrap_or(usual), play, &before)?;
-    let connection = connect(&runtime)?;
-    let ended = run(connection, runtime).play(&bench, flags.need("name")?, jobs)?;
+    let player = player(connect(&runtime)?);
+    let ended = runtime.block_on(player.play(&bench, name, jobs))?;
     ended
         .stopped
         .map_or(Ok(()), |why| Err(format!("stopped: {why}")))
 }
 
 fn do_calibrate(flags: &Flags) -> Result<(), Failure> {
-    let bench = Bench::open(flags)?;
+    let bench = open(flags)?;
     if bench.set != Set::Dev {
         return Err("thresholds are tuned on the dev set only".to_owned());
     }
@@ -643,7 +397,7 @@ fn do_calibrate(flags: &Flags) -> Result<(), Failure> {
 
 fn do_report(flags: &Flags) -> Result<(), Failure> {
     let (limit, repeats) = (flags.count("limit")?, flags.count("repeats")?.unwrap_or(1));
-    let mut bench = Bench::open(flags)?;
+    let mut bench = open(flags)?;
     let run = run::read(&bench.file)?;
     bench.same_run(&run)?;
     if let Some(limit) = limit {
@@ -710,7 +464,7 @@ fn results_at(base: &str) -> Result<Option<Results>, Failure> {
 }
 
 fn do_check(flags: &Flags) -> Result<(), Failure> {
-    let Some(held_out) = read_held_out()? else {
+    let Some(held_out) = read_held_out(HELD_OUT_FILE.as_ref())? else {
         println!("no held-out set is frozen yet, so there is nothing to check");
         return Ok(());
     };
