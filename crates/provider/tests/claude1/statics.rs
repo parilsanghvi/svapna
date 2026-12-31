@@ -39,8 +39,8 @@ fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
-#[test]
-fn t14_geminis_word_and_name_stay_in_its_module() {
+/// Every source below `crates`, whose folder comes first.
+fn all_sources() -> (PathBuf, Vec<PathBuf>) {
     let crates = repo().join("crates");
     let mut files = Vec::new();
     for entry in std::fs::read_dir(&crates).expect("crates").flatten() {
@@ -50,6 +50,23 @@ fn t14_geminis_word_and_name_stay_in_its_module() {
         }
     }
     assert!(files.len() > 100, "{}", files.len());
+    (crates, files)
+}
+
+/// T-C2-41: no source knows the variables or the file of another login to Claude.
+#[test]
+fn c2_t41_no_other_login_is_known() {
+    for file in all_sources().1 {
+        let text = read(&file);
+        for word in ["ANTHROPIC_", ".credentials.json", "claudeAiOauth"] {
+            assert!(!text.contains(word), "{word} in {}", file.display());
+        }
+    }
+}
+
+#[test]
+fn t14_geminis_word_and_name_stay_in_its_module() {
+    let (crates, files) = all_sources();
     let found: Vec<String> = files
         .iter()
         .flat_map(|file| {

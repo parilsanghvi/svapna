@@ -1,0 +1,257 @@
+//! Dreams once chats may run on Claude: which models they use, and that they wait for the build that lets Claude dream (T-C3-19 and 23).
+
+use std::sync::Arc;
+
+use serde_json::json;
+use svapna_daemon_lib::provider::{HttpRequest, HttpResponse, Transport, TransportError};
+use svapna_daemon_lib::{DreamChoice, ModelSeams};
+use svapna_provider::clock::BoxFuture;
+
+use crate::cl::{COUNT, Cl, SONNET, counted, says};
+use crate::lab::MARK;
+use crate::tf::A;
+use crate::w::*;
+
+const HELIUM: &str = "gemini-helium";
+const HYDROGEN: &str = "gemini-4-hydrogen";
+
+/// The yes of a week ago, to Claude.
+fn yes_to_claude() -> String {
+    YES.replace("gemini", "claude")
+}
+
+/// CL, with an answer ready for whatever a dream asks.
+#[derive(Clone)]
+struct Ready(Cl);
+
+impl Transport for Ready {
+    fn send(
+        &self,
+        request: HttpRequest,
+    ) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
+        self.0.push(if request.path == COUNT {
+            counted(1_000)
+        } else {
+            says(&format!("{MARK} answer"))
+        });
+        self.0.send(request)
+    }
+}
+
+fn claude_key() -> String {
+    let tail = crate::support::canary_key().replace('_', "0");
+    format!("{}{}{tail}", "sk-ant", "-api03-")
+}
+
+/// A daemon's Claude side and its stand-in.
+fn on_claude() -> (Option<(Arc<dyn Transport>, String)>, Cl) {
+    let key = claude_key();
+    let cl = Cl::new(&key, []);
+    (Some((Arc::new(Ready(cl.clone())), key)), cl)
+}
+
+fn models(cl: &Cl) -> Vec<String> {
+    let bodies = cl.seen().into_iter().filter(|seen| seen.path != COUNT);
+    let models = bodies.map(|seen| seen.json()["model"].as_str().map(str::to_owned));
+    models.map(|model| model.expect("a model")).collect()
+}
+
+/// The models of each request since the first `from`: those that read and write, and the arguing side.
+fn sides(dd: &Dd, from: usize) -> (Vec<String>, Vec<String>) {
+    let requests = dd.tf.requests().split_off(from);
+    assert!(!requests.is_empty(), "no dream");
+    let side = |argues: bool| {
+        let own = requests.iter().filter(|r| r.key.starts_with('s') == argues);
+        let names = own.map(|r| {
+            let name = r.path.strip_prefix("/v1/models/").expect("a model");
+            name.split(':').next().unwrap_or(name).to_owned()
+        });
+        let mut names: Vec<String> = names.collect();
+        names.dedup();
+        names
+    };
+    (side(false), side(true))
+}
+
+fn pair(dream: &str, skeptic: &str) -> (Vec<String>, Vec<String>) {
+    (vec![dream.to_owned()], vec![skeptic.to_owned()])
+}
+
+/// The nights with a dream, all else in its favour.
+const NIGHTS: [&str; 3] = ["21 23:30", "22 23:30", "23 23:30"];
+
+#[tokio::test(flavor = "multi_thread")]
+async fn t23_the_agreed_dreams_stay_as_they_were() {
+    let rows = [
+        ("a", String::new(), HELIUM, HELIUM),
+        ("b", format!("wake = \"{HYDROGEN}\"\n"), HYDROGEN, HELIUM),
+        ("c", format!("dream = \"{HYDROGEN}\"\n"), HYDROGEN, HELIUM),
+        (
+            "d",
+            format!("judgeStrong = \"{HYDROGEN}\"\n"),
+            HELIUM,
+            HYDROGEN,
+        ),
+        (
+            "d, Claude",
+            format!("judgeStrong = \"{SONNET}\"\n"),
+            HELIUM,
+            HELIUM,
+        ),
+    ];
+    for (row, before, dream, skeptic) in rows {
+        let text = format!("[models]\n{before}\n[dreams]\n{YES}");
+        let off = Off::new("c3t23", "21 22:20");
+        off.tf.always(A::Good(1));
+        let config = off.config_file();
+        let how = How {
+            config: Some(text.clone()),
+            ..How::default()
+        };
+        let dd = off.start(&how).await;
+        dd.to(NIGHTS[0]).await;
+        assert_eq!(sides(&dd, 0), pair(dream, skeptic), "{row}");
+        let now = std::fs::read_to_string(&config).expect("the config");
+        assert_eq!(now, text, "{row}: config.toml stays the user's");
+
+        let kept = if before.starts_with("wake") {
+            String::new()
+        } else {
+            before.clone()
+        };
+        let moved = format!("[models]\nwake = \"claude-opus-5-6\"\n{kept}\n[dreams]\n{YES}");
+        let from = dd.tf.requests().len();
+        let how = How {
+            config: Some(moved),
+            ..How::default()
+        };
+        let dd = dd.restart(&how).await;
+        dd.to(NIGHTS[1]).await;
+        assert_eq!(sides(&dd, from), pair(dream, skeptic), "{row}, later");
+        if row != "b" {
+            dd.stop().await;
+            continue;
+        }
+        let by_hand = format!("[models]\ndream = \"{HELIUM}\"\n\n[dreams]\n{YES}");
+        let from = dd.tf.requests().len();
+        let how = How {
+            config: Some(by_hand),
+            ..How::default()
+        };
+        let dd = dd.restart(&how).await;
+        dd.to(NIGHTS[2]).await;
+        assert_eq!(sides(&dd, from), pair(HELIUM, HELIUM), "a name set by hand");
+        dd.stop().await;
+    }
+}
+
+/// Rows e to g: nobody had said yes, so nothing is kept, and the yes that comes now decides.
+#[tokio::test(flavor = "multi_thread")]
+async fn t23_without_a_yes_nothing_is_kept() {
+    let wake = format!("[models]\nwake = \"{HYDROGEN}\"\n");
+    let rows = [
+        ("e", Some(wake.clone())),
+        ("f", Some(format!("{wake}\n[dreams]\nenabled = false\n"))),
+        ("g", None),
+    ];
+    for (row, config) in rows {
+        let off = Off::new("c3t23e", "21 22:20");
+        off.tf.always(A::Good(1));
+        off.tf.allow(false);
+        let how = How {
+            config,
+            ..How::default()
+        };
+        let dd = off.start(&how).await;
+        let state = dd.home().join("models.state.json");
+        let state = std::fs::read_to_string(state).expect("the state");
+        assert!(!state.contains("dreams"), "{row}: {state}");
+        dd.yes();
+        dd.to("22 12:00").await;
+        dd.to(NIGHTS[1]).await;
+        assert_eq!(sides(&dd, 0), pair(HELIUM, HELIUM), "{row}");
+        dd.stop().await;
+    }
+}
+
+/// Row h and T-C3-19: dreams that would go to Claude wait, are no failed night, and begin once the build allows them.
+#[tokio::test(flavor = "multi_thread")]
+async fn t19_dreams_wait_for_the_build() {
+    let sonnet = format!("[models]\ndream = \"{SONNET}\"\n\n[dreams]\n{YES}");
+    let claudes = format!("[dreams]\n{}", yes_to_claude());
+    let rows = [
+        ("the yes names Claude", claudes.clone(), true),
+        ("only Claude's key", claudes.clone(), false),
+        ("Sonnet by name, a yes to Gemini", sonnet, true),
+    ];
+    for (row, config, has_gemini) in rows {
+        let (claude, cl) = on_claude();
+        let off = Off::new("c3t19", "21 22:20");
+        off.tf.always(A::Good(1));
+        off.tf.allow(false);
+        let how = How {
+            config: Some(config),
+            keyless: !has_gemini,
+            claude: claude.clone(),
+            ..How::default()
+        };
+        let mut dd = off.start(&how).await;
+        dd.to(NIGHTS[0]).await;
+        let status = dd.a.call("dream.status", json!({})).await;
+        assert_eq!(status["result"]["why"], "notReady", "{row}: {status}");
+        assert_eq!(dd.now().await, "notReady", "{row}");
+        dd.to(NIGHTS[1]).await;
+        assert!(cl.seen().is_empty(), "{row}: Claude was asked");
+        assert!(dd.tf.all().is_empty(), "{row}: Gemini was asked");
+        assert!(dd.runs().is_empty(), "{row}: a night was used up");
+
+        let seams = ModelSeams {
+            dreams_on_claude: Some(true),
+            ..ModelSeams::default()
+        };
+        let how = How {
+            config: Some(claudes.clone()),
+            keyless: !has_gemini,
+            claude,
+            models: Some(seams),
+            ..How::default()
+        };
+        let dd = dd.restart(&how).await;
+        dd.to(NIGHTS[2]).await;
+        let asked = models(&cl);
+        assert!(!asked.is_empty(), "{row}: no dream");
+        assert!(
+            asked.iter().all(|model| model == SONNET),
+            "{row}: {asked:?}"
+        );
+        assert!(cl.refused().is_empty(), "{row}: {:?}", cl.refused());
+        assert!(dd.tf.all().is_empty(), "{row}: Gemini was asked");
+        dd.stop().await;
+    }
+}
+
+/// With one key and no answer yet, the question is about the provider of that key.
+#[tokio::test(flavor = "multi_thread")]
+async fn t23_a_home_with_only_a_claude_key() {
+    let (claude, cl) = on_claude();
+    let off = Off::new("c3t23h", "21 22:20");
+    off.tf.allow(false);
+    let how = How {
+        config: None,
+        keyless: true,
+        claude,
+        ..How::default()
+    };
+    let mut dd = off.start(&how).await;
+    assert_eq!(dd.now().await, "notAnswered");
+    let yes = DreamChoice::Yes(vec!["claude".to_owned()]);
+    dd.d().daemon.choose(&yes).expect("a yes");
+    assert_eq!(dd.now().await, "notReady");
+    let settings = dd.a.call("dream.settings", json!({})).await;
+    let models = &settings["result"]["models"];
+    assert_eq!(models["dream"], SONNET, "{settings}");
+    assert_eq!(models["dreamSkeptic"], SONNET, "{settings}");
+    dd.to(NIGHTS[1]).await;
+    assert!(cl.seen().is_empty() && dd.tf.all().is_empty());
+    dd.stop().await;
+}
