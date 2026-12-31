@@ -4,6 +4,8 @@ import powershell from "highlight.js/lib/languages/powershell";
 import { common, createLowlight } from "lowlight";
 
 export const HIGHLIGHT_MAX_CHARS = 50_000;
+const LINE_MAX_CHARS = 2_000;
+const ANSWER_MAX_CHARS = 200_000;
 const KEPT_BLOCKS = 200;
 
 const lowlight = createLowlight({ ...common, dockerfile, powershell });
@@ -64,20 +66,34 @@ function isClosed(pre: Hast, source: string): boolean {
   );
 }
 
-function walk(node: Hast, source: string, done: boolean): void {
+function fits(code: string): boolean {
+  return (
+    code.replace(/\n$/, "").length <= HIGHLIGHT_MAX_CHARS &&
+    code.split("\n").every((line) => line.length <= LINE_MAX_CHARS)
+  );
+}
+
+function walk(
+  node: Hast,
+  source: string,
+  done: boolean,
+  left: { chars: number },
+): void {
   for (const child of node.children ?? []) {
     const [code] = child.children ?? [];
     if (child.tagName !== "pre" || code?.tagName !== "code") {
-      walk(child, source, done);
+      walk(child, source, done, left);
       continue;
     }
     const language = languageOf(code);
     const text = (code.children ?? []).map((c) => c.value ?? "").join("");
     if (
       language !== null &&
-      text.replace(/\n$/, "").length <= HIGHLIGHT_MAX_CHARS &&
+      text.length <= left.chars &&
+      fits(text) &&
       (done || isClosed(child, source))
     ) {
+      left.chars -= text.length;
       code.children = coloured(language, text);
     }
   }
@@ -85,6 +101,6 @@ function walk(node: Hast, source: string, done: boolean): void {
 
 export function colourCode({ done }: { done: boolean }) {
   return (tree: Hast, file: { value: unknown }): void => {
-    walk(tree, String(file.value), done);
+    walk(tree, String(file.value), done, { chars: ANSWER_MAX_CHARS });
   };
 }

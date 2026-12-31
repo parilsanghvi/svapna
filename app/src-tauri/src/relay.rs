@@ -353,7 +353,8 @@ struct State {
     quitting: bool,
     clicked: Option<String>,
     drag: Option<bool>,
-    dropped: Option<Option<String>>,
+    dropped: Option<Dropped>,
+    drops: u64,
 }
 
 impl State {
@@ -412,14 +413,24 @@ fn error_daemon(e: &ConnectError) -> Option<&HelloResult> {
     }
 }
 
-/// The folder a drop brought: exactly one path, and a folder (B1 DR2, DR5).
+/// How long a dropped folder has to answer (B1 DR5).
+pub const DROP_CHECK: Duration = Duration::from_secs(3);
+
+enum Dropped {
+    Folder(String),
+    Other,
+    Slow,
+}
+
+/// The folder a drop brought: exactly one path, and a folder; a device path is refused unread (B1 DR2, DR5).
 #[must_use]
 pub fn dropped_folder(paths: &[PathBuf]) -> Option<String> {
     let [path] = paths else {
         return None;
     };
     let text = path.to_str()?;
-    let is_device = text.starts_with(r"\\.\") || text.starts_with(r"\\?\");
+    let same = text.replace('/', r"\");
+    let is_device = same.starts_with(r"\\.\") || same.starts_with(r"\\?\");
     (!is_device && path.is_absolute() && path.is_dir()).then(|| text.to_owned())
 }
 
@@ -459,6 +470,7 @@ impl Relay {
                 clicked: None,
                 drag: None,
                 dropped: None,
+                drops: 0,
             }),
             commands,
             receiver: Mutex::new(Some(receiver)),
@@ -527,8 +539,13 @@ impl Relay {
             if let Some(over) = st.drag.take() {
                 items.push(json!({ "kind": "folderDrag", "over": over }));
             }
-            if let Some(path) = st.dropped.take() {
-                items.push(json!({ "kind": "folderDropped", "path": path }));
+            if let Some(dropped) = st.dropped.take() {
+                let (path, slow) = match dropped {
+                    Dropped::Folder(path) => (Some(path), false),
+                    Dropped::Other => (None, false),
+                    Dropped::Slow => (None, true),
+                };
+                items.push(json!({ "kind": "folderDropped", "path": path, "slow": slow }));
             }
             while items.len() < BATCH_MAX {
                 let Some(n) = st.queue.pop() else {
@@ -591,9 +608,25 @@ impl Relay {
         self.flush();
     }
 
-    /// What was dropped on the window, checked by [`dropped_folder`] (B1 DR5).
-    pub fn folder_dropped(&self, path: Option<String>) {
-        self.lock().dropped = Some(path);
+    /// A drop on the window: `check` runs off its thread and has [`DROP_CHECK`] to answer; only the latest drop counts (B1 DR5).
+    pub async fn folder_dropped(&self, check: impl FnOnce() -> Option<String> + Send + 'static) {
+        let drop = {
+            let mut st = self.lock();
+            st.drops += 1;
+            st.drops
+        };
+        let answer = tokio::task::spawn_blocking(check);
+        let dropped = tokio::select! {
+            found = answer => found.ok().flatten().map_or(Dropped::Other, Dropped::Folder),
+            () = self.parts.clock.sleep(DROP_CHECK) => Dropped::Slow,
+        };
+        {
+            let mut st = self.lock();
+            if st.drops != drop {
+                return;
+            }
+            st.dropped = Some(dropped);
+        }
         self.flush();
     }
 

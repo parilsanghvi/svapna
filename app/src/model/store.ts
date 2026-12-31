@@ -846,7 +846,7 @@ export class AppStore {
     } else if (item.kind === "folderDrag") {
       this.set({ folderDrag: item.over && this.takesDrop() });
     } else if (item.kind === "folderDropped") {
-      this.folderDropped(item.path);
+      this.folderDropped(item.path, item.slow);
     } else {
       this.onNotification(item.method, item.params);
     }
@@ -1679,24 +1679,25 @@ export class AppStore {
   }
 
   // B1 DR1, DR2, DR4: one dropped folder does what picking it does.
-  private folderDropped(path: string | null): void {
+  private folderDropped(path: string | null, slow: boolean): void {
     this.set({ folderDrag: false });
     if (!this.takesDrop()) {
       return;
     }
     if (path === null) {
-      this.set({ banner: DROP_COPY.notOne });
+      this.set({ banner: slow ? DROP_COPY.slow : DROP_COPY.notOne });
       return;
     }
     void this.newChatIn(path);
   }
 
-  // B1 UP3: the newest message in the chat's records.
+  // B1 UP3, UP4: the newest message in the chat's records, or none while messages are queued.
   lastSent(chatId: string): readonly UserMessageSpan[] | null {
-    const row = this.state.views[chatId]?.rows.findLast(
-      (r) => r.kind === "user",
-    );
-    return row?.kind === "user" ? row.spans : null;
+    const view = this.state.views[chatId];
+    const row = view?.rows.findLast((r) => r.kind === "user");
+    return row?.kind === "user" && view?.pending.length === 0
+      ? row.spans
+      : null;
   }
 
   // F3: Ctrl+Shift+N starts a new chat in the open chat's folder.

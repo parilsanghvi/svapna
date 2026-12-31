@@ -352,8 +352,10 @@ fn on_drag(event: &DragDropEvent, relay: &Arc<Relay>) {
                 return;
             }
             let (paths, relay) = (paths.clone(), Arc::clone(relay));
-            tauri::async_runtime::spawn_blocking(move || {
-                relay.folder_dropped(relay::dropped_folder(&paths));
+            tauri::async_runtime::spawn(async move {
+                relay
+                    .folder_dropped(move || relay::dropped_folder(&paths))
+                    .await;
             });
         }
         _ => {}

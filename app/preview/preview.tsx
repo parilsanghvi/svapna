@@ -2221,7 +2221,7 @@ class MockRelay implements Relay {
         this.push([
           scenario === "drop"
             ? { kind: "folderDrag", over: true }
-            : { kind: "folderDropped", path: null },
+            : { kind: "folderDropped", path: null, slow: false },
         ]);
       });
     }

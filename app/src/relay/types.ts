@@ -134,10 +134,11 @@ export interface FolderDragItem {
   over: boolean;
 }
 
-// B1 DR5: the one folder dropped, or null when it was anything else.
+// B1 DR5: the one folder dropped; no path when it was anything else, or when it didn't answer in time.
 export interface FolderDroppedItem {
   kind: "folderDropped";
   path: string | null;
+  slow: boolean;
 }
 
 export type BatchItem =

@@ -452,6 +452,7 @@ export const WAITING_LINE = {
 export const DROP_COPY = {
   layer: "Drop a folder to start a chat",
   notOne: "Drop one folder to start a chat in it.",
+  slow: "That folder didn't answer. Check that you can open it, then drop it again.",
 };
 
 export const START_COPY = {
