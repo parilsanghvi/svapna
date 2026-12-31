@@ -139,7 +139,8 @@ pub struct Address {
     pub rest: Option<String>,
 }
 
-fn is_this_pc(host: Option<&Host<&str>>) -> bool {
+/// Whether an address stays on this PC; the one rule for plain HTTP, the proxy and the path checks.
+pub(crate) fn is_this_pc(host: Option<&Host<&str>>) -> bool {
     match host {
         Some(Host::Domain(name)) => *name == "localhost",
         Some(Host::Ipv4(ip)) => ip.is_loopback(),

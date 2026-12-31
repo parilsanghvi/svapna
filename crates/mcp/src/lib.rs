@@ -21,6 +21,6 @@ pub use book::{Step, StepHook};
 pub use check::Refused;
 pub use fault::{CallFailure, Fault, MAX_SERVER_TEXT_CHARS};
 pub use link::{LeftOut, Part, ToolResult};
-pub use live::{Found, Limits, ToolConnections, Who};
-pub use program::{Answer, NamedFile, ProgramPlace, StartGate};
+pub use live::{Found, Limits, ListListener, Prepared, Shown, ToolConnections, Who};
+pub use program::{Answer, NamedFile, ProgramPlace, StartFiles, StartGate};
 pub use tools::{Tool, ToolList};

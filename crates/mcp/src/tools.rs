@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::fault::Fault;
+use crate::server::sha256_hex;
 
 /// The most tools of one server (L2).
 pub const MAX_TOOLS: usize = 1_000;
@@ -34,6 +35,8 @@ pub struct Tool {
     pub description: Option<String>,
     /// The JSON schema of its input.
     pub input: Map<String, Value>,
+    /// The hash of all the server said of it, uncut, which an approval compares (L3).
+    pub version: String,
     /// The server's claim that it only reads, which decides nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub only_reads: Option<bool>,
@@ -140,10 +143,38 @@ fn tool_of(raw: &Value) -> Option<Tool> {
         title: text(title, MAX_TITLE_CHARS),
         description: text(raw.get("description"), MAX_DESCRIPTION_CHARS),
         input: input.clone(),
+        version: version_of(raw),
         only_reads: notes
             .and_then(|notes| notes.get("readOnlyHint"))
             .and_then(Value::as_bool),
     })
+}
+
+/// Over the parts a user is shown; the order of keys doesn't count, and neither do pictures and how long the list may be kept.
+fn version_of(raw: &Value) -> String {
+    let parts: Vec<Option<Value>> = ["name", "title", "description", "inputSchema", "annotations"]
+        .into_iter()
+        .map(|part| raw.get(part).map(sorted))
+        .collect();
+    sha256_hex(&serde_json::to_vec(&parts).unwrap_or_default())
+}
+
+/// The value with the keys of every object in order.
+fn sorted(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let mut pairs: Vec<(&String, &Value)> = map.iter().collect();
+            pairs.sort_by_key(|(key, _)| key.as_str());
+            Value::Object(
+                pairs
+                    .into_iter()
+                    .map(|(key, value)| (key.clone(), sorted(value)))
+                    .collect(),
+            )
+        }
+        Value::Array(items) => items.iter().map(sorted).collect(),
+        value => value.clone(),
+    }
 }
 
 fn describes_an_object(schema: &Map<String, Value>) -> bool {

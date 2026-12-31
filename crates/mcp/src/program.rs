@@ -13,7 +13,7 @@ use svapna_winsys::command::{JobChild, JobCommand, Stdio};
 use svapna_winsys::job::KillOnCloseJob;
 use tokio::time::Instant;
 
-use crate::fault::{Fault, server_words};
+use crate::fault::Fault;
 use crate::server::sha256_hex;
 
 /// The endings a program is looked up with, in this order (P1).
@@ -27,8 +27,8 @@ const EMPTY: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(20);
 /// How long a broken connection waits for the program's exit code.
 const EXIT_CODE: Duration = Duration::from_millis(500);
-/// The end of the error output that is kept, in bytes: 4,000 characters of any script.
-const TAIL_BYTES: usize = 16_000;
+/// The end of the error output that is kept, in bytes: 4,000 characters of any script, and the longest value that may have to be blanked out before them.
+const TAIL_BYTES: usize = 96 * 1024;
 
 /// A future the caller gives, as the gate does.
 pub type Answer<T> = Pin<Box<dyn Future<Output = T> + Send>>;
@@ -42,8 +42,17 @@ pub struct NamedFile {
     pub sha256: String,
 }
 
+/// Whether the files a command names are those of the chat's starting copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartFiles {
+    /// All of them are.
+    Same,
+    /// One differs or is new, and may be started all the same.
+    Changed,
+}
+
 /// Asked before each start with the files the command names; an error stops the start (P5).
-pub type StartGate = Arc<dyn Fn(Vec<NamedFile>) -> Answer<Result<(), Fault>> + Send + Sync>;
+pub type StartGate = Arc<dyn Fn(Vec<NamedFile>) -> Answer<Result<StartFiles, Fault>> + Send + Sync>;
 
 /// Where a chat's programs run (P4).
 #[derive(Clone)]
@@ -91,16 +100,24 @@ fn same_name(a: &OsStr, b: &str) -> bool {
     a.to_string_lossy().eq_ignore_ascii_case(b)
 }
 
-/// The chat's environment with the server's own values, which win (P3).
+/// The chat's environment with the server's own values, which win; no folder of the repo is searched (P3).
 fn environment(place: &ProgramPlace, own: &[(String, Secret)]) -> Vec<(OsString, OsString)> {
     let mut vars = place.env.clone();
-    let mut set = |name: &str, value: &str| {
+    let mut set = |name: &str, value: OsString| {
         vars.retain(|(given, _)| !same_name(given, name));
-        vars.push((name.into(), value.into()));
+        vars.push((name.into(), value));
     };
-    set(NOT_FROM_THE_FOLDER, "1");
     for (name, value) in own {
-        set(name, value.expose());
+        set(name, value.expose().into());
+    }
+    set(NOT_FROM_THE_FOLDER, "1".into());
+    for (name, value) in &mut vars {
+        if same_name(name, "PATH") {
+            let full = std::env::split_paths(value).filter(|dir| dir.is_absolute());
+            if let Ok(full) = std::env::join_paths(full) {
+                *value = full;
+            }
+        }
     }
     vars
 }
@@ -124,9 +141,7 @@ fn find(command: &str, folder: &Path, vars: &[(OsString, OsString)]) -> Option<P
         return with_endings(&folder.join(command.replace('/', "\\")));
     }
     let path = vars.iter().find(|(name, _)| same_name(name, "PATH"))?;
-    std::env::split_paths(&path.1)
-        .filter(|dir| dir.is_absolute())
-        .find_map(|dir| with_endings(&dir.join(command)))
+    std::env::split_paths(&path.1).find_map(|dir| with_endings(&dir.join(command)))
 }
 
 /// `path` without `.` and `..`, without asking the disk.
@@ -265,7 +280,7 @@ impl Program {
         child.try_wait().ok()?.and_then(|status| status.code())
     }
 
-    /// How the program ended, if it has or does so in the next moment.
+    /// How the program ended with the raw end of its error output, if it has or does so in the next moment.
     pub(crate) async fn ended(&self) -> Option<(i32, String)> {
         let until = Instant::now() + EXIT_CODE;
         loop {
@@ -281,10 +296,10 @@ impl Program {
         }
     }
 
-    /// The end of its error output, as outside text.
-    pub(crate) fn last_words(&self) -> String {
+    /// The end of its error output as it came.
+    fn last_words(&self) -> String {
         let tail = self.tail.lock().unwrap_or_else(PoisonError::into_inner);
-        server_words(&String::from_utf8_lossy(&tail), true)
+        String::from_utf8_lossy(&tail).into_owned()
     }
 
     fn is_empty(&self) -> bool {

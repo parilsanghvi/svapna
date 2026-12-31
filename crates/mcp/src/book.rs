@@ -655,9 +655,9 @@ impl ToolServerBook {
             .collect()
     }
 
-    /// What an approval names of a server in use, or `None` when it is off, gone or not in the project.
+    /// What an approval names of a server in use and whether it is a program, or `None` when it is off, gone or not in the project.
     #[must_use]
-    pub fn fingerprint(&self, project: &ProjectId, server_id: &str) -> Option<String> {
+    pub fn fingerprint(&self, project: &ProjectId, server_id: &str) -> Option<(String, bool)> {
         let mut inner = lock(&self.inner);
         self.refresh(&mut inner, false);
         if inner.state() == ToolServersState::Unreadable {
@@ -667,7 +667,8 @@ impl ToolServerBook {
             .accepted_servers()
             .iter()
             .find(|s| s.id == server_id && s.on && s.shows_in(project.as_str()))?;
-        Some(inner.fingerprint(server))
+        let is_program = matches!(server.setup, Setup::Program { .. });
+        Some((inner.fingerprint(server), is_program))
     }
 
     /// The ids of all accepted servers, those that are off too; `None` while the list can't be read.

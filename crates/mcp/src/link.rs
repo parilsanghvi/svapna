@@ -187,21 +187,22 @@ impl Hides {
         }
     }
 
+    /// The server's raw words in a fault made fit to show: blanked out first, then cleaned and cut.
     fn fault(&self, fault: Fault) -> Fault {
+        let end = |text: &str| server_words(&self.blank(text), true);
+        let start = |text: &str| server_words(&self.blank(text), false);
         match fault {
             Fault::StartFailed { code, text } => Fault::StartFailed {
                 code,
-                text: self.blank(&text),
+                text: end(&text),
             },
             Fault::EndedByItself { code, text } => Fault::EndedByItself {
                 code,
-                text: self.blank(&text),
+                text: end(&text),
             },
-            Fault::ServerSaid { text } => Fault::ServerSaid {
-                text: self.blank(&text),
-            },
+            Fault::ServerSaid { text } => Fault::ServerSaid { text: start(&text) },
             Fault::MovedTo { address } => Fault::MovedTo {
-                address: self.blank(&address),
+                address: start(&address),
             },
             fault => fault,
         }
@@ -335,7 +336,7 @@ impl Link {
                 .peer()
                 .send_request(ClientRequest::ListToolsRequest(request))
                 .await;
-            let page = match answer {
+            let mut page = match answer {
                 Ok(ServerResult::ListToolsResult(list)) => {
                     serde_json::to_value(list).unwrap_or(Value::Null)
                 }
@@ -344,6 +345,7 @@ impl Link {
                 Ok(_) => return Err(Fault::NotAToolServer),
                 Err(e) => return Err(self.fault_of(&e).await),
             };
+            self.hides.blank_all(&mut page);
             mark = pages.take(&page)?;
             if mark.is_none() {
                 break;
@@ -353,17 +355,7 @@ impl Link {
             .service
             .as_ref()
             .map_or(0, ServiceClient::dropped_tools);
-        let mut list = pages.finish(dropped.saturating_sub(before));
-        for tool in &mut list.tools {
-            tool.title = tool.title.take().map(|text| self.hides.blank(&text));
-            tool.description = tool.description.take().map(|text| self.hides.blank(&text));
-            let mut input = Value::Object(std::mem::take(&mut tool.input));
-            self.hides.blank_all(&mut input);
-            if let Value::Object(input) = input {
-                tool.input = input;
-            }
-        }
-        let list = Arc::new(list);
+        let list = Arc::new(pages.finish(dropped.saturating_sub(before)));
         *self.list.lock().unwrap_or_else(PoisonError::into_inner) = Arc::clone(&list);
         Ok(list)
     }
@@ -443,7 +435,7 @@ impl Link {
     async fn fault_of(&self, e: &ServiceError) -> Fault {
         let fault = match e {
             ServiceError::McpError(e) => Fault::ServerSaid {
-                text: server_words(&e.message, false),
+                text: e.message.to_string(),
             },
             ServiceError::ResponseTooLarge { max_line_length } => Fault::TooLarge {
                 limit_mb: max_line_length / (1024 * 1024),
@@ -469,14 +461,12 @@ impl Link {
                 },
                 None => Fault::NotAToolServer,
             },
-            None => Fault::NotReached {
-                why: "the connection broke".to_owned(),
-            },
+            None => Fault::ConnectionBroke,
         }
     }
 
     /// Ends the connection and, for a program, everything it started; calls that run fail at once.
-    pub(crate) async fn end(&self, why: Why) {
+    pub(crate) async fn end(&self, why: Why, may_leave: bool) {
         self.ended.send_if_modified(|ended| {
             let first = ended.is_none();
             if first {
@@ -493,7 +483,7 @@ impl Link {
             closer.cancel();
         }
         if let Some(program) = &self.program {
-            program.end(true).await;
+            program.end(may_leave).await;
         }
     }
 }
@@ -510,20 +500,34 @@ where
     me.serve_with_lifecycle(transport, how).await
 }
 
+/// Every version of MCP is a date; anything else is the server's own text.
+fn is_a_date(version: &str) -> bool {
+    version.len() == 10
+        && version.bytes().enumerate().all(|(i, b)| match i {
+            4 | 7 => b == b'-',
+            _ => b.is_ascii_digit(),
+        })
+}
+
 fn connect_fault(e: &ClientInitializeError) -> Fault {
-    let names = |versions: &[ProtocolVersion]| versions.iter().map(ToString::to_string).collect();
+    let names = |versions: &[ProtocolVersion]| -> Vec<String> {
+        versions.iter().take(10).map(ToString::to_string).collect()
+    };
     match e {
         ClientInitializeError::NoCompatibleProtocolVersion {
             server_supported, ..
         } => Fault::TooOld {
-            theirs: names(server_supported),
+            theirs: names(server_supported)
+                .into_iter()
+                .filter(|version| is_a_date(version))
+                .collect(),
             ours: names(&versions()),
         },
         ClientInitializeError::ResponseTooLarge { max_line_length } => Fault::TooLarge {
             limit_mb: max_line_length / (1024 * 1024),
         },
         ClientInitializeError::JsonRpcError(e) => Fault::ServerSaid {
-            text: server_words(&e.message, false),
+            text: e.message.to_string(),
         },
         ClientInitializeError::LegacyFallbackFailed { discover, fallback } => {
             match connect_fault(fallback) {

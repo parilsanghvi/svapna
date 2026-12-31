@@ -220,6 +220,8 @@ pub enum ToolServerFaultKind {
     MovedTo,
     /// Nothing answers.
     NotReached,
+    /// The connection ended before the answer.
+    ConnectionBroke,
     /// The certificate doesn't prove the address.
     NotProved,
     /// The service has too many requests.

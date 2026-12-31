@@ -16,9 +16,10 @@ use rmcp::transport::streamable_http_client::{
 };
 use sse_stream::Sse;
 use svapna_protocol::Secret;
-use url::{Host, Url};
+use url::Url;
 
-use crate::fault::{Fault, server_words};
+use crate::check::is_this_pc;
+use crate::fault::Fault;
 use crate::live::MAX_MESSAGE_BYTES;
 use crate::tools::has_bad_header_note;
 
@@ -74,15 +75,6 @@ pub(crate) struct ServiceClient {
     bad_notes: Arc<AtomicUsize>,
 }
 
-fn is_this_pc(address: &Url) -> bool {
-    match address.host() {
-        Some(Host::Domain(name)) => name.eq_ignore_ascii_case("localhost"),
-        Some(Host::Ipv4(ip)) => ip.is_loopback(),
-        Some(Host::Ipv6(ip)) => ip.is_loopback(),
-        None => false,
-    }
-}
-
 impl ServiceClient {
     pub(crate) fn new(address: &Secret) -> Result<Self, Fault> {
         let entered = Url::parse(address.expose()).map_err(|_| no_client())?;
@@ -90,12 +82,15 @@ impl ServiceClient {
         let seen = Arc::clone(&route);
         let mut builder = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::custom(move |attempt| {
-                let mut route = seen.lock().unwrap_or_else(PoisonError::into_inner);
-                route.next = Some(attempt.url().clone());
+                // A 303 asks for another kind of request, which svapna doesn't make.
+                if attempt.status() != http::StatusCode::SEE_OTHER {
+                    let mut route = seen.lock().unwrap_or_else(PoisonError::into_inner);
+                    route.next = Some(attempt.url().clone());
+                }
                 attempt.stop()
             }))
             .pool_max_idle_per_host(0);
-        if is_this_pc(&entered) {
+        if is_this_pc(entered.host().as_ref()) {
             builder = builder.no_proxy();
         }
         Ok(Self {
@@ -354,7 +349,7 @@ fn http_fault(e: &StreamableHttpError<HttpError>) -> Option<Fault> {
         E::AuthRequired(e) => refused_key(&e.www_authenticate_header),
         E::InsufficientScope(_) => Fault::WrongKey,
         E::HttpStatus(e) if e.status == 429 => Fault::Busy {
-            retry_after: e.retry_after.as_deref().map(wait_of),
+            retry_after: e.retry_after.as_deref().and_then(wait_of),
         },
         E::HttpStatus(e) => Fault::ServerError { status: e.status },
         E::UnexpectedServerResponse(text)
@@ -384,12 +379,11 @@ fn refused_key(challenge: &str) -> Fault {
     }
 }
 
-/// `Retry-After` as words: seconds, or the date the service gave.
-fn wait_of(value: &str) -> String {
-    match value.trim().parse::<u64>() {
-        Ok(1) => "1 second".to_owned(),
-        Ok(seconds) => format!("{seconds} seconds"),
-        Err(_) => server_words(value, false),
+/// `Retry-After` as words when it is a number; a service's text never stands in svapna's sentence.
+fn wait_of(value: &str) -> Option<String> {
+    match value.trim().parse::<u64>().ok()? {
+        1 => Some("1 second".to_owned()),
+        seconds => Some(format!("{seconds} seconds")),
     }
 }
 

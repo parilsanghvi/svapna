@@ -616,6 +616,8 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
         tokio::time::timeout(close_wait, async {
             while connections.join_next().await.is_some() {}
         }),
+        // V2.6 MCP2 part 8: what is left after this ends with the daemon's jobs.
+        tokio::time::timeout(close_wait, shared.tool_connections.end_all()),
         shared.memory.close(close_wait),
     );
     connections.abort_all();

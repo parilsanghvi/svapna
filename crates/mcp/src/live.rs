@@ -2,12 +2,12 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Map, Value};
-use svapna_protocol::{ToolServerConnection, ToolServerFailure};
+use svapna_protocol::{Secret, ToolServerConnection, ToolServerFailure};
 use svapna_store::{ProjectId, rfc3339_utc};
 use tokio::sync::{Mutex as AsyncMutex, watch};
 use tokio::time::Instant;
@@ -15,8 +15,8 @@ use tokio::time::Instant;
 use crate::book::{ReadyServer, ReadySetup, ToolServerBook};
 use crate::fault::{CallFailure, Fault};
 use crate::link::{Hides, Link, ToolResult, Why};
-use crate::lists::SavedLists;
-use crate::program::{Command, ProgramPlace};
+use crate::lists::{ListOf, SavedLists};
+use crate::program::{Command, ProgramPlace, StartFiles};
 use crate::tools::ToolList;
 
 /// The largest message taken from a server (part 6).
@@ -60,6 +60,51 @@ pub struct Who<'a> {
     pub task: &'a str,
     /// Where programs run; `None` when the chat has no copy of its own.
     pub place: Option<&'a ProgramPlace>,
+    /// Values to blank out of what a server sends, besides its own.
+    pub hidden: &'a [Secret],
+}
+
+/// A tool as a card showed it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shown {
+    /// The [`Found::fingerprint`] of its server's entry.
+    pub fingerprint: String,
+    /// The tool's name.
+    pub tool: String,
+    /// The [`crate::Tool::version`] of the tool.
+    pub version: String,
+}
+
+/// A connection that is ready for one call of a tool that is still the one shown.
+pub struct Prepared {
+    open: Arc<Open>,
+    _using: Using,
+    tool: String,
+    limit: Duration,
+}
+
+impl std::fmt::Debug for Prepared {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Prepared")
+            .field("tool", &self.tool)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Prepared {
+    /// Sends the call once, on this connection; it never opens another (C1).
+    /// # Errors
+    /// What went wrong, and whether the call may have run.
+    pub async fn send(self, input: Map<String, Value>) -> Result<ToolResult, CallFailure> {
+        let result = self.open.link.call(&self.tool, input, self.limit).await;
+        let broke_a_limit = result
+            .as_ref()
+            .is_err_and(|e| matches!(e.fault, Fault::TooLarge { .. }));
+        if broke_a_limit {
+            self.open.link.end(Why::Unused, false).await;
+        }
+        result
+    }
 }
 
 /// A server's tools, as svapna knows them now.
@@ -75,6 +120,18 @@ pub struct Found {
 
 type Key = (String, String);
 
+/// Turns true when nothing of an ended slot is left.
+type Gone = watch::Receiver<bool>;
+
+fn list_of(entry: &ReadyServer, project: &ProjectId) -> ListOf {
+    let is_program = matches!(entry.setup, ReadySetup::Program { .. });
+    ListOf {
+        server_id: entry.server_id.clone(),
+        fingerprint: entry.fingerprint.clone(),
+        project: is_program.then(|| project.clone()),
+    }
+}
+
 /// The place of one server in one chat, whether a connection is open or not.
 #[derive(Debug)]
 struct Slot {
@@ -82,6 +139,18 @@ struct Slot {
     /// The project and the entry of the last use, one that is still opening too.
     entry: Mutex<Option<(ProjectId, String)>>,
     ended: watch::Sender<Option<Why>>,
+    /// Whether nothing of it is left after it ended.
+    gone: watch::Sender<bool>,
+    /// The one before it, which may still be ending in the same folder (P7).
+    before: Option<Gone>,
+}
+
+impl Slot {
+    async fn before_is_gone(&self) {
+        if let Some(mut before) = self.before.clone() {
+            let _ = before.wait_for(|gone| *gone).await;
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -90,21 +159,23 @@ struct Open {
     fingerprint: String,
     /// The task a service was opened for; `None` for a program.
     task: Option<String>,
+    /// Whether its readings are saved for the whole project.
+    saves: bool,
     running: AtomicUsize,
     last_use: Mutex<Instant>,
 }
 
 /// Counts a use of a program, so it doesn't end during one.
-struct Using<'a>(&'a Open);
+struct Using(Arc<Open>);
 
-impl<'a> Using<'a> {
-    fn new(open: &'a Open) -> Self {
+impl Using {
+    fn new(open: &Arc<Open>) -> Self {
         open.running.fetch_add(1, Ordering::SeqCst);
-        Self(open)
+        Self(Arc::clone(open))
     }
 }
 
-impl Drop for Using<'_> {
+impl Drop for Using {
     fn drop(&mut self) {
         *lock(&self.0.last_use) = Instant::now();
         self.0.running.fetch_sub(1, Ordering::SeqCst);
@@ -121,6 +192,8 @@ pub struct ToolConnections {
     lists: SavedLists,
     limits: Limits,
     slots: Mutex<HashMap<Key, Arc<Slot>>>,
+    /// Slots that are ending.
+    ending: Mutex<HashMap<Key, Gone>>,
     listener: Mutex<Option<ListListener>>,
 }
 
@@ -158,6 +231,7 @@ impl ToolConnections {
             lists: SavedLists::new(home),
             limits,
             slots: Mutex::default(),
+            ending: Mutex::default(),
             listener: Mutex::default(),
         })
     }
@@ -170,9 +244,13 @@ impl ToolConnections {
     /// What a server's page shows of its last reading.
     #[must_use]
     pub fn connection(&self, project: &ProjectId, server_id: &str) -> Option<ToolServerConnection> {
-        let fingerprint = self.book.fingerprint(project, server_id)?;
-        let saved = self.lists.read(server_id, &fingerprint)?;
-        Some(saved.connection())
+        let (fingerprint, is_program) = self.book.fingerprint(project, server_id)?;
+        let of = ListOf {
+            server_id: server_id.to_owned(),
+            fingerprint,
+            project: is_program.then(|| project.clone()),
+        };
+        Some(self.lists.read(&of)?.connection())
     }
 
     async fn entry(
@@ -197,7 +275,7 @@ impl ToolConnections {
             && !self.is_running(who.chat, server_id)
             && let Some(list) = self
                 .lists
-                .read(server_id, &entry.fingerprint)
+                .read(&list_of(&entry, who.project))
                 .and_then(|saved| saved.list)
         {
             return Ok(Found {
@@ -231,40 +309,34 @@ impl ToolConnections {
         })
     }
 
-    /// Calls a tool once (C1): `shown` is the fingerprint the user was shown.
+    /// Opens what a call needs, and makes sure that the tool is still the one the user was shown (C1).
     /// # Errors
-    /// What went wrong, and whether the call may have run.
-    pub async fn call(
+    /// Why the call can't be sent; nothing was.
+    pub async fn prepare(
         self: &Arc<Self>,
         who: &Who<'_>,
         server_id: &str,
-        shown: &str,
-        tool: &str,
-        input: Map<String, Value>,
-    ) -> Result<ToolResult, CallFailure> {
-        let entry = self
-            .entry(who.project, server_id)
-            .await
-            .map_err(CallFailure::unsent)?;
-        if entry.fingerprint != shown {
-            return Err(CallFailure::unsent(Fault::ChangedWhileWaiting));
+        shown: &Shown,
+    ) -> Result<Prepared, Fault> {
+        let entry = self.entry(who.project, server_id).await?;
+        if entry.fingerprint != shown.fingerprint {
+            return Err(Fault::ChangedWhileWaiting);
         }
-        let open = self.open(who, entry).await.map_err(CallFailure::unsent)?;
+        let open = self.open(who, entry).await?;
         let using = Using::new(&open);
-        if open.link.tools().find(tool).is_none() {
-            return Err(CallFailure::unsent(Fault::UnknownTool {
-                tool: tool.to_owned(),
-            }));
+        let list = open.link.tools();
+        let tool = list.find(&shown.tool).ok_or_else(|| Fault::UnknownTool {
+            tool: shown.tool.clone(),
+        })?;
+        if tool.version != shown.version {
+            return Err(Fault::ChangedWhileWaiting);
         }
-        let result = open.link.call(tool, input, self.limits.call).await;
-        drop(using);
-        if result
-            .as_ref()
-            .is_err_and(|e| matches!(e.fault, Fault::TooLarge { .. }))
-        {
-            open.link.end(Why::Unused).await;
-        }
-        result
+        Ok(Prepared {
+            open,
+            _using: using,
+            tool: shown.tool.clone(),
+            limit: self.limits.call,
+        })
     }
 
     /// Reads a service's list now, for its page (part 9).
@@ -279,8 +351,8 @@ impl ToolConnections {
         if matches!(entry.setup, ReadySetup::Program { .. }) {
             return Err(Fault::NeedsOwnCopy);
         }
-        let link = self.connect(&entry, None).await?;
-        link.end(Why::Unused).await;
+        let (link, _) = self.connect(&entry, project, None, &[]).await?;
+        link.end(Why::Unused, true).await;
         Ok(())
     }
 
@@ -302,11 +374,14 @@ impl ToolConnections {
             return Err(Fault::NeedsOwnCopy);
         }
         let key = (who.chat.to_owned(), entry.server_id.clone());
-        let slot = Arc::clone(lock(&self.slots).entry(key).or_insert_with(|| {
+        let slot = Arc::clone(lock(&self.slots).entry(key).or_insert_with_key(|key| {
+            let before = lock(&self.ending).get(key).cloned();
             Arc::new(Slot {
                 open: AsyncMutex::default(),
                 entry: Mutex::default(),
                 ended: watch::Sender::new(None),
+                gone: watch::Sender::new(false),
+                before,
             })
         }));
         *lock(&slot.entry) = Some((who.project.clone(), entry.fingerprint.clone()));
@@ -330,6 +405,7 @@ impl ToolConnections {
         entry: &ReadyServer,
         is_program: bool,
     ) -> Result<Arc<Open>, Fault> {
+        slot.before_is_gone().await;
         let mut held = slot.open.lock().await;
         let task = (!is_program).then(|| who.task.to_owned());
         if let Some(open) = held.take() {
@@ -339,7 +415,7 @@ impl ToolConnections {
                 *held = Some(Arc::clone(&open));
                 let _using = Using::new(&open);
                 if open.link.list_is_old() {
-                    self.read_again(entry, &open).await?;
+                    self.read_again(entry, who.project, &open).await?;
                 }
                 return Ok(open);
             }
@@ -348,13 +424,16 @@ impl ToolConnections {
             } else {
                 Why::OffOrGone
             };
-            open.link.end(why).await;
+            open.link.end(why, true).await;
         }
-        let link = self.connect(entry, who.place).await?;
+        let (link, saves) = self
+            .connect(entry, who.project, who.place, who.hidden)
+            .await?;
         let open = Arc::new(Open {
             link,
             fingerprint: entry.fingerprint.clone(),
             task,
+            saves,
             running: AtomicUsize::new(0),
             last_use: Mutex::new(Instant::now()),
         });
@@ -365,7 +444,12 @@ impl ToolConnections {
         Ok(open)
     }
 
-    async fn read_again(&self, entry: &ReadyServer, open: &Open) -> Result<(), Fault> {
+    async fn read_again(
+        self: &Arc<Self>,
+        entry: &ReadyServer,
+        project: &ProjectId,
+        open: &Open,
+    ) -> Result<(), Fault> {
         let limit = self.limits.start;
         let read = tokio::time::timeout(limit, open.link.read_list())
             .await
@@ -373,20 +457,25 @@ impl ToolConnections {
                 seconds: limit.as_secs(),
                 may_download: false,
             }));
-        self.save(entry, read.as_ref().map(|list| (**list).clone()));
+        if open.saves {
+            self.save(entry, project, read.as_ref().map(|list| (**list).clone()))
+                .await;
+        }
         read.map(drop)
     }
 
     /// Opens a connection within its time and saves what came of it.
     async fn connect(
-        &self,
+        self: &Arc<Self>,
         entry: &ReadyServer,
+        project: &ProjectId,
         place: Option<&ProgramPlace>,
-    ) -> Result<Link, Fault> {
-        let hides = Hides::new(entry.hidden.iter().cloned());
+        hidden: &[Secret],
+    ) -> Result<(Link, bool), Fault> {
+        let hides = Hides::new(entry.hidden.iter().chain(hidden).cloned());
         let known = self
             .lists
-            .read(&entry.server_id, &entry.fingerprint)
+            .read(&list_of(entry, project))
             .is_some_and(|saved| saved.list.is_some());
         let is_program = matches!(entry.setup, ReadySetup::Program { .. });
         let may_download = is_program && !known;
@@ -395,8 +484,10 @@ impl ToolConnections {
         } else {
             self.limits.start
         };
+        let changed = Arc::new(AtomicBool::new(false));
+        let place = place.map(|place| noting_a_change(place, Arc::clone(&changed)));
         let connecting = async {
-            match (&entry.setup, place) {
+            match (&entry.setup, &place) {
                 (ReadySetup::Service { address, header }, _) => {
                     Link::service(address, header.as_ref(), hides).await
                 }
@@ -418,11 +509,22 @@ impl ToolConnections {
                     seconds: limit.as_secs(),
                     may_download,
                 }));
-        self.save(entry, link.as_ref().map(|link| (*link.tools()).clone()));
-        link
+        // The project's list isn't for what one chat changed in its own copy.
+        let saves = !changed.load(Ordering::Relaxed);
+        if saves {
+            let read = link.as_ref().map(|link| (*link.tools()).clone());
+            self.save(entry, project, read).await;
+        }
+        link.map(|link| (link, saves))
     }
 
-    fn save(&self, entry: &ReadyServer, outcome: Result<ToolList, &Fault>) {
+    /// Saves a reading, unless the entry was changed or removed meanwhile (L4).
+    async fn save(
+        self: &Arc<Self>,
+        entry: &ReadyServer,
+        project: &ProjectId,
+        outcome: Result<ToolList, &Fault>,
+    ) {
         let outcome = match outcome {
             Ok(list) => Ok(list),
             Err(fault) => match to_save(fault, &entry.name) {
@@ -430,9 +532,18 @@ impl ToolConnections {
                 None => return,
             },
         };
-        let now = rfc3339_utc(SystemTime::now());
-        self.lists
-            .write(&entry.server_id, &entry.fingerprint, now, outcome);
+        let (me, of, project) = (Arc::clone(self), list_of(entry, project), project.clone());
+        let saved = tokio::task::spawn_blocking(move || {
+            let current = me.book.fingerprint(&project, &of.server_id);
+            let same = current.is_some_and(|(fingerprint, _)| fingerprint == of.fingerprint);
+            if same {
+                me.lists.write(&of, rfc3339_utc(SystemTime::now()), outcome);
+            }
+            same
+        });
+        if !saved.await.unwrap_or(false) {
+            return;
+        }
         let listener = lock(&self.listener).clone();
         if let Some(listener) = listener {
             listener(&entry.server_id);
@@ -448,16 +559,29 @@ impl ToolConnections {
                 .filter(|(key, slot)| which(key, slot))
                 .map(|(key, _)| key.clone())
                 .collect();
-            keys.iter().filter_map(|key| slots.remove(key)).collect()
+            let mut ending = lock(&self.ending);
+            ending.retain(|_, gone| !*gone.borrow());
+            keys.into_iter()
+                .filter_map(|key| {
+                    let slot = slots.remove(&key)?;
+                    ending.insert(key, slot.gone.subscribe());
+                    Some(slot)
+                })
+                .collect()
         };
         for slot in &picked {
             slot.ended.send_replace(Some(why));
         }
-        let ends = picked.iter().map(|slot| async move {
-            let open = slot.open.lock().await.take();
-            if let Some(open) = open {
-                open.link.end(why).await;
-            }
+        // Each in a task of its own, so an ending goes on when the caller doesn't wait for it.
+        let ends = picked.into_iter().map(|slot| {
+            tokio::spawn(async move {
+                let open = slot.open.lock().await.take();
+                if let Some(open) = open {
+                    open.link.end(why, true).await;
+                }
+                slot.before_is_gone().await;
+                slot.gone.send_replace(true);
+            })
         });
         futures_util::future::join_all(ends).await;
     }
@@ -493,7 +617,8 @@ impl ToolConnections {
             open.into_iter()
                 .filter(|(key, entry)| {
                     entry.as_ref().is_none_or(|(project, fingerprint)| {
-                        me.book.fingerprint(project, &key.1).as_ref() != Some(fingerprint)
+                        let current = me.book.fingerprint(project, &key.1);
+                        current.is_none_or(|(current, _)| current != *fingerprint)
                     })
                 })
                 .map(|(key, _)| key)
@@ -503,6 +628,11 @@ impl ToolConnections {
         .unwrap_or_default();
         self.end_where(Why::OffOrGone, |key, _| gone.contains(key))
             .await;
+    }
+
+    /// Ends everything side by side, when svapna quits.
+    pub async fn end_all(&self) {
+        self.end_where(Why::Stopped, |_, _| true).await;
     }
 
     /// After a change of the list: [`Self::recheck`], then the first reading of each service that has none yet (part 9).
@@ -521,13 +651,29 @@ impl ToolConnections {
     }
 }
 
+/// The same place, whose gate also notes that a start file was changed.
+fn noting_a_change(place: &ProgramPlace, changed: Arc<AtomicBool>) -> ProgramPlace {
+    let gate = Arc::clone(&place.gate);
+    ProgramPlace {
+        gate: Arc::new(move |files| {
+            let (answer, changed) = (gate(files), Arc::clone(&changed));
+            Box::pin(async move {
+                let files = answer.await?;
+                changed.fetch_or(files == StartFiles::Changed, Ordering::Relaxed);
+                Ok(files)
+            })
+        }),
+        ..place.clone()
+    }
+}
+
 /// Ends a program once nobody used it for `idle` (P8).
 async fn end_when_idle(open: Weak<Open>, idle: Duration) {
     loop {
         let left = {
             let Some(open) = open.upgrade() else { return };
             if !open.link.is_open() {
-                open.link.end(Why::Unused).await;
+                open.link.end(Why::Unused, true).await;
                 return;
             }
             if open.running.load(Ordering::SeqCst) > 0 {
@@ -535,7 +681,7 @@ async fn end_when_idle(open: Weak<Open>, idle: Duration) {
             } else {
                 let unused = lock(&open.last_use).elapsed();
                 if unused >= idle {
-                    open.link.end(Why::Unused).await;
+                    open.link.end(Why::Unused, true).await;
                     return;
                 }
                 idle - unused

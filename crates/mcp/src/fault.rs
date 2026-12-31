@@ -42,6 +42,8 @@ pub enum Fault {
     MovedTo { address: String },
     /// Nothing answered at the address.
     NotReached { why: String },
+    /// The connection to a service ended before its answer.
+    ConnectionBroke,
     /// The certificate doesn't prove the address.
     NotProved,
     /// The service has too much to do.
@@ -112,6 +114,7 @@ impl Fault {
             Self::NeedsBrowserLogin => Kind::NeedsBrowserLogin,
             Self::MovedTo { .. } => Kind::MovedTo,
             Self::NotReached { .. } => Kind::NotReached,
+            Self::ConnectionBroke => Kind::ConnectionBroke,
             Self::NotProved => Kind::NotProved,
             Self::Busy { .. } => Kind::Busy,
             Self::ServerError { .. } => Kind::ServerError,
@@ -175,10 +178,11 @@ impl Fault {
             Self::NeedsBrowserLogin => format!(
                 "{server} asks for a login in the browser, which svapna can't do yet. If it also takes a key, check the one you entered."
             ),
-            Self::MovedTo { address } => format!(
-                "{server} sends svapna on to {address}. Nothing was sent there. If that address is right, enter it for this server."
+            Self::MovedTo { .. } => format!(
+                "{server} sends svapna on to another address. Nothing was sent there. If that address is right, enter it for this server."
             ),
             Self::NotReached { why } => format!("{server} can't be reached: {why}."),
+            Self::ConnectionBroke => format!("The connection to {server} broke."),
             Self::NotProved => format!(
                 "{server} couldn't prove that it is the address you entered, so no key was sent."
             ),
@@ -224,6 +228,7 @@ impl Fault {
             Self::StartFailed { text, .. }
             | Self::EndedByItself { text, .. }
             | Self::ServerSaid { text } => Some(text.as_str()).filter(|t| !t.is_empty()),
+            Self::MovedTo { address } => Some(address),
             _ => None,
         }
     }

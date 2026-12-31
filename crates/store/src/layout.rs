@@ -292,10 +292,10 @@ pub fn tool_lists_dir(root: &Path) -> PathBuf {
     root.join("tool-lists")
 }
 
-/// `tool-lists\<server id>.json`.
+/// `tool-lists\<list>.json`: a service's id, or a program's with its project.
 #[must_use]
-pub fn tool_list_path(root: &Path, server_id: &str) -> PathBuf {
-    tool_lists_dir(root).join(format!("{server_id}.json"))
+pub fn tool_list_path(root: &Path, list: &str) -> PathBuf {
+    tool_lists_dir(root).join(format!("{list}.json"))
 }
 
 /// `auto\`: each project's Auto notice acknowledgement (A3 M4).
