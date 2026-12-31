@@ -162,9 +162,9 @@ async fn t31_a_kill_never_leaves_a_note_without_its_message() {
 #[tokio::test]
 async fn t33_no_notes_from_gemini_and_none_asked_of_it() {
     let rig = Rig::new("c3t33", [note(1, "toolu_1"), cut(&[text("Half a")])]);
-    let mut chat = rig.chat();
+    let chat = rig.chat();
     rig.run(&chat, Some("read it"), stop_at("textDelta")).await;
-    rig.switch(&mut chat, HELIUM);
+    rig.switch(&chat, HELIUM);
     rig.gm.push([gm::one(gm::rf("b.txt")), gm::say("Done.")]);
     let ran = rig.say(&chat, "go on").await;
     rig.done();

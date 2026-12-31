@@ -75,13 +75,13 @@ async fn a_text_after_a_call_keeps_its_place() {
 #[tokio::test]
 async fn t12_a_change_of_model_is_no_message() {
     let rig = Rig::new("c3t12", [says("One."), says("Two.")]);
-    let mut chat = rig.chat();
+    let chat = rig.chat();
     rig.say(&chat, "first").await;
-    rig.switch(&mut chat, OPUS);
-    rig.switch(&mut chat, HELIUM);
+    rig.switch(&chat, OPUS);
+    rig.switch(&chat, HELIUM);
     rig.gm.push([gm::say("Three.")]);
     rig.say(&chat, "second").await;
-    rig.switch(&mut chat, SONNET);
+    rig.switch(&chat, SONNET);
     let records = rig.records(&chat);
     let is_change = |r: &&Map<String, Value>| r["type"] == "modelChanged";
     assert_eq!(records.iter().filter(is_change).count(), 3);

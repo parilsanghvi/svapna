@@ -45,13 +45,13 @@ fn claude_key() -> String {
 }
 
 /// A daemon's Claude side and its stand-in.
-fn on_claude() -> (Option<(Arc<dyn Transport>, String)>, Cl) {
+pub fn on_claude() -> (Option<(Arc<dyn Transport>, String)>, Cl) {
     let key = claude_key();
     let cl = Cl::new(&key, []);
     (Some((Arc::new(Ready(cl.clone())), key)), cl)
 }
 
-fn models(cl: &Cl) -> Vec<String> {
+pub fn models(cl: &Cl) -> Vec<String> {
     let bodies = cl.seen().into_iter().filter(|seen| seen.path != COUNT);
     let models = bodies.map(|seen| seen.json()["model"].as_str().map(str::to_owned));
     models.map(|model| model.expect("a model")).collect()

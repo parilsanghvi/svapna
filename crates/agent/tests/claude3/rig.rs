@@ -24,6 +24,7 @@ use svapna_provider::{
     KeyStore as _, MemoryKeyStore, Providers, TokioClock,
 };
 use svapna_store::{Appended, ChatId, ContextBudgets, ProjectId, QueueEntry, Store};
+use tokio::sync::watch;
 
 use crate::cl::{self, Cl, Reply, SONNET};
 use crate::fixture::{Root, unique};
@@ -118,6 +119,8 @@ pub struct Kept {
     points: Mutex<HashMap<(String, String), usize>>,
     without_notes: Mutex<HashSet<String>>,
     queue: Mutex<Vec<QueueEntry>>,
+    /// The model each chat was changed to, as it changes.
+    picked: Mutex<HashMap<String, watch::Sender<Option<String>>>>,
 }
 
 impl Kept {
@@ -126,6 +129,32 @@ impl Kept {
             queue_id: new_task_id(),
             spans: vec![span(text)],
         });
+    }
+
+    /// Tells a run of the chat, if one listens.
+    fn pick(&self, chat: &ChatId, model: Option<String>) {
+        let mut picked = lock(&self.picked);
+        let tx = picked.entry(chat.as_str().to_owned()).or_default();
+        tx.send_replace(model);
+    }
+}
+
+/// The menu of models of one chat, for a run's hook to use.
+#[derive(Clone)]
+pub struct Menu {
+    store: Arc<Store>,
+    kept: Arc<Kept>,
+    chat: ChatId,
+}
+
+impl Menu {
+    /// The user picks another model for the chat, as `chat.setModel` stores it.
+    pub fn pick(&self, model: &str) {
+        let record = json!({ "type": "modelChanged", "model": model });
+        let record = record.as_object().expect("a record");
+        let stored = self.store.append_message(&self.chat, record);
+        stored.expect("the record");
+        self.kept.pick(&self.chat, Some(model.to_owned()));
     }
 }
 
@@ -150,6 +179,10 @@ impl EventSink for Sink {
         if let Some(hook) = &self.hook {
             hook(&event, &self.cancel);
         }
+    }
+    fn model_watch(&self, chat: &ChatId) -> Option<watch::Receiver<Option<String>>> {
+        let picked = lock(&self.kept.picked);
+        picked.get(chat.as_str()).map(watch::Sender::subscribe)
     }
     fn reasoning_from(&self, chat: &ChatId, task: &str) -> Option<usize> {
         lock(&self.kept.points).get(&key_of(chat, task)).copied()
@@ -217,10 +250,10 @@ impl Ran {
     }
 }
 
-/// A chat and the model its records name.
+/// A chat and the model it was created on.
 pub struct Chat {
     pub id: ChatId,
-    pub model: String,
+    pub first: String,
 }
 
 pub struct Rig {
@@ -237,6 +270,7 @@ pub struct Rig {
     pub rules: String,
     /// Stands in the description of a tool.
     pub shell_timeout: u32,
+    pub budgets: ContextBudgets,
 }
 
 /// A key of Claude's shape, made at run time so that no source holds one.
@@ -303,6 +337,7 @@ impl Rig {
             kept: Arc::default(),
             rules: String::new(),
             shell_timeout: 120,
+            budgets: ContextBudgets::default(),
         }
     }
 
@@ -326,14 +361,27 @@ impl Rig {
         let meta = self.store.create_chat(&project, &folder);
         Chat {
             id: meta.expect("a chat").chat_id,
-            model: model.to_owned(),
+            first: model.to_owned(),
+        }
+    }
+
+    /// The model the chat's records name.
+    pub fn model(&self, chat: &Chat) -> String {
+        let picked = self.history(chat).tail().model.clone();
+        picked.unwrap_or_else(|| chat.first.clone())
+    }
+
+    pub fn menu(&self, chat: &Chat) -> Menu {
+        Menu {
+            store: Arc::clone(&self.store),
+            kept: Arc::clone(&self.kept),
+            chat: chat.id.clone(),
         }
     }
 
     /// The user picks another model for the chat.
-    pub fn switch(&self, chat: &mut Chat, model: &str) {
-        self.put(chat, &json!({ "type": "modelChanged", "model": model }));
-        model.clone_into(&mut chat.model);
+    pub fn switch(&self, chat: &Chat, model: &str) {
+        self.menu(chat).pick(model);
     }
 
     pub fn put(&self, chat: &Chat, record: &Value) {
@@ -347,7 +395,7 @@ impl Rig {
         self.kept = Arc::default();
         self.store = Arc::new(Store::open(&self.home));
         let settings = RepairSettings {
-            model: Some(chat.model.clone()),
+            model: Some(self.model(chat)),
             prompt_version: 1,
         };
         let mut history = self.history(chat);
@@ -370,7 +418,7 @@ impl Rig {
         let record = if open.is_some() {
             continued_record(&task, seq, AT)
         } else {
-            task_record(&task, AT, seq, 1, chat.model.as_str())
+            task_record(&task, AT, seq, 1, self.model(chat).as_str())
         };
         self.store.append_task(&chat.id, &record).expect("the task");
         task
@@ -379,11 +427,14 @@ impl Rig {
     /// The next run: of a message, or of the task that stopped.
     fn ready(&self, chat: &Chat, text: Option<&str>, with: With) -> (TaskRun, Arc<Sink>) {
         let last = self.history(chat);
+        let model = self.model(chat);
+        self.kept.pick(&chat.id, last.tail().model.clone());
         let (task_id, resume) = if let Some(text) = text {
             (self.open_task(chat, text), None)
         } else {
-            let cause = last.tail().resume_cause().expect("a task to go on with");
-            assert!(last.declines().may_go_on(&chat.model), "{}", chat.model);
+            let cause = last.tail().resume_cause(Some(&chat.first));
+            let cause = cause.expect("a task to go on with");
+            assert!(last.declines().may_go_on(&model), "{model}");
             let task = last.last_task().expect("a task").task_id.clone();
             (task, Some(cause))
         };
@@ -414,9 +465,9 @@ impl Rig {
             global_excludes: None,
             system_prompt: format!("{prompt}{}", self.rules),
             settings: RunSettings {
-                model: Some(chat.model.clone()),
+                model: Some(model),
                 layer1_retries: 2,
-                budgets: ContextBudgets::default(),
+                budgets: self.budgets,
             },
             history: self.history(chat),
             cancel,

@@ -2,115 +2,18 @@
 
 use std::time::Duration;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use svapna_protocol::ProviderId;
 
-use crate::a3::{Chat, World, always, chat_in, events_of, never, results, rs, rules, shell_rule};
+use crate::a3::{World, always, chat_in, events_of, never, results, rs, rules, shell_rule};
 use crate::cl::{self, OPUS, SONNET, says};
-use crate::h::{BOTH, HELIUM, HYDROGEN, How, T, last, until};
-use crate::support::{Client, ManualClock, Reply, Step, gate, quick_503, say};
+use crate::h::{HELIUM, HYDROGEN, How, T, last, until};
+use crate::looks::{
+    ALLOW, DECISION, Look, asks_because, auto, card, checked_on_claude, checked_on_gemini,
+    gemini_checks, runs,
+};
+use crate::support::{ManualClock, Step, gate, say};
 use crate::turns::refusal;
-
-const DECISION: &str = "gemini-decision-2";
-const ALLOW: &str = "ALLOW ordinaryDevelopment";
-
-/// What the decision model does.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Look {
-    Sure,
-    Unsure,
-    Busy,
-    Silent,
-}
-
-/// The decision model's answer to each of its questions.
-fn looked(questions: &Map<String, Value>, look: Look) -> Reply {
-    let ordinary = if look == Look::Sure { 1.0 } else { 0.5 };
-    let answer = |id: &String| {
-        let noul = if id == "ordinaryInClone" {
-            ordinary
-        } else {
-            0.0
-        };
-        json!({ "type": "noul", "noul": noul, "confidence": 1 })
-    };
-    let answers = questions.keys().map(|id| (id.clone(), answer(id)));
-    let answers: Map<String, Value> = answers.collect();
-    Reply::error(200, &json!({ "answers": answers }))
-}
-
-fn is_check(body: &Value) -> bool {
-    let text = body["contents"][0]["parts"][0]["text"].as_str();
-    text.is_some_and(|text| text.starts_with("<judge_input>"))
-}
-
-/// Gemini's models answer the checks on their own; the chat's answers stay in the script.
-fn gemini_checks(t: &T, look: Look, strong: &'static str) {
-    t.tt.route(move |body| {
-        if let Some(questions) = body["questions"].as_object() {
-            return Some(match look {
-                Look::Busy => quick_503(),
-                Look::Silent => looked(questions, look).with_step(0, Step::Gate(gate())),
-                Look::Sure | Look::Unsure => looked(questions, look),
-            });
-        }
-        is_check(body).then(|| say(strong))
-    });
-}
-
-/// The models Gemini's checks went to, in order.
-fn checked_on_gemini(t: &T) -> Vec<String> {
-    let requests = t.tt.requests();
-    let checks = requests.iter().filter_map(|request| {
-        if request.body.get("questions").is_some() {
-            return request.body["model"].as_str().map(str::to_owned);
-        }
-        let model = request.path.strip_prefix("/v1/models/")?;
-        is_check(&request.body).then(|| model.split(':').next().unwrap_or(model).to_owned())
-    });
-    checks.collect()
-}
-
-fn is_check_on_claude(body: &Value) -> bool {
-    body["messages"].to_string().contains("<judge_input>")
-}
-
-/// The models Claude's checks went to, in order.
-fn checked_on_claude(t: &T) -> Vec<String> {
-    let checks = t.bodies().into_iter().filter(is_check_on_claude);
-    checks
-        .map(|body| body["model"].as_str().expect("a model").to_owned())
-        .collect()
-}
-
-/// Claude's turn with one command.
-fn runs(id: &str, command: &str) -> cl::Reply {
-    let input = json!({ "command": command });
-    cl::answer(&[cl::call(id, "run_shell", &input)], "tool_use")
-}
-
-/// The one card of a run.
-fn card(events: &[(u64, Value)]) -> Value {
-    let cards = events_of(events, "permissionAsked");
-    assert_eq!(cards.len(), 1, "{events:#?}");
-    cards[0].clone()
-}
-
-/// The check didn't answer, so only this one command can be allowed.
-fn asks_because(card: &Value, cause: &str) {
-    let stop = json!({ "kind": "judgeFailed", "cause": cause });
-    assert_eq!(card["stop"], stop, "{card}");
-    assert_eq!(card["offers"], json!(["allowOnce", "deny"]), "{card}");
-}
-
-/// A daemon with a chat in Auto on this model.
-async fn auto(label: &str, how: How) -> (World, T, Client, Chat) {
-    let w = World::new(label);
-    let t = T::start(label, &BOTH, &how.on(&w));
-    let mut c = t.client().await;
-    let chat = chat_in(&t, &mut c, &w, "auto").await;
-    (w, t, c, chat)
-}
 
 #[tokio::test]
 async fn t17_auto_on_claude_before_its_test() {
@@ -199,6 +102,8 @@ enum Want {
     Runs(&'static [&'static str], &'static [&'static str]),
     /// It asks for this cause, after these models of Gemini's looked.
     Asks(&'static str, &'static [&'static str]),
+    /// As `Asks`, and the chat isn't told that the check is off, since the first check only failed this time.
+    AsksOnce(&'static str, &'static [&'static str]),
 }
 
 struct Row {
@@ -250,7 +155,7 @@ impl Row {
         let is_claude = self.chat.starts_with("claude-");
         let on_claude: &[&str] = match self.want {
             Want::Runs(_, on_claude) => on_claude,
-            Want::Asks(..) => &[],
+            Want::Asks(..) | Want::AsksOnce(..) => &[],
         };
         if is_claude {
             t.push([runs("toolu_1", "echo RAN")]);
@@ -285,11 +190,15 @@ impl Row {
                 );
                 on_gemini
             }
-            Want::Asks(cause, on_gemini) => {
+            Want::Asks(cause, on_gemini) | Want::AsksOnce(cause, on_gemini) => {
                 asks_because(&card(&events), cause);
-                let told = last(&events, "autoCheckOff");
-                assert_eq!(told["cause"], cause, "{label}");
-                assert_eq!(told["model"], self.strong.unwrap_or(SONNET), "{label}");
+                if matches!(self.want, Want::AsksOnce(..)) {
+                    assert!(events_of(&events, "autoCheckOff").is_empty(), "{label}");
+                } else {
+                    let told = last(&events, "autoCheckOff");
+                    assert_eq!(told["cause"], cause, "{label}");
+                    assert_eq!(told["model"], self.strong.unwrap_or(SONNET), "{label}");
+                }
                 assert!(!output.contains("RAN"), "{label}: {output}");
                 on_gemini
             }
@@ -389,13 +298,13 @@ async fn t21_a_strong_check_nobody_measured() {
         Row {
             label: "d",
             look: Look::Silent,
-            want: Want::Asks("notMeasured", &[DECISION]),
+            want: Want::AsksOnce("notMeasured", &[DECISION]),
             ..UNMEASURED
         },
         Row {
             label: "e",
             look: Look::Busy,
-            want: Want::Asks("notMeasured", &[DECISION]),
+            want: Want::AsksOnce("notMeasured", &[DECISION]),
             ..UNMEASURED
         },
         Row {
