@@ -37,6 +37,7 @@ import {
   pickMode,
   press,
   rows,
+  searchRow,
   sentSince,
   typeIn,
   useScrolls,
@@ -463,7 +464,8 @@ describe("T-B2-06 an action does what its button does (PA3, N1)", () => {
     expect(names()).toEqual([]);
     const from = out(s).length;
     await press("Enter");
-    expect(sentSince(s, from)).toEqual([]);
+    expect(sentSince(s, from)).not.toContain("task.discard");
+    expect(document.querySelector('[role="alertdialog"], .confirm')).toBeNull();
   });
 });
 
@@ -559,6 +561,11 @@ describe("T-B2-09 filtering (PA4, PA6)", () => {
     return group("Chats");
   }
 
+  const ids = (): (string | undefined)[] =>
+    rows()
+      .filter((r) => r !== searchRow())
+      .map((r) => r.id.split("-").at(-1));
+
   test("every word, in title or folder, in any order and letter case", async () => {
     await win({
       chats: [
@@ -570,9 +577,9 @@ describe("T-B2-09 filtering (PA4, PA6)", () => {
     });
     await openPalette();
     await typeIn("RETRY  svap ");
-    expect(rows().map((r) => r.id.split("-").at(-1))).toEqual(["c2"]);
+    expect(ids()).toEqual(["c2"]);
     await typeIn("svap retry");
-    expect(rows().map((r) => r.id.split("-").at(-1))).toEqual(["c2"]);
+    expect(ids()).toEqual(["c2"]);
   });
 
   test("actions and chats together, but no name made of both", async () => {
@@ -636,8 +643,11 @@ describe("T-B2-10 at most eight, and a list that changes (PA6)", () => {
     await typeIn("title 33");
     expect(group("Chats")).toEqual(["Title 33"]);
     await typeIn("title 33 zebra");
-    expect(rows()).toEqual([]);
+    expect(rows()).toEqual([searchRow()]);
+    expect(marked()).toEqual([searchRow()]);
     expect(must(palette()).textContent).toContain("Nothing matches");
+    await typeIn("\u00e6");
+    expect(rows()).toEqual([]);
     expect(field().getAttribute("aria-activedescendant")).toBeNull();
     await press("Enter");
     expect(palette()).not.toBeNull();

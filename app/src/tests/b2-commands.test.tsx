@@ -142,7 +142,14 @@ describe("T-B2-17 commands that work (PA9, PA3)", () => {
 
 describe("T-B2-18 the list of commands (PA9, PA2)", () => {
   const sorted = (...names: string[]): string[] => names.sort();
-  const EVERY = ["/remember", "/new", "/memory", "/settings", "/log"];
+  const EVERY = [
+    "/remember",
+    "/new",
+    "/memory",
+    "/settings",
+    "/log",
+    "/search",
+  ];
 
   test.each<[string, () => Promise<Setup>, string[]]>([
     [
@@ -174,7 +181,7 @@ describe("T-B2-18 the list of commands (PA9, PA2)", () => {
   test("letters narrow it, Enter fills, Esc closes only the list", async () => {
     const s = await withTask();
     write(["T", "/s"]);
-    expect(list()).toEqual(["/settings"]);
+    expect(list()).toEqual(["/settings", "/search"]);
     await press("Escape");
     expect(list()).toEqual([]);
     expect(composer().value).toBe("/s");

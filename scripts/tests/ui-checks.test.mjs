@@ -2059,3 +2059,159 @@ test("U4-121 the command box fits above the pinned buttons, and no smaller than 
     assert.equal((await at(720, 480, 14, "320px")).whole, false);
   });
 });
+
+const LAYOUTS = [
+  [1440, 900, 14],
+  [1000, 700, 14],
+  [720, 480, 14],
+  [1000, 700, 28],
+  [720, 480, 28],
+];
+
+// Runs `look` in the page of a state at every size, and hands its answer to `judge`.
+async function laidOut(states, look, judge, settled = () => true) {
+  await withSite(built, async (browser, url) => {
+    for (const state of states) {
+      for (const [width, height, px] of LAYOUTS) {
+        const page = await browser.newPage({ viewport: { width, height } });
+        await page.addInitScript((size) => {
+          document.addEventListener("readystatechange", () => {
+            document.documentElement.style.fontSize = `${size}px`;
+          });
+        }, px);
+        await page.goto(`${url}${state}`);
+        await page.waitForSelector("html[data-ready]", { state: "attached" });
+        await page.waitForTimeout(500);
+        await page
+          .waitForFunction(settled, null, { timeout: 10_000 })
+          .catch(() => undefined);
+        const at = await page.evaluate(look);
+        await page.close();
+        judge(
+          at,
+          `${state}, ${width}x${height}, ${px} px: ${JSON.stringify(at)}`,
+        );
+      }
+    }
+  });
+}
+
+test("T-B2-39 the find bar is one line above the chat and covers nothing", async () => {
+  await laidOut(
+    ["find", "find-code", "find-result"],
+    () => {
+      const box = (s) => document.querySelector(s).getBoundingClientRect();
+      const parts = [
+        ...document.querySelectorAll(
+          ".find-bar input, .find-bar .find-count, .find-bar button",
+        ),
+      ].map((el) => el.getBoundingClientRect());
+      const pane = box(".rows");
+      const now = document
+        .querySelector(".find-boxes > div")
+        ?.getBoundingClientRect();
+      return {
+        parts: parts.length,
+        oneLine:
+          Math.max(...parts.map((r) => r.top)) <
+          Math.min(...parts.map((r) => r.bottom)),
+        inside: parts.every((r) => r.left >= 0 && r.right <= innerWidth),
+        above: box(".find-place").bottom <= pane.top + 1,
+        now:
+          now !== undefined && now.bottom > pane.top && now.top < pane.bottom,
+        marks: CSS.highlights.get("find-now")?.size ?? 0,
+      };
+    },
+    (at, where) => {
+      assert.deepEqual(
+        at,
+        {
+          parts: 5,
+          oneLine: true,
+          inside: true,
+          above: true,
+          now: true,
+          marks: 1,
+        },
+        where,
+      );
+    },
+    () => document.querySelector(".find-boxes > div") !== null,
+  );
+});
+
+test("T-B2-51 the search page has its box and first rows in view, and nothing wider than the page", async () => {
+  await laidOut(
+    ["search", "search-many"],
+    () => {
+      const page = document.querySelector(".search-page");
+      const seen = page.getBoundingClientRect();
+      const rects = (s) =>
+        [...page.querySelectorAll(s)].map((el) => el.getBoundingClientRect());
+      const input = rects("input")[0];
+      return {
+        top: page.scrollTop,
+        input: input.top >= seen.top && input.bottom <= seen.bottom,
+        rows: rects(".search-chat, .search-line").filter(
+          (r) => r.top >= seen.top && r.bottom <= seen.bottom,
+        ).length,
+        wide: page.scrollWidth > page.clientWidth,
+      };
+    },
+    (at, where) => {
+      assert.ok(at.top === 0 && at.input && !at.wide, where);
+      assert.ok(at.rows >= 2, where);
+    },
+  );
+});
+
+test("T-B2-67 the file list has a place of its own, with whole names", async () => {
+  await laidOut(
+    ["files", "files-one", "files-cut", "files-card"],
+    () => {
+      const list = document.querySelector(".file-list");
+      const at = list.getBoundingClientRect();
+      const box = document
+        .querySelector(".composer textarea")
+        .getBoundingClientRect();
+      const pane = document.querySelector(".rows").getBoundingClientRect();
+      const rows = [...list.querySelectorAll(".file-row")];
+      const whole = rows.filter((row) => {
+        const r = row.getBoundingClientRect();
+        return r.top >= at.top - 1 && r.bottom <= at.bottom + 1;
+      });
+      const cut = (el) => el.scrollWidth > el.clientWidth + 1;
+      return {
+        rows: rows.length,
+        whole: whole.length,
+        box: box.top >= at.bottom - 1 && box.bottom <= innerHeight,
+        above: pane.bottom <= at.top + 1,
+        scrolls: list.scrollWidth <= list.clientWidth + 1,
+        names: rows.every((row) => {
+          const name = row.querySelector(".file-name");
+          const folder = row.querySelector(".file-folder");
+          return (
+            !cut(name) ||
+            folder.textContent === "" ||
+            folder.getBoundingClientRect().width > 0
+          );
+        }),
+        bar: getComputedStyle(
+          list.querySelector('.file-row[aria-selected="true"]'),
+        ).boxShadow,
+        half: [...document.querySelectorAll(".rows [data-card] button")].some(
+          (el) => {
+            const r = el.getBoundingClientRect();
+            return r.top < pane.bottom - 1 && r.bottom > pane.bottom + 1;
+          },
+        ),
+      };
+    },
+    (at, where) => {
+      assert.ok(at.box && at.above && at.scrolls && at.names, where);
+      assert.ok(at.whole >= Math.min(at.rows, 3), where);
+      assert.notEqual(at.bar, "none", where);
+      assert.equal(at.half, false, where);
+    },
+  );
+});

@@ -2151,8 +2151,8 @@ fn t_p26_50_lists_agree() {
     assert_eq!(rust_only, [""; 0], "only the relay lets these through");
     assert_eq!(
         window.len(),
-        89,
-        "P2.6 L1's 21, P2.8 A2's task.bringBack, the catch-up's chat.moveBranch, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, O6 P8's review.answer and review.diff, O7 P6's onboarding.start, O9 RW4's rules.list and rules.add, M4 WT5's 28 memory methods, V2.5 D10b's 26 for the dream screens, and pol6 RN6's chat.rename"
+        93,
+        "P2.6 L1's 21, P2.8 A2's task.bringBack, the catch-up's chat.moveBranch, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, O6 P8's review.answer and review.diff, O7 P6's onboarding.start, O9 RW4's rules.list and rules.add, M4 WT5's 28 memory methods, V2.5 D10b's 26 for the dream screens, pol6 RN6's chat.rename, and B2 CB1's four"
     );
     for m in [
         "permission.answer",
@@ -2162,6 +2162,10 @@ fn t_p26_50_lists_agree() {
         "chat.delete",
         "chat.setMode",
         "chat.rename",
+        "chat.find",
+        "chat.search",
+        "chat.stopSearch",
+        "chat.files",
         "chat.moveBranch",
         "rules.acknowledge",
         "task.markDone",
@@ -2684,5 +2688,31 @@ async fn t_b1_46_only_the_latest_drop_counts() {
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert_eq!(drops(&r.sink), second, "never: {never}");
+    }
+}
+
+/// T-B2-79 (R1): the four methods reach the daemon under their exact names; names that only look like them are refused by the relay.
+#[tokio::test]
+async fn t_b2_79_only_the_exact_names() {
+    let d = D::start("b2r79");
+    let f = F0::new("b2r79");
+    let r = rig(d.home());
+    run(&r);
+    connected(&r).await;
+    let chat = create(&r, &f.repo).await;
+    for (method, params) in [
+        ("chat.find", json!({ "chatId": chat, "query": "a" })),
+        ("chat.search", json!({ "query": "a" })),
+        ("chat.stopSearch", json!({})),
+        ("chat.files", json!({ "chatId": chat, "query": "" })),
+    ] {
+        let answer = r.relay.request(method, params.clone()).await;
+        assert!(answer.is_ok(), "{method}: {answer:?}");
+        let (first, rest) = method.rsplit_once('.').expect("two parts");
+        let capital = format!("{first}.{}{}", rest[..1].to_uppercase(), &rest[1..]);
+        for near in [capital, format!("{method} "), format!("{method}.x")] {
+            let refused = r.relay.request(&near, params.clone()).await;
+            assert_eq!(refused.expect_err("refused").code, -32601, "{near}");
+        }
     }
 }

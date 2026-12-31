@@ -1,6 +1,6 @@
 // B2 fixtures: the palette, what the window sent, and one action done two ways (b2-finding-things-tests.md).
 import { act, cleanup, fireEvent } from "@testing-library/react";
-import { beforeEach, vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatInfo } from "../generated/ChatInfo";
 import type { BatchItem } from "../relay/types";
@@ -24,6 +24,12 @@ export const win = (o: WinOpts): Promise<Setup> =>
         hash: null,
         file: "C:\\h\\rules\\p.toml",
         rules: [],
+      }));
+      fr.on("chat.search", () => ({
+        chats: [],
+        cut: false,
+        unread: 0,
+        stopped: false,
       }));
     },
   });
@@ -103,7 +109,14 @@ export const rows = (): HTMLElement[] =>
   Array.from(document.querySelectorAll<HTMLElement>(".palette-row"));
 export const nameOf = (row: Element): string =>
   row.querySelector(".palette-name")?.textContent ?? "";
-export const names = (): string[] => rows().map(nameOf);
+const SEARCH_ROW = '[aria-label="Search all chats"] .palette-row';
+export const searchRow = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>(`.palette ${SEARCH_ROW}`);
+// The actions and chats, without the row that searches all chats.
+export const names = (): string[] =>
+  rows()
+    .filter((r) => !r.matches(SEARCH_ROW))
+    .map(nameOf);
 export const marked = (): HTMLElement[] =>
   rows().filter((r) => r.getAttribute("aria-selected") === "true");
 export const group = (title: "Chats" | "Actions"): string[] =>
@@ -113,9 +126,9 @@ export const group = (title: "Chats" | "Actions"): string[] =>
     ),
   ).map(nameOf);
 export const groups = (): (string | null)[] =>
-  Array.from(document.querySelectorAll('.palette [role="group"]')).map((g) =>
-    g.getAttribute("aria-label"),
-  );
+  Array.from(document.querySelectorAll('.palette [role="group"]'))
+    .map((g) => g.getAttribute("aria-label"))
+    .filter((label) => label !== "Search all chats");
 
 export async function openPalette(): Promise<void> {
   await press("k", { ctrlKey: true });
@@ -199,4 +212,103 @@ export async function after(
   };
   cleanup();
   return done;
+}
+
+export const ROW = 40;
+export const VIEW = 600;
+
+export class Marks {
+  priority = 0;
+  readonly ranges: Range[];
+  constructor(...ranges: Range[]) {
+    this.ranges = ranges;
+  }
+}
+const own = (name: string): PropertyDescriptor =>
+  must(Object.getOwnPropertyDescriptor(Element.prototype, name));
+const TOP = own("scrollTop");
+const HEIGHT = own("scrollHeight");
+const scrolls = new WeakMap<Element, number>();
+
+// A list of 40 px rows in a view of 600 px, with every range in the middle of its row; the page's marks by name.
+export function useLayout(): Map<string, Marks> {
+  const marks = new Map<string, Marks>();
+  beforeEach(() => {
+    marks.clear();
+    vi.stubGlobal("Highlight", Marks);
+    vi.stubGlobal("CSS", {
+      ...globalThis.CSS,
+      escape: (s: string) => s,
+      highlights: marks,
+    });
+    const topOf = (el: Element): number => {
+      const slot = el.closest<HTMLElement>(".row-slot");
+      const box = el.closest(".rows");
+      return slot === null || box === null
+        ? 0
+        : Number(slot.dataset.index) * ROW - box.scrollTop;
+    };
+    const rect = (top: number, height: number): DOMRect =>
+      ({
+        top,
+        bottom: top + height,
+        left: 0,
+        right: 100,
+        width: 100,
+        height,
+        x: 0,
+        y: top,
+      }) as DOMRect;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: Element) {
+        return this.classList.contains("rows")
+          ? rect(0, VIEW)
+          : rect(topOf(this), ROW);
+      },
+    );
+    Range.prototype.getClientRects = function (this: Range) {
+      const el = this.startContainer.parentElement;
+      return (el === null
+        ? []
+        : [rect(topOf(el) + 10, 20)]) as unknown as DOMRectList;
+    };
+    Object.defineProperty(Element.prototype, "scrollTop", {
+      configurable: true,
+      get(this: Element) {
+        return scrolls.get(this) ?? 0;
+      },
+      set(this: Element, to: number) {
+        const now = Math.max(0, to);
+        if (now !== scrolls.get(this)) {
+          scrolls.set(this, now);
+          this.dispatchEvent(new Event("scroll"));
+        }
+      },
+    });
+    Object.defineProperty(Element.prototype, "scrollHeight", {
+      configurable: true,
+      get(this: Element) {
+        const all = this.querySelector<HTMLElement>(
+          ':scope > [style*="height"]',
+        );
+        return this.classList.contains("rows") && all !== null
+          ? parseFloat(all.style.height)
+          : 0;
+      },
+    });
+    Element.prototype.scrollTo = function (this: Element, ...to: unknown[]) {
+      const [first, second] = to;
+      this.scrollTop =
+        typeof first === "object"
+          ? ((first as ScrollToOptions).top ?? 0)
+          : Number(second);
+    };
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Object.defineProperty(Element.prototype, "scrollTop", TOP);
+    Object.defineProperty(Element.prototype, "scrollHeight", HEIGHT);
+  });
+  return marks;
 }
