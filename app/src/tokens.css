@@ -22,6 +22,9 @@
   --code-number: #8a4b00;
   --code-name: #1f569c;
   --code-type: #0f6067;
+  --find: #f7e3a1;
+  --find-now: #f0b429;
+  --on-find: #1f1e1c;
   --focus-ring: 2px solid var(--text);
   --focus-offset: 2px;
 
@@ -92,6 +95,9 @@
     --code-number: #e0b070;
     --code-name: #8ab8ee;
     --code-type: #7cc7cb;
+    --find: #f7e3a1;
+    --find-now: #f0b429;
+    --on-find: #1f1e1c;
     --shadow-card: 0 8px 24px rgb(0 0 0 / 45%);
   }
 }

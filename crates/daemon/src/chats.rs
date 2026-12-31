@@ -3525,7 +3525,7 @@ async fn stop_running(
 }
 
 /// Fails with `unknownChat` for a chat that does not exist (W10).
-async fn known(shared: &Shared, chat: &ChatId) -> Result<(), ChatError> {
+pub async fn known(shared: &Shared, chat: &ChatId) -> Result<(), ChatError> {
     shared.chats.check_created(chat)?;
     let store = Arc::clone(&shared.store);
     let target = chat.clone();

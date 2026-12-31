@@ -62,6 +62,12 @@
       "for": "types and variables in code"
     },
     {
+      "ink": "--on-find",
+      "on": ["--find", "--find-now"],
+      "least": 4.5,
+      "for": "the finds in a chat"
+    },
+    {
       "ink": "--on-accent",
       "on": ["--accent-fill"],
       "least": 4.5,

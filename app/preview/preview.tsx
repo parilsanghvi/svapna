@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import type { BringBackClash } from "../src/generated/BringBackClash";
 import type { ChatEvent } from "../src/generated/ChatEvent";
 import type { ChatDeletePreviewResult } from "../src/generated/ChatDeletePreviewResult";
+import type { ChatSearchResult } from "../src/generated/ChatSearchResult";
+import type { FoundLine } from "../src/generated/FoundLine";
 import type { ChatInfo } from "../src/generated/ChatInfo";
 import type { ChatWorkspaceParams } from "../src/generated/ChatWorkspaceParams";
 import type { ProjectConfig } from "../src/generated/ProjectConfig";
@@ -79,7 +81,7 @@ const longText = ["long", "long-text"].includes(scenario);
 
 // UI-1 LY7, CO4: enough chats and command to scroll, and a changed script's diff on the card.
 const scroll = scenario === "scroll";
-const manyChats = scenario === "many-chats";
+const manyChats = ["many-chats", "search-many"].includes(scenario);
 // pol2 T-POL2-17: messages that couldn't be sent, in chats elsewhere and in the open one.
 const notSent = scenario.startsWith("not-sent");
 const inFolder = scenario.startsWith("folder-");
@@ -101,6 +103,7 @@ const LONG_COMMAND = Array.from(
 const busy =
   [
     "chat",
+    "files-card",
     "shell",
     "running",
     "long",
@@ -1507,7 +1510,7 @@ function events(): ChatEvent[] {
     },
     { type: "messageEnded", messageId: "m3", finishReason: "STOP" },
   ];
-  if (scenario === "chat") {
+  if (scenario === "chat" || scenario === "files-card") {
     list.push({
       type: "permissionAsked",
       askId: "a1",
@@ -1988,6 +1991,36 @@ class MockRelay implements Relay {
         return Promise.resolve(
           this.subscribe(params as { chatId: string; afterSeq?: number }),
         );
+      case "chat.files":
+        return Promise.resolve({
+          files:
+            scenario === "files-none"
+              ? []
+              : FILES.filter((path) =>
+                  path.includes((params as { query: string }).query),
+                ).slice(0, scenario === "files-one" ? 1 : 8),
+          cut: scenario === "files-cut",
+        });
+      case "chat.search":
+        return scenario === "search-running"
+          ? new Promise(() => undefined)
+          : Promise.resolve(searchResult());
+      case "chat.find":
+        return Promise.resolve({
+          hits:
+            (params as { query: string }).query === "line 7"
+              ? [
+                  {
+                    seq:
+                      (this.log ?? []).findIndex(
+                        (e) => e.type === "toolResult" && e.callId === "k2",
+                      ) + 1,
+                    count: 11,
+                  },
+                ]
+              : [],
+          cut: false,
+        });
       case "chat.toolResult":
         return Promise.resolve({
           modelCopy: {
@@ -2295,6 +2328,73 @@ class MockRelay implements Relay {
   }
 }
 
+const FILES = [
+  "models.md",
+  "crates/daemon/src/model.rs",
+  "crates/daemon/src/model/tests.rs",
+  "docs/notes on models.md",
+  `crates/${"a-long-folder-name/".repeat(9)}model.rs`,
+  `app/${"a-very-long-model-file-name-".repeat(7)}.ts`,
+  "app/src/model/chat.ts",
+  "app/src/model/store.ts",
+  "app/src/model/keys.ts",
+];
+
+function foundLine(
+  seq: number,
+  byUser: boolean,
+  line: string,
+  words = ["backoff", "header"],
+): FoundLine {
+  const ranges = words
+    .flatMap((word) => {
+      const start = line.toLowerCase().indexOf(word);
+      return start < 0 ? [] : [{ start, end: start + word.length }];
+    })
+    .toSorted((a, b) => a.start - b.start);
+  return { seq, byUser, line, ranges };
+}
+
+function searchResult(): ChatSearchResult {
+  const none = { cut: false, unread: 0, stopped: false };
+  if (scenario === "search-none") {
+    return { ...none, chats: [] };
+  }
+  const long = `\u2026the backoff header ${"goes on and on ".repeat(12)}`;
+  const first = {
+    chatId: "c1",
+    hits: [
+      foundLine(2, true, "The backoff ignores the Retry-After header."),
+      foundLine(
+        9,
+        false,
+        "1. The backoff ignores the Retry-After header. 2. attempt is never reset after a success.",
+      ),
+      foundLine(10, false, long.slice(0, 200)),
+    ],
+    more: true,
+  };
+  const others = chats.slice(1).map(({ chatId }, i) => ({
+    chatId,
+    hits: i === 0 ? [] : [foundLine(4, i % 2 === 0, long.slice(0, 200))],
+    more: false,
+  }));
+  return scenario === "search-many"
+    ? {
+        cut: true,
+        unread: 3,
+        stopped: false,
+        chats: Array.from({ length: 50 }, (_, i) => ({
+          ...first,
+          chatId: chats[i % chats.length]?.chatId ?? "c1",
+          hits: first.hits.map((h) => ({ ...h, seq: h.seq + i * 100 })),
+        })).filter(
+          (c, i, all) => all.findIndex((o) => o.chatId === c.chatId) === i,
+        ),
+      }
+    : { ...none, unread: 1, chats: [first, ...others] };
+}
+
 const root = document.getElementById("root");
 if (root === null) {
   throw new Error("preview/index.html has no #root element");
@@ -2454,6 +2554,27 @@ if (scenario === "rename") {
 if (scenario === "keys") {
   soon(300, () => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "F1" }));
+  });
+}
+if (scenario.startsWith("search")) {
+  soon(400, () => {
+    store.openSearch("backoff header");
+  });
+}
+if (scenario.startsWith("find")) {
+  soon(600, () => {
+    store.openFind(
+      { "find-code": "let wait", "find-result": "line 7" }[scenario] ??
+        "backoff",
+    );
+  });
+}
+if (scenario.startsWith("files")) {
+  soon(500, () => {
+    const box = document.querySelector<HTMLTextAreaElement>(".composer-text");
+    box?.focus();
+    box?.setRangeText("Look at @mo", 0, 0, "end");
+    box?.dispatchEvent(new InputEvent("input", { inputType: "insertText" }));
   });
 }
 if (scenario.startsWith("palette")) {

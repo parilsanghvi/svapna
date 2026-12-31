@@ -5,7 +5,6 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
-  useState,
 } from "react";
 import type { GateChange } from "../generated/GateChange";
 import type { TaskUsage } from "../generated/TaskUsage";
@@ -38,7 +37,7 @@ import { Confirm } from "./Confirm";
 import { GateReasons, GateStrip } from "./Gate";
 import { Helped } from "./memory/Helped";
 import { Button } from "./parts/Button";
-import { Fold } from "./parts/Fold";
+import { Fold, useDetail } from "./parts/Fold";
 import { Icon } from "./parts/Icon";
 import { fadeIn } from "./parts/motion";
 import { announce } from "./Live";
@@ -62,7 +61,7 @@ function UsageLines({ usage }: { usage: TaskUsage }) {
 
 // A4 U1, Q20: a collapsed Usage toggle.
 function Usage({ usage }: { usage: TaskUsage | null }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useDetail();
   if (usage === null) {
     return null;
   }
@@ -171,8 +170,8 @@ function QuietEnd({
   waited: RefObject<boolean>;
   pressed: RefObject<boolean>;
 }) {
-  const [open, setOpen] = useState(false);
-  const [strip, setStrip] = useState(false);
+  const [open, setOpen] = useDetail();
+  const [strip, setStrip] = useDetail();
   const head = useRef<HTMLHeadingElement>(null);
   const more = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -182,7 +181,7 @@ function QuietEnd({
     if (pressed.current && document.activeElement === document.body) {
       head.current?.querySelector("button")?.focus();
     }
-  }, [waited, pressed]);
+  }, [waited, pressed, setOpen]);
   useLayoutEffect(() => {
     if (open) {
       fadeIn(more.current);
@@ -279,8 +278,8 @@ function FullEnd({
   covered,
   pressed,
 }: TaskEndProps & { covered: boolean; pressed: RefObject<boolean> }) {
-  const [open, setOpen] = useState(false);
-  const [filesOpen, setFilesOpen] = useState(false);
+  const [open, setOpen] = useDetail();
+  const [filesOpen, setFilesOpen] = useDetail();
   const listed = row.files.length > 0;
   const apart = listed && row.checks === "ran";
   // pol3 CE3: said with their names instead.

@@ -728,6 +728,18 @@ input[type="checkbox"] {
   }
 }
 
+.text-box {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  font: inherit;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-md);
+}
+
 /* End of the shared parts */
 
 :focus-visible {
@@ -3959,15 +3971,10 @@ dialog.card h3 {
   min-width: 0;
 }
 
-.palette > input {
+.palette-text {
   flex: none;
+  width: auto;
   margin: 0 var(--space-3) var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  font: inherit;
-  color: var(--text);
-  background: var(--bg);
-  border: 1px solid var(--border-field);
-  border-radius: var(--radius-md);
 }
 
 .palette-list {
@@ -4053,6 +4060,227 @@ dialog.card h3 {
 
 @media (forced-colors: active) {
   .palette-row[aria-selected="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+/* B2 FC: the find bar under the chat's header, and the marks. */
+.find-place > * {
+  max-width: var(--content-width);
+  margin: 0 auto;
+}
+
+.find-back {
+  padding-top: var(--space-2);
+}
+
+.find-bar {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) 0;
+}
+
+.find-place {
+  flex: none;
+  overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.find-text {
+  padding: var(--space-1) var(--space-2);
+}
+
+.find-count {
+  flex: none;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.find-step,
+.find-close {
+  flex: none;
+  padding: var(--space-1) var(--space-2);
+}
+
+::highlight(find) {
+  color: var(--on-find);
+  background: var(--find);
+}
+
+::highlight(find-now) {
+  color: var(--on-find);
+  background: var(--find-now);
+}
+
+.find-boxes {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.find-boxes > div {
+  position: absolute;
+  box-sizing: content-box;
+  margin: -2px;
+  border: 2px solid var(--text);
+  border-radius: var(--radius-sm);
+}
+
+@media (forced-colors: active) {
+  .find-boxes > div {
+    border-color: Highlight;
+  }
+}
+
+/* B2 SE1: the search over all chats, one scroll for the whole page. */
+.search-page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+  padding: var(--space-2) var(--space-4);
+}
+
+.search-inner {
+  max-width: var(--content-width);
+  margin: 0 auto;
+}
+
+.search-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  align-items: baseline;
+  margin: var(--space-2) 0;
+}
+
+.search-top h1 {
+  margin: 0;
+  font-size: var(--title-page);
+}
+
+.search-top span,
+.search-where {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.search-box {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.search-wrong {
+  color: var(--danger);
+}
+
+.search-found {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.search-found > li {
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--border);
+}
+
+.search-found h2 {
+  margin: 0;
+  font-size: var(--title-section);
+}
+
+.search-chat,
+.search-line {
+  display: block;
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  margin: 0 calc(-1 * var(--space-2));
+  font-size: inherit;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.search-line {
+  font-weight: normal;
+}
+
+.search-gone {
+  margin: 0;
+  color: var(--muted);
+}
+
+.search-page mark {
+  color: var(--on-find);
+  background: var(--find);
+}
+
+/* B2 AT1: the files after an @, above the message box and in a place of their own. */
+.file-list {
+  --row: calc(1lh + 2 * var(--space-1));
+
+  max-height: max(3 * var(--row), min(9 * var(--row), 35vh));
+  margin-bottom: var(--space-2);
+  overflow-y: auto;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+@media (max-height: 600px) {
+  .file-list {
+    max-height: calc(3 * var(--row));
+  }
+}
+
+.file-list p {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  color: var(--muted);
+}
+
+.file-row {
+  display: flex;
+  padding: var(--space-1) var(--space-2);
+  white-space: nowrap;
+}
+
+.file-row:hover {
+  background: var(--panel);
+}
+
+.file-row[aria-selected="true"] {
+  background: var(--selected);
+}
+
+.file-folder,
+.file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-folder {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--muted);
+}
+
+.file-name {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
+@media (forced-colors: active) {
+  .file-row[aria-selected="true"] {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }

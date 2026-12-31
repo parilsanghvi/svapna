@@ -9,8 +9,10 @@ import {
   needsDaemon,
   paletteRows,
 } from "../model/palette";
+import { SEARCH_COPY, wordsAsked } from "../model/search";
 import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
+import { TextBox } from "./parts/Field";
 import { Card } from "./Cards";
 import { activityOf, ago, chatTitle, folderName } from "./Chrome";
 import { useClosingKey } from "./Keys";
@@ -28,9 +30,9 @@ interface PaletteGroup {
 }
 
 function chatsOf(store: AppStore): PaletteChat[] {
-  const { sidebar, openChatId } = store.getSnapshot();
+  const { sidebar } = store.getSnapshot();
   return Object.values(sidebar)
-    .filter(({ info }) => info.chatId !== openChatId)
+    .filter(({ info }) => !store.isOnScreen(info.chatId))
     .map(({ info }) => ({
       chatId: info.chatId,
       title: chatTitle(info),
@@ -50,7 +52,7 @@ export function Palette({
   toggleSidebar: () => void;
 }) {
   const [text, setText] = useState("");
-  const [marked, setMarked] = useState(0);
+  const [marked, setMarked] = useState<string | null>(null);
   const connected = useAppState(store, (s) => s.connection === "connected");
   const sidebar = useAppState(store, (s) => s.sidebar);
   const actions = useAppState(store, () => store.actionsNow().join(" "));
@@ -114,8 +116,37 @@ export function Palette({
       ? [groups.chats, groups.actions]
       : [groups.actions, groups.chats]
   ).filter(({ rows }) => rows.length > 0);
+  const words = wordsAsked(text);
+  const canSearch = Array.from(words).length > 1;
+  const search = leave(() => {
+    store.openSearch(words);
+  });
+  if (canSearch) {
+    shown.push({
+      title: "",
+      rows: [
+        {
+          id: "search",
+          isOff: !connected,
+          body: (
+            <>
+              <span className="palette-name">
+                <Escaped text={SEARCH_COPY.row(words)} oneLine />
+              </span>
+              <span className="palette-more">{PALETTE_COPY.searchKey}</span>
+            </>
+          ),
+          choose: search,
+        },
+      ],
+    });
+  }
+  const isNothing = found.chats.length + found.actions.length === 0;
   const rows = shown.flatMap((group) => group.rows);
-  const at = Math.min(marked, rows.length - 1);
+  const at = Math.max(
+    rows.findIndex((row) => row.id === marked),
+    rows.length === 0 ? -1 : 0,
+  );
   const optionId = (row: PaletteRow) => `${id}-${row.id}`;
 
   useLayoutEffect(() => {
@@ -143,8 +174,13 @@ export function Palette({
                 : null;
     if (to !== null) {
       e.preventDefault();
-      setMarked(Math.max(to, 0));
-    } else if (e.key === "Enter" && !e.ctrlKey) {
+      setMarked(rows[to]?.id ?? null);
+    } else if (e.key === "Enter" && e.ctrlKey) {
+      e.preventDefault();
+      if (canSearch && connected && !e.repeat) {
+        search();
+      }
+    } else if (e.key === "Enter") {
       e.preventDefault();
       const row = rows[at];
       if (row !== undefined && !row.isOff && !e.repeat) {
@@ -156,8 +192,8 @@ export function Palette({
   return (
     <Card title={PALETTE_COPY.title} onClose={onClose}>
       <div className="palette" onKeyDown={onKeyDown}>
-        <input
-          type="text"
+        <TextBox
+          className="palette-text"
           role="combobox"
           value={text}
           maxLength={200}
@@ -171,7 +207,7 @@ export function Palette({
           }
           onChange={(e) => {
             setText(e.target.value);
-            setMarked(0);
+            setMarked(null);
           }}
         />
         {!connected && (
@@ -179,7 +215,7 @@ export function Palette({
             {PALETTE_COPY.offline}
           </p>
         )}
-        {rows.length === 0 && (
+        {isNothing && (
           <p className="palette-title" role="status">
             {PALETTE_COPY.none}
           </p>
@@ -194,10 +230,16 @@ export function Palette({
           aria-label={PALETTE_COPY.title}
         >
           {shown.map((group) => (
-            <div key={group.title} role="group" aria-label={group.title}>
-              <div className="palette-title" aria-hidden="true">
-                {group.title}
-              </div>
+            <div
+              key={group.title}
+              role="group"
+              aria-label={group.title === "" ? SEARCH_COPY.title : group.title}
+            >
+              {group.title !== "" && (
+                <div className="palette-title" aria-hidden="true">
+                  {group.title}
+                </div>
+              )}
               {group.rows.map((row) => (
                 <div
                   key={row.id}

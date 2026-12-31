@@ -22,7 +22,7 @@ mod workspace;
 pub use auto::MAX_SCRIPT_COPY;
 pub use chat::{
     Appended, ChatMeta, ChatOrigin, ChatShape, ChatState, DELETED_TASKS_RETENTION, DeletedChat,
-    LoadedChat, Purge, QUEUE_ID_FIELD, STORED_AT_FIELD, TITLE_CHARS, USER_MESSAGE_TYPE,
+    LoadedChat, Purge, QUEUE_ID_FIELD, RecordHead, STORED_AT_FIELD, TITLE_CHARS, USER_MESSAGE_TYPE,
     UserMessageError, title_of, user_message_from_wire,
 };
 pub use clock::{Clock, SystemClock, parse_rfc3339, rfc3339_utc, rfc3339_utc_seconds, utc_months};

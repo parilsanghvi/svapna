@@ -74,6 +74,9 @@ export class Draft {
   }
 
   private changed(): void {
+    if (this.filled !== null && !this.display().startsWith(this.filled)) {
+      this.filled = null;
+    }
     for (const l of this.listeners) {
       l();
     }
@@ -144,6 +147,9 @@ export class Draft {
   }
 
   private replace(start: number, end: number, middle: Segment[]): void {
+    if (start < (this.filled?.length ?? 0)) {
+      this.filled = null;
+    }
     const [before] = this.split(start);
     const [, after] = this.split(end);
     this.segments = normalize([...before, ...middle, ...after]);
@@ -189,6 +195,17 @@ export class Draft {
     this.pushUndo(before);
     this.changed();
     return s + label.length;
+  }
+
+  // B2 AT3: a file's path in place of the typed @ and its letters; it counts as pasted, and Ctrl+Z takes it back.
+  insertPath(start: number, end: number, path: string): number {
+    const before = this.snapshot();
+    const text = `${path} `;
+    const to = this.display()[end] === " " ? end + 1 : end;
+    this.replace(start, to, [{ kind: "text", text, origin: "pasted" }]);
+    this.pushUndo(before);
+    this.changed();
+    return start + text.length;
   }
 
   // The full text of [start, end), a chip touched counting whole, for copy and cut (C19).
@@ -287,6 +304,11 @@ export class Draft {
   // B2 Q1: the list of commands put these letters in, which counts as typing the command, and as nothing else.
   markFilled(): void {
     this.filled = this.display();
+  }
+
+  // The letters of a command that takes words after it.
+  isFilled(letters: string): boolean {
+    return this.filled?.startsWith(letters) === true;
   }
 
   isTypedCommand(): boolean {

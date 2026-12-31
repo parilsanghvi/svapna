@@ -356,6 +356,36 @@ fn decode_meta(file: &Path, folder: &ChatId, bytes: &[u8]) -> Result<ChatMeta, S
     })
 }
 
+/// What tells a `messages.jsonl` record apart, read without building the rest of it (b2 SE4).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct RecordHead {
+    #[serde(default)]
+    v: Option<u64>,
+    /// Its sequence number.
+    #[serde(default)]
+    pub seq: u64,
+    /// Its `type`.
+    #[serde(default, rename = "type")]
+    pub kind: String,
+}
+
+/// What became of one line of a scan (R1, R4).
+enum Scanned {
+    Visited(ControlFlow<()>),
+    Bad,
+    Newer(u64),
+}
+
+impl Scanned {
+    fn of(v: Option<u64>, visit: impl FnOnce() -> ControlFlow<()>) -> Self {
+        match v {
+            Some(v) if v > SCHEMA_VERSION => Self::Newer(v),
+            Some(v) if v >= 1 => Self::Visited(visit()),
+            _ => Self::Bad,
+        }
+    }
+}
+
 /// The most characters a chat title keeps (sidebar T1).
 pub const TITLE_CHARS: usize = 80;
 
@@ -1268,11 +1298,41 @@ impl Store {
         self.scan_lines(id, &log_path(self.root(), id), visit)
     }
 
+    /// As [`Store::scan_messages`], giving each record's line with its head, so a caller builds only the records it wants (b2 SE4).
+    /// # Errors
+    /// As for [`Store::scan_messages`].
+    pub fn scan_message_lines(
+        &self,
+        id: &ChatId,
+        mut visit: impl FnMut(&RecordHead, &[u8]) -> ControlFlow<()>,
+    ) -> Result<(), StoreError> {
+        self.scan_raw(id, &messages_path(self.root(), id), |raw| {
+            let Ok(head) = serde_json::from_slice::<RecordHead>(raw) else {
+                return Scanned::Bad;
+            };
+            Scanned::of(head.v, || visit(&head, raw))
+        })
+    }
+
     fn scan_lines(
         &self,
         id: &ChatId,
         file: &Path,
         mut visit: impl FnMut(Map<String, Value>) -> ControlFlow<()>,
+    ) -> Result<(), StoreError> {
+        self.scan_raw(id, file, |raw| {
+            let Ok(Value::Object(record)) = serde_json::from_slice::<Value>(raw) else {
+                return Scanned::Bad;
+            };
+            Scanned::of(record.get("v").and_then(Value::as_u64), || visit(record))
+        })
+    }
+
+    fn scan_raw(
+        &self,
+        id: &ChatId,
+        file: &Path,
+        mut visit: impl FnMut(&[u8]) -> Scanned,
     ) -> Result<(), StoreError> {
         let handle = match retry(Op::Open, || fs::File::open(file)) {
             Ok(f) => f,
@@ -1310,25 +1370,16 @@ impl Store {
                     line: at,
                 });
             }
-            let Ok(Value::Object(record)) = serde_json::from_slice::<Value>(raw) else {
-                bad = Some(number);
-                continue;
-            };
-            match record.get("v").and_then(Value::as_u64) {
-                Some(v) if v > SCHEMA_VERSION => {
+            match visit(raw) {
+                Scanned::Visited(ControlFlow::Continue(())) => {}
+                Scanned::Visited(ControlFlow::Break(())) => return Ok(()),
+                Scanned::Bad => bad = Some(number),
+                Scanned::Newer(version) => {
                     return Err(StoreError::NewerFormat {
                         file: file.to_path_buf(),
-                        version: v,
+                        version,
                     });
                 }
-                Some(v) if v >= 1 => {}
-                _ => {
-                    bad = Some(number);
-                    continue;
-                }
-            }
-            if visit(record).is_break() {
-                return Ok(());
             }
         }
         if bad.is_some() {

@@ -11,7 +11,7 @@ use svapna_protocol::{
 #[expect(clippy::too_many_lines, reason = "one case for everything P2.2 added")]
 fn t42_protocol_additions() {
     // P2.4 PR1 raised it to 5, P2.5 PR1 to 6.
-    assert_eq!(PROTOCOL_VERSION, 21, "V2.5 D10b raised it to 21");
+    assert_eq!(PROTOCOL_VERSION, 22, "b2 raised it to 22");
     assert_eq!(method::CHAT_WORKSPACE, "chat.workspace");
     assert_eq!(method::CHAT_DELETE, "chat.delete");
     assert_eq!(method::CHAT_DELETED, "chat.deleted");

@@ -14,6 +14,10 @@ import type { ChatDeletedParams } from "../generated/ChatDeletedParams";
 import type { ChatMode } from "../generated/ChatMode";
 import type { ChatMoveBranchResult } from "../generated/ChatMoveBranchResult";
 import type { ChatEventParams } from "../generated/ChatEventParams";
+import type { ChatFilesResult } from "../generated/ChatFilesResult";
+import type { ChatFindResult } from "../generated/ChatFindResult";
+import type { ChatSearchResult } from "../generated/ChatSearchResult";
+import type { FoundLine } from "../generated/FoundLine";
 import type { ChatInfo } from "../generated/ChatInfo";
 import type { ChatListResult } from "../generated/ChatListResult";
 import type { ChatQueueChangedParams } from "../generated/ChatQueueChangedParams";
@@ -133,12 +137,19 @@ import { type Target, learningPage } from "./dreamNote";
 import { NotedThings } from "./noted";
 import {
   type ActionId,
-  type SlashCommand,
   modeOfAction,
   needsDaemon,
   refusedCopy,
+  refusedSearch,
   slashCommandOf,
 } from "./palette";
+import {
+  SEARCH_COPY,
+  type SearchState,
+  searchCommand,
+  wordsAsked,
+  wrongWords,
+} from "./search";
 import {
   type FormEdits,
   type OnboardingDraft,
@@ -226,7 +237,8 @@ export type MainView =
   | { kind: "settings"; projectId: string }
   | { kind: "onboardingForm"; projectId: string }
   | { kind: "memory"; scope: MemoryScope; page: MemoryPage }
-  | { kind: "dreams"; page: DreamPage };
+  | { kind: "dreams"; page: DreamPage }
+  | { kind: "search" };
 
 // V2.5 D10b DD: what rests on the chat, and what of it the user ticked.
 export interface DeleteAsk {
@@ -385,6 +397,9 @@ export interface AppState {
   bringBackPicks: Record<string, Picks>;
   moves: Record<string, ChatMoving>;
   rowWanted: Record<string, string>;
+  // B2 FC: the find bar over the open chat; `seq` is the message a search result named, `opened` counts the presses.
+  finding: { text: string; seq: number | null; opened: number } | null;
+  search: SearchState | null;
   discardConfirm: string | null;
   deleteConfirm: string | null;
   deleteAsk: DeleteAsk;
@@ -469,6 +484,8 @@ const initial: AppState = {
   bringBackPicks: {},
   moves: {},
   rowWanted: {},
+  finding: null,
+  search: null,
   discardConfirm: null,
   deleteConfirm: null,
   deleteAsk: NEW_ASK,
@@ -603,6 +620,7 @@ export class AppStore {
   private draftLookFailed = false;
   // UI-2 UC7: unused chats left with typed text, still subscribed; each stops listening to its draft.
   private readonly held = new Map<string, () => void>();
+  private searches = 0;
   private readonly sending = new Set<string>();
   private clearing = false;
   private failures = 0;
@@ -708,6 +726,15 @@ export class AppStore {
     ) {
       patch = { ...patch, settingsReturn: "chat" };
     }
+    // B2 R5: the find bar goes with its chat.
+    if (
+      (patch.mainView !== undefined && patch.mainView.kind !== "chat") ||
+      (patch.openChatId !== undefined &&
+        patch.openChatId !== this.state.openChatId)
+    ) {
+      patch = { finding: null, ...patch };
+    }
+    patch = this.leftSearch(patch);
     this.state = { ...this.state, ...patch };
     const shown = this.shownChat();
     if (shown !== null && this.state.finished[shown] === true) {
@@ -1824,14 +1851,17 @@ export class AppStore {
 
   // B2 PA2: the actions that can be done now, the connection aside.
   actionsNow(): readonly ActionId[] {
-    const { openChatId, sidebar, taskBusy, modePending } = this.state;
+    const { openChatId, sidebar, taskBusy, modePending, views } = this.state;
     const info = openChatId === null ? undefined : sidebar[openChatId]?.info;
     const isChat = info?.kind === "chat";
     const tasks =
       openChatId === null || taskBusy[openChatId] !== undefined
         ? []
         : this.offeredTaskActions(openChatId);
-    const mode = openChatId === null ? null : this.modeOf(openChatId);
+    const mode =
+      openChatId !== null && isChat && views[openChatId]?.deleted !== true
+        ? this.modeOf(openChatId)
+        : null;
     const canSwitch =
       openChatId !== null && mode !== null && modePending[openChatId] !== true;
     return [
@@ -2479,14 +2509,13 @@ export class AppStore {
 
   // S6, S7, Q9, C18: Enter sends, queues while running, or resumes a cut-off chat with an empty composer; the draft waits while not connected.
   async submit(chatId: string): Promise<void> {
-    if (
-      this.state.connection !== "connected" ||
-      this.state.leaving[chatId] === true ||
-      this.sending.has(chatId)
-    ) {
+    if (this.state.leaving[chatId] === true || this.sending.has(chatId)) {
       return;
     }
     const draft = this.draft(chatId);
+    if (this.ranSlash(chatId, draft) || this.state.connection !== "connected") {
+      return;
+    }
     const state = this.chatState(chatId);
     const view = this.state.views[chatId];
     if (draft.isBlank()) {
@@ -2503,11 +2532,6 @@ export class AppStore {
       return;
     }
     const spans = draft.spans();
-    const slash = draft.isTypedCommand() ? slashCommandOf(textOf(spans)) : null;
-    if (slash !== null) {
-      this.runSlash(chatId, slash, draft);
-      return;
-    }
     const command = commandOf(
       textOf(spans),
       this.state.dreams.on && draft.isTypedCommand(),
@@ -2549,17 +2573,35 @@ export class AppStore {
     }
   }
 
-  // V2.5 D10b CP: a command goes out at once, whatever the chat does, and never as a message.
   // B2 PA9: a command that can't be carried out now stays in the box, with the reason.
-  private runSlash(chatId: string, slash: SlashCommand, draft: Draft): void {
-    if (!this.actionsNow().includes(slash.action)) {
-      this.noted.refuseCommand(chatId, [refusedCopy(slash)]);
-      return;
+  private ranSlash(chatId: string, draft: Draft): boolean {
+    const spans = draft.spans();
+    const isOn = this.state.connection === "connected";
+    const words = searchCommand(spans, draft.isFilled("/search"));
+    if (words !== null) {
+      if (words === "" || !isOn) {
+        this.noted.refuseCommand(chatId, [refusedSearch(words)]);
+      } else {
+        this.clearDraft(draft);
+        this.openSearch(words);
+      }
+      return true;
     }
-    this.clearDraft(draft);
-    this.act(slash.action, () => undefined);
+    const slash = draft.isTypedCommand() ? slashCommandOf(textOf(spans)) : null;
+    if (slash === null) {
+      return false;
+    }
+    const { action } = slash;
+    if (this.actionsNow().includes(action) && (isOn || !needsDaemon(action))) {
+      this.clearDraft(draft);
+      this.act(action, () => undefined);
+    } else {
+      this.noted.refuseCommand(chatId, [refusedCopy(slash)]);
+    }
+    return true;
   }
 
+  // V2.5 D10b CP: a command goes out at once, whatever the chat does, and never as a message.
   private async runCommand(
     chatId: string,
     command: Command,
@@ -3588,6 +3630,178 @@ export class AppStore {
     this.set({ rowWanted: {} });
   }
 
+  openFind(marked: string, seq: number | null = null): void {
+    const { openChatId, mainView, finding, views } = this.state;
+    if (
+      mainView.kind !== "chat" ||
+      openChatId === null ||
+      views[openChatId]?.deleted === true
+    ) {
+      return;
+    }
+    const text = marked === "" ? (finding?.text ?? "") : marked;
+    const opened = (finding?.opened ?? 0) + 1;
+    this.set({ finding: { text, seq, opened } });
+  }
+
+  setFind(text: string): void {
+    if (this.state.finding !== null) {
+      this.set({ finding: { ...this.state.finding, text, seq: null } });
+    }
+  }
+
+  closeFind(): void {
+    this.set({ finding: null });
+  }
+
+  // SE3, SE6: another page or chat ends a running search, and the way back to its results.
+  private leftSearch(patch: Partial<AppState>): Partial<AppState> {
+    const search = patch.search ?? this.state.search;
+    const view = patch.mainView ?? this.state.mainView;
+    if (search === null || view.kind === "search") {
+      return patch;
+    }
+    const isRunning = search.phase === "running";
+    if (isRunning) {
+      this.searches += 1;
+      this.endSearch();
+    }
+    const chatId = patch.openChatId ?? this.state.openChatId;
+    const isWayBack = view.kind === "chat" && chatId === search.backFrom;
+    return isRunning || (search.backFrom !== null && !isWayBack)
+      ? {
+          ...patch,
+          search: {
+            ...search,
+            phase: isRunning ? "idle" : search.phase,
+            backFrom: isWayBack ? search.backFrom : null,
+          },
+        }
+      : patch;
+  }
+
+  private endSearch(): void {
+    void this.req("chat.stopSearch", {}).catch(() => undefined);
+  }
+
+  private setSearch(patch: Partial<SearchState>): void {
+    if (this.state.search !== null) {
+      this.set({ search: { ...this.state.search, ...patch } });
+    }
+  }
+
+  openSearch(words: string): void {
+    const { mainView, search } = this.state;
+    const origin =
+      mainView.kind === "search" && search !== null
+        ? search.origin
+        : this.originNow(null);
+    this.hideReviewSecrets();
+    this.set({
+      mainView: { kind: "search" },
+      search: {
+        text: words,
+        phase: "idle",
+        result: null,
+        error: null,
+        origin,
+        from: null,
+        scroll: 0,
+        backFrom: null,
+      },
+    });
+    void this.runSearch();
+  }
+
+  setSearchText(text: string): void {
+    this.setSearch({ text, error: null });
+  }
+
+  // SE3, SE4: a newer search takes the place of the one before, whose answer is then dropped.
+  async runSearch(): Promise<void> {
+    const text = this.state.search?.text ?? "";
+    const error =
+      wrongWords(text) ??
+      (this.state.connection === "connected" ? null : SEARCH_COPY.offline);
+    if (error !== null) {
+      this.setSearch({ error });
+      return;
+    }
+    this.searches += 1;
+    const mine = this.searches;
+    this.setSearch({ phase: "running", result: null, error: null, from: null });
+    try {
+      const result = await this.req<ChatSearchResult>("chat.search", {
+        query: wordsAsked(text),
+      });
+      if (this.searches === mine) {
+        this.setSearch({ phase: "done", result });
+      }
+    } catch (e) {
+      if (this.searches === mine) {
+        this.setSearch({ phase: "idle", error: requestErrorCopy(e) });
+      }
+    }
+  }
+
+  stopSearch(): void {
+    if (this.state.search?.phase === "running") {
+      this.endSearch();
+    }
+  }
+
+  leaveSearch(): void {
+    const { search } = this.state;
+    if (search !== null) {
+      this.leaveMemory(search.origin);
+    }
+  }
+
+  // SE6: the chat at that message, with the first word found in the line in the find bar.
+  openFound(
+    chatId: string,
+    hit: FoundLine | null,
+    from: string,
+    scroll: number,
+  ): void {
+    this.setSearch({ from, scroll, backFrom: chatId });
+    this.openChat(chatId);
+    const [range] = hit?.ranges ?? [];
+    if (hit !== null && range !== undefined) {
+      this.openFind(hit.line.slice(range.start, range.end), hit.seq);
+    }
+  }
+
+  backToSearch(): void {
+    if (this.state.search !== null) {
+      this.set({ mainView: { kind: "search" } });
+    }
+  }
+
+  // AT5: null when they can't be told.
+  async filesOf(
+    chatId: string,
+    query: string,
+  ): Promise<ChatFilesResult | null> {
+    try {
+      return await this.req<ChatFilesResult>("chat.files", { chatId, query });
+    } catch {
+      return null;
+    }
+  }
+
+  // FC7: null when it can't be told, also for a question that a newer one replaced.
+  async findInResults(
+    chatId: string,
+    query: string,
+  ): Promise<ChatFindResult | null> {
+    try {
+      return await this.req<ChatFindResult>("chat.find", { chatId, query });
+    } catch {
+      return null;
+    }
+  }
+
   // Issue 304 P4, A6: a pick lives in the app until its change is brought back.
   pickVersion(
     chatId: string,
@@ -3916,6 +4130,8 @@ export class AppStore {
         }
         return origin;
       }
+      case "search":
+        return this.state.search?.origin ?? { kind: "start" };
       case "settings":
         return {
           kind: "settings",
@@ -4135,6 +4351,7 @@ export class AppStore {
       case "onboardingForm":
         return onboardingForm === null ? "chat" : "form";
       case "chat":
+      case "search":
         return "chat";
     }
   }
@@ -4674,7 +4891,6 @@ export function scriptKey(chatId: string, askId: string, path: string): string {
 }
 
 export function useAppState<T>(store: AppStore, select: (s: AppState) => T): T {
-  return useSyncExternalStore(store.subscribe, () =>
-    select(store.getSnapshot()),
-  );
+  const read = () => select(store.getSnapshot());
+  return useSyncExternalStore(store.subscribe, read, read);
 }

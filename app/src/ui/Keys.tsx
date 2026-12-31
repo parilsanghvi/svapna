@@ -1,6 +1,7 @@
 // The keys that work anywhere in the window, and the list of every key (pol5 KY).
 import { useEffect, useRef } from "react";
 import { flushSync } from "react-dom";
+import { cutQuery } from "../model/finds";
 import { KEYS_COPY, KEY_LIST, type AppKey, appKeyOf } from "../model/keys";
 import { type AppStore } from "../model/store";
 import { Card } from "./Cards";
@@ -40,6 +41,22 @@ function step(
   }
 }
 
+// KY4, B2 K2: the chat's rows take these themselves, since they keep their place.
+type KeptByChat = "tools" | "findNext" | "findPrevious";
+
+const isKeptByChat = (key: AppKey): key is KeptByChat =>
+  key === "tools" || key === "findNext" || key === "findPrevious";
+
+// B2 Q4: the text marked in the chat, its first line.
+function markedText(): string {
+  const marked = window.getSelection();
+  const from = marked?.anchorNode;
+  const rows = document.querySelector(".rows");
+  return marked === null || from == null || rows?.contains(from) !== true
+    ? ""
+    : cutQuery(marked.toString());
+}
+
 // KY1, KY2: also while a card waits, so a letter typed on never answers it.
 function focusMessageBox(): void {
   document.querySelector<HTMLElement>(".composer textarea")?.focus();
@@ -64,7 +81,7 @@ export function useAppKeys(
   const latest = useRef({ collapsed, onList, onPalette });
   latest.current = { collapsed, onList, onPalette };
   useEffect(() => {
-    const press: Record<Exclude<AppKey, "tools">, () => void> = {
+    const press: Record<Exclude<AppKey, KeptByChat>, () => void> = {
       next: () => {
         step(store, latest.current.collapsed, 1);
       },
@@ -88,6 +105,9 @@ export function useAppKeys(
       palette: () => {
         latest.current.onPalette();
       },
+      find: () => {
+        store.openFind(markedText());
+      },
     };
     const onKey = (e: KeyboardEvent) => {
       const key = appKeyOf(e);
@@ -96,8 +116,7 @@ export function useAppKeys(
       }
       e.preventDefault();
       const isHeld = e.repeat && key !== "next" && key !== "previous";
-      // KY4: the chat's rows take Ctrl+O themselves, since they keep their place.
-      if (!isHeld && key !== "tools" && !keysStandDown()) {
+      if (!isHeld && !isKeptByChat(key) && !keysStandDown()) {
         press[key]();
       }
     };

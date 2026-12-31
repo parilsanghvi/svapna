@@ -4,6 +4,7 @@ mod auto;
 mod chats;
 mod conn;
 mod dreams;
+mod finding;
 pub mod log;
 mod memory;
 mod onboarding;
@@ -46,6 +47,8 @@ pub use memory::{actions as memory_actions, graph as memory_graph, typed as memo
 pub use dreams::{
     AtLogin, DreamChoice, DreamSeams, Held, Pc, StepsMaker, ThisPc, at_login, is_installed,
 };
+
+pub use finding::{FindingHook, FindingStep};
 
 pub use auto::{AutoSetup, DefaultNotTaken, FirstMode, NewChatKind, first_mode};
 
@@ -443,6 +446,7 @@ fn make_shared(
         shell: std::sync::Mutex::new(fixed_shell),
         auto,
         onboarding: onboarding::OnboardingHub::default(),
+        finding: finding::FindingHub::default(),
         completion: Arc::new(completion),
         memory,
         pending,

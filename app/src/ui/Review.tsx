@@ -40,7 +40,7 @@ import { Escaped } from "./AskCard";
 import { fallbackFocus } from "./Cards";
 import { GateStrip } from "./Gate";
 import { Button } from "./parts/Button";
-import { Fold } from "./parts/Fold";
+import { Fold, useDetail } from "./parts/Fold";
 import { Panel } from "./parts/Panel";
 
 type TaskEndRow = Extract<Row, { kind: "taskEnd" }>;
@@ -324,7 +324,7 @@ function Task({
   end: TaskEndRow | null;
   title: string | null;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useDetail();
   const reasons =
     end?.gate?.layers.flatMap((layer) => layer.verdict?.reasons ?? []) ?? [];
   const says = [task.summary, task.agentReview?.reason].filter(

@@ -369,6 +369,16 @@ impl TestDaemon {
         self.shared.chats.set_delete_hook(hook);
     }
 
+    /// Calls `hook` at each step of `chat.find`, `chat.search` and `chat.files`, on the thread that reads (b2); only the first hook set counts.
+    pub fn on_finding_step(&self, hook: crate::FindingHook) {
+        self.shared.finding.set_hook(hook);
+    }
+
+    /// Makes `chat.files` list at most `most` files (b2 AT5).
+    pub fn set_most_files(&self, most: usize) {
+        self.shared.finding.listings.set_most(most);
+    }
+
     /// Closes every open connection at once, as a dropped pipe would; the daemon keeps serving (P1.6 C26).
     pub fn drop_all_connections(&self) {
         self.shared.drop_all.send_modify(|n| *n += 1);

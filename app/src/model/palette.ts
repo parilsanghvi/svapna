@@ -1,5 +1,7 @@
 // What the command palette offers, and which of it fits the words typed (B2 PA).
 import type { ChatMode } from "../generated/ChatMode";
+import { fold } from "./finds";
+import { keysFor } from "./keys";
 
 export type ActionId =
   | "newChat"
@@ -23,6 +25,7 @@ export const PALETTE_COPY = {
   chats: "Chats",
   actions: "Actions",
   none: "Nothing matches",
+  searchKey: "Ctrl+Enter",
   offline: "Not connected",
 };
 
@@ -43,12 +46,12 @@ export const ACTION_LABEL: Record<ActionId, string> = {
   log: "Open the log",
 };
 
-export const ACTION_KEY: Partial<Record<ActionId, string>> = {
-  newChat: "Ctrl+N",
-  newHere: "Ctrl+Shift+N",
-  waiting: "Ctrl+J",
-  settings: "Ctrl+,",
-  sidebar: "Ctrl+B",
+export const ACTION_KEY: Partial<Record<ActionId, string | undefined>> = {
+  newChat: keysFor(ACTION_LABEL.newChat),
+  newHere: keysFor(ACTION_LABEL.newHere),
+  waiting: keysFor(ACTION_LABEL.waiting),
+  settings: keysFor("Settings of this chat's project"),
+  sidebar: keysFor(ACTION_LABEL.sidebar),
 };
 
 const NEEDS_NO_DAEMON: ReadonlySet<ActionId> = new Set(["sidebar", "log"]);
@@ -85,7 +88,7 @@ const FITS = 1;
 const BEGINS = 2;
 
 function fit(words: readonly string[], text: string, name: string): number {
-  const [all, start] = [text.toLowerCase(), name.toLowerCase()];
+  const [all, start] = [fold(text), fold(name)];
   if (!words.every((word) => all.includes(word))) {
     return NO_FIT;
   }
@@ -109,7 +112,7 @@ export function paletteRows(
   chats: readonly PaletteChat[],
   actions: readonly ActionId[],
 ): PaletteRows {
-  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = fold(text).split(/\s+/).filter(Boolean);
   if (words.length === 0) {
     return { first: "chats", chats: chats.slice(0, RECENT_CHATS), actions };
   }
@@ -154,6 +157,11 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
 
 export const slashCommandOf = (text: string): SlashCommand | null =>
   SLASH_COMMANDS.find(({ name }) => name === text.trimEnd()) ?? null;
+
+export const refusedSearch = (words: string): string =>
+  words === ""
+    ? "/search: add the words to look for, as in /search retry header."
+    : "/search can't be carried out now.";
 
 // PA9: why a command that is right as typed can't be carried out now.
 export function refusedCopy({ name, action }: SlashCommand): string {

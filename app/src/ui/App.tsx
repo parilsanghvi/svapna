@@ -24,6 +24,7 @@ import { Button } from "./parts/Button";
 import { Icon } from "./parts/Icon";
 import { Notice } from "./parts/Notice";
 import { Palette } from "./Palette";
+import { SearchPage } from "./SearchPage";
 import { KeysCard, useAppKeys } from "./Keys";
 import { SettingsPage } from "./Settings";
 import { ChatRows } from "./Rows";
@@ -290,6 +291,7 @@ export function App({ store }: { store: AppStore }) {
   );
   const memory = useAppState(store, (s) => s.mainView.kind === "memory");
   const dreams = useAppState(store, (s) => s.mainView.kind === "dreams");
+  const search = useAppState(store, (s) => s.mainView.kind === "search");
   const connection = useAppState(store, (s) => s.connection);
   const banner = useAppState(store, (s) => s.banner);
   const deleteNotice = useAppState(store, (s) => s.deleteNotice);
@@ -303,7 +305,9 @@ export function App({ store }: { store: AppStore }) {
         ? `memory:${String(visitOf(s.memory)?.key)}`
         : s.mainView.kind === "dreams"
           ? `dreams:${String(visitNow(s.dreams)?.key)}`
-          : `${s.mainView.kind}:${s.mainView.projectId}`,
+          : s.mainView.kind === "search"
+            ? "search"
+            : `${s.mainView.kind}:${s.mainView.projectId}`,
   );
   const side = useSidebarFrame(view);
   const [isListOpen, setIsListOpen] = useState(false);
@@ -322,7 +326,7 @@ export function App({ store }: { store: AppStore }) {
   toggleSidebar.current = side.toggle;
 
   const fromPage = useRef(false);
-  const page = settings !== null || form !== null || memory || dreams;
+  const page = settings !== null || form !== null || memory || dreams || search;
   useEffect(() => {
     fromPage.current = page;
   }, [page]);
@@ -463,6 +467,8 @@ export function App({ store }: { store: AppStore }) {
           <MemoryPage store={store} />
         ) : dreams ? (
           <DreamsPage store={store} />
+        ) : search ? (
+          <SearchPage store={store} />
         ) : open === null ? (
           <StartScreen store={store} focus={fromPage.current} />
         ) : (

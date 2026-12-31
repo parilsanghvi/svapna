@@ -329,6 +329,12 @@ export const COMMANDS: readonly CommandRow[] = [
     fills: name.slice(1),
     action,
   })),
+  {
+    name: "/search",
+    line: "Search all chats for the words after it",
+    fills: "search ",
+    action: null,
+  },
 ];
 
 export function textOf(spans: readonly UserMessageSpan[]): string {
