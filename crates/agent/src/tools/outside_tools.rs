@@ -47,10 +47,17 @@ pub fn still_to_fill_in(setup: &ToolServerSetup) -> Vec<String> {
     let has_one = |text: &str| PLACEHOLDER.as_ref().is_some_and(|p| p.is_match(text));
     let is_open = |arg: &ToolServerArg| matches!(arg, ToolServerArg::Text(text) if has_one(text));
     match setup {
-        ToolServerSetup::Service { address, .. } => {
+        ToolServerSetup::Service {
+            address, headers, ..
+        } => {
             let address = super::input_paths::percent_decoded(address);
-            let is_open = address.is_some_and(|address| has_one(&address));
-            is_open.then(|| "address".to_owned()).into_iter().collect()
+            let is_open_address = address.is_some_and(|address| has_one(&address));
+            let headers = headers.iter().filter(|header| is_open(&header.value));
+            is_open_address
+                .then(|| "address".to_owned())
+                .into_iter()
+                .chain(headers.map(|header| header.name.clone()))
+                .collect()
         }
         ToolServerSetup::Program { command, args, env } => {
             let args = args.iter().enumerate();

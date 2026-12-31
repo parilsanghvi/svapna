@@ -1,6 +1,6 @@
 //! The list file's text (MCP1 L1 to L4): read with every check, or refused as a whole, and changed without touching what the user wrote.
 
-use svapna_protocol::ToolServersFault as Fault;
+use svapna_protocol::{ToolServerProblem as Problem, ToolServersFault as Fault};
 use svapna_store::{is_lowercase_uuid, restore_line_endings};
 use toml_edit::{
     Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike, Value as Toml,
@@ -104,7 +104,8 @@ fn headers_of(t: &dyn TableLike, key_header: &str) -> Read<Vec<(String, Arg)>> {
             return Err(Fault::BadEntry);
         }
         let value = arg_of(value.as_value().ok_or(Fault::BadEntry)?, |text| {
-            check::header_text(text).map(|_| ())
+            let is_same = check::header_text(text)? == text;
+            is_same.then_some(()).ok_or(Problem::BadCharacter)
         })?;
         headers.push((name, value));
     }

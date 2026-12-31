@@ -122,6 +122,8 @@ impl ClientHandler for Svapna {
 
     fn get_info(&self) -> ClientConfig {
         let mut info = ClientConfig::default();
+        // Asked for only in the old way; the new way names its own.
+        info.protocol_version = ProtocolVersion::V_2025_11_25;
         "svapna".clone_into(&mut info.client_info.name);
         env!("CARGO_PKG_VERSION").clone_into(&mut info.client_info.version);
         info
@@ -132,6 +134,15 @@ type Client = RunningService<RoleClient, Svapna>;
 
 fn versions() -> [ProtocolVersion; 2] {
     [ProtocolVersion::V_2026_07_28, ProtocolVersion::V_2025_11_25]
+}
+
+/// What svapna speaks, for the sentence about a server it can't use; of 2024 only the form without a second address.
+fn known_versions() -> Vec<String> {
+    let known = ProtocolVersion::KNOWN_VERSIONS.iter();
+    known
+        .filter(|version| **version != ProtocolVersion::V_2024_11_05)
+        .map(ToString::to_string)
+        .collect()
 }
 
 /// The new version first, the old one for a server that doesn't know it (part 4).
@@ -359,7 +370,7 @@ impl Link {
                 if fault == Fault::NotAToolServer && client.is_of_2024(headers).await {
                     fault = Fault::TooOld {
                         theirs: vec![ProtocolVersion::V_2024_11_05.to_string()],
-                        ours: versions().iter().map(ToString::to_string).collect(),
+                        ours: known_versions(),
                     };
                 }
                 return Err(hides.fault(fault));
@@ -654,7 +665,7 @@ fn connect_fault(e: &ClientInitializeError) -> Fault {
                 .into_iter()
                 .filter(|version| is_a_date(version))
                 .collect(),
-            ours: names(&versions()),
+            ours: known_versions(),
         },
         ClientInitializeError::ResponseTooLarge { max_line_length } => Fault::TooLarge {
             limit_mb: max_line_length / (1024 * 1024),

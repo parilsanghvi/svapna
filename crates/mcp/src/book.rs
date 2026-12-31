@@ -768,6 +768,7 @@ impl ToolServerBook {
         let splits: &[char] = match place {
             Place::Rest => &['/', '?', '&', '=', '#'],
             Place::Argument => &['='],
+            Place::Header(_) => &[' '],
             _ => &[],
         };
         let kept = self

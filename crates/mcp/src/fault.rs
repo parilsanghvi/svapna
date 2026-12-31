@@ -198,12 +198,12 @@ impl Fault {
             Self::NotAToolServer => format!("{server} doesn't answer like an MCP server."),
             Self::TooOld { theirs, ours } if theirs.is_empty() => format!(
                 "{server} uses a version of MCP that svapna doesn't know. svapna knows {}.",
-                ours.join(" and ")
+                ours.join(", ")
             ),
             Self::TooOld { theirs, ours } => format!(
                 "{server} and svapna share no version of MCP: it knows {}, svapna knows {}.",
                 theirs.join(", "),
-                ours.join(" and ")
+                ours.join(", ")
             ),
             Self::TooLarge { limit_mb } => {
                 format!("{server} sent more than {limit_mb} MB in one message.")
