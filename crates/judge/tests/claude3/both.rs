@@ -59,6 +59,7 @@ fn claude_key() -> String {
 
 pub struct B {
     pub judge: Judge,
+    pub provider: Arc<dyn Provider>,
     pub cl: Cl,
     pub gemini: Arc<FakeProvider>,
     pub meter: MeterHandle,
@@ -88,11 +89,11 @@ impl B {
             jitter: Arc::new(Half),
         };
         let gemini = Arc::new(FakeProvider::new(clock()));
-        let both = Both {
+        let both: Arc<dyn Provider> = Arc::new(Both {
             gemini: Arc::clone(&gemini),
             claude: ClaudeProvider::new(parts, Secrets::default()),
-        };
-        let (judge, warnings) = pick(Arc::new(both));
+        });
+        let (judge, warnings) = pick(Arc::clone(&both));
         let rows = Arc::new(Rows::default());
         let meter = MeterHandle {
             owner: TASK.to_owned(),
@@ -101,6 +102,7 @@ impl B {
         };
         Self {
             judge,
+            provider: both,
             cl,
             gemini,
             meter,

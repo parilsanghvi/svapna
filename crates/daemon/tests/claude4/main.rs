@@ -46,5 +46,7 @@ mod pick;
 mod checks;
 mod file;
 mod jobs;
+mod measured;
 mod menu;
+mod mixed;
 mod running;

@@ -43,6 +43,7 @@ mod births;
 mod checks;
 mod crossing;
 mod declines;
+mod failing;
 mod keys;
 mod nokey;
 mod restarts;
