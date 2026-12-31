@@ -16,7 +16,7 @@ use crate::book::{ReadyServer, ReadySetup, ToolServerBook};
 use crate::fault::{CallFailure, Fault};
 use crate::link::{Hides, Link, ToolResult, Why};
 use crate::lists::{ListOf, SavedLists};
-use crate::program::{Command, ProgramPlace, StartFiles};
+use crate::program::{Admitted, Answer, Command, ProgramPlace, StartFiles};
 use crate::tools::ToolList;
 
 /// The largest message taken from a server (part 6).
@@ -486,29 +486,36 @@ impl ToolConnections {
         };
         let changed = Arc::new(AtomicBool::new(false));
         let place = place.map(|place| noting_a_change(place, Arc::clone(&changed)));
-        let connecting = async {
-            match (&entry.setup, &place) {
-                (ReadySetup::Service { address, header }, _) => {
-                    Link::service(address, header.as_ref(), hides).await
-                }
-                (ReadySetup::Program { command, args, env }, Some(place)) => {
-                    let command = Command {
-                        command: command.clone(),
-                        args: args.clone(),
-                        env: env.clone(),
-                    };
-                    Link::program(command, place, hides).await
-                }
-                (ReadySetup::Program { .. }, None) => Err(Fault::NeedsOwnCopy),
-            }
-        };
-        let link =
+        let in_time = async |connecting: Answer<Result<Link, Fault>>| {
             tokio::time::timeout(limit, connecting)
                 .await
                 .unwrap_or(Err(Fault::StartTimedOut {
                     seconds: limit.as_secs(),
                     may_download,
-                }));
+                }))
+        };
+        let link = match (&entry.setup, &place) {
+            (ReadySetup::Service { address, header }, _) => {
+                let (address, header) = (address.clone(), header.clone());
+                in_time(Box::pin(async move {
+                    Link::service(&address, header.as_ref(), hides).await
+                }))
+                .await
+            }
+            (ReadySetup::Program { command, args, env }, Some(place)) => {
+                let command = Command {
+                    command: command.clone(),
+                    args: args.clone(),
+                    env: env.clone(),
+                };
+                // The user's answer at the gate takes nothing of the start's time.
+                match Admitted::new(command, place).await {
+                    Ok(admitted) => in_time(Box::pin(Link::program(admitted, hides))).await,
+                    Err(fault) => Err(fault),
+                }
+            }
+            (ReadySetup::Program { .. }, None) => Err(Fault::NeedsOwnCopy),
+        };
         // The project's list isn't for what one chat changed in its own copy.
         let saves = !changed.load(Ordering::Relaxed);
         if saves {

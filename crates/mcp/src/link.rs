@@ -25,7 +25,7 @@ use tokio::sync::watch;
 
 use crate::fault::{CallFailure, Fault, server_words};
 use crate::live::MAX_MESSAGE_BYTES;
-use crate::program::{Command, Program, ProgramPlace};
+use crate::program::{Admitted, Program};
 use crate::service::{ServiceClient, fault_in};
 use crate::tools::{Pages, ToolList};
 
@@ -235,14 +235,9 @@ pub(crate) struct Link {
 
 impl Link {
     /// Starts a program, connects to it and reads its list; given up on the way, its job closes and ends it.
-    pub(crate) async fn program(
-        command: Command,
-        place: &ProgramPlace,
-        hides: Hides,
-    ) -> Result<Self, Fault> {
-        let (program, (input, output)) = Program::start(command, place)
-            .await
-            .map_err(|e| hides.fault(e))?;
+    pub(crate) async fn program(admitted: Admitted, hides: Hides) -> Result<Self, Fault> {
+        let (program, (input, output)) =
+            Program::start(admitted).await.map_err(|e| hides.fault(e))?;
         let me = Svapna::default();
         let transport: AsyncRwTransport<RoleClient, _, _> =
             AsyncRwTransport::new(output, input).with_max_line_length(MAX_MESSAGE_BYTES);

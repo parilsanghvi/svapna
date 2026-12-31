@@ -197,12 +197,17 @@ fn is_below(path: &Path, folder: &Path) -> bool {
     })
 }
 
-impl Program {
-    /// Finds the program, asks the gate, and starts it.
-    pub(crate) async fn start(
-        command: Command,
-        place: &ProgramPlace,
-    ) -> Result<(Self, Pipes), Fault> {
+/// A program that was found and may start.
+pub(crate) struct Admitted {
+    command: Command,
+    program: PathBuf,
+    place: ProgramPlace,
+    vars: Vec<(OsString, OsString)>,
+}
+
+impl Admitted {
+    /// Finds the program and asks the gate, which may wait for the user.
+    pub(crate) async fn new(command: Command, place: &ProgramPlace) -> Result<Self, Fault> {
         let vars = environment(place, &command.env);
         let program =
             find(&command.command, &place.folder, &vars).ok_or_else(|| Fault::NotInstalled {
@@ -212,7 +217,23 @@ impl Program {
         if !named.is_empty() {
             (place.gate)(named).await?;
         }
-        let place = place.clone();
+        Ok(Self {
+            command,
+            program,
+            place: place.clone(),
+            vars,
+        })
+    }
+}
+
+impl Program {
+    pub(crate) async fn start(admitted: Admitted) -> Result<(Self, Pipes), Fault> {
+        let Admitted {
+            command,
+            program,
+            place,
+            vars,
+        } = admitted;
         tokio::task::spawn_blocking(move || Self::launch(&command, &program, &place, vars))
             .await
             .map_err(|_| no_start())?
