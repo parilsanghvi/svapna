@@ -1,0 +1,174 @@
+//! `toolServers.*` (V2.6 MCP1): the saved list of outside tool servers and its keys. Nothing here connects or starts anything.
+
+use std::sync::Arc;
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use svapna_mcp::{Refused, ToolServerBook, ToolServerError};
+use svapna_protocol::{
+    InvalidParamsData, InvalidParamsReason as Reason, ToolServersAddParams, ToolServersAddResult,
+    ToolServersDecideParams, ToolServersDone, ToolServersEditParams, ToolServersListParams,
+    ToolServersRemoveParams, ToolServersSetOnParams, ToolServersStatus, method,
+};
+use svapna_store::{ProjectId, Store};
+
+use crate::chats::{ChatError, ChatHub, blocking, notification_line, params_as};
+use crate::conn::Shared;
+
+/// A refusal as the method answers it; the field and what is wrong with it, never a value (C5).
+fn refused(e: ToolServerError) -> ChatError {
+    let with_field = |reason, field| {
+        ChatError::Data(Box::new(InvalidParamsData {
+            field: Some(field),
+            ..InvalidParamsData::of(reason)
+        }))
+    };
+    ChatError::Reason(match e {
+        ToolServerError::Unreadable => Reason::ToolServersUnreadable,
+        ToolServerError::Held => Reason::ToolServersHeld,
+        ToolServerError::UnknownServer | ToolServerError::OffOrGone => Reason::UnknownServer,
+        ToolServerError::OutOfDate => Reason::OutOfDate,
+        ToolServerError::HashMismatch => Reason::HashMismatch,
+        ToolServerError::NotOffered => Reason::NotOffered,
+        ToolServerError::KeyNotStored => Reason::KeyNotStored,
+        ToolServerError::KeyUnavailable => Reason::KeyUnavailable,
+        ToolServerError::EnterKeyAgain(field) => return with_field(Reason::EnterKeyAgain, field),
+        ToolServerError::Refused(Refused {
+            field,
+            problem,
+            letters,
+        }) => {
+            return ChatError::Data(Box::new(InvalidParamsData {
+                field: Some(field),
+                problem: Some(problem),
+                message: letters,
+                ..InvalidParamsData::of(Reason::InvalidServer)
+            }));
+        }
+        ToolServerError::Store(e) => return ChatError::Store(e),
+    })
+}
+
+/// Runs `f` on the blocking pool with the method's params.
+async fn run<P, T>(
+    shared: &Arc<Shared>,
+    params: Option<&Value>,
+    f: impl FnOnce(&Shared, P) -> Result<T, ChatError> + Send + 'static,
+) -> Result<Value, ChatError>
+where
+    P: DeserializeOwned + Send + 'static,
+    T: Serialize + Send + 'static,
+{
+    let params: P = params_as(params)?;
+    let shared = Arc::clone(shared);
+    let result = blocking(move || f(&shared, params)).await??;
+    serde_json::to_value(result).map_err(|_| ChatError::Internal)
+}
+
+fn known_project(shared: &Shared, project_id: &str) -> Result<ProjectId, ChatError> {
+    let unknown = || ChatError::Reason(Reason::UnknownProject);
+    let project = ProjectId::parse(project_id).map_err(|_| unknown())?;
+    shared.store.load_project(&project).map_err(|_| unknown())?;
+    Ok(project)
+}
+
+fn done(outcome: Result<(), ToolServerError>) -> Result<ToolServersDone, ChatError> {
+    outcome.map(|()| ToolServersDone {}).map_err(refused)
+}
+
+/// Where the projects of a held change are, which only the store knows.
+fn place_projects(store: &Store, status: &mut ToolServersStatus) {
+    for change in status.changes.iter_mut().flatten() {
+        change.project_folder = change
+            .after
+            .as_ref()
+            .or(change.before.as_ref())
+            .and_then(|server| ProjectId::parse(&server.project_id).ok())
+            .and_then(|project| store.load_project(&project).ok())
+            .map(|project| project.last_known_path);
+    }
+}
+
+/// `toolServers.changed` to every connection, latest only (R2).
+pub fn broadcast(hub: &ChatHub, store: &Store, status: &ToolServersStatus) {
+    let mut status = status.clone();
+    place_projects(store, &mut status);
+    let line = notification_line(
+        method::TOOL_SERVERS_CHANGED,
+        serde_json::to_value(status).ok(),
+    );
+    hub.broadcast(
+        method::TOOL_SERVERS_CHANGED,
+        method::TOOL_SERVERS_CHANGED,
+        &line,
+    );
+}
+
+/// The status a new connection has to know, if there is one.
+pub fn greeting(book: &ToolServerBook, store: &Store) -> Option<ToolServersStatus> {
+    let mut status = book.greeting()?;
+    place_projects(store, &mut status);
+    Some(status)
+}
+
+/// Answers a `toolServers.*` method; `None` for any other.
+pub async fn answer(
+    shared: &Arc<Shared>,
+    name: &str,
+    params: Option<&Value>,
+) -> Option<Result<Value, ChatError>> {
+    let outcome = match name {
+        method::TOOL_SERVERS_LIST => {
+            run(shared, params, |shared, p: ToolServersListParams| {
+                let project = known_project(shared, &p.project_id)?;
+                let mut result = shared.tool_servers.list(&project);
+                place_projects(&shared.store, &mut result.status);
+                Ok(result)
+            })
+            .await
+        }
+        method::TOOL_SERVERS_ADD => {
+            run(shared, params, |shared, p: ToolServersAddParams| {
+                let project = known_project(shared, &p.project_id)?;
+                let added = shared.tool_servers.add(&project, &p.server);
+                added
+                    .map(|server_id| ToolServersAddResult { server_id })
+                    .map_err(refused)
+            })
+            .await
+        }
+        method::TOOL_SERVERS_EDIT => {
+            run(shared, params, |shared, p: ToolServersEditParams| {
+                done(shared.tool_servers.edit(&p.server_id, &p.base, &p.server))
+            })
+            .await
+        }
+        method::TOOL_SERVERS_SET_ON => {
+            run(shared, params, |shared, p: ToolServersSetOnParams| {
+                done(shared.tool_servers.set_on(&p.server_id, p.on))
+            })
+            .await
+        }
+        method::TOOL_SERVERS_REMOVE => {
+            run(shared, params, |shared, p: ToolServersRemoveParams| {
+                done(shared.tool_servers.remove(&p.server_id))
+            })
+            .await
+        }
+        method::TOOL_SERVERS_ACCEPT_CHANGE => {
+            run(shared, params, |shared, p: ToolServersDecideParams| {
+                done(shared.tool_servers.accept_change(&p.hash))
+            })
+            .await
+        }
+        method::TOOL_SERVERS_PUT_BACK => {
+            run(shared, params, |shared, p: ToolServersDecideParams| {
+                done(shared.tool_servers.put_back(&p.hash))
+            })
+            .await
+        }
+        _ => return None,
+    };
+    Some(outcome)
+}

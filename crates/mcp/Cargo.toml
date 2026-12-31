@@ -1,0 +1,38 @@
+[package]
+name = "svapna-mcp"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[features]
+# Test-only: a hook between the steps of a change (MCP1 R6). Never enabled in a shipped build.
+test-support = []
+
+[dependencies]
+# Which characters are invisible, and which script a letter is of (MCP1 C1); reqwest's URL library brings it already.
+icu_properties = "2.4.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+# The list's, an entry's and a kept value's hash (MCP1 R3, R5, K2).
+sha2 = "0.11.3"
+svapna-protocol = { path = "../protocol" }
+# The key store (MCP1 K1).
+svapna-provider = { path = "../provider" }
+svapna-store = { path = "../store" }
+# The list kept as the user wrote it: comments, order and unknown keys (MCP1 L1).
+toml_edit = "0.25.21"
+tracing = "0.1.44"
+# Reads addresses as reqwest does (MCP1 C2).
+url = "2.5.9"
+# Ids of servers and kept values (MCP1 L1, K1).
+uuid = { version = "1.29.3", features = ["v7"] }
+
+[dev-dependencies]
+# The crate's own tests use the step hook.
+svapna-mcp = { path = ".", features = ["test-support"] }
+
+[lints]
+workspace = true

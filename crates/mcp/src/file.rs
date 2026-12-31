@@ -1,0 +1,330 @@
+//! The list file's text (MCP1 L1 to L4): read with every check, or refused as a whole, and changed without touching what the user wrote.
+
+use svapna_protocol::ToolServersFault as Fault;
+use svapna_store::{is_lowercase_uuid, restore_line_endings};
+use toml_edit::{
+    Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike, Value as Toml,
+};
+
+use crate::check;
+use crate::server::{Arg, Server, Setup};
+
+const LIST_VERSION: i64 = 1;
+const BOM: &str = "\u{feff}";
+
+/// The most servers of a list (L4).
+pub const MAX_SERVERS: usize = 100;
+
+/// The largest list file (L4).
+pub const MAX_LIST_BYTES: usize = 1024 * 1024;
+
+/// A list without a server.
+pub const EMPTY_LIST: &str = "v = 1\n";
+
+type Read<T> = Result<T, Fault>;
+
+fn text_at<'a>(t: &'a dyn TableLike, key: &str) -> Read<&'a str> {
+    t.get(key).and_then(Item::as_str).ok_or(Fault::BadEntry)
+}
+
+fn flag_at(t: &dyn TableLike, key: &str) -> Read<bool> {
+    t.get(key).and_then(Item::as_bool).ok_or(Fault::BadEntry)
+}
+
+fn id_of(text: &str) -> Read<String> {
+    is_lowercase_uuid(text)
+        .then(|| text.to_owned())
+        .ok_or(Fault::BadEntry)
+}
+
+fn optional_id(t: &dyn TableLike, key: &str) -> Read<Option<String>> {
+    match t.get(key) {
+        None => Ok(None),
+        Some(_) => id_of(text_at(t, key)?).map(Some),
+    }
+}
+
+fn passed<T>(checked: check::Checked<T>) -> Read<T> {
+    checked.map_err(|_| Fault::BadEntry)
+}
+
+fn unchanged(checked: check::Checked<String>, text: &str) -> Read<String> {
+    passed(checked).and_then(|c| {
+        if c == text {
+            Ok(c)
+        } else {
+            Err(Fault::BadEntry)
+        }
+    })
+}
+
+fn service_of(t: &dyn TableLike) -> Read<Setup> {
+    let hides_path = match t.get("addressSecret") {
+        None => false,
+        Some(_) => flag_at(t, "addressSecret")?,
+    };
+    let header = match t.get("header") {
+        None => check::DEFAULT_HEADER,
+        Some(_) => text_at(t, "header")?,
+    };
+    Ok(Setup::Service {
+        address: passed(check::shown_address(text_at(t, "address")?, hides_path))?,
+        hides_path,
+        rest: optional_id(t, "addressRest")?,
+        header: unchanged(check::header(header), header)?,
+        key: optional_id(t, "key")?,
+    })
+}
+
+fn arg_of(value: &Toml) -> Read<Arg> {
+    if let Some(text) = value.as_str() {
+        passed(check::argument(text))?;
+        return Ok(Arg::Text(text.to_owned()));
+    }
+    let id = value
+        .as_inline_table()
+        .and_then(|t| t.get("secret"))
+        .and_then(Toml::as_str)
+        .ok_or(Fault::BadEntry)?;
+    id_of(id).map(Arg::Kept)
+}
+
+fn env_of(t: &dyn TableLike) -> Read<Vec<(String, String)>> {
+    let Some(item) = t.get("env") else {
+        return Ok(Vec::new());
+    };
+    let mut env: Vec<(String, String)> = Vec::new();
+    for (name, id) in item.as_table_like().ok_or(Fault::BadEntry)?.iter() {
+        passed(check::env_name(name))?;
+        if env.iter().any(|(n, _)| same_env_name(n, name)) {
+            return Err(Fault::BadEntry);
+        }
+        env.push((name.to_owned(), id_of(id.as_str().ok_or(Fault::BadEntry)?)?));
+    }
+    Ok(env)
+}
+
+/// Whether Windows takes both for one environment variable.
+pub fn same_env_name(a: &str, b: &str) -> bool {
+    a.to_uppercase() == b.to_uppercase()
+}
+
+fn program_of(t: &dyn TableLike) -> Read<Setup> {
+    let command = text_at(t, "command")?;
+    let args = match t.get("args") {
+        None => Vec::new(),
+        Some(item) => item
+            .as_array()
+            .ok_or(Fault::BadEntry)?
+            .iter()
+            .map(arg_of)
+            .collect::<Read<_>>()?,
+    };
+    let env = env_of(t)?;
+    if args.len() > check::MAX_ARGS || env.len() > check::MAX_ENV {
+        return Err(Fault::BadEntry);
+    }
+    Ok(Setup::Program {
+        command: unchanged(check::command(command), command)?,
+        args,
+        env,
+    })
+}
+
+fn server_of(t: &Table) -> Read<Server> {
+    let name = text_at(t, "name")?;
+    Ok(Server {
+        id: id_of(text_at(t, "id")?)?,
+        name: unchanged(check::name(name), name)?,
+        project: id_of(text_at(t, "project")?)?,
+        all_projects: flag_at(t, "allProjects")?,
+        on: flag_at(t, "on")?,
+        created_at: text_at(t, "createdAt")?.to_owned(),
+        setup: match text_at(t, "kind")? {
+            "service" => service_of(t)?,
+            "program" => program_of(t)?,
+            _ => return Err(Fault::BadEntry),
+        },
+    })
+}
+
+/// The servers of a list's text, or why it can't be used at all (L3, L3a).
+pub fn parse(text: &str) -> Read<Vec<Server>> {
+    if text.len() > MAX_LIST_BYTES {
+        return Err(Fault::TooLarge);
+    }
+    let text = text.strip_prefix(BOM).unwrap_or(text);
+    if text.trim().is_empty() {
+        return Err(Fault::Empty);
+    }
+    let doc: DocumentMut = text.parse().map_err(|_| Fault::NotToml)?;
+    if doc.get("v").and_then(Item::as_integer) != Some(LIST_VERSION) {
+        return Err(Fault::OtherVersion);
+    }
+    let tables = match doc.get("server") {
+        None => return Ok(Vec::new()),
+        Some(item) => item.as_array_of_tables().ok_or(Fault::BadEntry)?,
+    };
+    if tables.len() > MAX_SERVERS {
+        return Err(Fault::TooLarge);
+    }
+    let mut servers: Vec<Server> = Vec::with_capacity(tables.len());
+    for table in tables {
+        let server = server_of(table)?;
+        if servers
+            .iter()
+            .any(|s| s.id == server.id || s.clashes_with(&server))
+        {
+            return Err(Fault::BadEntry);
+        }
+        servers.push(server);
+    }
+    Ok(servers)
+}
+
+/// A list's text with its tables changed, everything else kept to the byte; `None` when `change` gives up.
+fn edited(text: &str, change: impl FnOnce(&mut ArrayOfTables) -> Option<()>) -> Option<String> {
+    let (bom, body) = match text.strip_prefix(BOM) {
+        Some(body) => (BOM, body),
+        None => ("", text),
+    };
+    let mut doc: DocumentMut = body.replace("\r\n", "\n").parse().ok()?;
+    let tables = doc
+        .entry("server")
+        .or_insert_with(|| Item::ArrayOfTables(ArrayOfTables::new()))
+        .as_array_of_tables_mut()?;
+    change(tables)?;
+    let body = restore_line_endings(body, &doc.to_string());
+    Some(format!("{bom}{body}"))
+}
+
+fn place_of(tables: &ArrayOfTables, id: &str) -> Option<usize> {
+    tables
+        .iter()
+        .position(|t| t.get("id").and_then(Item::as_str) == Some(id))
+}
+
+/// Puts a value in its field with the comment that stood beside the old one; an equal one stays as it was written.
+fn put(table: &mut Table, key: &str, mut value: Toml) {
+    if let Some(Item::Value(old)) = table.get(key) {
+        let is_same = match (old, &value) {
+            (Toml::String(a), Toml::String(b)) => a.value() == b.value(),
+            (Toml::Boolean(a), Toml::Boolean(b)) => a.value() == b.value(),
+            _ => false,
+        };
+        if is_same {
+            return;
+        }
+        *value.decor_mut() = old.decor().clone();
+    }
+    table.insert(key, Item::Value(value));
+}
+
+fn put_optional(table: &mut Table, key: &str, id: Option<&String>) {
+    match id {
+        Some(id) => put(table, key, id.as_str().into()),
+        None => {
+            table.remove(key);
+        }
+    }
+}
+
+fn args_value(args: &[Arg]) -> Toml {
+    let mut array = Array::new();
+    for arg in args {
+        match arg {
+            Arg::Text(text) => array.push(text.as_str()),
+            Arg::Kept(id) => {
+                let mut kept = InlineTable::new();
+                kept.insert("secret", id.as_str().into());
+                array.push(kept);
+            }
+        }
+    }
+    Toml::Array(array)
+}
+
+fn env_value(env: &[(String, String)]) -> Toml {
+    let mut table = InlineTable::new();
+    for (name, id) in env {
+        table.insert(name, id.as_str().into());
+    }
+    Toml::InlineTable(table)
+}
+
+/// Writes a server's fields into its table; `old` is what the table holds now.
+fn fill(table: &mut Table, server: &Server, old: Option<&Server>) {
+    put(table, "id", server.id.as_str().into());
+    put(table, "name", server.name.as_str().into());
+    put(table, "project", server.project.as_str().into());
+    put(table, "allProjects", server.all_projects.into());
+    put(table, "on", server.on.into());
+    match &server.setup {
+        Setup::Service {
+            address,
+            hides_path,
+            rest,
+            header,
+            key,
+        } => {
+            put(table, "kind", "service".into());
+            put(table, "address", address.as_str().into());
+            put(table, "addressSecret", (*hides_path).into());
+            put_optional(table, "addressRest", rest.as_ref());
+            put(table, "header", header.as_str().into());
+            put_optional(table, "key", key.as_ref());
+        }
+        Setup::Program { command, args, env } => {
+            put(table, "kind", "program".into());
+            put(table, "command", command.as_str().into());
+            let (old_args, old_env) = match old.map(|o| &o.setup) {
+                Some(Setup::Program { args, env, .. }) => (Some(args), Some(env)),
+                _ => (None, None),
+            };
+            if old_args != Some(args) {
+                put(table, "args", args_value(args));
+            }
+            if old_env != Some(env) {
+                put(table, "env", env_value(env));
+            }
+        }
+    }
+    put(table, "createdAt", server.created_at.as_str().into());
+}
+
+/// The text with one more server at its end.
+pub fn with_added(text: &str, server: &Server) -> Option<String> {
+    edited(text, |tables| {
+        let mut table = Table::new();
+        fill(&mut table, server, None);
+        tables.push(table);
+        Some(())
+    })
+}
+
+/// The text with `server` in place of `old`, which has the same id.
+pub fn with_replaced(text: &str, server: &Server, old: &Server) -> Option<String> {
+    edited(text, |tables| {
+        let at = place_of(tables, &server.id)?;
+        fill(tables.get_mut(at)?, server, Some(old));
+        Some(())
+    })
+}
+
+/// The text with a server's switch set, its other fields as they are there.
+pub fn with_switch(text: &str, id: &str, on: bool) -> Option<String> {
+    edited(text, |tables| {
+        let at = place_of(tables, id)?;
+        put(tables.get_mut(at)?, "on", on.into());
+        Some(())
+    })
+}
+
+/// The text without a server.
+pub fn without(text: &str, id: &str) -> Option<String> {
+    edited(text, |tables| {
+        let at = place_of(tables, id)?;
+        tables.remove(at);
+        Some(())
+    })
+}

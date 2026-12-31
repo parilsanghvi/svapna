@@ -1,0 +1,176 @@
+//! One server as the list has it (MCP1 L1): its fields, its hash and the values it keeps in the key store.
+
+use std::fmt::Write as _;
+
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use svapna_protocol::{
+    ToolServerArg, ToolServerEnv, ToolServerKept, ToolServerKeyState, ToolServerSetup,
+    ToolServerView,
+};
+
+use crate::check;
+
+/// The SHA-256 of `bytes` in lowercase hex.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .fold(String::with_capacity(64), |mut out, b| {
+            let _ = write!(out, "{b:02x}");
+            out
+        })
+}
+
+/// One argument: in plain, or the id of a kept one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub enum Arg {
+    Text(String),
+    Kept(String),
+}
+
+/// What a server is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub enum Setup {
+    Service {
+        address: String,
+        hides_path: bool,
+        rest: Option<String>,
+        header: String,
+        key: Option<String>,
+    },
+    Program {
+        command: String,
+        args: Vec<Arg>,
+        env: Vec<(String, String)>,
+    },
+}
+
+/// A server of the list; it names kept values by id only (L2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Server {
+    pub id: String,
+    pub name: String,
+    pub project: String,
+    pub all_projects: bool,
+    #[serde(skip)]
+    pub on: bool,
+    pub created_at: String,
+    pub setup: Setup,
+}
+
+/// Where a kept value belongs (K2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place<'a> {
+    Key,
+    Rest,
+    Argument,
+    Env(&'a str),
+}
+
+impl Server {
+    /// The hash of everything but the switch: an edit's `base`, and part of the fingerprint (R5).
+    pub fn hash(&self) -> String {
+        sha256_hex(&serde_json::to_vec(self).unwrap_or_default())
+    }
+
+    /// Whether the project has this server.
+    pub fn shows_in(&self, project: &str) -> bool {
+        self.all_projects || self.project == project
+    }
+
+    /// Whether some project would show both under one name (C1).
+    pub fn clashes_with(&self, other: &Self) -> bool {
+        self.id != other.id
+            && self.name.to_lowercase() == other.name.to_lowercase()
+            && (self.all_projects || other.all_projects || self.project == other.project)
+    }
+
+    /// The kept values it names, with their places.
+    pub fn kept(&self) -> Vec<(&str, Place<'_>)> {
+        match &self.setup {
+            Setup::Service { rest, key, .. } => {
+                let rest = rest.iter().map(|id| (id.as_str(), Place::Rest));
+                let key = key.iter().map(|id| (id.as_str(), Place::Key));
+                rest.chain(key).collect()
+            }
+            Setup::Program { args, env, .. } => {
+                let args = args.iter().filter_map(|a| match a {
+                    Arg::Kept(id) => Some((id.as_str(), Place::Argument)),
+                    Arg::Text(_) => None,
+                });
+                let env = env
+                    .iter()
+                    .map(|(name, id)| (id.as_str(), Place::Env(name.as_str())));
+                args.chain(env).collect()
+            }
+        }
+    }
+
+    /// What a value of this server is for, as a hash: its kind, address and place (K2, K4).
+    pub fn purpose(&self, place: Place<'_>) -> String {
+        let of = match &self.setup {
+            Setup::Service { address, .. } => format!("service\n{}", check::origin(address)),
+            Setup::Program { .. } => "program".to_owned(),
+        };
+        let place = match place {
+            Place::Key => "header".to_owned(),
+            Place::Rest => "addressRest".to_owned(),
+            Place::Argument => "argument".to_owned(),
+            Place::Env(name) => format!("env\n{}", name.to_uppercase()),
+        };
+        sha256_hex(format!("{of}\n{place}").as_bytes())
+    }
+
+    /// The server as a window sees it; `state` says what to show for a kept value.
+    pub fn view(
+        &self,
+        state: impl Fn(&str, Place<'_>) -> Option<ToolServerKeyState>,
+    ) -> ToolServerView {
+        let kept = |id: &String, place: Place<'_>| ToolServerKept {
+            value_id: id.clone(),
+            state: state(id, place),
+        };
+        let setup = match &self.setup {
+            Setup::Service {
+                address,
+                hides_path,
+                rest,
+                header,
+                key,
+            } => ToolServerSetup::Service {
+                address: address.clone(),
+                address_secret: *hides_path,
+                address_rest: rest.as_ref().map(|id| kept(id, Place::Rest)),
+                header: header.clone(),
+                key: key.as_ref().map(|id| kept(id, Place::Key)),
+            },
+            Setup::Program { command, args, env } => ToolServerSetup::Program {
+                command: command.clone(),
+                args: args
+                    .iter()
+                    .map(|a| match a {
+                        Arg::Text(text) => ToolServerArg::Text(text.clone()),
+                        Arg::Kept(id) => ToolServerArg::Kept(kept(id, Place::Argument)),
+                    })
+                    .collect(),
+                env: env
+                    .iter()
+                    .map(|(name, id)| ToolServerEnv {
+                        name: name.clone(),
+                        kept: kept(id, Place::Env(name)),
+                    })
+                    .collect(),
+            },
+        };
+        ToolServerView {
+            server_id: self.id.clone(),
+            hash: self.hash(),
+            name: self.name.clone(),
+            project_id: self.project.clone(),
+            all_projects: self.all_projects,
+            on: self.on,
+            created_at: self.created_at.clone(),
+            setup,
+        }
+    }
+}
