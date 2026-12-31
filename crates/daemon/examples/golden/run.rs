@@ -120,6 +120,7 @@ struct Running<'a> {
 }
 
 /// Where the dream's answers come from.
+#[derive(Clone, Copy)]
 enum Way<'a> {
     Recorded(&'a Recording),
     Live(Limit),
@@ -783,7 +784,7 @@ impl Running<'_> {
             lines.add(line.clone());
         }
         let end = ended_by(result.counts.reasons(base));
-        self.write(made, (&report, &end), Some(result.counts.base()))?;
+        self.write(made, (&report, &end), Some(&result.counts.base()))?;
         Ok(end)
     }
 
@@ -877,7 +878,7 @@ impl Running<'_> {
         &self,
         made: Made,
         (report, end): (&[String], &End),
-        base: Option<Base>,
+        base: Option<&Base>,
     ) -> Result<(), End> {
         let own = if base.is_some() {
             self.world.golden.clone()
@@ -918,7 +919,7 @@ impl Running<'_> {
                 .filter(|call| call.look != JUDGE)
                 .collect(),
             pairs: self.judge.pairs(),
-            base: base.clone().unwrap_or_default(),
+            base: base.cloned().unwrap_or_default(),
             report: report.to_vec(),
         };
         let file = json!({

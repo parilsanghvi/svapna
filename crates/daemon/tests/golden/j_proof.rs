@@ -242,8 +242,9 @@ fn t34_each_rule_at_its_limit() {
         (
             "f the taken back one on the bench in every run",
             |all| {
-                all.iter_mut()
-                    .for_each(|own| ends(own, "q-09", Old::Benched));
+                for own in all.iter_mut() {
+                    ends(own, "q-09", Old::Benched);
+                }
             },
             &[],
         ),
@@ -279,8 +280,9 @@ fn t34_each_rule_at_its_limit() {
         (
             "k a replaced one on the bench in every run",
             |all| {
-                all.iter_mut()
-                    .for_each(|own| ends(own, "q-07", Old::Benched));
+                for own in all.iter_mut() {
+                    ends(own, "q-07", Old::Benched);
+                }
             },
             &[],
         ),
@@ -536,8 +538,8 @@ fn t36_what_became_of_an_old_rule() {
         ),
     ];
     for (row, nights, wanted) in rows {
-        let line = report::old("q-07", Old::of(&nights));
-        assert_eq!(line, format!("old q-07 {wanted}"), "{row}");
+        let said = report::old("q-07", Old::of(&nights));
+        assert_eq!(said, format!("old q-07 {wanted}"), "{row}");
     }
 }
 
