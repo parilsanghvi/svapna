@@ -341,6 +341,7 @@ async fn t28_flex_is_not_offered() {
             method: "POST".to_owned(),
             path: format!("/v1beta/models/{DREAM}:countTokens"),
             api_key: Secret::new(String::new()),
+            headers: Vec::new(),
             body: body.to_string().into_bytes(),
         };
         way.send(request).await.expect("an answer").status

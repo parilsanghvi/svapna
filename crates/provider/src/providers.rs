@@ -42,7 +42,9 @@ pub const fn start_model(provider: ProviderId) -> &'static str {
 #[derive(Clone)]
 pub struct Providers {
     gemini: GeminiProvider,
-    claude: Option<ClaudeProvider>,
+    claude: Option<Arc<dyn Provider>>,
+    /// Where Claude's key is kept.
+    claude_key: Option<(Arc<dyn KeyStore>, KeyEntry)>,
 }
 
 impl fmt::Debug for Providers {
@@ -61,14 +63,23 @@ impl Providers {
         Self {
             gemini,
             claude: None,
+            claude_key: None,
         }
     }
 
-    /// The same with a client for Claude's models.
+    /// The same with a client for Claude's models that keeps no key in svapna's store.
     #[must_use]
-    pub fn with_claude(mut self, claude: ClaudeProvider) -> Self {
+    pub fn with_claude(mut self, claude: Arc<dyn Provider>) -> Self {
         self.claude = Some(claude);
         self
+    }
+
+    /// The same with Claude's own client and its key.
+    #[must_use]
+    pub fn with_claude_client(mut self, claude: ClaudeProvider) -> Self {
+        let entry = claude.key_entry().clone();
+        self.claude_key = Some((Arc::clone(claude.key_store()), entry));
+        self.with_claude(Arc::new(claude))
     }
 
     /// The same with another Gemini client.
@@ -93,7 +104,7 @@ impl Providers {
     fn client(&self, model: &str) -> Option<&dyn Provider> {
         match provider_of(model) {
             ProviderId::Gemini => Some(&self.gemini),
-            ProviderId::Claude => self.claude.as_ref().map(|claude| claude as &dyn Provider),
+            ProviderId::Claude => self.claude.as_deref(),
         }
     }
 
@@ -102,10 +113,7 @@ impl Providers {
     pub fn key_place(&self, provider: ProviderId) -> Option<(&Arc<dyn KeyStore>, &KeyEntry)> {
         match provider {
             ProviderId::Gemini => Some((self.gemini.key_store(), self.gemini.key_entry())),
-            ProviderId::Claude => {
-                let claude = self.claude.as_ref()?;
-                Some((claude.key_store(), claude.key_entry()))
-            }
+            ProviderId::Claude => self.claude_key.as_ref().map(|(keys, entry)| (keys, entry)),
         }
     }
 

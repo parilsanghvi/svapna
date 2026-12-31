@@ -8,7 +8,7 @@ use std::sync::Arc;
 use svapna_protocol::ChatEvent;
 use svapna_provider::{
     ClaudeParts, ClaudeProvider, Clock, GeminiOptions, GeminiParts, GeminiProvider, Jitter,
-    KeyEntry, KeyStore, Providers, Transport,
+    KeyEntry, KeyStore, Provider, Providers, Transport,
 };
 use svapna_store::ChatId;
 use tokio::sync::watch;
@@ -186,14 +186,46 @@ impl TestDaemon {
         options: TestOptions,
         gate: svapna_agent::gate::GateSeams,
         memory: crate::MemorySeams,
-        mut dreams: crate::DreamSeams,
+        dreams: crate::DreamSeams,
+    ) -> io::Result<Self> {
+        Self::start_whole(home, parts, options, (gate, memory, dreams), None)
+    }
+
+    /// As [`TestDaemon::start_with_options`], with a client for Claude's models (Claude C1 N2).
+    /// # Errors
+    /// As for [`TestDaemon::start`].
+    pub fn start_with_claude(
+        home: &Path,
+        parts: TestParts,
+        options: TestOptions,
+        dreams: crate::DreamSeams,
+        claude: Arc<dyn Provider>,
+    ) -> io::Result<Self> {
+        let hooks = (
+            svapna_agent::gate::GateSeams::default(),
+            crate::MemorySeams::default(),
+            dreams,
+        );
+        Self::start_whole(home, parts, options, hooks, Some(claude))
+    }
+
+    fn start_whole(
+        home: &Path,
+        parts: TestParts,
+        options: TestOptions,
+        (gate, memory, mut dreams): (
+            svapna_agent::gate::GateSeams,
+            crate::MemorySeams,
+            crate::DreamSeams,
+        ),
+        claude: Option<Arc<dyn Provider>>,
     ) -> io::Result<Self> {
         let TestOptions {
             global_excludes,
             clones_root,
             shell,
             auto,
-            claude,
+            claude: claude_transport,
             models,
         } = options;
         let clones_root =
@@ -210,8 +242,8 @@ impl TestDaemon {
         })?;
         let mut options = provider_options(&bound.config);
         options.input_tpm.extend(parts.options.input_tpm);
-        let claude = ClaudeParts {
-            transport: claude.unwrap_or_else(|| Arc::clone(&parts.transport)),
+        let claude_parts = ClaudeParts {
+            transport: claude_transport.unwrap_or_else(|| Arc::clone(&parts.transport)),
             keys: Arc::clone(&parts.keys),
             entry: KeyEntry::claude(&bound.home_hash),
             clock: Arc::clone(&parts.clock),
@@ -225,10 +257,14 @@ impl TestDaemon {
             jitter: parts.jitter,
             options,
         });
-        let claude = ClaudeProvider::new(claude, provider.secrets().clone());
+        let client = ClaudeProvider::new(claude_parts, provider.secrets().clone());
         let (shutdown, _) = watch::channel(false);
+        let mut providers = Providers::new(provider.clone()).with_claude_client(client);
+        if let Some(claude) = claude {
+            providers = providers.with_claude(claude);
+        }
         let services = Services {
-            provider: Providers::new(provider.clone()).with_claude(claude),
+            provider: providers,
             clock: parts.clock,
             global_excludes,
             resume_gate: parts.resume_gate,

@@ -1,7 +1,7 @@
 //! Stream assembly (T-P1.3-01, 03 to 07, 09 to 14, 101, 113, 114).
 
 use serde_json::{Value, json};
-use svapna_provider::{Event, Message, Part, ProviderError, Role, ToolOutcome};
+use svapna_provider::{Event, FinishKind, Message, Part, ProviderError, Role, ToolOutcome};
 
 use super::support::{
     H, body_json, chunk, data_values, fixture, last, model_message, request, respond, sse,
@@ -56,7 +56,8 @@ async fn t01_text_answer() {
     assert_eq!(
         last(&events),
         &Event::Finished {
-            reason: "STOP".to_owned()
+            reason: "STOP".to_owned(),
+            kind: FinishKind::Answered,
         }
     );
     assert_eq!(h.requests().len(), 1);
@@ -84,7 +85,8 @@ async fn t03_one_tool_call() {
     assert_eq!(
         last(&events),
         &Event::Finished {
-            reason: "STOP".to_owned()
+            reason: "STOP".to_owned(),
+            kind: FinishKind::ToolCalls,
         }
     );
 }

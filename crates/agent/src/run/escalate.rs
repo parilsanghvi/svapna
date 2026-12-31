@@ -55,7 +55,8 @@ impl Loop {
             .await?;
         let mut request = self.request(system, declarations);
         request.no_tool_calls = true;
-        if over(&request) {
+        let model = self.provider.capabilities(&request.model);
+        if over(&request) || !self.fits(&request, model.context_tokens).await {
             tracing::warn!(chat = %self.rec.chat_id, "the plan request is past the context budget, so the card has no plan");
             return Ok(Some(()));
         }

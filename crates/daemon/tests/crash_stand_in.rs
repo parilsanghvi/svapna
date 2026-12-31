@@ -50,6 +50,7 @@ fn append(path: &Path, line: &str) {
 use std::collections::VecDeque;
 
 use svapna_daemon_lib::provider::clock::BoxFuture;
+use svapna_daemon_lib::provider::gemini::ENDPOINT;
 use svapna_daemon_lib::provider::{
     GeminiOptions, HttpRequest, HttpResponse, Jitter, KeyStore as _, MemoryKeyStore,
     ReqwestTransport, ResponseBody, TokioClock, Transport, TransportError,
@@ -209,7 +210,10 @@ fn live_parts(home: &Path) -> Result<Option<(live::Live<ReqwestTransport>, Strin
             ("the computer's name", of("COMPUTERNAME")),
         ],
     };
-    Ok(Some((live::Live::new(ReqwestTransport::new(), task), key)))
+    Ok(Some((
+        live::Live::new(ReqwestTransport::new(ENDPOINT), task),
+        key,
+    )))
 }
 
 fn scripted() -> ! {

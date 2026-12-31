@@ -1,0 +1,47 @@
+//! Claude C1 dream tests (T-C1-02, 04, 13, 17, 18, 22, 28), written by the test agent from claude1-neutral-tests.md: the real caller and reading over scripted transports, no network and no paid call.
+#![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
+#![expect(
+    clippy::format_collect,
+    reason = "the shared D4 harness builds its text with plain formatting"
+)]
+
+#[path = "../../../memory/tests/m1/h.rs"]
+#[expect(dead_code, reason = "memory's targets use the rest")]
+mod h;
+#[path = "../d1/lab.rs"]
+#[expect(dead_code, reason = "D1's target uses the rest")]
+mod lab;
+#[path = "../../../memory/tests/m1/nodes.rs"]
+#[expect(dead_code, reason = "memory's targets use the rest")]
+mod nodes;
+#[path = "../../../memory/tests/m1_write/own.rs"]
+#[expect(dead_code, reason = "memory's targets use the rest")]
+mod own;
+#[path = "../d2/rec.rs"]
+#[expect(dead_code, reason = "D2's target uses the rest")]
+mod rec;
+
+#[path = "../d4/oracle.rs"]
+#[expect(dead_code, reason = "D4's target uses the rest")]
+mod oracle;
+#[path = "../d4/rig.rs"]
+#[expect(dead_code, reason = "D4's target uses the rest")]
+mod reading;
+#[path = "../d4/stored.rs"]
+#[expect(dead_code, reason = "D4's target uses the rest")]
+mod stored;
+#[path = "../d4/talk.rs"]
+#[expect(dead_code, reason = "D4's target uses the rest")]
+mod talk;
+
+#[path = "../d6/rig.rs"]
+#[expect(dead_code, reason = "D6's target uses the rest")]
+mod rig;
+#[path = "../d6/tf.rs"]
+#[expect(dead_code, reason = "D6's target uses the rest")]
+mod tf;
+
+mod other;
+
+mod asks;
+mod whole;

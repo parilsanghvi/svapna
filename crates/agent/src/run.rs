@@ -2107,7 +2107,7 @@ impl Loop {
         let prompt = self.system_prompt.clone();
         let budgets = self.settings.budgets;
         let over = |request: &CallRequest| {
-            check_budgets(&prompt, &slots, request, &budgets, context_tokens).is_err()
+            check_budgets(&prompt, &slots, request, &budgets, None).is_err()
         };
         loop {
             if self.cancel.is_cancelled() {

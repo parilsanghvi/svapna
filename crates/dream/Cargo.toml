@@ -28,6 +28,8 @@ tracing = "0.1.44"
 # D1 tests: the seams of this crate and of memory.
 svapna-dream = { path = ".", features = ["test-support"] }
 svapna-memory = { path = "../memory", features = ["test-support"] }
+# Claude C1 tests: the trait-level FakeProvider (A2 F2).
+svapna-provider = { path = "../provider", features = ["fake-provider"] }
 # D6 tests run on tokio's paused clock.
 tokio = { version = "1.54.1", features = ["macros", "rt", "test-util", "time"] }
 

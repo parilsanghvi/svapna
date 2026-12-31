@@ -924,6 +924,7 @@ async fn noted(path: &str, status: u16, headers: &[(&str, &str)]) -> bool {
         method: "POST".to_owned(),
         path: path.to_owned(),
         api_key: Secret::new("made-up".to_owned()),
+        headers: Vec::new(),
         body: b"{}".to_vec(),
     };
     let response = FlexTransport(fake, Arc::clone(&flag))

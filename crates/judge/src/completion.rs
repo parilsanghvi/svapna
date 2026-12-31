@@ -38,6 +38,8 @@ pub const COMPLETION_DEADLINE: Duration = Duration::from_secs(60);
 pub const COMPLETION_REASK_NOTE: &str = "[svapna harness note] Answer with exactly one line: DONE, or NOT_DONE followed by one space and your reasons, or UNSURE.";
 /// The most estimated input tokens one request may have, whatever the model takes (K9).
 pub const COMPLETION_INPUT_CEILING: u64 = 100_000;
+/// How far over the limit svapna's own estimate must be before a provider that counts isn't asked (Claude C1 N11).
+const SURELY_OVER: usize = 4;
 /// The longest reasons kept, in Unicode scalar values (V3).
 pub const REASONS_CAP: usize = 1_000;
 /// The longest answer text kept for the call log (D3).
@@ -456,8 +458,14 @@ impl CompletionJudge {
             .unwrap_or_else(|cause| CompletionVerdict::CouldNotRun { cause })
     }
 
+    /// Whether this much text is over the limit without asking: for a provider that is asked for its count, only when it surely is.
     fn over_limit(&self, bytes: usize) -> bool {
-        text_tokens(bytes) > self.input_limit
+        let least = if self.provider.counts_judged(&self.model) {
+            bytes / SURELY_OVER
+        } else {
+            bytes
+        };
+        text_tokens(least) > self.input_limit
     }
 
     /// The call and its one re-ask (K6), each checked for size and quota first (K9, K10).

@@ -539,6 +539,7 @@ pub fn usage(attempts: u32) -> Usage {
         output_tokens: Some(2),
         total_tokens: Some(102),
         cached_input_tokens: Some(0),
+        cache_write_tokens: None,
         attempts,
         model_version: None,
         complete: true,
@@ -592,6 +593,8 @@ pub fn caps(context: Option<u64>, levels: &'static [&'static str]) -> ModelCapab
         input_tpm: None,
         decide: false,
         chat: true,
+        flex: true,
+        max_output_tokens: None,
         thinking_levels: levels,
         default_thinking_level: levels.first().copied(),
     }

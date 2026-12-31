@@ -155,7 +155,7 @@ impl Services {
         let entry = KeyEntry::claude(&home_hash);
         let claude = ClaudeProvider::production(keys, entry, gemini.secrets().clone());
         Ok(Self {
-            provider: Providers::new(gemini).with_claude(claude),
+            provider: Providers::new(gemini).with_claude_client(claude),
             clock: Arc::new(TokioClock::new()),
             global_excludes: svapna_agent::default_global_excludes(),
             resume_gate: None,
