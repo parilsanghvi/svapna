@@ -28,7 +28,7 @@ pub async fn line_of(s: &mut S, used: Reply, answer: &'static str) -> Value {
     lines.remove(0)
 }
 
-/// The server and the stage of every program that had to start, in order.
+/// The server and the stage of every start and every call that went out, in order.
 pub fn stages(events: &[Value]) -> Vec<(String, String)> {
     let told = events.iter().filter(|e| e["type"] == "toolProgress");
     let text = |value: &Value| value.as_str().expect("a text").to_owned();

@@ -1,5 +1,5 @@
 // The box for the JSON a server's docs show, and what became of it (V2.6 MCP5, MCP1 B); the pasted text is held only here.
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import {
   type Block,
   type BlockServer,
@@ -30,7 +30,7 @@ function fieldLabel(field: string): string {
   const name = rest.join(".");
   switch (list) {
     case "args":
-      return serverText("form.arg", { n: Number(name) + 1 });
+      return serverText("form.argIn", { n: Number(name) + 1 });
     case "env":
     case "headers":
       return name;
@@ -93,9 +93,7 @@ export function FilledNotice({
   ].filter((line) => line !== false);
   return (
     <Notice
-      kind={
-        filled.leftEmpty.length + filled.toFill.length > 0 ? "needs" : "quiet"
-      }
+      kind="needs"
       actions={
         <Button onClick={onAgain}>{SERVER_COPY["form.pasteAgain"]}</Button>
       }
@@ -127,10 +125,13 @@ type Several = Extract<Block, { ok: true }>;
 export function PasteBox({
   onFill,
   onHolds,
+  onPicks,
 }: {
   onFill: (server: BlockServer, filled: Filled) => void;
   // Whether something stands here that leaving would lose; never the text itself.
   onHolds: (holds: boolean) => void;
+  // Whether the user has to pick a server first; the form waits until then.
+  onPicks: (picks: boolean) => void;
 }) {
   const id = useId();
   const [text, setText] = useState("");
@@ -141,9 +142,20 @@ export function PasteBox({
   } | null>(null);
   const [picked, setPicked] = useState("");
   const holds = text.trim() !== "" || several !== null;
+  const picks = several !== null;
+  const box = useRef<HTMLElement>(null);
   useEffect(() => {
     onHolds(holds);
   }, [onHolds, holds]);
+  useEffect(() => {
+    onPicks(picks);
+    if (picks) {
+      box.current?.querySelector("input")?.focus();
+    }
+    return () => {
+      onPicks(false);
+    };
+  }, [onPicks, picks]);
   const read = (raw: string) => {
     const block = readBlock(raw);
     if (!block.ok) {
@@ -162,7 +174,7 @@ export function PasteBox({
   if (several !== null) {
     const { block, text: raw } = several;
     return (
-      <section>
+      <section ref={box}>
         <h2>{SERVER_COPY["form.pasteTitle"]}</h2>
         <Choice
           className="stacked"

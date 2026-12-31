@@ -34,7 +34,7 @@ use crate::shell;
 use crate::tools::input_check::{InputFault, check_input};
 use crate::tools::input_paths::{self, PathNotes};
 use crate::tools::outside::{marked, word_for};
-use crate::tools::outside_line::{Facts, ended, how_of, line_of, missing, told};
+use crate::tools::outside_line::{Facts, ended, exact, how_of, line_of, missing, told};
 use crate::tools::outside_tools::{
     CallArgs, FIND_TOOL, Find, call_args, find_args, quoted, still_to_fill_in,
 };
@@ -1194,7 +1194,7 @@ impl Loop {
             title: tool.title.clone(),
             description: tool.description.clone(),
             only_reads: tool.only_reads,
-            input: shown_input,
+            input: exact(shown_input),
             paths: notes.named.clone(),
             changed: decided.changed,
             may_have_run: decided.may_have_run,
@@ -1261,6 +1261,7 @@ impl Loop {
         let (sender, asks) = mpsc::unbounded_channel();
         let used = self.use_of(tools, secrets, server, &sender);
         drop(sender);
+        let tool = shown.tool.clone();
         let preparing = {
             let id = server.id.clone();
             async move {
@@ -1276,7 +1277,7 @@ impl Loop {
         };
         match prepared {
             Ok(prepared) => {
-                let names = (server.name.as_str(), Some(tool.name.as_str()));
+                let names = (server.name.as_str(), Some(tool.as_str()));
                 self.tell_stage(call, OutsideStage::Calling, names).await?;
                 self.send_outside(call, (server, secrets), prepared, input, facts)
                     .await

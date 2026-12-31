@@ -62,6 +62,35 @@ export function namePieces(name: string, lines = false): Piece[] {
   return pieces;
 }
 
+// The first `n` characters and the rest. A letter that passes for another is told by its whole word, so a text is cut after that, never before.
+export function splitPieces(
+  pieces: readonly Piece[],
+  n: number,
+): [Piece[], Piece[]] {
+  const [head, tail]: [Piece[], Piece[]] = [[], []];
+  let room = n;
+  for (const piece of pieces) {
+    if (room <= 0) {
+      tail.push(piece);
+      continue;
+    }
+    if ("escape" in piece) {
+      head.push(piece);
+      room -= 1;
+      continue;
+    }
+    const chars = Array.from(piece.text);
+    if (chars.length <= room) {
+      head.push(piece);
+    } else {
+      head.push({ text: chars.slice(0, room).join("") });
+      tail.push({ text: chars.slice(room).join("") });
+    }
+    room -= chars.length;
+  }
+  return [head, tail];
+}
+
 // A name for a label, which takes a string only.
 export const nameText = (name: string): string =>
   namePieces(name)

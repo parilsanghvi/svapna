@@ -151,6 +151,7 @@ export const SERVER_COPY = {
   "bad.tooLarge": "The file is over 1 MB or has over 100 servers.",
   "bad.line":
     "svapna can't read the list of MCP servers, so the agent can't use any.",
+  "bad.lineCard": "MCP servers can't be read",
   "bad.keysLeft":
     "{n} deleted keys are still in Windows Credential Manager, because Windows didn't let svapna remove them. svapna tries again at its next start.",
   "bad.keysLeftOne":
@@ -189,6 +190,7 @@ export const SERVER_COPY = {
   "form.args": "Arguments",
   "form.argsHelp":
     "One in each box, in this order. Without the Secret tick, svapna stores the text and shows it in plain.",
+  "form.argIn": "argument {n}",
   "form.arg": "Argument {n}",
   "form.addArg": "Add an argument",
   "form.env": "Environment variables",

@@ -24,6 +24,7 @@ import {
   settle,
 } from "./harness";
 import {
+  type Opts,
   type Setup9,
   button,
   buttons,
@@ -154,7 +155,7 @@ export const refusal = (reason: string, extra: object = {}): RelayFailure =>
   rpcError(-32602, reason, extra);
 
 // What the made-up daemon holds; a case edits it as it goes.
-interface Daemon {
+export interface Daemon {
   status: ToolServersStatus;
   servers: ToolServerView[];
   tools: Record<string, ToolServerTool[] | null>;
@@ -210,7 +211,9 @@ function daemonOf(fr: FakeRelay, d: Daemon): void {
   };
   on("toolServers.list", (p) => ({
     status: d.status,
-    servers: p.projectId === "p1" ? d.servers : [],
+    servers: d.servers.filter(
+      (one) => one.allProjects || one.projectId === p.projectId,
+    ),
   }));
   on("toolServers.tools", (p) => ({ tools: d.tools[p.serverId as string] }));
   on("toolServers.refresh", () => ({ connection: null }));
@@ -242,9 +245,10 @@ function daemonOf(fr: FakeRelay, d: Daemon): void {
   }
 }
 
-// Opens the page as the user does: the gear, then the button in the settings.
-export async function openServers(
-  o: Partial<Daemon> & { stays?: "settings" } = {},
+// A window over the made-up daemon.
+export async function openWindow(
+  o: Partial<Daemon> = {},
+  { configure, ...opts }: Opts = {},
 ): Promise<Setup5> {
   const d: Daemon = {
     status: o.status ?? okStatus(),
@@ -253,16 +257,26 @@ export async function openServers(
     refuse: o.refuse ?? {},
   };
   const s = await open9({
-    open: "c1",
-    configure: (fr) => {
+    ...opts,
+    configure: (fr, srv) => {
       daemonOf(fr, d);
+      configure?.(fr, srv);
     },
   });
+  return { ...s, d };
+}
+
+// Opens the page as the user does: the gear, then the button in the settings.
+export async function openServers({
+  stays,
+  ...o
+}: Partial<Daemon> & { stays?: "settings" } = {}): Promise<Setup5> {
+  const s = await openWindow(o);
   await click(gear("alpha"));
-  if (o.stays !== "settings") {
+  if (stays !== "settings") {
     await click(press(t("in.open")));
   }
-  return { ...s, d };
+  return s;
 }
 
 // The page in view; a form under a held change is there but hidden.

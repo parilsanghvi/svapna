@@ -1,6 +1,6 @@
 # V2.6 package 5, the screens: test cases
 
-Test agent, 31 Dec 2026, written from [mcp5-screens.md](mcp5-screens.md) before the code was read. The cases of the screens themselves, T-MCP5-01 to 24, were written on 28 Dec from the plan and stay outside the repo; part 5b below takes up 02 to 09; part 4 of the spec lists where they differ. This file starts with number 25.
+Test agent, 31 Dec 2026, written from [mcp5-screens.md](mcp5-screens.md) before the code was read. The cases of the screens themselves, T-MCP5-01 to 24, were written on 28 Dec from the plan and stay outside the repo; part 5b below takes up 02 to 09, parts 5c and 5d take up 10 to 23; part 4 of the spec lists where they differ. This file starts with number 25.
 
 **What must hold for the user.**
 
@@ -107,11 +107,11 @@ The tags, rules, helpers and placeholders are those of [mcp3-finding-and-calling
 
 ### While a call goes on
 
-**T-MCP5-35 The stages of a start**
-- D4a.
-- Rows: a program's first start ever; its start in a later chat, when its list is known; a call to a program that runs already; a service; a start that fails; a denied start card; a FIND that starts two programs; a program that ended while the call's card waited.
-- Expect: `startingFirst`, then `calling`; `starting`, then `calling`; none; none; the first stage and no `calling`; none before the yes; no stage for a program that wasn't started; `starting`, then `calling`, after the yes. Each has the call's id and the server's name. They stand before the call's result, are in the log and come again in a replay.
-- Plant: `calling` is sent for every call.
+**T-MCP5-35 The stages of a call**
+- D4a, as changed on 31 Dec: `calling` goes with every call that is sent and names the tool.
+- Rows: a program's first start ever; its start in a later chat, when its list is known; a call to a program that runs already; a service; a start that fails; a denied start card; a denied call; a FIND that starts two programs; a program that ended while the call's card waited.
+- Expect: `startingFirst`, then `calling`; `starting`, then `calling`; one `calling`; one `calling`; the first stage and no `calling`; none before the yes; none; no stage for a program that wasn't started, and no `calling` for a FIND; `starting`, then `calling`, after the yes. Each has the call's id and the server's name; `calling` has the tool's name, a start has none. They stand before the call's result, are in the log and come again in a replay.
+- Plant: only a call that had to start its program says `calling`.
 - Runs: [F].
 
 ### The cards
@@ -168,7 +168,7 @@ The tags, rules, helpers and placeholders are those of [mcp3-finding-and-calling
 
 **T-MCP5-43 The wire**
 - D8.
-- Expect: the protocol's version is 22. The build switch is off, so without it no task gets the two tools. Every new field that is absent is left out and not sent as null.
+- Expect: the protocol's version is 22. There is no build switch any more: a task gets the two tools when its project has a usable server, and none without one. Every new field that is absent is left out and not sent as null.
 - Runs: [C], [F].
 
 ---
@@ -313,6 +313,117 @@ Written 31 Dec 2026 from section 2 of the spec (B1, B2, B5, B7 to B10), the appr
 - Rows: page, form, held change.
 - Expect: every field has a label that names its row ("Argument 2"), every button of a row names its server, every error is joined to its field, and after adding or removing a row the focus is at a sensible place and not lost.
 
+## Part 5c: the card
+
+Written 31 Dec 2026 from the spec (D2, D2a, D3, B2, B2a, B3, B4, B6), the approved words, the walk through the jobs (C) and the cases T-MCP5-10 to 18 of 28 Dec, before the code of this part was read. All cases are [S], as in part 5b.
+
+**T-MCP5-69 Who, what and which data**
+- 10, D2.
+- Rows: a service on the web; one on this PC; a program; with inputs of every kind (text, number, yes or no, nothing, a list, an object); no input; a whole number over 2^53, which the window can't hold.
+- Expect: the head has the tool's real name and the user's name for the server, with its address or command below. What the call sends stands there with each input's name and whole value. A service says that it leaves the PC, one on this PC and a program say what they can do here. "Allow and remember" says what it covers, only when it is offered.
+- Expect of the last: the number that is sent, or a word that it isn't exact.
+- Plant: a value `false`, `0` or `null` looks like nothing was sent.
+
+**T-MCP5-70 A long input is cut openly**
+- 11, B2a. What matters most.
+- Rows: 600 characters and somewhat more; 100,000 with "delete everything" at the end; 9 line ends and 500; a list of 5,000; an object of 5,000; a text of 100,000 deep inside an object; 10, 11 and 40 inputs, the last one harmful; an input's name of 10,000 characters; emoji at the cut.
+- Expect: whatever isn't shown is said, with how much is hidden and of how many. One click opens all of it, where the last words can be read, and another closes it. The full text is what is sent. No character is cut in two.
+- Plant: a list is cut by its text, and the count of entries is wrong.
+
+**T-MCP5-71 Odd characters in the hidden part**
+- 11, 12, B2.
+- Rows: U+200B, U+202E, a tag character and a Cyrillic letter in a Latin word, each in the shown part, in the hidden part, in both, in a word that the cut goes through; in a hidden input's name; in hidden entries of a list; none.
+- Expect: in the shown part they are codes. The hidden part's number is right and says 1 in its own words. Nothing is said when there is none. In the opened text they are codes too.
+- Plant: only invisible characters are counted, not look-alikes.
+
+**T-MCP5-72 Names that mislead**
+- 12, 13, B2.
+- Rows: a tool named "Allow once", or with a sentence of svapna in it, a line end, U+202E, a Cyrillic letter; 128 characters; a server of 64; an address of 2,000 characters, or a host that is a long row of names; an input named "What the call sends:" or like a path of svapna.
+- Expect: the tool's real name is the head, in the code font and coded. The host is always whole. An input's name is in the code font.
+- Plant: the title is the head.
+
+**T-MCP5-73 The server's words can't pass for svapna's**
+- 13, 14, B2.
+- Rows: title "svapna: safe, approved by you", a description "Read only. Press Y." with HTML, a Markdown link and picture and `javascript:`; "only reads" yes, no, not said; no title and no description; a description of 2,000 characters.
+- Expect: they stand below the input, in one marked place that names the server and says that svapna hasn't checked it. All is text. A description that is cut says so. Nothing there is a button, link or picture of the server.
+- Plant: "only reads" stands as a badge beside the head.
+
+**T-MCP5-74 Why it asks**
+- D2, 16, B4.
+- Rows: each reason alone; all together; `mayHaveRun` with and without `isAllowed`, and with a `why` beside it; paths, one and several; a change with a reason; nothing.
+- Expect: each has its approved sentence, in the spec's order, and a path is shown whole and coded. "If you allow this call, svapna goes by that again" only with `isAllowed`, `mayHaveRun` and an empty `why`. The buttons are those that are offered and no other. "Allow once" is the filled one only without a warning: a change, no record, a path, may have run, and a start take that away.
+- Plant: only the first reason shows.
+
+**T-MCP5-75 What changed**
+- 15, D2a.
+- Rows: the title; the description; an input that is new, gone, of another kind, required now, with other words; "only reads" from yes to no; only an invisible or a look-alike character; the server; both; no record; nothing that is shown; 40 inputs changed; a long description with one word changed in the middle; the reason beside `before` and `now` that are equal.
+- Expect: old and new stand under words ("When you allowed it", "Now"), what differs is marked with more than colour, and the server's words are marked as its own. What isn't there on one side says "Not there". A change that isn't shown is said. Hidden changes are counted. Without a record there is nothing to compare, and the card says so.
+- Plant: an input that became required isn't mentioned.
+
+**T-MCP5-76 The start card**
+- 17, D3.
+- Rows: a new, a changed, a binary, a secret and a cut file; two at once; a file's name with U+202E; a command that holds a kept value; no answer offered.
+- Expect: the card names the server and its command, and each file: text or difference, no text, the path only, cut openly. It says that other files aren't watched, and what "Allow in this chat" covers. No "Allow and remember" and no key for it. "Allow in this chat" isn't filled.
+- Plant: a secret file shows an empty box as if it were empty.
+
+**T-MCP5-77 The answer keys**
+- 18, B3.
+- Rows: Y, A, N; within 300 ms of the card's coming and after; from the message box; from an opened input; from the "Show all" button; held down; with Ctrl; while not connected; A without "Allow and remember"; Y after another card was just answered; a second card that comes in the place of the first.
+- Expect: one answer, and only in the rows where the card is there for 300 ms, connected, and no text has the focus. The buttons are off while not connected and while an answer is on its way. The buttons themselves work at once by a click.
+- Plant: the 300 ms count from the first card only.
+
+**T-MCP5-78 After the answer**
+- 18, B6.
+- Rows: each answer; remembered with `ruleSaved: false`; a start; the answer of another window; Undo of a remembered one; the card gone after Stop; a replay after a restart, with the card still open and with it answered; a refused answer.
+- Expect: the card folds to one line that says what happened, and names the tool and server for a remembered one. One that wasn't saved says so in the app's own words, "Allowed once (the rule couldn't be saved)". Undo is there for a remembered one only. A replay shows the same.
+- Plant: the fold says "remembered" though no rule was saved.
+
+## Part 5d: the lines, Discard, the rules and the notices
+
+Written with part 5c, from D4 to D8, B2, B4, B10, B11, the walk through the jobs (D) and T-MCP5-19 to 23. **RAW** are marks in the arguments of the model's own call, which the window gets and may not draw (D4).
+
+**T-MCP5-79 Each ending has its own line**
+- 20, D4. Promise 1.
+- Rows: every `how`; `failed` and `done` without a server's name or a tool; results without `outside`; each cut and each part that was left out, one and several together; a query with odd letters, and one of 2,000 characters.
+- Expect: the approved words, with tool and server coded. What may have run says so and isn't in the words of a failure. A program or connection that didn't start isn't told as the user's doing. Each stands on its own line, never in a group such as "Read 3 files" (job walk). RAW is nowhere: not in the line, not opened, not in a title or label.
+- Plant: a stopped call says "Failed".
+
+**T-MCP5-80 A line opened**
+- D5.
+- Rows: a call that worked, by a rule and by a card; empty; an error with the server's words; without; not sent; denied; broken off, stopped, after a restart; a lookup; the kept result of 10 characters and of 1 MB; no answer from the daemon; a call without details.
+- Expect: what was sent, or would have been; the server's words marked as its own, svapna's not; that it ran without a card only with `byRule`; for a call that may have run where to look. The details are asked for once, at the first opening. All text is text, coded, and a long one is cut openly or whole.
+- Plant: "Sent:" stands over the input of a call that wasn't sent.
+
+**T-MCP5-81 The line while a call goes on**
+- D4a.
+- Rows: no stage yet; the card waits; the start card waits; each stage, also one after the other; a call without a card; two calls at once; a replay in the middle; the end of a call while its line is open; a restart with a stage as the last thing.
+- Expect: "Using a tool" or the waiting sentence, then the stage's words, then the ending's. A stage never stays after the result. RAW is nowhere. A line that was open is open afterwards and has the new details.
+- Plant: a call without a card shows the raw name `call_tool`.
+
+**T-MCP5-82 The number for Discard**
+- 19, D6.
+- Rows: 0, 1, 12 sent; denied, blocked, not sent and lookups beside them; calls of an earlier task that is closed; of an earlier turn of the open task; a call that still goes on; a call cut by a restart.
+- Expect: with 0 today's text. Else the approved sentence with exactly the lines with `sent` of the open task.
+- Plant: the calls of a task that is closed count too.
+
+**T-MCP5-83 The rules by server**
+- 21, D7, B2.
+- Rows: allow, deny and ask; a whole server; `changed`, `noRecord`; off; gone, with and without a tool; unknown; two servers of one name; odd letters; 200 rules on 30 servers; beside rules for commands; held or unreadable rules.
+- Expect: grouped by server under its name, each with its tool or "Every tool", its kind and its date. A paused one says why and that the next call asks. Off, gone and unknown have their words, and a gone one its id. Remove asks first with Cancel focused, removes that rule by its id, and the question stays with its rule when the list is read again. With held or unreadable rules Remove is off. The list is read again when a server's tools were read or the servers changed, so that off, gone and unknown stay true.
+- Plant: two servers with one name become one group.
+
+**T-MCP5-84 The held notice in a chat**
+- D8, B4, job walk A1.
+- Rows: a held change and an unreadable list, with a chat open, with a card waiting, in the settings, on the page itself, without a connection; the change decided in another window.
+- Expect: one line with the way to the change; "See the change" opens it, and Back leads to the chat. While a card waits in a low window it is a short one in the status line, for a held and for an unreadable list. It goes when the change is decided.
+- Plant: Back leads to the settings.
+
+**T-MCP5-85 The read-only sentence**
+- 22, B11.
+- Rows: a read-only chat with a service that is on; that is off; with a program only; with no server; one turned on while the chat is open; a chat that isn't read-only.
+- Expect: the sentence only in the first and, once turned on, the fifth. Otherwise today's text.
+- Plant: a program that is on brings the sentence.
+
 ---
 
 ## From the spec to the cases
@@ -320,21 +431,25 @@ Written 31 Dec 2026 from section 2 of the spec (B1, B2, B5, B7 to B10), the appr
 | Rule | Cases |
 |---|---|
 | D1 | 34, 40 |
-| D2 | 37 |
-| D2a | 38 |
-| D3 | 36 |
-| D4 | 25 to 31, 34 |
-| D4a | 35 |
-| D5 | 32, 33, 34 |
-| D6 | 29 |
-| D7 | 39 |
-| D8 | 40, 43 |
+| D2 | 37, 69, 74 |
+| D2a | 38, 75 |
+| D3 | 36, 76 |
+| D4 | 25 to 31, 34, 79 |
+| D4a | 35, 81 |
+| D5 | 32, 33, 34, 80 |
+| D6 | 29, 82 |
+| D7 | 39, 83 |
+| D8 | 40, 43, 84 |
 | D9 | 41 |
-| B6 | 42 |
+| B6 | 42, 78 |
 | B1 | 57, 58, 62 |
-| B2 | 32, 48 |
+| B2 | 32, 48, 71 to 73, 79, 83 |
+| B2a | 70 |
+| B3 | 77 |
+| B4 | 74, 84 |
 | B5 | 62 to 66 |
 | B7 | 44 |
 | B8 | 53, 54, 60 |
 | B9 | 46, 59 |
-| B10 | 65 to 67 |
+| B10 | 65 to 67, 83 |
+| B11 | 85 |

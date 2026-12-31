@@ -472,7 +472,10 @@ export function Sidebar({
   const open = useAppState(store, (s) =>
     s.mainView.kind === "chat" ? s.openChatId : null,
   );
-  const settings = useAppState(store, () => store.settingsProject());
+  const settings = useAppState(
+    store,
+    () => store.settingsProject() ?? store.serversProject(),
+  );
   const memory = useAppState(store, ({ mainView: v }) =>
     v.kind !== "memory"
       ? null
@@ -780,11 +783,16 @@ export function StatusLine({
   const needs = useAppState(store, () => store.needsElsewhere());
   const hasUnsent = useAppState(store, () => store.hasUnsentElsewhere());
   const named = useAppState(store, () => store.heldShown());
+  const isUnreadable = useAppState(
+    store,
+    (s) => s.servers.status?.state === "unreadable",
+  );
   const waitsUnseen = useIsChatLow(
     useAppState(
       store,
       (s) =>
-        s.servers.status?.state === "changedOutside" &&
+        (s.servers.status?.state === "changedOutside" ||
+          s.servers.status?.state === "unreadable") &&
         s.mainView.kind === "chat" &&
         s.openChatId !== null &&
         (liveAsk(s.views[s.openChatId])?.outside ?? null) !== null,
@@ -843,7 +851,7 @@ export function StatusLine({
               store.openHeldServers();
             }}
           >
-            {SERVER_COPY["held.lineCard"]}
+            {SERVER_COPY[isUnreadable ? "bad.lineCard" : "held.lineCard"]}
           </Button>
         )}
         <span className={`conn ${connection}`}>

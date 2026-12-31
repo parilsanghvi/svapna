@@ -19,34 +19,50 @@ fn of(server: &str, all: &[&str]) -> Vec<(String, String)> {
     all.iter().map(one).collect()
 }
 
-/// T-MCP5-35: the first start ever, a later one and the call after it have their stages, with the call's id and before its result; nothing else has any, and they come again.
+/// T-MCP5-35: every call that is sent says so with its tool, and a start that it needed stands before that, with the call's id and before its result; a denied call and a lookup call nothing, and they come again.
 #[tokio::test]
 async fn t35_the_stages() {
     let mut s = S::new("m5-t35").await;
     let fs = Fs::new();
     let _ = s.add("GitHub", &fs, None).await;
     let events = s.run(use_it("GitHub"), "allowOnce").await;
-    assert!(stages(&events).is_empty(), "a service");
+    let called = of("GitHub", &["calling"]);
+    assert_eq!(stages(&events), called, "a service");
+    let events = s.run(use_it("GitHub"), "deny").await;
+    assert!(stages(&events).is_empty(), "nothing was sent");
     let plan = json!({});
     let reports = ["Tickets", "One", "Two"].map(|name| s.reports(name, &plan));
     let none = json!([]);
     let _ = s.add_program("Tickets", &reports[0], &none).await;
 
     let events = s.run(use_it("Tickets"), "allowOnce").await;
-    let first = of("Tickets", &["startingFirst", "calling"]);
-    assert_eq!(stages(&events), first);
+    assert_eq!(
+        stages(&events),
+        of("Tickets", &["startingFirst", "calling"])
+    );
     let at = |kind: &str| events.iter().rposition(|e| e["type"] == kind);
     let (told, ended) = (at("toolProgress"), at("toolResult"));
     let [told, ended] = [told, ended].map(|at| at.expect("an event"));
     assert!(told < ended, "{events:#?}");
     let call_id = &events[ended]["callId"];
-    let mut own = events.iter().filter(|e| e["type"] == "toolProgress");
-    assert!(own.all(|e| e["callId"] == *call_id), "{events:#?}");
+    let own: Vec<&Value> = events
+        .iter()
+        .filter(|e| e["type"] == "toolProgress")
+        .collect();
+    assert!(own.iter().all(|e| e["callId"] == *call_id), "{events:#?}");
+    let tools: Vec<Option<&Value>> = own.iter().map(|e| e.get("tool")).collect();
+    assert_eq!(tools, [None, Some(&json!("read_issue"))], "{events:#?}");
     let events = s.run(use_it("Tickets"), "allowOnce").await;
-    assert!(stages(&events).is_empty(), "it runs already");
+    let called = of("Tickets", &["calling"]);
+    assert_eq!(stages(&events), called, "it runs already");
     let mut window = Window::open(&s.t.d).await;
     let again = replayed(&s.t.d, &s.chat, &mut window).await;
-    assert_eq!(stages(&again), first, "a window that opens later");
+    let all = stages(&again);
+    let own: Vec<_> = all
+        .into_iter()
+        .filter(|(who, _)| who == "Tickets")
+        .collect();
+    assert_eq!(own, of("Tickets", &["startingFirst", "calling", "calling"]));
 
     let _ = s.new_chat().await;
     let events = s.run(use_it("Tickets"), "allowOnce").await;

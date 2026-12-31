@@ -16,6 +16,8 @@ use crate::records::OUTSIDE_FIELD;
 pub type Facts = Map<String, Value>;
 
 /// The most of a name or a query on a line.
+/// The largest whole number a window holds exactly.
+const MAX_WINDOW_NUMBER: u64 = (1 << 53) - 1;
 const MAX_LINE_CHARS: usize = 200;
 
 /// Notes how a use ended, in the words of the wire.
@@ -107,6 +109,29 @@ pub fn line_of(facts: &Facts) -> OutsideLine {
     }
 }
 
+/// An input as the window gets it: a whole number too large for a window's numbers goes as its digits, so that it isn't shown as another one.
+#[must_use]
+pub fn exact(value: Value) -> Value {
+    match value {
+        Value::Number(number) => {
+            let size = number
+                .as_u64()
+                .or_else(|| number.as_i64().map(i64::unsigned_abs));
+            if size.is_some_and(|size| size > MAX_WINDOW_NUMBER) {
+                Value::String(number.to_string())
+            } else {
+                Value::Number(number)
+            }
+        }
+        Value::Array(list) => list.into_iter().map(exact).collect(),
+        Value::Object(fields) => fields
+            .into_iter()
+            .map(|(name, value)| (name, exact(value)))
+            .collect(),
+        other => other,
+    }
+}
+
 /// The line of a call that svapna's end cut off, from the note that it began.
 #[must_use]
 pub fn line_of_cut(began: &Facts, user_stop: bool) -> OutsideLine {
@@ -133,7 +158,7 @@ pub fn result_of(log: &[Facts], call_id: &str, with_kept: bool) -> OutsideResult
                 && record.get("callId").and_then(Value::as_str) == Some(call_id)
         })
     };
-    let input = |args: Option<&Value>| args.filter(|input| input.is_object()).cloned();
+    let input = |args: Option<&Value>| args.filter(|input| input.is_object()).cloned().map(exact);
     let Some(record) = of_kind("toolCall") else {
         return OutsideResult {
             input: input(of_kind("started").and_then(|began| began.get("input"))),
