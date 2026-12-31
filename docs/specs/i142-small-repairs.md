@@ -8,7 +8,7 @@ Paril asked on 31 Dec 2026 to solve the open issues before he tests svapna on 2 
 
 **Rule.** `.githooks/pre-push` clears `GIT_DIR` and `GIT_WORK_TREE` right after it has moved to the root, so its own git calls and every script it starts find the repository from their folder. `pre-commit` stays as it is: git gives it the index of the commit being made. No other variable is cleared, so settings given to the push itself (`git -c ...`) still count.
 
-**A folder without `.git`.** If the root holds no `.git` (`git --git-dir=... --work-tree=... push`), the hook stops there with a message, before any check. Otherwise its git calls could reach a repository around that folder.
+**A folder without `.git`.** If the root holds no `.git`, file or folder (a linked worktree has a file), as after `git --git-dir=... --work-tree=... push`, the hook stops there with a message, before any check. Otherwise its git calls could reach a repository around that folder.
 
 **Acceptance.** The same commit passes the hook from a normal clone and from a linked worktree. A push with the git folder and the work tree given apart is refused, also inside another repository. A commit with a real fault is refused in both. In a linked worktree, a git command that a check runs in a temporary repository leaves the real repository's config, refs and index as they were.
 
@@ -44,16 +44,16 @@ Paril asked on 31 Dec 2026 to solve the open issues before he tests svapna on 2 
 
 **Problem.** A daemon creates its pipe first and writes its token a moment later (H2). After a crash the old token file is still there. A client that did not start the daemon and connects in that moment sends the old token, gets -32002 and gives up at once. K20 lets such a client wait up to 4 seconds only when the file is missing.
 
-**Rule, replacing K20's known gap.** For a call that did not start the daemon:
+**Rule, replacing K20's known gap.** For a call that has not started a daemon. A call whose 10 second start window has run out keeps today's error at once.
 
 - After the first -32002 it closes the connection, remembers the rejected token and tries again from the start, as it does for a missing file: open the pipe, check the server (C0, K18), read the token. While the file still holds the rejected token it sends nothing and waits, up to 4 seconds from the call's start.
 - Once the file holds another token it sends one `daemon.hello` with it. A second -32002 is the handshake error at once. So a call sends two hellos at most, and never a rejected token again.
-- After the 4 seconds the error says what the last read found: the rejected token gives the handshake error, a missing file the token-file error, as K20 says today. A file that can't be read for another reason is the token-file error at once.
+- After the 4 seconds the error says what the last read found: the rejected token gives the handshake error, a missing file the token-file error, as K20 says today. Before any rejection, a file that can't be read for another reason is the token-file error at once, as K20 says. After a rejection it counts as unchanged and is waited for inside the same 4 seconds, then is the token-file error: the daemon may be renaming the new file into place just then.
 - If the daemon is gone meanwhile, the call goes on as it does today for a pipe that isn't there. A call that then starts a daemon has its own 10 second window and forgets the rejected token.
 
 **What it costs.** A client whose token is really wrong hears so after about 4 seconds instead of at once.
 
-**Unchanged.** A call that started the daemon keeps its 10 second window. `CallerRefused` and a version mismatch are never retried. The daemon isn't changed.
+**Unchanged.** A call that started the daemon keeps its 10 second window. `CallerRefused` and a version mismatch are never retried. A busy pipe keeps its own 10 second limit, so under load the wait can end after the 4 seconds. The daemon isn't changed. The same pull request replaces the "Known gap" sentence of K20 in P1.1 with this rule.
 
 **Acceptance.** Each case counts the hellos the daemon got. A case that writes a file does so after the first rejection, not after a fixed time, so a slow start can't skip the wait.
 
@@ -63,8 +63,11 @@ Paril asked on 31 Dec 2026 to solve the open issues before he tests svapna on 2 
 4. The file is deleted after the rejection. Written again, the client connects; never written, it is the token-file error after 4 seconds.
 5. The server check fails on the second connection: no second hello (a test in the ipc crate, with a check of its own).
 6. The daemon ends after the rejection: a call that may start one starts it and connects; one that may not gets the error for no daemon.
+7. The test holds the file locked for about 300 ms after the rejection, then writes the new token: the client connects, with two hellos.
 
 ## Updates in a pull request of their own
+
+Merged after Paril's test of 2 and 3 January (settled by Fable).
 
 Dependabot's 371 and 372 become one pull request. By the version rule (the newest stable release that is a few days old, looked up again on the day): tokio 1.55.1, jsonschema 0.68.0, keyring-core 1.1.1, uuid 1.30.0, vite 8.4.6, @vitejs/plugin-react 6.4.0, typescript-eslint 8.79.0. TypeScript stays at 6.0.3, because typescript-eslint takes only versions below 6.1.0. `docs/versions.md` gets its rows. No code change is planned.
 
