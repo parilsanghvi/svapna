@@ -324,7 +324,7 @@ impl PauseCheck for Gate {
         board.tell(&mut known);
         let mut facts = board.facts(&known);
         facts.provider_agreed = facts.provider_agreed
-            && board.is_agreed(&known, Some(model))
+            && board.is_agreed(&known, model)
             && board.models.may_dream(model);
         let moved = known.memory_moved;
         drop(known);

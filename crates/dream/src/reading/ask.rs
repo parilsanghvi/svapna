@@ -137,6 +137,7 @@ pub(super) async fn part(
         turned_away = match ask(caller, question, &keep).await? {
             Asked::Good(kept) => return Ok(Ended::Good(kept)),
             Asked::Stop(stop) => return Ok(Ended::Stop(stop)),
+            Asked::Declined => return Ok(Ended::Failed),
             Asked::Bad if gone.load(Relaxed) => return Ok(Ended::Gone),
             Asked::Bad if whole_answer.load(Relaxed) => {
                 (unusable, answered) = (unusable + 1, true);
@@ -176,8 +177,8 @@ pub(super) async fn probe(caller: &mut Caller<'_>) -> Result<Ended<()>, DreamErr
     let asked = ask(caller, (&READ, &key, &[], PROBE), &|_| Some(Map::new()));
     Ok(match asked.await? {
         Asked::Good(_) => Ended::Good(()),
-        // A blocked answer is one too, so a run that goes on doesn't pay for a second probe.
-        Asked::Bad => {
+        // A blocked or declined answer is one too, so a run that goes on doesn't pay for a second probe.
+        Asked::Bad | Asked::Declined => {
             let run = caller.run();
             run.append(Trace::Observations, &key, &[], Map::new())?;
             Ended::Good(())
@@ -223,7 +224,7 @@ pub(super) async fn blame(
                 Ended::Good(blame.unwrap_or(UNCLEAR))
             }
             Asked::Bad if gone.load(Relaxed) => Ended::Gone,
-            Asked::Bad => Ended::Failed,
+            Asked::Bad | Asked::Declined => Ended::Failed,
             Asked::Failed => Ended::Refused,
             Asked::Stop(stop) => Ended::Stop(stop),
         },

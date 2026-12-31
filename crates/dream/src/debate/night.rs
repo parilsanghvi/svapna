@@ -454,7 +454,7 @@ impl Debate<'_> {
                 Asked::Good(kept) => return Ok(Ok(kept)),
                 Asked::Stop(stop) => return Ok(Err(Ended::Later(Some(stop)))),
                 Asked::Bad if !is_second => is_second = true,
-                Asked::Bad | Asked::Failed => {
+                Asked::Bad | Asked::Declined | Asked::Failed => {
                     let run = caller.run();
                     run.append(Trace::Debates, &bad, &self.chats, Map::new())?;
                     return Ok(Err(Ended::Failed));

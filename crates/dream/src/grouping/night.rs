@@ -658,7 +658,7 @@ impl Grouping<'_> {
                     Asked::Good(kept) => break stored(&kept, &question.names),
                     Asked::Stop(stop) => return Ok(Answers::Later(Some(stop))),
                     Asked::Bad if tries == 0 => tries = 1,
-                    Asked::Bad | Asked::Failed => break None,
+                    Asked::Bad | Asked::Declined | Asked::Failed => break None,
                 }
             };
             match answer {

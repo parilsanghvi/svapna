@@ -172,7 +172,7 @@ impl Board {
         let known = self.known();
         let is_open = match known.settings.enabled {
             None => true,
-            Some(true) => !self.is_agreed(&known, None),
+            Some(true) => !self.is_agreed_to_all(&known),
             Some(false) => false,
         };
         self.switched_on && is_open && self.is_ready(&known)

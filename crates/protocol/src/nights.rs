@@ -261,6 +261,12 @@ pub enum DreamNotDoneWhy {
     FailedCheck,
     /// The provider's quota is used up.
     QuotaExhausted,
+    /// The account's spend limit was reached (Claude C8 X2).
+    SpendLimit,
+    /// The account's credit is used up (Claude C8 X2).
+    CreditUsedUp,
+    /// The provider declined several questions in a row (Claude C8 X1).
+    Declined,
     /// The key is missing or was refused.
     AuthFailed,
     /// The provider doesn't know the model.

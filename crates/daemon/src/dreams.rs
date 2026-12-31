@@ -547,15 +547,15 @@ impl Board {
         }
     }
 
-    /// Whether the user's yes names the providers of the models in use and of `model` (D10a CO5).
-    fn is_agreed(&self, known: &Known, model: Option<&str>) -> bool {
-        if known.settings.agreed.is_empty() {
-            return false;
-        }
-        let of_dreams = self.models(known);
-        let models = [of_dreams.dream.as_str(), of_dreams.skeptic.as_str()];
-        let mut models = models.into_iter().chain(model);
-        models.all(|model| known.settings.agreed.contains(&(self.provider_of)(model)))
+    /// Whether the user's yes names the provider of `model` (D10a CO5).
+    fn is_agreed(&self, known: &Known, model: &str) -> bool {
+        known.settings.agreed.contains(&(self.provider_of)(model))
+    }
+
+    /// Whether the user's yes covers every model of a dream, so that nothing is left to ask.
+    fn is_agreed_to_all(&self, known: &Known) -> bool {
+        let models = self.models(known);
+        self.is_agreed(known, &models.dream) && self.is_agreed(known, &models.skeptic)
     }
 
     /// The models of a dream, as they are set now.
@@ -594,6 +594,7 @@ impl Board {
         let tick = self.clock.now();
         let since_input = self.pc.since_input().unwrap_or_default();
         let settings = &known.settings;
+        let dream = self.models(known).dream;
         DreamFacts {
             now: self.wall().now(),
             tick,
@@ -608,7 +609,7 @@ impl Board {
             no_task: known.no_task,
             mains: known.mains,
             memory: known.memory,
-            provider_agreed: self.is_agreed(known, None) && self.is_ready(known),
+            provider_agreed: self.is_agreed(known, &dream) && self.models.may_dream(&dream),
             purge: known.purge,
             window: !known.windows.is_empty(),
             note_waits: !known.notes.is_empty(),

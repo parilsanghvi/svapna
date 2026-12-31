@@ -22,6 +22,7 @@ use svapna_memory::{
     Checkout, CodeRef, CommitId, Date, NodeId, RedactionValues, RefResult, RefResults, RefState,
     Timestamp, Unchecked,
 };
+use svapna_provider::CreditCause;
 use svapna_provider::clock::BoxFuture;
 use svapna_store::git::run::Cancel;
 use svapna_store::{ChatId, Clock, ProjectId, rfc3339_utc};
@@ -101,6 +102,9 @@ impl Dreaming {
         self.over.extend(match over {
             Some(Over::Budget) => Some(NotDoneWhy::Budget),
             Some(Over::Quota) => Some(NotDoneWhy::QuotaExhausted),
+            Some(Over::Credit(CreditCause::SpendLimit)) => Some(NotDoneWhy::SpendLimit),
+            Some(Over::Credit(CreditCause::Balance)) => Some(NotDoneWhy::CreditUsedUp),
+            Some(Over::Declined) => Some(NotDoneWhy::Declined),
             Some(Over::Auth) => Some(NotDoneWhy::AuthFailed),
             Some(Over::Model) => Some(NotDoneWhy::ModelNotFound),
             Some(Over::Stopped) | None => None,

@@ -45,7 +45,7 @@ pub(crate) async fn ask(
             Asked::Good(kept) => return Ok(Got::Good(kept)),
             Asked::Stop(stop) => return Ok(Got::Stop(stop)),
             Asked::Bad if !is_second => is_second = true,
-            Asked::Bad | Asked::Failed => {
+            Asked::Bad | Asked::Declined | Asked::Failed => {
                 let run = caller.run();
                 run.append(ask.trace, &bad, ask.chats, Map::new())?;
                 return Ok(Got::Failed);
