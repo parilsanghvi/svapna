@@ -8,15 +8,15 @@ Paril asked on 31 Dec 2026 to solve the open issues before he tests svapna on 2 
 
 **Rule.** `.githooks/pre-push` clears `GIT_DIR` and `GIT_WORK_TREE` right after it has moved to the root, so its own git calls and every script it starts find the repository from their folder. `pre-commit` stays as it is: git gives it the index of the commit being made. No other variable is cleared, so settings given to the push itself (`git -c ...`) still count.
 
-**Accepted.** A repository whose work tree has no `.git` at its root (`git --git-dir=... --work-tree=... push`) is refused by the hook. Nobody works on svapna that way.
+**A folder without `.git`.** If the root holds no `.git` (`git --git-dir=... --work-tree=... push`), the hook stops there with a message, before any check. Otherwise its git calls could reach a repository around that folder.
 
-**Acceptance.** The same commit passes the hook from a normal clone and from a linked worktree. A commit with a real fault is refused in both. In a linked worktree, a git command that a check runs in a temporary repository leaves the real repository's config, refs and index as they were.
+**Acceptance.** The same commit passes the hook from a normal clone and from a linked worktree. A push with the git folder and the work tree given apart is refused, also inside another repository. A commit with a real fault is refused in both. In a linked worktree, a git command that a check runs in a temporary repository leaves the real repository's config, refs and index as they were.
 
 ## SR2 A test that writes the developer's git settings (issue 153)
 
 **Problem.** T-P2.3-42 runs the real Git Credential Manager against a local server, and it adds a `[credential "http://127.0.0.1:<port>"]` section to the global git settings of whoever runs the test.
 
-**Rule.** Both child runs of the test get a `GIT_CONFIG_GLOBAL` of their own, an empty file in the test's folder. svapna passes that variable on (P2.3 E2, Q17), so git and its helper use it. What the test proves stays the same: the system's credential helper is still called.
+**Rule.** Both child runs of the test get a `GIT_CONFIG_GLOBAL` of their own, an empty file in the test's folder. svapna passes that variable on (P2.3 E2, Q17), so git and its helper use it. The test checks that the variable reaches the command. What it proves stays the same where the credential helper is set in git's system settings, as Git for Windows does it.
 
 **Acceptance.** The developer's global git settings hold the same bytes before and after the test.
 
@@ -34,7 +34,7 @@ Paril asked on 31 Dec 2026 to solve the open issues before he tests svapna on 2 
 
 ## SR4 Four checks that prove nothing (part of issue 239)
 
-**Problem.** `scripts/tests/ci-harness.ps1` plants a mistake and expects `static.ps1` to notice. Four of them look for text that has changed since, so nothing is planted: 52 (a window permission), 77 (Vitest passing without tests), 16 (lint-staged) and 130 (pruning `target/debug`).
+**Problem.** `scripts/tests/ci-harness.ps1` plants a mistake and expects `static.ps1` to notice. Four of them look for text that has changed since. The harness reports the missing text and fails them, so they check nothing: 52 (a window permission), 77 (Vitest passing without tests), 16 (lint-staged) and 130 (pruning `target/debug`).
 
 **Rule.** Each plants its mistake in today's text, and the case it names is the one that checks it today (window permissions moved to T-P1.6-96). Where it can, the anchor leaves out version numbers.
 
@@ -44,20 +44,28 @@ Paril asked on 31 Dec 2026 to solve the open issues before he tests svapna on 2 
 
 **Problem.** A daemon creates its pipe first and writes its token a moment later (H2). After a crash the old token file is still there. A client that did not start the daemon and connects in that moment sends the old token, gets -32002 and gives up at once. K20 lets such a client wait up to 4 seconds only when the file is missing.
 
-**Rule, replacing K20's known gap.** When a call that did not start the daemon gets -32002, it closes the connection and re-reads the token file until the file holds another token than the one it sent, for up to 4 seconds from the call's start. Then it connects again: the server check (C0, K18) comes before the token, as always, and it sends one `daemon.hello` with the new token. A file that is missing meanwhile is waited for as K20 says; one that can't be read for another reason is the typed error at once. If the token hasn't changed after the 4 seconds, the call fails with the handshake error it gives today. A rejected token is never sent twice.
+**Rule, replacing K20's known gap.** For a call that did not start the daemon:
+
+- After the first -32002 it closes the connection, remembers the rejected token and tries again from the start, as it does for a missing file: open the pipe, check the server (C0, K18), read the token. While the file still holds the rejected token it sends nothing and waits, up to 4 seconds from the call's start.
+- Once the file holds another token it sends one `daemon.hello` with it. A second -32002 is the handshake error at once. So a call sends two hellos at most, and never a rejected token again.
+- After the 4 seconds the error says what the last read found: the rejected token gives the handshake error, a missing file the token-file error, as K20 says today. A file that can't be read for another reason is the token-file error at once.
+- If the daemon is gone meanwhile, the call goes on as it does today for a pipe that isn't there. A call that then starts a daemon has its own 10 second window and forgets the rejected token.
 
 **What it costs.** A client whose token is really wrong hears so after about 4 seconds instead of at once.
 
 **Unchanged.** A call that started the daemon keeps its 10 second window. `CallerRefused` and a version mismatch are never retried. The daemon isn't changed.
 
-**Acceptance.**
+**Acceptance.** Each case counts the hellos the daemon got. A case that writes a file does so after the first rejection, not after a fixed time, so a slow start can't skip the wait.
 
-1. The old token on disk, the new one written 1.5 s after the call's start: the client connects to the same daemon.
-2. A wrong token that never changes: the handshake error after about 4 seconds, with exactly one hello in the log. This changes T-P1.1-25 (a).
-3. The token changes to another wrong one: two hellos at most, and the error within the same 4 seconds.
-4. The file is deleted after the rejection, then written: the client connects.
-5. The pipe belongs to someone else after the rejection: the token isn't sent.
+1. The old token on disk, the new one written after the rejection: the client connects to the same daemon, with two hellos.
+2. A wrong token that never changes: the handshake error, with one hello. T-P1.1-25 (a) gets the time bounds of its (b): every run takes at least 3.9 s, the best of three at most 9 s.
+3. The file changes to another wrong token: the handshake error right after the second hello.
+4. The file is deleted after the rejection. Written again, the client connects; never written, it is the token-file error after 4 seconds.
+5. The server check fails on the second connection: no second hello (a test in the ipc crate, with a check of its own).
+6. The daemon ends after the rejection: a call that may start one starts it and connects; one that may not gets the error for no daemon.
 
 ## Updates in a pull request of their own
 
-Dependabot's 371 and 372 become one pull request. By the version rule (the newest stable release that is a few days old, looked up again on the day): tokio 1.55.1, jsonschema 0.68.0, keyring-core 1.1.1, uuid 1.30.0, vite 8.4.6, @vitejs/plugin-react 6.4.0, typescript-eslint 8.79.0. TypeScript stays at 6.0.3, because typescript-eslint takes only versions below 6.1.0. `docs/versions.md` gets its rows. No code change is planned; if jsonschema's two new versions need one, or change a message the model sees, jsonschema stays at 0.66.1 and gets its own issue.
+Dependabot's 371 and 372 become one pull request. By the version rule (the newest stable release that is a few days old, looked up again on the day): tokio 1.55.1, jsonschema 0.68.0, keyring-core 1.1.1, uuid 1.30.0, vite 8.4.6, @vitejs/plugin-react 6.4.0, typescript-eslint 8.79.0. TypeScript stays at 6.0.3, because typescript-eslint takes only versions below 6.1.0. `docs/versions.md` gets its rows. No code change is planned.
+
+**Acceptance.** Every check of the pull request passes, and because `Cargo.lock` changes, GitHub runs every target of the crates it reaches. The app's build and tests pass on the new vite and plugin. The messages svapna shows the model for wrong tool arguments stay the same, byte for byte, for a missing field, an unknown field, a wrong type and a number out of range. If jsonschema needs a code change or changes one of those messages, it stays at 0.66.1 and gets its own issue.
