@@ -6,16 +6,16 @@ use serde_json::{Map, Value};
 use svapna_dream::Models;
 use svapna_protocol::{
     DreamConsentParams, DreamConsentResult, DreamModels, DreamRefusal, DreamSetSettingsResult,
-    DreamSettingsResult,
+    DreamSettingsResult, JobModels, method,
 };
-use svapna_provider::{ProviderId, provider_of};
+use svapna_provider::{ProviderId, provider_of, start_model};
 use svapna_store::{
     ConfigValue, NIGHTLY_TOKENS_RANGE, SetConfigError, is_valid_model_name, rfc3339_utc,
 };
 
 use super::{Board, Dreams, Known, locked};
+use crate::chats::notification_line;
 use crate::memory::{Call, Refusal};
-use crate::models::ModelBook;
 
 /// What a usual night uses (D10b CS3).
 const USUAL_TOKENS: u64 = 80_000;
@@ -38,6 +38,8 @@ pub enum DreamChoice {
     DreamModel(String),
     /// The model that argues against.
     SkepticModel(String),
+    /// The model of both, picked in the menu (Claude C4 J1).
+    Picked(String),
 }
 
 impl DreamChoice {
@@ -61,6 +63,10 @@ impl DreamChoice {
             Self::SkepticModel(name) => {
                 vec![("models.dreamSkeptic", ConfigValue::String(name.clone()))]
             }
+            Self::Picked(name) => vec![
+                ("models.dream", ConfigValue::String(name.clone())),
+                ("models.dreamSkeptic", ConfigValue::Unset),
+            ],
         }
     }
 
@@ -69,7 +75,8 @@ impl DreamChoice {
         matches!(self, Self::No | Self::KeepAwake(false))
     }
 
-    fn hold(&self, known: &mut Known, models: &ModelBook, now: SystemTime) {
+    fn hold(&self, known: &mut Known, board: &Board, now: SystemTime) {
+        let models = &board.models;
         let settings = &mut known.settings;
         match self {
             Self::Yes(providers) => {
@@ -85,6 +92,7 @@ impl DreamChoice {
             Self::NightlyTokens(tokens) => settings.nightly_tokens = *tokens,
             Self::DreamModel(name) => models.name_dream(name),
             Self::SkepticModel(name) => models.name_skeptic(name),
+            Self::Picked(name) => models.pick_dream(&board.store, name),
         }
     }
 }
@@ -102,7 +110,7 @@ impl Dreams {
             let mut less = choices.iter().filter(|choice| choice.is_less()).peekable();
             if less.peek().is_some() {
                 let hold = |known: &mut Known, _| {
-                    less.for_each(|choice| choice.hold(known, &board.models, now));
+                    less.for_each(|choice| choice.hold(known, board, now));
                 };
                 board.write(hold);
             }
@@ -116,7 +124,7 @@ impl Dreams {
         if stored.is_ok() && !board.is_trial {
             board.write(|known, _| {
                 let choices = choices.iter();
-                choices.for_each(|choice| choice.hold(known, &board.models, now));
+                choices.for_each(|choice| choice.hold(known, board, now));
             });
         }
         board.at_login();
@@ -124,6 +132,7 @@ impl Dreams {
         drop(one);
         if is_changed {
             board.tell_changed();
+            self.tell_models();
         }
         stored.map(|()| is_changed)
     }
@@ -131,6 +140,25 @@ impl Dreams {
     /// Whether the card is shown as soon as this provider has a key (CO1, Claude C3 J2).
     pub fn may_ask_on(&self, provider: ProviderId) -> bool {
         self.board.may_ask() && provider_of(&self.board.dream_model()) == provider
+    }
+
+    /// The model each job uses now (Claude C4 J5). Blocking.
+    pub fn job_models(&self) -> JobModels {
+        let agreed = self.board.known().settings.agreed.clone();
+        self.board.models.jobs(&agreed)
+    }
+
+    /// `models.changed` to every window (Claude C4 J5). Blocking.
+    pub fn tell_models(&self) {
+        let name = method::MODELS_CHANGED;
+        let line = notification_line(name, serde_json::to_value(self.job_models()).ok());
+        self.board.chats.broadcast(name, name, &line);
+    }
+
+    /// Whether the user's yes names the provider of `model` (Claude C4 J1).
+    pub fn is_agreed_to(&self, model: &str) -> bool {
+        let provider = (self.board.provider_of)(model);
+        self.board.known().settings.agreed.contains(&provider)
     }
 
     /// Tells every window that the question is there now.
@@ -203,17 +231,37 @@ pub(super) fn consent(
     call: &Call,
     params: DreamConsentParams,
 ) -> Result<DreamConsentResult, Refusal> {
-    let providers = params.providers;
+    let mut providers = params.providers;
     let is_named = !providers.is_empty() && providers.len() <= MAX_PROVIDERS;
     if params.enabled && !(is_named && providers.iter().all(|name| is_valid_model_name(name))) {
         return Err(Refusal::InvalidParams);
     }
-    let answer = if params.enabled {
-        DreamChoice::Yes(providers)
-    } else {
-        DreamChoice::No
+    let keep_awake = DreamChoice::KeepAwake(params.keep_awake);
+    if !params.enabled {
+        store(call, &[DreamChoice::No, keep_awake])?;
+        return Ok(DreamConsentResult {});
+    }
+    let board = &call.shared.dreams.board;
+    let may_be_picked = |model: &String| {
+        let is_offered = *model == start_model(provider_of(model)) && board.models.may_dream(model);
+        is_offered && providers.contains(&(board.provider_of)(model))
     };
-    store(call, &[answer, DreamChoice::KeepAwake(params.keep_awake)])?;
+    if !params.model.iter().all(may_be_picked) {
+        return Err(Refusal::dream(DreamRefusal::BadSetting, |data| {
+            data.key = Some("model".to_owned());
+        }));
+    }
+    // An earlier yes to another provider stays one, after the newest (Claude C8 P1).
+    let settings = board.known().settings.clone();
+    if settings.enabled == Some(true) {
+        let earlier = settings.agreed.into_iter();
+        let earlier: Vec<_> = earlier.filter(|name| !providers.contains(name)).collect();
+        providers.extend(earlier);
+        providers.truncate(MAX_PROVIDERS);
+    }
+    let mut choices = vec![DreamChoice::Yes(providers), keep_awake];
+    choices.extend(params.model.map(DreamChoice::Picked));
+    store(call, &choices)?;
     Ok(DreamConsentResult {})
 }
 

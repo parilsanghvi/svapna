@@ -12,7 +12,7 @@ use crate::copy;
 use crate::gate::{self, GateEnd};
 use crate::history::ChatHistory;
 use crate::memory::StartMemory;
-use crate::records::{DECLINED, MODEL_COPY_FIELD, TEXT_FIELD, record_body};
+use crate::records::{DECLINED, MODEL_COPY_FIELD, MODEL_LEFT, TEXT_FIELD, record_body};
 use crate::tail::{
     INTERRUPTED_BY_USER, INTERRUPTED_TEXT, OpenMessage, PendingClose, RunStart, Tail,
 };
@@ -329,7 +329,7 @@ fn started_calls(store: &Store, chat: &ChatId) -> Started {
 pub(crate) fn ends_waiting(reason: &str) -> bool {
     !matches!(
         reason,
-        "error" | INTERRUPTED_BY_USER | INTERRUPTED_BY_RESTART | DECLINED
+        "error" | INTERRUPTED_BY_USER | INTERRUPTED_BY_RESTART | DECLINED | MODEL_LEFT
     )
 }
 

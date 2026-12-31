@@ -165,6 +165,8 @@ pub struct CallOptions {
     pub answer_schema: Option<&'static str>,
     /// The message from which on the model's own reasoning may be sent back (Claude C2 Q10).
     pub reasoning_from: usize,
+    /// The message from which on Gemini wants a signature on each step's first call, also on one another provider made (Claude C4 H4); `None` when it holds no such call.
+    pub signed_from: Option<usize>,
     /// Asks for the model's notes between its tool calls, where it has them (Claude C2 Q9).
     pub notes: bool,
     /// What the provider may keep for the next request (Claude C2 Q12).

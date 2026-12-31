@@ -28,17 +28,17 @@ use svapna_protocol::{
     AutoDegraded, BranchAt, BringBackChoice, BringBackHeldReason, ChatCancelResult,
     ChatDeleteParams, ChatDeleteResult, ChatDeletedParams, ChatEvent, ChatGetResult, ChatInfo,
     ChatKind, ChatListResult, ChatMode, ChatQueueChangedParams, ChatQueueResult, ChatResumeResult,
-    ChatSendResult, ChatSetModeParams, ChatSetModeResult, ChatStateChangedParams,
-    ChatSubscribeResult, ChatToolResultResult, ChatUnqueueResult, ChatUnsubscribeResult,
-    GateAnswerParams, GateAnswerResult, GateCardAnswer, InvalidParamsData, InvalidParamsReason,
-    JsonRpcVersion, Notification, PermissionAnswerParams, ProviderId, QueueNotice, QueuedMessage,
-    ResumeCause, ReviewAnswer, ReviewAnswerParams, ReviewDiffParams, ReviewDiffResult,
-    RulesAcknowledgeParams, RulesAcknowledgeResult, RulesRemoveParams, RulesRemoveResult,
-    RulesStatusParams, ShellName, StopReason, StoredChatEvent, SubscriptionEndedParams,
-    SubscriptionEndedReason, TaskActionResult, TaskBringBackParams, TaskBringBackResult,
-    TaskClosedAs, TaskClosedBy, TaskRunState, UserMessageSpan, method,
+    ChatSendResult, ChatSetModeParams, ChatSetModeResult, ChatSetModelParams, ChatSetModelResult,
+    ChatStateChangedParams, ChatSubscribeResult, ChatToolResultResult, ChatUnqueueResult,
+    ChatUnsubscribeResult, GateAnswerParams, GateAnswerResult, GateCardAnswer, InvalidParamsData,
+    InvalidParamsReason, JsonRpcVersion, Notification, PermissionAnswerParams, ProviderId,
+    QueueNotice, QueuedMessage, ResumeCause, ReviewAnswer, ReviewAnswerParams, ReviewDiffParams,
+    ReviewDiffResult, RulesAcknowledgeParams, RulesAcknowledgeResult, RulesRemoveParams,
+    RulesRemoveResult, RulesStatusParams, ShellName, StopReason, StoredChatEvent,
+    SubscriptionEndedParams, SubscriptionEndedReason, TaskActionResult, TaskBringBackParams,
+    TaskBringBackResult, TaskClosedAs, TaskClosedBy, TaskRunState, UserMessageSpan, method,
 };
-use svapna_provider::provider_of;
+use svapna_provider::{OFFERED_MODELS, provider_of};
 use svapna_store::{
     Appended, ChatId, ChatMeta, ChatQueue, ChatState, ProjectId, Purge, QUEUE_ID_FIELD, QueueEntry,
     StartModel, Store, StoreError, USER_MESSAGE_TYPE, WorkspaceRecord, rfc3339_utc,
@@ -124,6 +124,8 @@ struct ChatRt {
     mode: Option<ChatMode>,
     /// The model of its last `modelChanged` record (Claude C3 M3).
     model: Option<String>,
+    /// `model` as it changes, for a run between two requests (Claude C4 S2, S3).
+    model_tx: Option<watch::Sender<Option<String>>>,
     /// The first model it was given since the daemon started, for want of a key before (Claude C3 M1).
     first_model: Option<String>,
     /// The task and place from which on Claude takes its own reasoning, once it refused some (Claude C3 R4).
@@ -995,7 +997,22 @@ impl ChatHub {
     }
 
     fn set_model(&self, chat: &ChatId, model: Option<String>) {
-        self.lock().chats.entry(chat.clone()).or_default().model = model;
+        let mut state = self.lock();
+        let rt = state.chats.entry(chat.clone()).or_default();
+        rt.model = model;
+        if let Some(tx) = &rt.model_tx {
+            tx.send_replace(rt.model.clone());
+        }
+    }
+
+    /// The model the user changed the chat to, as it changes (Claude C4 S2).
+    fn model_watch(&self, chat: &ChatId) -> watch::Receiver<Option<String>> {
+        let mut state = self.lock();
+        let rt = state.chats.entry(chat.clone()).or_default();
+        let model = &rt.model;
+        rt.model_tx
+            .get_or_insert_with(|| watch::Sender::new(model.clone()))
+            .subscribe()
     }
 
     /// The chat's mode as it changes (A3 M9).
@@ -1838,6 +1855,10 @@ impl EventSink for RunSink {
         Some(self.hub.mode_watch(chat_id))
     }
 
+    fn model_watch(&self, chat_id: &ChatId) -> Option<watch::Receiver<Option<String>>> {
+        Some(self.hub.model_watch(chat_id))
+    }
+
     fn reasoning_from(&self, chat_id: &ChatId, task_id: &str) -> Option<usize> {
         let state = self.hub.lock();
         let (task, from) = state.chats.get(chat_id)?.reasoning_from.as_ref()?;
@@ -2254,7 +2275,7 @@ pub async fn list(shared: &Arc<Shared>) -> Result<Value, ChatError> {
     let hub = Arc::clone(&shared.workspaces);
     let chat_hub = Arc::clone(&shared.chats);
     let task_shared = Arc::clone(shared);
-    let (chats, shell) = blocking(move || -> Result<_, StoreError> {
+    let (chats, shell, models) = blocking(move || -> Result<_, StoreError> {
         let mut out = Vec::new();
         let mut seen = std::collections::HashMap::new();
         for id in store.list_chats()? {
@@ -2275,7 +2296,8 @@ pub async fn list(shared: &Arc<Shared>) -> Result<Value, ChatError> {
                 }
             }
         }
-        Ok((out, shell_name(&crate::conn::shell_of(&task_shared))))
+        let shell = shell_name(&crate::conn::shell_of(&task_shared));
+        Ok((out, shell, task_shared.dreams.job_models()))
     })
     .await?
     .map_err(ChatError::Store)?;
@@ -2283,6 +2305,7 @@ pub async fn list(shared: &Arc<Shared>) -> Result<Value, ChatError> {
         chats,
         auto_availability: Some(shared.auto.availability()),
         shell,
+        models: Some(models),
     })
     .map_err(|_| ChatError::Internal)
 }
@@ -3841,7 +3864,8 @@ async fn start_resume(
                 return Ok(None);
             }
             let history = read_history(&store, &target)?;
-            let Some(cause) = history.tail().resume_cause() else {
+            let first = model_shared.models.first_of(&meta);
+            let Some(cause) = history.tail().resume_cause(first.as_deref()) else {
                 return Ok(None);
             };
             if from_queue && cause != ResumeCause::Restart {
@@ -3891,7 +3915,7 @@ async fn start_resume(
     Ok(task_id)
 }
 
-/// `chat.resume` (R3, W9, P1.6 I8): after a restart stop (a second cut-off included) or a provider-error stop, when not running or queued.
+/// `chat.resume` (R3, W9, P1.6 I8, Claude C4 S5): after a restart stop (a second cut-off included), a provider-error stop, or on another model a stop of the user's or for length, when not running or queued.
 pub async fn resume(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, ChatError> {
     let id = chat_id_param(params)?;
     // O7 H6: refused before any claim, so a waiting onboarding run is never displaced.
@@ -5443,6 +5467,49 @@ fn store_mode(
     hub.set_mode(chat, mode);
     hub.publish_event(chat, &stored, &event);
     Ok(())
+}
+
+/// `chat.setModel` (Claude C4 S1, S8): a `modelChanged` record, which the chat's next request follows, then the model new chats start on.
+pub async fn set_model(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, ChatError> {
+    let p: ChatSetModelParams = params_as(params)?;
+    let id = ChatId::parse(&p.chat_id).map_err(|_| ChatError::InvalidParams)?;
+    known(shared, &id).await?;
+    let task_shared = Arc::clone(shared);
+    let result = blocking(move || store_model(&task_shared, &id, &p.model)).await??;
+    serde_json::to_value(result).map_err(|_| ChatError::Internal)
+}
+
+/// Blocking.
+fn store_model(
+    shared: &Shared,
+    chat: &ChatId,
+    model: &str,
+) -> Result<ChatSetModelResult, ChatError> {
+    let (store, hub, models) = (&shared.store, &shared.chats, &shared.models);
+    let _picking = models.picking();
+    let meta = store.chat_meta(chat)?;
+    if !OFFERED_MODELS.contains(&model) && models.first_of(&meta).as_deref() != Some(model) {
+        return Err(ChatError::Reason(InvalidParamsReason::UnknownModel));
+    }
+    if models.of_chat(&meta, hub).as_deref() == Some(model) {
+        return Ok(ChatSetModelResult::default());
+    }
+    let lock = hub.write_lock(chat);
+    let guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    let event = ChatEvent::ModelChanged {
+        model: model.to_owned(),
+    };
+    let stored = store.append_message_quiet(chat, &records::record_body(&event, Map::new()))?;
+    hub.set_model(chat, Some(model.to_owned()));
+    hub.publish_event(chat, &stored, &event);
+    drop(guard);
+    let kept = models.start_chats_on(store, model).err();
+    if let Some(error) = &kept {
+        tracing::warn!(%chat, %error, "the model of new chats couldn't be stored");
+    }
+    Ok(ChatSetModelResult {
+        new_chats_keep_theirs: kept.map(|_| true),
+    })
 }
 
 /// The mode's wire name, for the diagnostics log.

@@ -29,7 +29,7 @@ use svapna_store::{
     Appended, ChatId, ChatState, ContextBudgets, ModelCall, ProjectId, QUEUE_ID_FIELD, QueueEntry,
     Store, StoreError, WorkspaceRecord, rfc3339_utc,
 };
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 
 use crate::cancel::CancelToken;
 use crate::context::{ANSWER_RESERVE_TOKENS, Slots, check_budgets, system_instruction};
@@ -39,8 +39,8 @@ use crate::history::ChatHistory;
 use crate::memory::{self, FinishedMemory, RunMemory, RunView, StartMemory};
 use crate::project_config::{ProjectConfigBook, project_config_summary};
 use crate::records::{
-    DECLINED, FINISH_KIND_FIELD, MODEL_COPY_FIELD, MODEL_FIELD, PROVIDER_FIELD, TEXT_FIELD,
-    record_body,
+    DECLINED, FINISH_KIND_FIELD, MODEL_COPY_FIELD, MODEL_FIELD, MODEL_LEFT, PROVIDER_FIELD,
+    TEXT_FIELD, record_body,
 };
 use crate::rules::RulesBook;
 use crate::shell::{AgentJob, Shell};
@@ -93,6 +93,12 @@ pub trait EventSink: Send + Sync {
     fn has_queued(&self, chat_id: &ChatId) -> bool {
         let _ = chat_id;
         false
+    }
+
+    /// The model the user changed the chat to, as it changes; `None` in it while the chat has the model it was created on (Claude C4 S2).
+    fn model_watch(&self, chat_id: &ChatId) -> Option<watch::Receiver<Option<String>>> {
+        let _ = chat_id;
+        None
     }
 
     /// The place in the history from which on Claude takes its own reasoning in this task, once it refused some (Claude C3 R4).
@@ -512,6 +518,8 @@ enum Ending {
     Error(ProviderError),
     /// The user stopped the answer mid-call (P1.5 S2, S3).
     Cancelled,
+    /// The chat's model changed while nothing of an answer had come, so the next request goes to the new one (Claude C4 S3).
+    Moved,
 }
 
 /// One model call's outcome.
@@ -524,6 +532,52 @@ struct Turn {
     said: bool,
     ending: Ending,
     usage: Usage,
+}
+
+impl Turn {
+    /// A call that was never sent, because the chat's model had changed.
+    fn moved(message_id: Option<String>) -> Self {
+        Self {
+            message_id,
+            calls: Vec::new(),
+            notes: Vec::new(),
+            said: false,
+            ending: Ending::Moved,
+            usage: Usage::default(),
+        }
+    }
+
+    /// Whether it failed before anything of an answer came, so that another model may be asked instead (Claude C4 S3).
+    fn failed_early(&self) -> bool {
+        let has_failed = matches!(&self.ending, Ending::Error(error) if !matches!(
+            error,
+            ProviderError::Declined { .. }
+                | ProviderError::Blocked { .. }
+                | ProviderError::MalformedToolCall
+        ));
+        let last = self.usage.failures.last();
+        let status = last.and_then(|failure| failure.http_status);
+        // An answer that broke off may have been paid for (Claude C2 CN4).
+        let has_begun = status.is_some_and(|status| (200..300).contains(&status));
+        let is_empty = self.calls.is_empty() && self.notes.is_empty() && !self.said;
+        has_failed && is_empty && !has_begun
+    }
+}
+
+/// Resolves when the chat's model is no longer `from`; never when nothing reports changes.
+async fn model_left(watch: &mut Option<watch::Receiver<Option<String>>>, from: &str) {
+    let Some(rx) = watch else {
+        return std::future::pending().await;
+    };
+    loop {
+        let is_left = rx.borrow_and_update().as_deref().is_some_and(|m| m != from);
+        if is_left {
+            return;
+        }
+        if rx.changed().await.is_err() {
+            return std::future::pending().await;
+        }
+    }
 }
 
 /// The text so far of each part of a model message.
@@ -970,8 +1024,10 @@ fn error_kind(error: &ProviderError) -> String {
 
 struct Loop {
     rec: Recorder,
-    /// The model the request under way goes to.
+    /// The model the request under way goes to; empty while the chat has none.
     model: String,
+    /// The model the user changed the chat to, as it changes (Claude C4 S2).
+    picked: Option<watch::Receiver<Option<String>>>,
     cancel: Arc<CancelToken>,
     resume: Option<ResumeCause>,
     tool_hook: Option<ToolHook>,
@@ -999,6 +1055,26 @@ impl Loop {
     /// Whether stops use O7 R9's copy.
     const fn onboarding(&self) -> bool {
         matches!(self.mode, RunMode::Onboarding { .. })
+    }
+
+    fn picked_model(&self) -> Option<String> {
+        self.picked.as_ref().and_then(|rx| rx.borrow().clone())
+    }
+
+    /// Whether the user changed the chat's model since the last [`Self::take_model`].
+    fn is_moved(&self) -> bool {
+        self.picked_model().is_some_and(|model| model != self.model)
+    }
+
+    /// Takes the chat's model for the next request (Claude C4 S2); false while it has none.
+    fn take_model(&mut self) -> bool {
+        if self.is_moved()
+            && let Some(model) = self.picked_model()
+        {
+            self.rec.history.model_changed(&model);
+            self.model = model;
+        }
+        !self.model.is_empty()
     }
 
     async fn flush(
@@ -1066,14 +1142,23 @@ impl Loop {
     async fn ask_model(&mut self, mut request: CallRequest) -> Result<Turn, Fault> {
         let mut message_id = None;
         loop {
-            let started_at = self.rec.now_rfc3339();
-            let turn = self.model_call(request.clone(), message_id.take()).await?;
-            self.account(&turn, started_at).await;
-            if !self.drops_refused(&turn, &mut request) {
+            if self.is_moved() {
+                let turn = Turn::moved(message_id);
                 self.end_message(&turn).await?;
                 return Ok(turn);
             }
-            message_id = turn.message_id;
+            let started_at = self.rec.now_rfc3339();
+            let mut turn = self.model_call(request.clone(), message_id.take()).await?;
+            self.account(&turn, started_at).await;
+            let is_refused = self.drops_refused(&turn, &mut request);
+            if self.is_moved() && turn.failed_early() {
+                turn.ending = Ending::Moved;
+            } else if is_refused {
+                message_id = turn.message_id;
+                continue;
+            }
+            self.end_message(&turn).await?;
+            return Ok(turn);
         }
     }
 
@@ -1124,6 +1209,9 @@ impl Loop {
         let mut notes = Vec::new();
         let mut said = false;
         let mut usage: Option<Usage> = None;
+        let mut picked = self.picked.clone();
+        // The attempt a wait under way comes before.
+        let mut waits_for = None;
         let ending = loop {
             // With no pending delta the window never closes: wait forever.
             let wait = pending
@@ -1139,6 +1227,12 @@ impl Loop {
                 event = events.next() => Some(event),
                 () = sleep => None,
                 () = self.cancel.cancelled() => break Ending::Cancelled,
+                () = model_left(&mut picked, &self.model), if waits_for.is_some() => {
+                    if waits_for.take().is_some_and(|attempt| handle.get().attempts < attempt) {
+                        break Ending::Moved;
+                    }
+                    continue;
+                }
                 // B1: the message starts when its request is sent, so an early Stop or kill finds it.
                 () = handle.sent(), if message_id.is_none() && !text_only => {
                     message_id = Some(self.start_message().await?);
@@ -1166,6 +1260,12 @@ impl Loop {
                 if !text_only {
                     message_id = Some(self.start_message().await?);
                 }
+            }
+            if let Event::Retrying { attempt, .. } = &event {
+                if self.is_moved() {
+                    break Ending::Moved;
+                }
+                waits_for = Some(*attempt);
             }
             let event = if text_only {
                 let kept = self
@@ -1306,6 +1406,7 @@ impl Loop {
             Ending::Error(_) if is_declined => DECLINED.to_owned(),
             Ending::Error(_) => "error".to_owned(),
             Ending::Cancelled => INTERRUPTED_BY_USER.to_owned(),
+            Ending::Moved => MODEL_LEFT.to_owned(),
         };
         self.rec
             .put(
@@ -1326,6 +1427,7 @@ impl Loop {
             Ending::Finished(reason, _) => reason.clone(),
             Ending::Error(e) => error_kind(e),
             Ending::Cancelled => INTERRUPTED_BY_USER.to_owned(),
+            Ending::Moved => MODEL_LEFT.to_owned(),
         };
         if usage.attempts > 0 {
             let row = ModelCall {
@@ -1446,14 +1548,17 @@ impl Loop {
         history.messages_for(provider_of(&self.model), self.task_start)
     }
 
-    /// What Claude is told of its own reasoning, its notes and what comes again (Claude C3 R1, R3, T1); nothing for Gemini.
+    /// What Claude is told of its own reasoning, its notes and what comes again (Claude C3 R1, R3, T1), and Gemini of the calls it didn't make (Claude C4 H4).
     fn options(&self) -> CallOptions {
-        if provider_of(&self.model) != ProviderId::Claude {
-            return CallOptions::default();
-        }
         let history = &self.rec.history;
-        let sink = &self.rec.sink;
         let current_task = history.place_of(self.task_start);
+        if provider_of(&self.model) != ProviderId::Claude {
+            return CallOptions {
+                signed_from: Some(current_task),
+                ..CallOptions::default()
+            };
+        }
+        let sink = &self.rec.sink;
         let refused = sink.reasoning_from(&self.rec.chat_id, &self.rec.task_id);
         CallOptions {
             reasoning_from: current_task.max(refused.unwrap_or(0)),
@@ -2036,7 +2141,7 @@ impl Loop {
     async fn run(&mut self) -> Result<RunOutcome, Fault> {
         if let Some(cause) = self.resume {
             // P1.5 R3, W21, P1.6 I8, C11: the resume's run-start record, mirrored in tasks.jsonl, with its cause.
-            let cause = (cause == ResumeCause::ProviderError).then_some(cause);
+            let cause = (cause != ResumeCause::Restart).then_some(cause);
             let seq = self
                 .rec
                 .put(
@@ -2070,6 +2175,7 @@ impl Loop {
             let text = match cause {
                 ResumeCause::Restart => crate::history::RESUME_NOTE,
                 ResumeCause::ProviderError => crate::history::PROVIDER_ERROR_NOTE,
+                ResumeCause::Stopped => crate::history::STOPPED_NOTE,
             };
             let is_told =
                 cause == ResumeCause::ProviderError && self.rec.history.ends_with_note(text);
@@ -2096,10 +2202,6 @@ impl Loop {
         }
         let slots = self.slots().await;
         let system = system_instruction(&self.system_prompt, &slots);
-        if self.settings.model.is_none() {
-            return self.no_model().await;
-        }
-        let context_tokens = self.provider.capabilities(&self.model).context_tokens;
         let mut reasks: u32 = 0;
         let mut repeat = RepeatGuard::default();
         // P1.6 Q5: the run's start and every finished tool turn are boundaries; a re-ask is not.
@@ -2113,6 +2215,9 @@ impl Loop {
             if self.cancel.is_cancelled() {
                 return self.user_stop(&[]).await;
             }
+            if !self.take_model() {
+                return self.no_model().await;
+            }
             // O3 E3 to E5, E9: past the allowance only the user's messages go on.
             let mut taken = None;
             if self.rec.history.gate().card_due(&self.rec.task_id) {
@@ -2122,6 +2227,7 @@ impl Loop {
                 }
                 repeat = RepeatGuard::default();
             }
+            let context_tokens = self.provider.capabilities(&self.model).context_tokens;
             let mut request = self.request(&system, &declarations);
             // C5, H9, H10: over budget stops before any call.
             if over(&request) {
@@ -2138,12 +2244,18 @@ impl Loop {
                 taken = self.take_queued();
             }
             if taken.is_none() && !self.fits(&request, context_tokens).await {
+                if self.is_moved() {
+                    continue;
+                }
                 return self.too_long().await;
             }
             if let Some(entries) = taken {
                 request.messages = self.messages_with(&entries);
                 if over(&request) || !self.fits(&request, context_tokens).await {
                     self.rec.sink.restore_queued(&self.rec.chat_id, entries);
+                    if self.is_moved() {
+                        continue;
+                    }
                     return self.too_long().await;
                 }
                 self.deliver_queued(entries).await?;
@@ -2155,6 +2267,7 @@ impl Loop {
             let failure = match &turn.ending {
                 // P1.5 S3, S4: what was produced stays; every unanswered call gets `notRun`.
                 Ending::Cancelled => return self.user_stop(&turn.calls).await,
+                Ending::Moved => continue,
                 Ending::Error(ProviderError::MalformedToolCall) => {
                     let malformed = copy::malformed_tool_call(provider_of(&self.model));
                     let results: Vec<Option<String>> = turn.calls.iter().map(|_| None).collect();
@@ -2301,6 +2414,7 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         .await
         .unwrap_or_default()
     };
+    let picked = sink.model_watch(&chat_id);
     let rec = Recorder {
         store: Arc::clone(&store),
         sink,
@@ -2318,6 +2432,7 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
     let mut agent = Loop {
         rec,
         model: settings.model.clone().unwrap_or_default(),
+        picked,
         cancel,
         resume,
         tool_hook,

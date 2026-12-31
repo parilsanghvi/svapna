@@ -1100,6 +1100,9 @@ pub struct DreamConsentParams {
     pub providers: Vec<String>,
     /// The tick: svapna may keep a plugged-in PC awake for a dream.
     pub keep_awake: bool,
+    /// The model picked for dreams before the card opened, set with the yes; absent on any other card (Claude C8 P1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 /// Result of `dream.consent`.

@@ -28,7 +28,7 @@ use std::path::PathBuf;
 use serde_json::{Map, Value, json};
 
 pub use cancel::CancelToken;
-pub use history::{ChatHistory, PROVIDER_ERROR_NOTE, RESUME_NOTE, TaskMark};
+pub use history::{ChatHistory, PROVIDER_ERROR_NOTE, RESUME_NOTE, STOPPED_NOTE, TaskMark};
 pub use project_config::{
     ProjectConfigBook, ProjectConfigCause, ProjectConfigError, ProjectConfigEvent,
     ProjectConfigListener, ProjectConfigStatusListener, ProjectConfigView, config_from_wire,

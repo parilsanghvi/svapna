@@ -8,6 +8,7 @@ mod envelope;
 mod error;
 mod gate;
 mod memory;
+mod models;
 mod nights;
 mod pending;
 mod permission;
@@ -87,6 +88,10 @@ pub use memory::{
     MemoryStartFreshParams, MemoryState, MemoryStatus, MemoryUncheckedCause, MemoryUnexpected,
     MemoryVersion, MemoryVersionParams, MemoryVersionResult, MemoryVersionState, MemoryWritten,
     MemoryWrittenMany, MemoryWrittenOne,
+};
+pub use models::{
+    ChatSetModelParams, ChatSetModelResult, JobModel, JobModels, ModelJob, ModelsSetParams,
+    ModelsSetResult,
 };
 pub use nights::{
     ChatDeletePreviewParams, ChatDeletePreviewResult, ChatGoes, ChatMemory, ChatStays, ChatWaiting,
@@ -242,6 +247,12 @@ pub mod method {
     pub const RULES_ACKNOWLEDGE: &str = "rules.acknowledge";
     /// Sets a chat's permission mode (P2.4 M2).
     pub const CHAT_SET_MODE: &str = "chat.setMode";
+    /// Changes a chat's model from its next request on (Claude C4 S1).
+    pub const CHAT_SET_MODEL: &str = "chat.setModel";
+    /// Changes the model of a job of svapna (Claude C4 J1).
+    pub const MODELS_SET: &str = "models.set";
+    /// The notification of the model each job uses now (Claude C4 J5).
+    pub const MODELS_CHANGED: &str = "models.changed";
     /// The notification of a project's rules state (P2.4 R7).
     pub const RULES_STATUS: &str = "rules.status";
     /// Lists a project's outside tool servers (V2.6 MCP1).

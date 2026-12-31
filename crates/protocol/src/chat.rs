@@ -14,6 +14,7 @@ use crate::gate::{
     GateCardAnswer, GateChange, GateFailed, GateLayer, GateLayerKind, GateOutput, GatePlan,
     GateResult, PromptGateCheck, TaskGate,
 };
+use crate::models::JobModels;
 use crate::permission::{ChatMode, PermissionAnswer, PermissionReason};
 use crate::project_config::{ProjectConfigProposal, ReviewLevel};
 use crate::provider::{AuthStop, ProviderId};
@@ -190,6 +191,9 @@ pub struct ChatListResult {
     /// The shell found for this daemon, live at each call; absent when none was (O7 P2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shell: Option<ShellName>,
+    /// The model each job uses now (Claude C4 J5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub models: Option<JobModels>,
 }
 
 /// Params of `chat.get` (M3).
@@ -499,6 +503,8 @@ pub enum ResumeCause {
     Restart,
     /// A `chat.resume` after a provider-error stop (P1.6 I8).
     ProviderError,
+    /// A `chat.resume` on another model, after the user's stop or in a chat too long for the model before (Claude C4 S5).
+    Stopped,
 }
 
 /// A message held in a chat's queue (P1.6 Q2).

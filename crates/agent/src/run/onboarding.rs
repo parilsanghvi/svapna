@@ -310,16 +310,21 @@ impl Loop {
 
     /// The run's calls, within R5's and R6's caps, until a proposal passes or a stop.
     async fn onboarding_calls(&mut self, tally: &mut Tally) -> Result<RunOutcome, Fault> {
-        if self.settings.model.is_none() {
+        if !self.take_model() {
             return self.no_model().await;
         }
-        let frame = self.onboarding_frame();
+        let mut frame = self.onboarding_frame();
         let mut reasks: u32 = 0;
         let mut repeat = RepeatGuard::default();
         let mut last = false;
+        let mut is_told = false;
         loop {
             if self.cancel.is_cancelled() {
                 return self.user_stop(&[]).await;
+            }
+            if self.is_moved() {
+                self.take_model();
+                frame = self.onboarding_frame();
             }
             if estimate_text(&frame.system) > self.settings.budgets.system {
                 return self
@@ -328,7 +333,8 @@ impl Loop {
                     .await;
             }
             last |= tally.calls + 1 >= MAX_ONBOARDING_CALLS;
-            if last {
+            if last && !is_told {
+                is_told = true;
                 // R7: a note that would not fit is not stored.
                 if self.history_tokens_with(&frame, None) > frame.budget {
                     return self.onboarding_limit().await;
@@ -346,6 +352,10 @@ impl Loop {
             let turn = self.ask_model(request).await?;
             let (errors, results, malformation) = match &turn.ending {
                 Ending::Cancelled => return self.user_stop(&turn.calls).await,
+                Ending::Moved => {
+                    tally.calls -= 1;
+                    continue;
+                }
                 Ending::Error(ProviderError::MalformedToolCall) => {
                     let malformed = copy::malformed_tool_call(provider_of(&self.model));
                     let results = vec![None; turn.calls.len()];

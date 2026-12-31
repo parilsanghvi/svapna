@@ -30,7 +30,7 @@ pub fn request_body(request: &CallRequest) -> Value {
     let mut body = Map::new();
     body.insert(
         "contents".to_owned(),
-        Value::Array(contents(&request.messages)),
+        Value::Array(contents(&request.messages, request.options.signed_from)),
     );
     if !request.system.is_empty() {
         body.insert(
@@ -113,14 +113,35 @@ fn tools(tools: &[ToolDeclaration]) -> Value {
     json!([{ "functionDeclarations": declarations }])
 }
 
+/// What Google documents as the signature of a call Gemini didn't make (Claude C4 H4).
+const NO_SIGNATURE: &str = "skip_thought_signature_validator";
+
+/// Gives the first call of a step the placeholder, if another provider made it.
+fn sign_foreign(message: &Message, parts: &mut [Value]) {
+    let first = message.parts.iter().find_map(|part| match part {
+        Part::ToolCall { provider, .. } => Some(is_foreign(provider.as_ref())),
+        _ => None,
+    });
+    let call = parts
+        .iter_mut()
+        .filter_map(Value::as_object_mut)
+        .find(|part| part.contains_key("functionCall"));
+    if let (Some(true), Some(call)) = (first, call) {
+        call.insert("thoughtSignature".to_owned(), json!(NO_SIGNATURE));
+    }
+}
+
 /// Gemini contents; consecutive `tool` messages merge into one `user` content (G3, V19).
-pub(crate) fn contents(messages: &[Message]) -> Vec<Value> {
+pub(crate) fn contents(messages: &[Message], signed_from: Option<usize>) -> Vec<Value> {
     let gemini_ids = call_ids(messages);
     let mut out: Vec<Value> = Vec::new();
     let mut last_was_tool = false;
-    for message in messages {
+    for (at, message) in messages.iter().enumerate() {
         let parts = message.parts.iter().filter_map(|p| part(p, &gemini_ids));
-        let parts: Vec<Value> = parts.collect();
+        let mut parts: Vec<Value> = parts.collect();
+        if signed_from.is_some_and(|from| at >= from) {
+            sign_foreign(message, &mut parts);
+        }
         if parts.is_empty() {
             continue;
         }

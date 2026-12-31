@@ -48,6 +48,9 @@ pub const RESUME_NOTE: &str = "[svapna harness note, not from the user] The prev
 /// The harness note a widened `chat.resume` stores after a provider-error stop (P1.6 I8).
 pub const PROVIDER_ERROR_NOTE: &str = "[svapna harness note, not from the user] The previous request stopped on a provider error. Continue the task from where it stopped.";
 
+/// The harness note of a `chat.resume` on another model, after the user's stop or in a chat that was too long (Claude C4 S5).
+pub const STOPPED_NOTE: &str = "[svapna harness note, not from the user] The previous run stopped. Continue the task from where it stopped.";
+
 /// The one reminder to call `finish_task` (P2.5 R1).
 pub const REMINDER_NOTE: &str = "[svapna harness note, not from the user] You changed files but haven't called finish_task. If the request is done, call finish_task with a short summary; if not, carry on or ask the user.";
 
@@ -557,6 +560,14 @@ impl ChatHistory {
             role: Role::Tool,
             parts: vec![part],
         });
+    }
+
+    /// Takes in a `modelChanged` record that another writer stored while the run goes on (Claude C4 S2).
+    pub(crate) fn model_changed(&mut self, model: &str) {
+        let record = serde_json::json!({ "type": "modelChanged", "model": model });
+        if let Value::Object(record) = record {
+            self.apply(&record);
+        }
     }
 
     /// Applies one stored record (with or without `v` and `seq`).

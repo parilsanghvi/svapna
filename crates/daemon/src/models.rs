@@ -3,16 +3,22 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use serde_json::{Value, json};
 use svapna_dream::Models;
 use svapna_judge::{DEFAULT_JUDGE_LIGHT, DEFAULT_JUDGE_STRONG, LIGHT_OFF, is_measured};
+use svapna_protocol::{
+    InvalidParamsReason, JobModel, JobModels, ModelJob, ModelsSetParams, ModelsSetResult,
+};
 use svapna_provider::claude::model::SONNET_MODEL;
 use svapna_provider::{OFFERED_MODELS, Provider, ProviderId, Providers, provider_of, start_model};
 use svapna_store::{
-    ChatId, ChatMeta, Config, DEFAULT_WAKE_MODEL, KeptDreams, KeptModels, StartModel, Store,
-    read_kept_models, write_kept_models,
+    ChatId, ChatMeta, Config, ConfigValue, DEFAULT_WAKE_MODEL, KeptDreams, KeptModels,
+    SetConfigError, StartModel, Store, read_kept_models, write_kept_models,
 };
 
-use crate::chats::ChatHub;
+use crate::chats::{ChatError, ChatHub, blocking, params_as};
+use crate::conn::Shared;
+use crate::dreams::DreamChoice;
 
 /// Whether Claude's models may do the two checks; the package that measures them makes it true (J5).
 const CHECKS_ON_CLAUDE: bool = false;
@@ -74,7 +80,9 @@ pub struct ModelBook {
     providers: Providers,
     seams: ModelSeams,
     named: Mutex<Named>,
-    kept: KeptModels,
+    kept: Mutex<KeptModels>,
+    /// Held while the user's pick is stored, so that the file, the records and what holds now agree on the last one.
+    picking: Mutex<()>,
     /// The models that refused the setting that asks for notes (T2).
     without_notes: Mutex<HashSet<String>>,
 }
@@ -91,7 +99,8 @@ impl ModelBook {
             providers: providers.clone(),
             seams,
             named: Mutex::new(Named::of(config, providers)),
-            kept: kept(store, config),
+            kept: Mutex::new(kept(store, config)),
+            picking: Mutex::default(),
             without_notes: Mutex::default(),
         })
     }
@@ -100,10 +109,88 @@ impl ModelBook {
         self.named.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn kept(&self) -> MutexGuard<'_, KeptModels> {
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Held over one pick of the user.
+    pub fn picking(&self) -> MutexGuard<'_, ()> {
+        self.picking.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Makes `model` the one new chats start on (Claude C4 S8); call it under [`Self::picking`]. Blocking.
+    /// # Errors
+    /// As for [`Store::set_config_values`]; new chats then keep theirs.
+    pub fn start_chats_on(&self, store: &Store, model: &str) -> Result<(), SetConfigError> {
+        let value = ConfigValue::String(model.to_owned());
+        store.set_config_values(&[("models.wake", value)])?;
+        self.named().wake = Some(model.to_owned());
+        Ok(())
+    }
+
+    /// Gives a check the default model of `provider`, or none of its own (Claude C4 J1). Blocking.
+    /// # Errors
+    /// As for [`Store::set_config_values`]; the check then keeps its model.
+    pub fn set_check(
+        &self,
+        store: &Store,
+        job: CheckJob,
+        provider: Option<ProviderId>,
+    ) -> Result<(), SetConfigError> {
+        let _picking = self.picking();
+        let strong = provider.map(|provider| default_check(provider).to_owned());
+        let value = |name: Option<&String>| {
+            name.map_or(ConfigValue::Unset, |name| ConfigValue::String(name.clone()))
+        };
+        if job == CheckJob::End {
+            store.set_config_values(&[("models.completionJudge", value(strong.as_ref()))])?;
+            self.named().end = strong;
+            return Ok(());
+        }
+        let first = provider.map(|provider| match provider {
+            ProviderId::Gemini => DEFAULT_JUDGE_LIGHT.to_owned(),
+            ProviderId::Claude => LIGHT_OFF.to_owned(),
+        });
+        store.set_config_values(&[
+            ("models.judgeLight", value(first.as_ref())),
+            ("models.judgeStrong", value(strong.as_ref())),
+        ])?;
+        let mut named = self.named();
+        named.first = first;
+        named.strong = strong;
+        Ok(())
+    }
+
+    /// The model each job uses now, dreams under a yes to these providers (Claude C4 J5).
+    pub fn jobs(&self, agreed: &[String]) -> JobModels {
+        let check = |job, picked| {
+            let on = |provider| self.for_check(job, provider).unwrap_or_default();
+            JobModel {
+                picked,
+                on_gemini: on(ProviderId::Gemini),
+                on_claude: on(ProviderId::Claude),
+                offered: offered(default_check, |model| self.may_check(model)),
+            }
+        };
+        let named = self.named().clone();
+        let dream = self.for_dreams(agreed).dream;
+        JobModels {
+            auto_checks: check(CheckJob::Strong, named.strong),
+            end_check: check(CheckJob::End, named.end),
+            dreams: JobModel {
+                picked: Some(dream.clone()),
+                on_gemini: dream.clone(),
+                on_claude: dream,
+                offered: offered(start_model, |model| self.may_dream(model)),
+            },
+            keys: self.providers.with_keys(),
+        }
+    }
+
     /// The model a chat was created on; `None` while it has none (M1, M2).
     pub fn first_of(&self, meta: &ChatMeta) -> Option<String> {
         match &meta.start_model {
-            StartModel::Before => Some(self.kept.chats.clone()),
+            StartModel::Before => Some(self.kept().chats.clone()),
             StartModel::Open => None,
             StartModel::Named(name) => Some(name.clone()),
         }
@@ -199,7 +286,8 @@ impl ModelBook {
     /// The models of a dream under a yes to these providers (J2, J3, J7).
     pub fn for_dreams(&self, agreed: &[String]) -> Models {
         let named = self.named().clone();
-        let kept = self.kept.dreams.as_ref();
+        let kept = self.kept().dreams.clone();
+        let kept = kept.as_ref();
         let dream = named
             .dream
             .or_else(|| kept.map(|kept| kept.dream.clone()))
@@ -237,10 +325,38 @@ impl ModelBook {
         self.named().dream = Some(name.to_owned());
     }
 
+    /// Takes the model the user picked for dreams, for both sides, in place of what svapna kept (Claude C4 J1); config.toml already holds it. Blocking.
+    pub fn pick_dream(&self, store: &Store, name: &str) {
+        let mut named = self.named();
+        named.dream = Some(name.to_owned());
+        named.skeptic = None;
+        drop(named);
+        let mut kept = self.kept();
+        if kept.dreams.take().is_some()
+            && let Err(error) = write_kept_models(store.root(), &kept)
+        {
+            tracing::warn!(%error, "the earlier models of dreams couldn't be taken out");
+        }
+    }
+
     /// As [`Self::name_dream`], for the side that argues against.
     pub fn name_skeptic(&self, name: &str) {
         self.named().skeptic = Some(name.to_owned());
     }
+}
+
+/// The default model of `provider` for both checks (J3).
+pub const fn default_check(provider: ProviderId) -> &'static str {
+    match provider {
+        ProviderId::Gemini => DEFAULT_JUDGE_STRONG,
+        ProviderId::Claude => SONNET_MODEL,
+    }
+}
+
+fn offered(default: fn(ProviderId) -> &'static str, may: impl Fn(&str) -> bool) -> Vec<String> {
+    let models = ProviderId::ALL.into_iter().map(default);
+    let models = models.filter(|model| may(model));
+    models.map(str::to_owned).collect()
 }
 
 /// What the file says; made now when there is none, so that later changes of config.toml move no old chat and no agreed dream.
@@ -283,4 +399,58 @@ fn from_before(config: &Config) -> KeptModels {
         chats: or_default(wake, DEFAULT_WAKE_MODEL),
         dreams,
     }
+}
+
+/// `models.set` (Claude C4 J1): holds from the job's next check or question on, or changes nothing.
+pub async fn set(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, ChatError> {
+    let object = params.and_then(Value::as_object);
+    let object = object.filter(|given| given.contains_key("model"));
+    let Some(Value::String(name)) = object.and_then(|given| given.get("job")) else {
+        return Err(ChatError::InvalidParams);
+    };
+    if serde_json::from_value::<ModelJob>(json!(name)).is_err() {
+        return Err(ChatError::Reason(InvalidParamsReason::UnknownJob));
+    }
+    let ModelsSetParams { job, model } = params_as(params)?;
+    let models = &shared.models;
+    let default = match job {
+        ModelJob::Dreams => start_model,
+        ModelJob::AutoChecks | ModelJob::EndCheck => default_check,
+    };
+    let provider = model.as_deref().map(provider_of);
+    let is_default = model.as_deref() == provider.map(default);
+    if !is_default || (job == ModelJob::Dreams && model.is_none()) {
+        return Err(ChatError::Reason(InvalidParamsReason::UnknownModel));
+    }
+    let may = |model: &str| match job {
+        ModelJob::Dreams => models.may_dream(model),
+        ModelJob::AutoChecks | ModelJob::EndCheck => models.may_check(model),
+    };
+    if !model.as_deref().is_none_or(may) {
+        return Err(ChatError::Reason(InvalidParamsReason::NotReleased));
+    }
+    let shared = Arc::clone(shared);
+    let stored = blocking(move || {
+        let check = match (job, model) {
+            (ModelJob::Dreams, Some(model)) if !shared.dreams.is_agreed_to(&model) => {
+                return Err(ChatError::Reason(InvalidParamsReason::NeedsYes));
+            }
+            (ModelJob::Dreams, model) => {
+                let picked = model.map(DreamChoice::Picked);
+                return Ok(shared.dreams.choose(picked.as_slice()).map(|_| ()));
+            }
+            (ModelJob::AutoChecks, _) => CheckJob::Strong,
+            (ModelJob::EndCheck, _) => CheckJob::End,
+        };
+        let stored = shared.models.set_check(&shared.store, check, provider);
+        if stored.is_ok() {
+            shared.dreams.tell_models();
+        }
+        Ok(stored)
+    });
+    stored.await??.map_err(|error| {
+        tracing::warn!(%error, "a job's model couldn't be stored");
+        ChatError::Internal
+    })?;
+    serde_json::to_value(ModelsSetResult {}).map_err(|_| ChatError::Internal)
 }

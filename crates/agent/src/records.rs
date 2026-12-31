@@ -15,6 +15,8 @@ pub const FINISH_KIND_FIELD: &str = "finishKind";
 pub const MODEL_FIELD: &str = "model";
 /// The `finishReason` of a message whose model declined to answer (Claude C3 D2).
 pub const DECLINED: &str = "declined";
+/// The `finishReason` of a message dropped for another model before anything of it came (Claude C4 S3).
+pub const MODEL_LEFT: &str = "modelChanged";
 /// The stored-only field of a `userMessage` record (P1.2 R7).
 pub const AUTHOR_FIELD: &str = "author";
 /// The `type` of a `/remember`'s record; nothing that builds a context may read one (V2.5 D9 M1).

@@ -137,6 +137,8 @@ pub struct Tail {
     pub mode: ChatMode,
     /// The model of its last `modelChanged` record (Claude C3 M3).
     pub model: Option<String>,
+    /// As `model`, when the last run ended (Claude C4 S5).
+    ended_on: Option<String>,
     /// Whether the chat was told, on this model, that Auto's check is off (Claude C3 J5).
     pub is_check_off_told: bool,
     /// A close or discard whose terminal `taskState` is missing (P2.5 C7).
@@ -277,7 +279,7 @@ impl Tail {
                 Some(
                     RunStart::User { .. }
                         | RunStart::Resume {
-                            cause: ResumeCause::ProviderError
+                            cause: ResumeCause::ProviderError | ResumeCause::Stopped
                         }
                 )
             )
@@ -290,20 +292,19 @@ impl Tail {
         last.is_some_and(|(reason, _)| reason == DECLINED)
     }
 
-    /// Whether `chat.resume` may resume the task (R3, W9, P1.6 I8): a restart stop, a second cut-off included, or a provider-error stop.
+    /// The cause a `chat.resume` of the latest stop records, if it may resume (R3, W9, P1.6 I8, Claude C4 S5); `first` is the model the chat was created on.
     #[must_use]
-    pub fn is_resumable(&self) -> bool {
-        self.resume_cause().is_some()
-    }
-
-    /// The cause a `chat.resume` of the latest stop records (P1.6 I8), if it may resume.
-    #[must_use]
-    pub fn resume_cause(&self) -> Option<ResumeCause> {
+    pub fn resume_cause(&self, first: Option<&str>) -> Option<ResumeCause> {
+        let on = |model: &Option<String>| model.as_deref().or(first).map(str::to_owned);
         match self.terminal {
             _ if is_restart_stop(self.terminal) => Some(ResumeCause::Restart),
             Some((TaskRunState::Stopped, Some(reason))) if is_provider_error_stop(reason) => {
                 Some(ResumeCause::ProviderError)
             }
+            Some((
+                TaskRunState::Stopped,
+                Some(StopReason::UserStopped | StopReason::ContextLimit),
+            )) if on(&self.model) != on(&self.ended_on) => Some(ResumeCause::Stopped),
             _ => None,
         }
     }
@@ -595,6 +596,7 @@ impl Tail {
                         .filter(|p| p.by == TaskClosedBy::Agent && s == TaskRunState::Finished);
                 }
                 self.terminal = Some((s, reason_of(record, "reason")));
+                self.ended_on.clone_from(&self.model);
                 self.pending_error = None;
                 self.user_since_terminal = false;
                 self.last_terminal = Some((s, self.task_id.clone()));

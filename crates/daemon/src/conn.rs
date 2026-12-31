@@ -490,6 +490,10 @@ impl Connection {
                     let outcome = chats::set_mode(&self.shared, params.as_ref()).await;
                     self.reply_chat(id, method::CHAT_SET_MODE, outcome).await;
                 }
+                method::CHAT_SET_MODEL => {
+                    let outcome = chats::set_model(&self.shared, params.as_ref()).await;
+                    self.reply_chat(id, method::CHAT_SET_MODEL, outcome).await;
+                }
                 method::RULES_REMOVE => {
                     let outcome = chats::rules_remove(&self.shared, params.as_ref()).await;
                     self.reply_chat(id, method::RULES_REMOVE, outcome).await;
@@ -565,6 +569,7 @@ impl Connection {
             }
             method::RULES_LIST => crate::rules::list(&self.shared, params).await,
             method::RULES_ADD => crate::rules::add(&self.shared, params).await,
+            method::MODELS_SET => crate::models::set(&self.shared, params).await,
             method::DREAM_STATUS => crate::dreams::status(&self.shared, params),
             method::WINDOW_OPEN => crate::dreams::window_open(&self.shared, self.conn, params),
             method::DREAM_NOW => {
@@ -1337,6 +1342,7 @@ impl Connection {
                 if matches!(before, Ok(None)) && self.shared.dreams.may_ask_on(provider) {
                     self.shared.dreams.asks();
                 }
+                self.shared.dreams.tell_models();
                 let result =
                     serde_json::to_value(ProviderSetKeyResult {}).unwrap_or_else(|_| json!({}));
                 self.reply(Some(id), m, Ok(result)).await;
@@ -1370,6 +1376,7 @@ impl Connection {
         match removed {
             Ok(()) => {
                 tracing::info!(conn = self.conn, %provider, "provider key removed");
+                self.shared.dreams.tell_models();
                 let result =
                     serde_json::to_value(ProviderRemoveKeyResult {}).unwrap_or_else(|_| json!({}));
                 self.reply(Some(id), m, Ok(result)).await;

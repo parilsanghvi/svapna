@@ -221,6 +221,14 @@ pub enum InvalidParamsReason {
     WrongProvider,
     /// `provider.setKey`: not a Claude key, given for Claude (Claude C3 K3).
     NotAClaudeKey,
+    /// `chat.setModel`, `models.set`: neither offered here nor the model the chat was created on (Claude C4 S1, J1).
+    UnknownModel,
+    /// `models.set`: no such job (Claude C4 J1).
+    UnknownJob,
+    /// `models.set`: this svapna doesn't let the model's provider do the job yet (Claude C4 J1).
+    NotReleased,
+    /// `models.set` for dreams: the user hasn't said yes to the model's provider (Claude C4 J1).
+    NeedsYes,
     /// `chat.moveBranch`: a task is open (catch-up M2).
     TaskOpen,
     /// `chat.moveBranch`: the folder failed P2.2 N1's checks; `message` says which.
