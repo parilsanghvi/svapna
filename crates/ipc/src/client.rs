@@ -36,7 +36,7 @@ pub const DAEMON_EXE_NAME: &str = "svapna-daemon.exe";
 /// How long `connect_or_start` keeps retrying after it starts a daemon (C1).
 pub const START_WINDOW: Duration = Duration::from_secs(10);
 
-/// How long a call that did not start the daemon re-reads a missing token file, counted from the call's start (K20).
+/// How long a call that did not start the daemon waits for a missing token file, or for another token after a rejected one, counted from the call's start (K20).
 pub const TOKEN_WAIT: Duration = Duration::from_secs(4);
 
 /// How long the client waits for a replaced daemon's pipe to disappear (K5).
@@ -458,8 +458,10 @@ impl Context {
     async fn connect_and_hello(&self, may_start: bool) -> Result<Hello, ConnectError> {
         let call_start = Instant::now();
         let mut started: Option<Instant> = None;
+        let mut rejected: Option<Secret> = None;
         loop {
             let in_window = started.is_some_and(|t| t.elapsed() < START_WINDOW);
+            let refused = rejected.as_ref().filter(|_| started.is_none());
             let pipe = match self.open() {
                 Ok(pipe) => pipe,
                 Err(e) if is_pipe_not_found(&e) && !may_start => {
@@ -493,10 +495,18 @@ impl Context {
                 .map_err(ConnectError::PipeOwnerRefused)?;
 
             let token = match read_token(&self.token) {
+                Ok(token) if refused == Some(&token) => {
+                    if call_start.elapsed() >= TOKEN_WAIT {
+                        return Err(ConnectError::HandshakeRejected);
+                    }
+                    drop(pipe);
+                    sleep(RETRY_PAUSE).await;
+                    continue;
+                }
                 Ok(token) => token,
                 Err(e)
                     if in_window
-                        || (e.kind() == io::ErrorKind::NotFound
+                        || ((e.kind() == io::ErrorKind::NotFound || refused.is_some())
                             && call_start.elapsed() < TOKEN_WAIT) =>
                 {
                     drop(pipe);
@@ -510,7 +520,7 @@ impl Context {
             let params = HelloParams {
                 protocol_version: PROTOCOL_VERSION,
                 client_version: self.client_version.clone(),
-                token,
+                token: token.clone(),
             };
             let answer = timeout(HANDSHAKE_TIMEOUT, stream.call(method::HELLO, &params))
                 .await
@@ -527,6 +537,14 @@ impl Context {
                     Some(ErrorCode::HandshakeRejected) if in_window => {
                         drop(stream);
                         sleep(RETRY_PAUSE).await;
+                    }
+                    Some(ErrorCode::HandshakeRejected)
+                        if started.is_none()
+                            && rejected.is_none()
+                            && call_start.elapsed() < TOKEN_WAIT =>
+                    {
+                        drop(stream);
+                        rejected = Some(token);
                     }
                     Some(ErrorCode::HandshakeRejected) => {
                         return Err(ConnectError::HandshakeRejected);
