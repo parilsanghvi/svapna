@@ -124,8 +124,9 @@ struct Held {
 pub struct SignIn {
     parts: SignInParts,
     secrets: Secrets,
-    /// Locked while `ant` runs, so that only one ever does.
     held: Mutex<Option<Held>>,
+    /// Locked by the thread `ant` runs on: it outlives a request that is dropped, and only one ever runs.
+    running: Arc<StdMutex<()>>,
     is_checked: Mutex<bool>,
     trouble: StdMutex<Option<Trouble>>,
 }
@@ -144,6 +145,7 @@ impl SignIn {
             parts,
             secrets,
             held: Mutex::default(),
+            running: Arc::default(),
             is_checked: Mutex::default(),
             trouble: StdMutex::default(),
         })
@@ -250,7 +252,12 @@ impl SignIn {
     /// What `ant` prints for these arguments.
     async fn ant(&self, args: &'static [&'static str]) -> Result<String, Trouble> {
         let (ant, folder) = (self.parts.ant.clone(), self.parts.folder.clone());
-        let ran = tokio::task::spawn_blocking(move || run_ant(ant, folder, args)).await;
+        let running = Arc::clone(&self.running);
+        let run = move || {
+            let _one = running.lock().unwrap_or_else(PoisonError::into_inner);
+            run_ant(ant, folder, args)
+        };
+        let ran = tokio::task::spawn_blocking(run).await;
         ran.ok()
             .and_then(Result::ok)
             .flatten()
