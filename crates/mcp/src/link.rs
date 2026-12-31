@@ -1,6 +1,7 @@
 //! One open connection to a tool server (V2.6 MCP2 L1, L2, L5, C1 to C4): how it starts, its tool list, and one call at a time or several.
 
 use std::error::Error;
+use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -23,9 +24,9 @@ use serde_json::{Map, Value};
 use svapna_protocol::Secret;
 use tokio::sync::watch;
 
-use crate::fault::{CallFailure, Fault, server_words};
+use crate::fault::{CallFailure, Fault, server_words, without_escapes};
 use crate::live::MAX_MESSAGE_BYTES;
-use crate::program::{Admitted, Program};
+use crate::program::{Admitted, Pipes, Program};
 use crate::service::{ServiceClient, fault_in};
 use crate::tools::{Pages, ToolList};
 
@@ -74,18 +75,14 @@ pub struct ToolResult {
 #[derive(Debug, Clone, Default)]
 struct Svapna {
     list_changed: Arc<AtomicBool>,
-    was_asked: Arc<AtomicBool>,
 }
 
-impl Svapna {
-    fn refuse<T>(&self) -> Result<T, ErrorData> {
-        self.was_asked.store(true, Ordering::Relaxed);
-        Err(ErrorData::new(
-            ErrorCode::METHOD_NOT_FOUND,
-            "svapna doesn't answer questions in the middle of a call",
-            None,
-        ))
-    }
+fn refuse<T>() -> Result<T, ErrorData> {
+    Err(ErrorData::new(
+        ErrorCode::METHOD_NOT_FOUND,
+        "svapna doesn't answer questions in the middle of a call",
+        None,
+    ))
 }
 
 #[expect(
@@ -98,14 +95,14 @@ impl ClientHandler for Svapna {
         _: CreateMessageRequestParams,
         _: RequestContext<RoleClient>,
     ) -> Result<CreateMessageResult, ErrorData> {
-        self.refuse()
+        refuse()
     }
 
     async fn list_roots(
         &self,
         _: RequestContext<RoleClient>,
     ) -> Result<ListRootsResult, ErrorData> {
-        self.refuse()
+        refuse()
     }
 
     async fn create_elicitation(
@@ -113,7 +110,7 @@ impl ClientHandler for Svapna {
         _: ElicitRequestParams,
         _: RequestContext<RoleClient>,
     ) -> Result<ElicitResult, ErrorData> {
-        self.refuse()
+        refuse()
     }
 
     async fn on_tool_list_changed(&self, _: NotificationContext<RoleClient>) {
@@ -187,10 +184,15 @@ impl Hides {
         }
     }
 
-    /// The server's raw words in a fault made fit to show: blanked out first, then cleaned and cut.
+    /// Text without kept values and control characters; blanked out twice, so an escape inside a value doesn't hide it.
+    fn clean(&self, text: &str) -> String {
+        self.blank(&without_escapes(&self.blank(text)))
+    }
+
+    /// The server's raw words in a fault made fit to show.
     fn fault(&self, fault: Fault) -> Fault {
-        let end = |text: &str| server_words(&self.blank(text), true);
-        let start = |text: &str| server_words(&self.blank(text), false);
+        let end = |text: &str| server_words(&self.clean(text), true);
+        let start = |text: &str| server_words(&self.clean(text), false);
         match fault {
             Fault::StartFailed { code, text } => Fault::StartFailed {
                 code,
@@ -220,13 +222,29 @@ pub(crate) enum Why {
     Unused,
 }
 
+impl Why {
+    pub(crate) const fn fault(self) -> Fault {
+        match self {
+            Self::Stopped => Fault::Stopped,
+            Self::OffOrGone | Self::Unused => Fault::OffOrGone,
+        }
+    }
+}
+
+/// Why a program gave no connection.
+enum NoLink {
+    /// It has to be asked the old way.
+    OnlyKnowsOld,
+    Fault(Fault),
+}
+
 /// An open connection.
 #[derive(Debug)]
 pub(crate) struct Link {
     client: Client,
     closer: Mutex<Option<RunningServiceCancellationToken>>,
     me: Svapna,
-    program: Option<Program>,
+    program: Option<Arc<Program>>,
     service: Option<ServiceClient>,
     hides: Hides,
     list: Mutex<Arc<ToolList>>,
@@ -234,28 +252,63 @@ pub(crate) struct Link {
 }
 
 impl Link {
-    /// Starts a program, connects to it and reads its list; given up on the way, its job closes and ends it.
-    pub(crate) async fn program(admitted: Admitted, hides: Hides) -> Result<Self, Fault> {
-        let (program, (input, output)) =
-            Program::start(admitted).await.map_err(|e| hides.fault(e))?;
+    /// Starts a program, connects to it and reads its list; when that fails or `given_up` comes first, it returns once the process is gone (P7).
+    pub(crate) async fn program(
+        admitted: Admitted,
+        hides: Hides,
+        given_up: impl Future<Output = Fault>,
+    ) -> Result<Self, Fault> {
+        let mut given_up = pin!(given_up);
+        let mut how = new_or_old();
+        loop {
+            let (program, pipes) = Program::start(admitted.clone())
+                .await
+                .map_err(|e| hides.fault(e))?;
+            let program = Arc::new(program);
+            let opened = tokio::select! {
+                biased;
+                fault = &mut given_up => Err(NoLink::Fault(fault)),
+                opened = Self::over_pipes(&program, pipes, &how, &hides) => opened,
+            };
+            let failed = match opened {
+                Ok(link) => return Ok(link),
+                Err(failed) => failed,
+            };
+            program.end(false).await;
+            match failed {
+                NoLink::OnlyKnowsOld if how != ClientLifecycleMode::Initialize => {
+                    how = ClientLifecycleMode::Initialize;
+                }
+                NoLink::OnlyKnowsOld => return Err(Fault::NotAToolServer),
+                NoLink::Fault(fault) => return Err(hides.fault(fault)),
+            }
+        }
+    }
+
+    async fn over_pipes(
+        program: &Arc<Program>,
+        (input, output): Pipes,
+        how: &ClientLifecycleMode,
+        hides: &Hides,
+    ) -> Result<Self, NoLink> {
         let me = Svapna::default();
         let transport: AsyncRwTransport<RoleClient, _, _> =
             AsyncRwTransport::new(output, input).with_max_line_length(MAX_MESSAGE_BYTES);
-        let client = match connect(me.clone(), transport, new_or_old()).await {
+        let client = match connect(me.clone(), transport, how.clone()).await {
             Ok(client) => client,
+            Err(e) if only_knows_old(&e) => return Err(NoLink::OnlyKnowsOld),
             Err(e) => {
-                let fault = match program.ended().await {
+                return Err(NoLink::Fault(match program.ended().await {
                     Some((code, text)) => Fault::StartFailed {
                         code: Some(code),
                         text,
                     },
                     None => connect_fault(&e),
-                };
-                return Err(hides.fault(fault));
+                }));
             }
         };
-        let link = Self::over(client, me, Some(program), None, hides);
-        link.read_list().await?;
+        let link = Self::over(client, me, Some(Arc::clone(program)), None, hides.clone());
+        link.read_list().await.map_err(NoLink::Fault)?;
         Ok(link)
     }
 
@@ -276,7 +329,22 @@ impl Link {
         if connected.as_ref().is_err_and(only_knows_old) {
             connected = start(ClientLifecycleMode::Initialize).await?;
         }
-        let running = connected.map_err(|e| hides.fault(connect_fault(&e)))?;
+        let running = match connected {
+            Ok(running) => running,
+            Err(e) => {
+                let mut fault = connect_fault(&e);
+                if fault == Fault::NotAToolServer {
+                    fault = client.noted().unwrap_or(fault);
+                }
+                if fault == Fault::NotAToolServer && client.is_of_2024(header).await {
+                    fault = Fault::TooOld {
+                        theirs: vec![ProtocolVersion::V_2024_11_05.to_string()],
+                        ours: versions().iter().map(ToString::to_string).collect(),
+                    };
+                }
+                return Err(hides.fault(fault));
+            }
+        };
         let link = Self::over(running, me, None, Some(client), hides);
         link.read_list().await?;
         Ok(link)
@@ -285,7 +353,7 @@ impl Link {
     fn over(
         client: Client,
         me: Svapna,
-        program: Option<Program>,
+        program: Option<Arc<Program>>,
         service: Option<ServiceClient>,
         hides: Hides,
     ) -> Self {
@@ -302,16 +370,20 @@ impl Link {
     }
 
     pub(crate) fn is_open(&self) -> bool {
-        self.ended.borrow().is_none() && !self.client.is_closed()
+        self.ended.borrow().is_none()
+            && !self.client.is_closed()
+            && !self.client.peer().is_transport_closed()
     }
 
     pub(crate) fn tools(&self) -> Arc<ToolList> {
         Arc::clone(&self.list.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
-    /// Whether the server said that its list changed since it was read (L5).
+    /// Whether the list has to be read again: the server said that it changed, or it is a program of the new version, which says so only on request (L5).
     pub(crate) fn list_is_old(&self) -> bool {
-        self.me.list_changed.load(Ordering::Relaxed)
+        let info = self.client.peer().peer_info();
+        let is_new = info.is_some_and(|info| !info.protocol_version.has_initialize());
+        self.me.list_changed.load(Ordering::Relaxed) || (self.program.is_some() && is_new)
     }
 
     /// Reads the whole list anew (L1, L2).
@@ -366,36 +438,40 @@ impl Link {
             may_have_run: !fault.settles_the_call(),
             fault,
         };
-        self.me.was_asked.store(false, Ordering::Relaxed);
+        let not_sent = |fault: Fault| CallFailure {
+            may_have_run: false,
+            fault,
+        };
+        let why = *self.ended.borrow();
+        if let Some(why) = why {
+            return Err(not_sent(why.fault()));
+        }
+        if !self.is_open() {
+            return Err(not_sent(self.hides.fault(self.broken().await)));
+        }
         let mut ended = self.ended.subscribe();
         let params = CallToolRequestParams::new(tool.to_owned()).with_arguments(input);
         let answer = tokio::select! {
             biased;
             why = ended.wait_for(Option::is_some) => {
                 let why = why.ok().and_then(|why| *why);
-                return Err(sent(match why {
-                    Some(Why::Stopped) | None => Fault::Stopped,
-                    Some(Why::OffOrGone | Why::Unused) => Fault::OffOrGone,
-                }));
+                return Err(sent(why.unwrap_or(Why::Stopped).fault()));
             }
             answer = tokio::time::timeout(limit, self.client.peer().call_tool_once(params)) => answer,
         };
-        let asked = self.me.was_asked.load(Ordering::Relaxed);
         match answer {
-            Err(_) if asked => Err(sent(Fault::AsksInTheMiddle)),
             Err(_) => Err(sent(Fault::CallTimedOut {
                 seconds: limit.as_secs(),
             })),
             Ok(Ok(CallToolResponse::Complete(result))) => Ok(self.result(result)),
             Ok(Ok(_)) => Err(sent(Fault::AsksInTheMiddle)),
-            Ok(Err(_)) if asked => Err(sent(Fault::AsksInTheMiddle)),
             Ok(Err(e)) => Err(sent(self.fault_of(&e).await)),
         }
     }
 
     fn result(&self, result: CallToolResult) -> ToolResult {
         let parts = result.content.into_iter().map(|part| match part {
-            ContentBlock::Text(text) => Part::Text(self.hides.blank(&text.text)),
+            ContentBlock::Text(text) => Part::Text(self.hides.clean(&text.text)),
             ContentBlock::Image(picture) => Part::LeftOut {
                 what: LeftOut::Picture,
                 media_type: Some(self.hides.blank(&picture.mime_type)),
@@ -406,14 +482,14 @@ impl Link {
             },
             ContentBlock::Resource(attached) => match attached.resource {
                 ResourceContents::TextResourceContents { text, .. } => {
-                    Part::Text(self.hides.blank(&text))
+                    Part::Text(self.hides.clean(&text))
                 }
                 ResourceContents::BlobResourceContents { mime_type, .. } => Part::LeftOut {
                     what: LeftOut::File,
                     media_type: mime_type.map(|kind| self.hides.blank(&kind)),
                 },
             },
-            ContentBlock::ResourceLink(link) => Part::Text(self.hides.blank(&link.uri)),
+            ContentBlock::ResourceLink(link) => Part::Text(self.hides.clean(&link.uri)),
         });
         let mut data = result.structured_content;
         let parts = parts.collect();
@@ -456,7 +532,10 @@ impl Link {
                 },
                 None => Fault::NotAToolServer,
             },
-            None => Fault::ConnectionBroke,
+            None => {
+                let noted = self.service.as_ref().and_then(ServiceClient::noted);
+                noted.unwrap_or(Fault::ConnectionBroke)
+            }
         }
     }
 
@@ -524,11 +603,10 @@ fn connect_fault(e: &ClientInitializeError) -> Fault {
         ClientInitializeError::JsonRpcError(e) => Fault::ServerSaid {
             text: e.message.to_string(),
         },
-        ClientInitializeError::LegacyFallbackFailed { discover, fallback } => {
-            match connect_fault(fallback) {
-                Fault::NotAToolServer => connect_fault(discover),
-                fault => fault,
-            }
+        // The library puts its own words into the first answer, so only the second one counts.
+        ClientInitializeError::LegacyFallbackFailed { fallback, .. } => connect_fault(fallback),
+        ClientInitializeError::TransportError { error, .. } => {
+            fault_in(error).unwrap_or(Fault::NotAToolServer)
         }
         e => fault_in(e).unwrap_or(Fault::NotAToolServer),
     }

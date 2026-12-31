@@ -16,7 +16,7 @@ use crate::book::{ReadyServer, ReadySetup, ToolServerBook};
 use crate::fault::{CallFailure, Fault};
 use crate::link::{Hides, Link, ToolResult, Why};
 use crate::lists::{ListOf, SavedLists};
-use crate::program::{Admitted, Answer, Command, ProgramPlace, StartFiles};
+use crate::program::{Admitted, Command, ProgramPlace, StartFiles};
 use crate::tools::ToolList;
 
 /// The largest message taken from a server (part 6).
@@ -118,6 +118,37 @@ pub struct Found {
     pub list: Arc<ToolList>,
 }
 
+/// [`Who`] for a task of its own, which goes on when the caller doesn't wait for it.
+struct OwnedWho {
+    project: ProjectId,
+    chat: String,
+    task: String,
+    place: Option<ProgramPlace>,
+    hidden: Vec<Secret>,
+}
+
+impl OwnedWho {
+    fn of(who: &Who<'_>) -> Self {
+        Self {
+            project: who.project.clone(),
+            chat: who.chat.to_owned(),
+            task: who.task.to_owned(),
+            place: who.place.cloned(),
+            hidden: who.hidden.to_vec(),
+        }
+    }
+
+    fn who(&self) -> Who<'_> {
+        Who {
+            project: &self.project,
+            chat: &self.chat,
+            task: &self.task,
+            place: self.place.as_ref(),
+            hidden: &self.hidden,
+        }
+    }
+}
+
 type Key = (String, String);
 
 /// Turns true when nothing of an ended slot is left.
@@ -149,6 +180,24 @@ impl Slot {
     async fn before_is_gone(&self) {
         if let Some(mut before) = self.before.clone() {
             let _ = before.wait_for(|gone| *gone).await;
+        }
+    }
+
+    /// Waits until the slot is ended, and gives what a use of it then gets.
+    async fn is_ended(&self) -> Fault {
+        let mut ended = self.ended.subscribe();
+        let why = ended.wait_for(Option::is_some).await;
+        why.ok()
+            .and_then(|why| *why)
+            .map_or(Fault::Stopped, Why::fault)
+    }
+
+    /// `work`, given up when the slot is ended.
+    async fn unless_ended<T>(&self, work: impl Future<Output = T>) -> Result<T, Fault> {
+        tokio::select! {
+            biased;
+            fault = self.is_ended() => Err(fault),
+            done = work => Ok(done),
         }
     }
 }
@@ -347,13 +396,50 @@ impl ToolConnections {
         project: &ProjectId,
         server_id: &str,
     ) -> Result<(), Fault> {
-        let entry = self.entry(project, server_id).await?;
+        let entry = match self.entry(project, server_id).await {
+            Ok(entry) => entry,
+            Err(fault) => {
+                self.save_unusable(project, server_id, &fault).await;
+                return Err(fault);
+            }
+        };
         if matches!(entry.setup, ReadySetup::Program { .. }) {
             return Err(Fault::NeedsOwnCopy);
         }
-        let (link, _) = self.connect(&entry, project, None, &[]).await?;
-        link.end(Why::Unused, true).await;
-        Ok(())
+        // A slot of its own, so that a change of the entry ends the reading too.
+        let page = uuid::Uuid::now_v7().to_string();
+        let who = Who {
+            project,
+            chat: &page,
+            task: &page,
+            place: None,
+            hidden: &[],
+        };
+        let opened = self.open(&who, entry).await;
+        self.end_where(Why::Unused, |(of, _), _| *of == page).await;
+        opened.map(drop)
+    }
+
+    /// Saves why an entry can't be used as it is, such as a value that has to be entered again.
+    async fn save_unusable(self: &Arc<Self>, project: &ProjectId, server_id: &str, fault: &Fault) {
+        if !matches!(fault, Fault::EnterKeyAgain { .. }) {
+            return;
+        }
+        let (me, at, id) = (Arc::clone(self), project.clone(), server_id.to_owned());
+        let found = tokio::task::spawn_blocking(move || {
+            let (fingerprint, is_program) = me.book.fingerprint(&at, &id)?;
+            let servers = me.book.servers(&at);
+            let (_, name) = servers.into_iter().find(|(server, _)| *server == id)?;
+            let of = ListOf {
+                server_id: id,
+                fingerprint,
+                project: is_program.then(|| at.clone()),
+            };
+            Some((of, name))
+        });
+        if let Ok(Some((of, name))) = found.await {
+            self.save(of, &name, project, Err(fault)).await;
+        }
     }
 
     fn is_running(&self, chat: &str, server_id: &str) -> bool {
@@ -385,17 +471,11 @@ impl ToolConnections {
             })
         }));
         *lock(&slot.entry) = Some((who.project.clone(), entry.fingerprint.clone()));
-        let mut ended = slot.ended.subscribe();
-        tokio::select! {
-            biased;
-            why = ended.wait_for(Option::is_some) => {
-                Err(match why.ok().and_then(|why| *why) {
-                    Some(Why::OffOrGone) => Fault::OffOrGone,
-                    _ => Fault::Stopped,
-                })
-            }
-            open = self.open_in(&slot, who, &entry, is_program) => open,
-        }
+        // In a task of its own: a start that nobody waits for any more is still ended in order.
+        let (me, who) = (Arc::clone(self), OwnedWho::of(who));
+        let opening =
+            tokio::spawn(async move { me.open_in(&slot, &who.who(), &entry, is_program).await });
+        opening.await.unwrap_or(Err(Fault::Stopped))
     }
 
     async fn open_in(
@@ -405,8 +485,12 @@ impl ToolConnections {
         entry: &ReadyServer,
         is_program: bool,
     ) -> Result<Arc<Open>, Fault> {
-        slot.before_is_gone().await;
+        slot.unless_ended(slot.before_is_gone()).await?;
         let mut held = slot.open.lock().await;
+        let why = *slot.ended.borrow();
+        if let Some(why) = why {
+            return Err(why.fault());
+        }
         let task = (!is_program).then(|| who.task.to_owned());
         if let Some(open) = held.take() {
             let good =
@@ -415,7 +499,8 @@ impl ToolConnections {
                 *held = Some(Arc::clone(&open));
                 let _using = Using::new(&open);
                 if open.link.list_is_old() {
-                    self.read_again(entry, who.project, &open).await?;
+                    slot.unless_ended(self.read_again(entry, who.project, &open))
+                        .await??;
                 }
                 return Ok(open);
             }
@@ -427,7 +512,7 @@ impl ToolConnections {
             open.link.end(why, true).await;
         }
         let (link, saves) = self
-            .connect(entry, who.project, who.place, who.hidden)
+            .connect(slot, entry, who.project, who.place, who.hidden)
             .await?;
         let open = Arc::new(Open {
             link,
@@ -451,14 +536,17 @@ impl ToolConnections {
         open: &Open,
     ) -> Result<(), Fault> {
         let limit = self.limits.start;
+        let before = open.link.tools();
         let read = tokio::time::timeout(limit, open.link.read_list())
             .await
             .unwrap_or(Err(Fault::StartTimedOut {
                 seconds: limit.as_secs(),
                 may_download: false,
             }));
-        if open.saves {
-            self.save(entry, project, read.as_ref().map(|list| (**list).clone()))
+        let is_same = read.as_ref().is_ok_and(|list| *list == before);
+        if open.saves && !is_same {
+            let read = read.as_ref().map(|list| (**list).clone());
+            self.save(list_of(entry, project), &entry.name, project, read)
                 .await;
         }
         read.map(drop)
@@ -467,6 +555,7 @@ impl ToolConnections {
     /// Opens a connection within its time and saves what came of it.
     async fn connect(
         self: &Arc<Self>,
+        slot: &Slot,
         entry: &ReadyServer,
         project: &ProjectId,
         place: Option<&ProgramPlace>,
@@ -486,21 +575,23 @@ impl ToolConnections {
         };
         let changed = Arc::new(AtomicBool::new(false));
         let place = place.map(|place| noting_a_change(place, Arc::clone(&changed)));
-        let in_time = async |connecting: Answer<Result<Link, Fault>>| {
-            tokio::time::timeout(limit, connecting)
-                .await
-                .unwrap_or(Err(Fault::StartTimedOut {
+        let given_up = async {
+            tokio::select! {
+                biased;
+                fault = slot.is_ended() => fault,
+                () = tokio::time::sleep(limit) => Fault::StartTimedOut {
                     seconds: limit.as_secs(),
                     may_download,
-                }))
+                },
+            }
         };
         let link = match (&entry.setup, &place) {
             (ReadySetup::Service { address, header }, _) => {
-                let (address, header) = (address.clone(), header.clone());
-                in_time(Box::pin(async move {
-                    Link::service(&address, header.as_ref(), hides).await
-                }))
-                .await
+                tokio::select! {
+                    biased;
+                    fault = given_up => Err(fault),
+                    link = Link::service(address, header.as_ref(), hides) => link,
+                }
             }
             (ReadySetup::Program { command, args, env }, Some(place)) => {
                 let command = Command {
@@ -509,8 +600,9 @@ impl ToolConnections {
                     env: env.clone(),
                 };
                 // The user's answer at the gate takes nothing of the start's time.
-                match Admitted::new(command, place).await {
-                    Ok(admitted) => in_time(Box::pin(Link::program(admitted, hides))).await,
+                let admitted = slot.unless_ended(Admitted::new(command, place)).await;
+                match admitted.and_then(|admitted| admitted) {
+                    Ok(admitted) => Link::program(admitted, hides, given_up).await,
                     Err(fault) => Err(fault),
                 }
             }
@@ -520,7 +612,8 @@ impl ToolConnections {
         let saves = !changed.load(Ordering::Relaxed);
         if saves {
             let read = link.as_ref().map(|link| (*link.tools()).clone());
-            self.save(entry, project, read).await;
+            self.save(list_of(entry, project), &entry.name, project, read)
+                .await;
         }
         link.map(|link| (link, saves))
     }
@@ -528,18 +621,20 @@ impl ToolConnections {
     /// Saves a reading, unless the entry was changed or removed meanwhile (L4).
     async fn save(
         self: &Arc<Self>,
-        entry: &ReadyServer,
+        of: ListOf,
+        name: &str,
         project: &ProjectId,
         outcome: Result<ToolList, &Fault>,
     ) {
         let outcome = match outcome {
             Ok(list) => Ok(list),
-            Err(fault) => match to_save(fault, &entry.name) {
+            Err(fault) => match to_save(fault, name) {
                 Some(failure) => Err(failure),
                 None => return,
             },
         };
-        let (me, of, project) = (Arc::clone(self), list_of(entry, project), project.clone());
+        let (me, project) = (Arc::clone(self), project.clone());
+        let server_id = of.server_id.clone();
         let saved = tokio::task::spawn_blocking(move || {
             let current = me.book.fingerprint(&project, &of.server_id);
             let same = current.is_some_and(|(fingerprint, _)| fingerprint == of.fingerprint);
@@ -553,7 +648,7 @@ impl ToolConnections {
         }
         let listener = lock(&self.listener).clone();
         if let Some(listener) = listener {
-            listener(&entry.server_id);
+            listener(&server_id);
         }
     }
 

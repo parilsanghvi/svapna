@@ -198,9 +198,11 @@ fn is_below(path: &Path, folder: &Path) -> bool {
 }
 
 /// A program that was found and may start.
+#[derive(Clone)]
 pub(crate) struct Admitted {
     command: Command,
     program: PathBuf,
+    named: Vec<NamedFile>,
     place: ProgramPlace,
     vars: Vec<(OsString, OsString)>,
 }
@@ -215,11 +217,12 @@ impl Admitted {
             })?;
         let named = named_files(&command, &program, place);
         if !named.is_empty() {
-            (place.gate)(named).await?;
+            (place.gate)(named.clone()).await?;
         }
         Ok(Self {
             command,
             program,
+            named,
             place: place.clone(),
             vars,
         })
@@ -231,12 +234,19 @@ impl Program {
         let Admitted {
             command,
             program,
+            named,
             place,
             vars,
         } = admitted;
-        tokio::task::spawn_blocking(move || Self::launch(&command, &program, &place, vars))
-            .await
-            .map_err(|_| no_start())?
+        tokio::task::spawn_blocking(move || {
+            // The gate may have waited for minutes; what starts is what was shown.
+            if named_files(&command, &program, &place) != named {
+                return Err(Fault::ChangedWhileWaiting);
+            }
+            Self::launch(&command, &program, &place, vars)
+        })
+        .await
+        .map_err(|_| no_start())?
     }
 
     fn launch(

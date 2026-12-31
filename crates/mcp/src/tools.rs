@@ -150,12 +150,25 @@ fn tool_of(raw: &Value) -> Option<Tool> {
     })
 }
 
-/// Over the parts a user is shown; the order of keys doesn't count, and neither do pictures and how long the list may be kept.
+/// Over the parts a user is shown and the notes MCP knows; the order of keys doesn't count, and what the library drops or not doesn't either.
 fn version_of(raw: &Value) -> String {
-    let parts: Vec<Option<Value>> = ["name", "title", "description", "inputSchema", "annotations"]
+    let given = |of: &Value, part: &str| of.get(part).filter(|value| !value.is_null()).map(sorted);
+    let mut parts: Vec<Option<Value>> = ["name", "title", "description", "inputSchema"]
         .into_iter()
-        .map(|part| raw.get(part).map(sorted))
+        .map(|part| given(raw, part))
         .collect();
+    let notes = raw.get("annotations").unwrap_or(&Value::Null);
+    parts.extend(
+        [
+            "title",
+            "readOnlyHint",
+            "destructiveHint",
+            "idempotentHint",
+            "openWorldHint",
+        ]
+        .into_iter()
+        .map(|note| given(notes, note)),
+    );
     sha256_hex(&serde_json::to_vec(&parts).unwrap_or_default())
 }
 

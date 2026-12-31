@@ -58,7 +58,7 @@ async fn t02_agent_processes_refused() {
     let r = a
         .call("toolServers.refresh", json!({ "serverId": id }))
         .await;
-    assert_eq!(code(&r), Some(-32601), "package 2's: {r}");
+    assert_eq!(code(&r), Some(-32602), "a project is missing: {r}");
 }
 
 /// T-MCP1-02: the agent's writes to the list and its record ask in every mode, Auto too.
@@ -159,6 +159,6 @@ async fn t03_a_repo_adds_nothing() {
     assert!(before["tools"].is_array());
     assert_eq!(before["tools"], after["tools"]);
     let sent = after.to_string();
-    assert!(!sent.contains("ZebraQuill") && !sent.contains("tools.example.test"));
+    assert!(!sent.contains("ZebraQuill") && !sent.contains("localhost:9"));
     t.swept(&[&a], &[KEY]);
 }

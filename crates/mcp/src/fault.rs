@@ -276,7 +276,7 @@ pub fn server_words(text: &str, last: bool) -> String {
 }
 
 /// Drops terminal escape sequences whole, then every other control character but tab and line feed.
-fn without_escapes(text: &str) -> String {
+pub(crate) fn without_escapes(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
