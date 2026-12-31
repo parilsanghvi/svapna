@@ -5,7 +5,8 @@ use svapna_agent::RunOutcome;
 use svapna_protocol::StopReason;
 
 use crate::cl::{self, NOTES_BETA, answer, read, text, thinking};
-use crate::rig::{HELIUM, Rig, cut, down, lines, reads, seals, stop_at};
+use crate::rig::{HELIUM, Rig, lines, stop_at};
+use crate::turns::{cut, down, reads, seals};
 use crate::{gm, rig::Ran};
 
 const REJECTED: &str = "messages.1.content.0: Invalid `signature` in `thinking` block.";

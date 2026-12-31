@@ -5,7 +5,8 @@ use svapna_agent::{ChatHistory, RunOutcome};
 
 use crate::cl::{OPUS, SONNET, answer, call, read, says, text, thinking};
 use crate::gm;
-use crate::rig::{HELIUM, Rig, seals, shape};
+use crate::rig::{HELIUM, Rig};
+use crate::turns::{seals, shape};
 
 /// A call that can't be used is left out, and the parts around it stay in their order.
 #[tokio::test]

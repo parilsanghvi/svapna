@@ -7,7 +7,8 @@ use svapna_agent::RunOutcome;
 use svapna_protocol::{StopReason, TaskRunState};
 
 use crate::cl::{self, answer, call, read, says, text, thinking};
-use crate::rig::{Chat, Rig, With, broken, cut, finish, reads, shape, stop_at};
+use crate::rig::{Chat, Rig, With, stop_at};
+use crate::turns::{broken, cut, finish, reads, shape};
 
 const STOPPED: RunOutcome = RunOutcome::Stopped(StopReason::UserStopped);
 

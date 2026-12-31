@@ -5,7 +5,8 @@ use svapna_agent::RunOutcome;
 
 use crate::cl::{answer, read, text, thinking};
 use crate::gm;
-use crate::rig::{HELIUM, Rig, cut, finish, refusal, shape, stop_at};
+use crate::rig::{HELIUM, Rig, stop_at};
+use crate::turns::{cut, finish, refusal, shape};
 
 const NOTES: [&str; 3] = [
     "NOTE-1 First I read the file to see what it holds.",

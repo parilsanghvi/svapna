@@ -8,7 +8,8 @@ use svapna_provider::KeyStore as _;
 use crate::cl::{
     self, Reply, SONNET, Step, answer, call, error, line, overloaded, read, says, text, thinking,
 };
-use crate::rig::{Rig, With, cut, entry, reads, refusal, seals, shape, stop_at};
+use crate::rig::{Rig, With, entry, stop_at};
+use crate::turns::{cut, reads, refusal, seals, shape};
 
 fn bad(message: &str) -> Reply {
     error(400, "invalid_request_error", message)

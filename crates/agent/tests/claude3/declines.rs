@@ -6,9 +6,8 @@ use svapna_protocol::{ProviderId, StopReason};
 
 use crate::cl::{self, OPUS, SONNET, answer, read, says, text, thinking};
 use crate::gm;
-use crate::rig::{
-    Chat, HELIUM, Ran, Rig, With, broken, down, reads, refusal, seals, shape, stop_at,
-};
+use crate::rig::{Chat, HELIUM, Ran, Rig, With, stop_at};
+use crate::turns::{broken, down, reads, refusal, seals, shape};
 
 const MESSAGE: &str = "[left out: Claude declined this message]";
 const RESULT: &str = "[left out: Claude declined to read this]";
