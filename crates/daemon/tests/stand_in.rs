@@ -1,4 +1,4 @@
-//! A stand-in for the P1.1 tests: alone it does nothing; copied, it is `client.exe`, a `fake-older` daemon, or the Decoy.
+//! A stand-in for the P1.1 tests: alone it does nothing; copied, it is `client.exe`, a `fake-older` or `late-token` daemon, or the Decoy.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -20,6 +20,7 @@ fn stand_in() {
     if name == "svapna-daemon.exe" {
         match std::env::var("SVAPNA_TEST_DAEMON_ROLE").as_deref() {
             Ok("fake-older") => fake_older(),
+            Ok("late-token") => late_token(),
             _ => decoy(&exe),
         }
     }
@@ -155,6 +156,60 @@ fn fake_older() -> ! {
         }
     });
     std::process::exit(code);
+}
+
+/// A daemon of this build that writes its token `SVAPNA_TEST_TOKEN_AFTER_MS` after its start, or never when that is unset (T-SR-21, 23).
+fn late_token() -> ! {
+    const TOKEN: &str = "late-token";
+    let home = PathBuf::from(std::env::var_os("SVAPNA_HOME").expect("SVAPNA_HOME"));
+    let pipe = svapna_ipc::home::pipe_name_for_home(&home).expect("pipe name");
+    let after = std::env::var("SVAPNA_TEST_TOKEN_AFTER_MS")
+        .ok()
+        .and_then(|ms| ms.parse().ok())
+        .map(Duration::from_millis);
+    runtime().block_on(async move {
+        let Ok(mut server) = ServerOptions::new().first_pipe_instance(true).create(&pipe) else {
+            return;
+        };
+        if let Some(after) = after {
+            tokio::spawn(async move {
+                tokio::time::sleep(after).await;
+                let folder = home.join("daemon");
+                let temp = folder.join("late-token.tmp");
+                let _ = std::fs::write(&temp, TOKEN);
+                let _ = std::fs::rename(&temp, folder.join("token"));
+            });
+        }
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        while let Ok(accepted) = tokio::time::timeout_at(deadline, server.connect()).await {
+            let Ok(next) = ServerOptions::new().create(&pipe) else {
+                return;
+            };
+            let conn = std::mem::replace(&mut server, next);
+            if accepted.is_err() {
+                continue;
+            }
+            let (read, mut write) = tokio::io::split(conn);
+            let mut lines = BufReader::new(read).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                let msg: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+                let id = msg["id"].clone();
+                let reply = if msg["params"]["token"] == TOKEN {
+                    json!({ "jsonrpc": "2.0", "id": id, "result": {
+                        "protocolVersion": svapna_protocol::PROTOCOL_VERSION,
+                        "daemonVersion": { "semver": env!("CARGO_PKG_VERSION"), "buildId": env!("SVAPNA_BUILD_ID") },
+                        "runningTasks": 0 } })
+                } else {
+                    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32002, "message": "Handshake rejected" } })
+                };
+                let mut bytes = reply.to_string().into_bytes();
+                bytes.push(b'\n');
+                let _ = write.write_all(&bytes).await;
+                let _ = write.flush().await;
+            }
+        }
+    });
+    std::process::exit(0);
 }
 
 fn append(path: &Path, line: &str) {
