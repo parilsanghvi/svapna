@@ -250,6 +250,8 @@ const unfold = async () => {
   document.querySelector<HTMLElement>(".tool-group button")?.click();
 };
 
+const PASTED = ["sk", "ant", "made", "up", "for", "the", "picture"].join("-");
+
 const USED: ProviderUsage[] = [
   {
     provider: "gemini",
@@ -292,6 +294,31 @@ const SCENES: Record<string, Scene> = {
     keys: ["gemini"],
     then: menu("autoChecks"),
   },
+  "a-only-claude": {
+    model: SONNET,
+    keys: ["claude"],
+    isReleased: true,
+    then: menu(),
+  },
+  "a-only-claude-dreams": {
+    model: SONNET,
+    keys: ["claude"],
+    isReleased: true,
+    then: menu("dreams"),
+  },
+  "a-checks-by-hand": {
+    isReleased: true,
+    picked: { autoChecks: "gemini-4-hydrogen" },
+    then: menu("autoChecks"),
+  },
+  "a-crowded": {
+    model: LONG_MODEL,
+    start: LONG_MODEL,
+    keys: ["gemini"],
+    events: work,
+    state: "running",
+    then: menu(),
+  },
   "a-dreams": { isReleased: true, dreams: ON, then: menu("dreams") },
   "a-dreams-off": { dreams: { enabled: false }, then: menu() },
   "a-pending": { answers: { "chat.setModel": never }, then: pick(OPUS) },
@@ -333,10 +360,30 @@ const SCENES: Record<string, Scene> = {
     },
   },
   "b-looks-claude": {
+    model: null,
+    keys: [],
+    events: () => [],
+    pasted: PASTED,
+    then: saveKey(() => undefined),
+  },
+  "b-replaces": {
     model: SONNET,
     keys: ["claude"],
-    pasted: ["sk", "ant", "made", "up", "for", "the", "picture"].join("-"),
+    pasted: PASTED,
     then: saveKey(askKey(HELIUM)),
+  },
+  "b-gemini": { model: SONNET, keys: ["claude"], then: askKey(HELIUM) },
+  "b-for-end": {
+    model: SONNET,
+    keys: ["claude"],
+    then: askKey(HELIUM, "endCheck"),
+  },
+  "b-for-dreams-yes": {
+    model: SONNET,
+    keys: ["claude"],
+    dreams: ON,
+    then: askKey(HELIUM, "dreams"),
+    picked: { dreams: SONNET },
   },
   "b-not-claude": {
     keys: ["gemini"],
@@ -369,7 +416,14 @@ const SCENES: Record<string, Scene> = {
   },
   "c-keys": { keys: ["gemini"], then: keys(null) },
   "c-keys-both": { then: keys(null) },
+  "c-keys-empty": { keys: [], model: null, events: () => [], then: keys(null) },
   "c-remove-claude": { then: keys("claude") },
+  "c-remove-claude-jobs": {
+    isReleased: true,
+    picked: { endCheck: SONNET, dreams: SONNET },
+    dreams: { ...ON, agreed: ["claude"], models: TO_SONNET },
+    then: keys("claude"),
+  },
   "c-remove-gemini": { dreams: ON, then: keys("gemini") },
   "d-switched": {
     model: OPUS,
@@ -452,6 +506,21 @@ const SCENES: Record<string, Scene> = {
     state: "stopped",
     events: () => [...work(), ...declined(WHY, true), moved(SONNET, OPUS)],
   },
+  "e-declined-on-claude-only": {
+    model: SONNET,
+    keys: ["claude"],
+    state: "stopped",
+    events: () => [...work(), ...declined(WHY, true), moved(SONNET, OPUS)],
+  },
+  "e-no-key-at-all": {
+    model: SONNET,
+    keys: [],
+    state: "stopped",
+    events: () => [...ask(), ...noKey(null)],
+    then: (store) => {
+      store.picks.closeCard();
+    },
+  },
   "e-declined-both": {
     model: SONNET,
     state: "stopped",
@@ -513,7 +582,15 @@ const SCENES: Record<string, Scene> = {
     then: (store) => store.picks.setJob("dreams", SONNET),
   },
   "f-pick-first": {
+    isReleased: true,
     dreams: { enabled: false },
+    then: (store) => store.picks.setJob("dreams", SONNET),
+  },
+  "f-dreams-gemini": {
+    isReleased: true,
+    picked: { dreams: SONNET },
+    dreams: { ...ON, agreed: ["claude"], models: TO_SONNET },
+    answers: { "models.set": refuse("needsYes") },
     then: (store) => store.picks.setJob("dreams", HELIUM),
   },
   "f-first": { events: () => [], dreams: { ask: true } },

@@ -95,13 +95,6 @@ function KeyForm({ store, card }: { store: AppStore; card: KeyCardState }) {
       s.dreams.settings.agreed.includes(card.provider),
   );
   const isClaudes = card.error === "wrongProvider";
-  // In a small window the field comes into view, and the title scrolls away instead.
-  useEffect(() => {
-    const form = input.current?.form;
-    if (form != null) {
-      form.scrollTop = form.scrollHeight;
-    }
-  }, []);
   const save = (as?: ProviderId) => {
     const el = input.current;
     if (el === null || el.value.trim() === "") {
@@ -131,6 +124,15 @@ function KeyForm({ store, card }: { store: AppStore; card: KeyCardState }) {
     : card.error === null
       ? null
       : ERROR_COPY[card.error];
+  // In a small window the field and its error come into view, and the title scrolls away instead; there the whole card scrolls.
+  useEffect(() => {
+    const form = input.current?.form;
+    for (const box of [form, form?.closest("dialog")]) {
+      if (box != null) {
+        box.scrollTop = box.scrollHeight;
+      }
+    }
+  }, [error]);
   return (
     <>
       <form
@@ -162,7 +164,7 @@ function KeyForm({ store, card }: { store: AppStore; card: KeyCardState }) {
         <p>
           {introCopy(card)} <KeyLink store={store} provider={card.provider} />
         </p>
-        {then !== null && (
+        {then !== null && !isClaudes && (
           <p>
             <Escaped text={then} oneLine />
           </p>
@@ -369,14 +371,12 @@ function KeyRow({
 export function KeysCard({ store }: { store: AppStore }) {
   const isOpen = useAppState(store, (s) => s.models.keyList !== null);
   const asks = useAppState(store, (s) => s.models.keyList?.asks ?? null);
-  const close = useRef<HTMLButtonElement>(null);
   if (!isOpen) {
     return null;
   }
   return (
     <Card
       title={KEYS_COPY.list}
-      initialFocus={close}
       onClose={() => {
         if (asks === null) {
           store.picks.closeKeys();
@@ -398,7 +398,6 @@ export function KeysCard({ store }: { store: AppStore }) {
       <div className="memory-dialog-foot">
         <div className="actions">
           <Button
-            ref={close}
             onClick={() => {
               store.picks.closeKeys();
             }}
