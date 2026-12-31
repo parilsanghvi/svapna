@@ -173,9 +173,10 @@ async fn t76_two_quick_ones() {
     assert_eq!(g.d.meta(&chat)["name"], "Second");
     for round in 0..40 {
         let (one, two) = (format!("one {round}"), format!("two {round}"));
-        let (a, b) = tokio::join!(rename(&mut c, &chat, &one), rename(&mut other, &chat, &two));
-        assert_eq!(a["result"], json!({ "title": one }), "{a}");
-        assert_eq!(b["result"], json!({ "title": two }), "{b}");
+        let (ours, theirs) =
+            tokio::join!(rename(&mut c, &chat, &one), rename(&mut other, &chat, &two));
+        assert_eq!(ours["result"], json!({ "title": one }), "{ours}");
+        assert_eq!(theirs["result"], json!({ "title": two }), "{theirs}");
         let stands = word(&g.d.meta(&chat)["name"]);
         assert!(stands == one || stands == two, "{stands}");
         assert_eq!(title(&mut c, &chat).await, Some(stands.clone()));
