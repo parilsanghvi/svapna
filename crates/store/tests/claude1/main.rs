@@ -1,4 +1,4 @@
-//! Claude C1 store tests (T-C1-18 to 20 and 25), written by the test agent from claude1-neutral-tests.md; every store is rooted at its own temp folder.
+//! Claude C1 and C4 store tests (T-C1-18 to 20 and 25, T-C4-27, 28 and 34), written by the test agent from claude1-neutral-tests.md and claude4-switching-tests.md; every store is rooted at its own temp folder.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 
 #[path = "../p1_2/support.rs"]
@@ -13,3 +13,4 @@ mod crash {
 }
 
 mod meter;
+mod names;
