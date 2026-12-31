@@ -48,7 +48,12 @@ async fn t01_the_list_on_the_wire() {
             "key": { "valueId": setup["key"]["valueId"], "state": "saved" },
         },
     });
-    assert_eq!(*first, want);
+    let mut without_reading = first.clone();
+    // The daemon may have tried the address by now.
+    if let Some(server) = without_reading.as_object_mut() {
+        server.remove("connection");
+    }
+    assert_eq!(without_reading, want);
     for text in [
         &first["hash"],
         &first["createdAt"],

@@ -3474,6 +3474,7 @@ Test-Case 'T-P1.0-315/317 (unit)' 'the live tree maps with no unmappable target;
     foreach ($row in @(
             @('crates/agent/tests/git_spy.rs', @('svapna-agent/git_spy', 'svapna-agent/p2_2', 'svapna-agent/p2_8', 'svapna-agent/perf_tools')),
             @('crates/agent/tests/shell_spy.rs', @('svapna-agent/shell_spy', 'svapna-agent/p2_3')),
+            @('crates/mcp/tests/mcp2_program.rs', @('svapna-mcp/mcp2_program', 'svapna-mcp/mcp2')),
             @('crates/daemon/tests/stand_in.rs', @('svapna-daemon/stand_in', 'svapna-daemon/p1_1')),
             @('crates/daemon/tests/crash_stand_in.rs', @('svapna-daemon/crash_stand_in', 'svapna-daemon/look', 'svapna-daemon/o2', 'svapna-daemon/p1_5', 'svapna-daemon/perf_store')),
             @('crates/winsys/tests/p2_3_spy.rs', @('svapna-winsys/p2_3_spy', 'svapna-winsys/i280', 'svapna-winsys/p2_3_launch', 'svapna-winsys/perf_spawn')),
@@ -3517,7 +3518,7 @@ function Test-ScannerList($Scanners) {
 
 Test-Case 'T-P1.0-316/318/319/345 (static)' 'the helper and scanner lists match the spec and the live targets; every by-name binary lookup in a test names a listed helper; no ts-rs export outside crates/protocol/src/ (C24.18, C24.21, Q40, Q47)' {
     if ($selectionLoadError -or $stackLoadError) { "could not load ci.ps1's functions: $selectionLoadError $stackLoadError"; return }
-    $want = @{ 'svapna-daemon' = 'crash_stand_in,stand_in'; 'svapna-agent' = 'git_spy,shell_spy'; 'svapna-winsys' = 'p2_3_spy'; 'svapna-store' = 'm1_spy'; 'svapna-memory' = 'm1_cut,m1_read_spy' }
+    $want = @{ 'svapna-daemon' = 'crash_stand_in,stand_in'; 'svapna-agent' = 'git_spy,shell_spy'; 'svapna-winsys' = 'p2_3_spy'; 'svapna-store' = 'm1_spy'; 'svapna-memory' = 'm1_cut,m1_read_spy'; 'svapna-mcp' = 'mcp2_program' }
     $got = @(foreach ($c in @($liveHelpers.Keys | Sort-Object)) { "${c}:$((@($liveHelpers[$c]) | Sort-Object) -join ',')" })
     $exp = @(foreach ($c in @($want.Keys | Sort-Object)) { "${c}:$($want[$c])" })
     if (($got -join ' ') -cne ($exp -join ' ')) { "316: the helper list is '$($got -join ' ')', expected '$($exp -join ' ')'" }
