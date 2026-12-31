@@ -775,7 +775,6 @@ async fn t31_svapnas_own_quota() {
         ["gemini", "gemini"],
         "each names the call's provider"
     );
-    assert_eq!(svapna_judge::completion::COMPLETION_PROVIDER, "gemini");
     let q = Fq::with(&[QuotaState::Open, QuotaState::UsedUp]);
     let h = Ch::new();
     h.push([chat("done")]);

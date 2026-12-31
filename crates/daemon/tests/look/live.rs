@@ -566,6 +566,7 @@ async fn input_tokens<T: Transport>(
         method: "POST".to_owned(),
         path: format!("/v1/models/{model}:countTokens"),
         api_key: request.api_key.clone(),
+        headers: Vec::new(),
         body: json!({ "generateContentRequest": whole })
             .to_string()
             .into_bytes(),

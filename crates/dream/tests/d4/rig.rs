@@ -516,7 +516,6 @@ impl Rig {
             state: Arc::clone(&self.pc.nights.w.dreams),
             store: Arc::clone(&known.store),
             provider: self.provider.clone(),
-            meter: svapna_store::Provider::Gemini,
             clock: Arc::new(TokioClock::new()),
             jitter: Arc::new(NoWait),
             pause: Arc::new(Go),
