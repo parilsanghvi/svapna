@@ -477,7 +477,7 @@ describe("sidebar upgrade (T1 to T5)", () => {
     expect(s.fr.requests("chat.list")).toHaveLength(lists);
   });
 
-  test("T-P1.6-218 Up and Down move across rows of expanded groups, skipping headers and collapsed groups", async () => {
+  test("T-P1.6-218 Up and Down move across group names and rows, skipping a collapsed group's rows (B2 TB2)", async () => {
     await sidebarOf();
     const focusRow = (id: string) => {
       act(() => {
@@ -489,20 +489,28 @@ describe("sidebar upgrade (T1 to T5)", () => {
       await settle();
     };
     const focused = () =>
-      document.activeElement?.closest(".chat-item")?.getAttribute("data-chat");
+      document.activeElement
+        ?.closest(".chat-item")
+        ?.getAttribute("data-chat") ??
+      document.activeElement
+        ?.closest(".chat-group")
+        ?.getAttribute("data-project");
     focusRow("c1");
     const seen: (string | null | undefined)[] = [];
-    for (let i = 0; i < 3; i += 1) {
+    for (let i = 0; i < 5; i += 1) {
       await key("ArrowDown");
       seen.push(focused());
     }
-    expect(seen).toEqual(["a2", "a1", "b1"]);
+    expect(seen).toEqual(["pa", "a2", "a1", "pb", "b1"]);
     await key("ArrowDown");
     expect(focused()).toBe("b1");
     await click(toggleOf("pa"));
     focusRow("c1");
     await key("ArrowDown");
-    expect(focused()).toBe("b1");
+    expect(focused()).toBe("pa");
+    await key("ArrowDown");
+    expect(focused()).toBe("pb");
+    await key("ArrowUp");
     await key("ArrowUp");
     expect(focused()).toBe("c1");
   });
