@@ -1,6 +1,6 @@
 # Small repairs from the open issues (31 Dec 2026)
 
-Read by: Neon 31 Dec (SR1 to SR5 and the updates, first version), Fable 31 Dec (the version with Neon's points). Not read yet by Neon: Fable's five wording changes, and SR6.
+Read by: Neon 31 Dec v1 and v3 (v3: SR1, SR5, SR6), Fable 31 Dec v2. v4 takes in Neon's points on v3.
 
 Paril asked on 31 Dec 2026 to solve the open issues before he tests svapna on 2 and 3 January. This spec covers the small ones: issues 156, 153, 358, the four stale text anchors of 239, and 142. Issue 142 changes rule K20 of [P1.1](p1.1-protocol.md); Paril said yes to it on 31 Dec 2026. SR1 to SR4 were merged first (PR 387), SR5 and SR6 follow. Only SR5 changes behaviour a user sees.
 
@@ -48,14 +48,14 @@ Paril asked on 31 Dec 2026 to solve the open issues before he tests svapna on 2 
 
 **Rule, replacing K20's known gap.** For a call that has not started a daemon. A call whose 10 second start window has run out keeps today's error at once.
 
-- After the first -32002 it closes the connection, remembers the rejected token and tries again from the start, as it does for a missing file: open the pipe, check the server (C0, K18), read the token. While the file still holds the rejected token it sends nothing and waits, up to 4 seconds from the call's start.
+- After the first -32002 it closes the connection, remembers the rejected token and tries again from the start, as it does for a missing file: open the pipe, check the server (C0, K18), read the token. While the file still holds the rejected token it sends nothing and waits, up to 4 seconds from the call's start. It closes the pipe before each wait and opens it again after it.
 - Once the file holds another token it sends one `daemon.hello` with it. A second -32002 is the handshake error at once. So a call sends two hellos at most, and never a rejected token again.
-- After the 4 seconds the error says what the last read found: the rejected token gives the handshake error, a missing file the token-file error, as K20 says today. Before any rejection, a file that can't be read for another reason is the token-file error at once, as K20 says. After a rejection it counts as unchanged and is waited for inside the same 4 seconds, then is the token-file error: the daemon may be renaming the new file into place just then.
+- After the 4 seconds the error says what the last read found: the rejected token gives the handshake error, a missing file the token-file error, as K20 says today. Before any rejection, a file that can't be read for another reason is the token-file error at once, as K20 says. After a rejection it counts as unchanged, an empty file too, and is waited for inside the same 4 seconds, then is the token-file error: the daemon may be renaming the new file into place just then.
 - If the daemon is gone meanwhile, the call goes on as it does today for a pipe that isn't there. A call that then starts a daemon has its own 10 second window and forgets the rejected token.
 
 **What it costs.** A client whose token is really wrong hears so after about 4 seconds instead of at once.
 
-**Unchanged.** A call that started the daemon keeps its 10 second window. `CallerRefused` and a version mismatch are never retried. A busy pipe keeps its own 10 second limit, so under load the wait can end after the 4 seconds. The daemon isn't changed. The same pull request replaces the "Known gap" sentence of K20 in P1.1 with this rule.
+**Unchanged.** A call that started the daemon keeps its 10 second window. `CallerRefused` and a version mismatch are never retried. A busy pipe keeps its own 10 second limit, so under load the wait can end after the 4 seconds. The daemon isn't changed. K20 in P1.1 says the same in short. A first read that meets the daemon's rename just then stays an error at once, as K20 has it today.
 
 **Acceptance.** Each case counts the hellos the daemon got. A case that writes a file does so after the first rejection, not after a fixed time, so a slow start can't skip the wait.
 
@@ -64,16 +64,19 @@ Paril asked on 31 Dec 2026 to solve the open issues before he tests svapna on 2 
 3. The file changes to another wrong token: the handshake error right after the second hello.
 4. The file is deleted after the rejection. Written again, the client connects; never written, it is the token-file error after 4 seconds.
 5. The server check fails on the second connection: no second hello (a test in the ipc crate, with a check of its own).
-6. The daemon ends after the rejection: a call that may start one starts it and connects; one that may not gets the error for no daemon.
-7. The test holds the file locked for about 300 ms after the rejection, then writes the new token: the client connects, with two hellos.
+6. The daemon ends after the rejection: a call that may start one starts it and connects; one that may not gets the error for no daemon. The daemon that ended got one hello; the new one may get several.
+7. The test holds the file locked for about 300 ms after the rejection, then writes the new token: the client connects, with two hellos. Held past the 4 seconds, it is the token-file error, not the handshake error. The same for an empty file.
+8. A file that can't be read before any rejection: the token-file error at once, as today.
 
 ## SR6 The slow cases of issue 239
 
 **Problem.** Five cases of the CI script harness fail on prelive as well as on branches, so they prove nothing: T-P1.0-99, 104, 93 and 88 in `scripts/tests/ci-modes-harness.ps1`, and 48b in `scripts/tests/ci-harness.ps1`. They carry old seeds or expect an old set of steps.
 
-**Rule.** Each case is seeded and expects what `scripts/ci.ps1` does today. What the case is there to prove stays the same. If a case fails because `ci.ps1` really does the wrong thing, the script isn't adapted to it: that is a fault to report. A case whose rule is now proved by another case is removed, with that case named.
+**Rule.** Each case is seeded and expects what `scripts/ci.ps1` does today. What the case is there to prove stays the same. If a case fails because `ci.ps1` really does the wrong thing, the case isn't adapted to it: SR6 stops there and the fault is reported. A case whose rule is now proved by another case is removed, with that case named.
 
-**Acceptance.** All five pass on an unchanged clone. For each, a mistake planted in `ci.ps1` against its rule makes it fail.
+**When they run.** By hand, as today: a thread that changes a CI script runs that script's harness cases ([development process](../development-process.md), Paril, 10 Dec 2026). SR6 adds no run on GitHub.
+
+**Acceptance.** Every kept case, and the case named for a removed one, passes on an unchanged clone and fails on a mistake planted in `ci.ps1` against its rule. Only the test scripts change.
 
 ## Updates in a pull request of their own
 
