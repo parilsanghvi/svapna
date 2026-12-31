@@ -51,6 +51,7 @@ mod o1;
 mod offers;
 mod other;
 mod outside;
+mod providers;
 mod run_files;
 mod scripts;
 mod types;
