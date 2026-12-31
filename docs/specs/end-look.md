@@ -34,7 +34,7 @@ This is how we build svapna. Nothing here is in the shipped app or daemon.
 
   The exact words come from the specs of those parts, and the script takes the truth from the stored events and the disk. No scripted text names its ending, but for E7's first run, whose answer has to say that the check doesn't pass.
 - **EL6 Fixed checks.** For each ending the script asserts, in the real window and without scrolling: the texts that carry the three answers are inside the visible area and nothing covers their middle; for E1 and E2, the answer's last line; for E2 to E9, the files on disk are what the screen says, in the project folder and in the private copy. No text of the check is copied from the app's code: each is written out in the script.
-- **EL7 From another chat.** E3, E5, E6 and E12 are looked at once more by opening a second chat before the task ends and coming back after. While the other chat is open, the sidebar must show the dot, or for E5 its pill. These looks have fixed checks only, no picture for the agent. A run with `-Only` never counts as the look.
+- **EL7 From another chat.** E3, E5, E6 and E12 are looked at once more by opening a second chat before the task ends and coming back after. While the other chat is open, the sidebar must show the dot, or for E5 and E6 the pill "waiting on you" (pol3 CE5). These looks have fixed checks only, no picture for the agent. A run with `-Only` never counts as the look.
 - **EL8 Limits.** No network but EL12's and EL16's download of the driver, no key store of Windows, nothing in the real data folder. The script removes its folders and stops only the processes it started, by P1.6 F4's rules.
 
 ## The agent (EL9 to EL11)

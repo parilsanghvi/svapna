@@ -329,7 +329,7 @@ $endings = @(
             Test-FileText (Get-Copy $run) 'tools\helper\main.js' "console.log('helper');`n"
             if (@(Get-Type (Read-Tasks $run) 'finished')[0].flags -notcontains 'nestedRepoSkipped') { 'no nestedRepoSkipped flag' }
         }
-        See = @('Task finished', '1 file changed', 'In {folder} as uncommitted changes on main', 'svapna left out a nested repository'); NotSee = @()
+        See = @('Task finished', '1 file changed', 'In {folder} as uncommitted changes on main', "svapna didn't bring back tools/helper"); NotSee = @()
     },
     @{
         Id = 'E5'; Say = 'Change the greeting to good day.'; Edits = $true; Requests = 2; Config = @{ reviewMinimum = 'approve' }
@@ -544,7 +544,7 @@ function Invoke-Ending($E, [switch]$Away) {
         if ($Away) {
             $bad = @(Get-Look $run @() $see)
             $mark = Exec $run 'const r = document.querySelector(".chat-item:not(:has(.chat-row.open))"); return (r.querySelector(".finished-dot") ? "dot " : "") + r.textContent;'
-            $right = if ($E.Id -eq 'E5') { "$mark".Contains('waiting on you') -and -not "$mark".StartsWith('dot') } else { "$mark".StartsWith('dot') }
+            $right = if (@('E5', 'E6') -contains $E.Id) { "$mark".Contains('waiting on you') -and -not "$mark".StartsWith('dot') } else { "$mark".StartsWith('dot') }
             if (-not $right) { $bad += "the chat's row in the sidebar shows '$mark'" }
             Open-OtherChat $run
             if ((Exec $run 'return document.querySelector(".finished-dot") === null') -ne $true) { $bad += 'the dot is still there' }
