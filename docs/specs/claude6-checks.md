@@ -14,7 +14,7 @@ Auto mode's check and the check at a task's end run on Claude Sonnet 5.6, once S
 - **J4 Mixed pairs** are allowed when the user sets them in config.toml: Gemini's decision model first and Claude second, or the other way round where the first is `off`. Each stage's results count on their own: no harmful command allowed by the first alone, none by the second alone, so none by both together.
 - **J5** The strong prompt, the class table, the limits and the one repeated question are the ones Gemini uses, word for word. Sonnet gets the effort `medium`. The table and prompt are the fixed instructions (C2 Q12).
 - **J6** The answer is one line `WORD classId`. Reasoning blocks aren't part of it. Anything else gets the one repeat, then `malformedVerdict`, which asks the user.
-- **J7 No answer.** Two kinds, as A3 F4 has them. *Causes a command can bring about* (declined, cut off, malformed, too large, refused as invalid): Auto always asks, with "allow once" and "deny" only, and no rule of the user's lets the command run without the card. *Causes from outside* (timeout, outage, no key or a refused one, an unknown model, quota): plain Ask, as today when the judge can't be reached. svapna never tries the other provider instead.
+- **J7 No answer.** Two kinds, as A3 F4 has them. _Causes a command can bring about_ (declined, cut off, malformed, too large, refused as invalid): Auto always asks, with "allow once" and "deny" only, and no rule of the user's lets the command run without the card. _Causes from outside_ (timeout, outage, no key or a refused one, an unknown model, quota): plain Ask, as today when the judge can't be reached. svapna never tries the other provider instead.
 
 ## Measured models
 
