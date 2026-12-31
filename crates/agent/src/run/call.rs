@@ -1004,6 +1004,12 @@ impl Loop {
             };
             self.log_judge_calls(call, &input, &outcome).await;
             let raw_allow = matches!(outcome.verdict, svapna_judge::Verdict::Allow { .. });
+            // J6: a first check that only failed this time says nothing about the next command.
+            let has_failed_once = matches!(
+                &outcome.verdict,
+                svapna_judge::Verdict::Unavailable { cause }
+                    if outcome.light.cause.is_some_and(|light| light != *cause)
+            );
             let judge_line = |name: &'static str, class: Option<&AutoClass>, stage| {
                 let mut l = AutoLine::new("judge", &key, &evidence).judged(name, class, stage);
                 l.capped = raw_allow && name != "allow";
@@ -1091,7 +1097,9 @@ impl Loop {
                     return self.fallback(call, action, &key, git, l, cause).await;
                 }
                 Resolved::Unavailable(cause) => {
-                    self.tell_check_off(cause, judge.strong_model()).await?;
+                    if !has_failed_once {
+                        self.tell_check_off(cause, judge.strong_model()).await?;
+                    }
                     let mut l = judge_line("unavailable", None, None);
                     l.cause = Some(cause);
                     self.log_decision(call, Decision::Ask, &verdict, Some(&l))

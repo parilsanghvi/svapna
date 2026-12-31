@@ -907,6 +907,7 @@ pub fn code(r: &Value) -> Option<i64> {
 // ------------------------------------------------------------------ checks
 
 const STORED_ONLY: &[(&str, &[&str])] = &[
+    ("messageStarted", &["model"]),
     ("partEnd", &["provider", "text"]),
     ("toolCall", &["provider"]),
     ("messageEnded", &["finishKind"]),

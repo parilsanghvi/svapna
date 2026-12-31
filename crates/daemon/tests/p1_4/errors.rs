@@ -213,8 +213,13 @@ async fn t71_t74_error_kinds() {
 async fn t71_zero_attempt_rows() {
     let f = F0::new("t71z");
     let d = D::start("t71z");
-    let mut c = d.client().await;
+    let mut c = d.ready().await;
     let chat = d.create(&mut c, &f.repo).await;
+    let gone = json!({ "provider": "gemini" });
+    assert_eq!(
+        c.call("provider.removeKey", gone).await["result"],
+        json!({})
+    );
     let ev = d.run(&mut c, &chat, "no key").await;
     grammar(&ev);
     assert_eq!(

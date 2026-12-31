@@ -208,12 +208,14 @@ impl ModelBook {
             .filter(|name| !OFFERED_MODELS.contains(&name.as_str()))
     }
 
-    /// The model a new chat starts on; `None` without any key and any name (M1). Blocking.
+    /// The model a new chat starts on; `None` without any key (M1). Blocking.
     pub fn for_new_chat(&self, store: &Store, hub: &ChatHub) -> Option<String> {
-        if let Some(name) = self.named().wake.clone() {
-            return Some(name);
+        let keys = self.providers.with_keys();
+        let named = self.named().wake.clone();
+        if !keys.is_empty() && named.is_some() {
+            return named;
         }
-        match self.providers.with_keys()[..] {
+        match keys[..] {
             [] => None,
             [only] => Some(start_model(only).to_owned()),
             _ => {

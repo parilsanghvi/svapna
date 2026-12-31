@@ -424,7 +424,7 @@ impl W {
                         "2026-12-19T00:00:00Z",
                         seq,
                         prompt.version,
-                        &opts.model,
+                        opts.model.as_str(),
                     ),
                 )
                 .expect("the task");
@@ -518,7 +518,7 @@ impl W {
             global_excludes: None,
             system_prompt: prompt.to_owned(),
             settings: RunSettings {
-                model: opts.model.clone(),
+                model: Some(opts.model.clone()),
                 layer1_retries: opts.retries,
                 budgets: opts.budgets,
             },

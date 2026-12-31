@@ -5,7 +5,15 @@ use svapna_daemon_lib::provider::{
     AuthCause, CallRequest, Event, Message, Part, Provider as _, ProviderError, Role,
 };
 
+use svapna_provider::KeyEntry;
+
 use super::support::{D, canary_key, code, expected_entry, fixture};
+
+/// Whether an entry is this home's own: its Gemini key's, or its Claude key's.
+fn is_this_homes(seen: &KeyEntry, gemini: &KeyEntry) -> bool {
+    let claude = gemini.user.replacen("gemini-", "claude-", 1);
+    seen == gemini || *seen == KeyEntry::new(&gemini.service, &claude)
+}
 
 fn simple() -> CallRequest {
     CallRequest {
@@ -60,7 +68,10 @@ async fn t58_t59_set_key_then_call() {
     assert!(!format!("{req:?}").contains(&key));
     assert!(!r.to_string().contains(&key));
     for seen in d.keys.seen() {
-        assert_eq!(seen, entry, "another entry was touched (N5)");
+        assert!(
+            is_this_homes(&seen, &entry),
+            "another entry was touched (N5): {seen:?}"
+        );
     }
 }
 
@@ -185,6 +196,6 @@ async fn t69_t62_key_missing() {
     assert_eq!(run(&d).await, vec![missing]);
     assert!(d.fake.requests().is_empty());
     for seen in d.keys.seen() {
-        assert_eq!(seen, entry);
+        assert!(is_this_homes(&seen, &entry), "{seen:?}");
     }
 }

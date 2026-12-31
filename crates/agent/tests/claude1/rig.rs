@@ -191,7 +191,7 @@ impl Rig {
             global_excludes: None,
             system_prompt: system_prompt().expect("system.md").text.to_owned(),
             settings: RunSettings {
-                model: model.to_owned(),
+                model: Some(model.to_owned()),
                 layer1_retries: 2,
                 budgets: self.budgets,
             },

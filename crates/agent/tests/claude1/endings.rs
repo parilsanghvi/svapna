@@ -85,7 +85,8 @@ async fn t13_calls_run_whatever_the_word() {
 #[test]
 fn t24_the_kind_is_a_stored_field_only() {
     assert_eq!(stored_only_fields("messageEnded"), ["finishKind"]);
-    for other in ["messageStarted", "taskState", "error", "resumed"] {
+    assert_eq!(stored_only_fields("messageStarted"), ["model"]);
+    for other in ["taskState", "error", "resumed"] {
         assert!(stored_only_fields(other).is_empty(), "{other}");
     }
 }
@@ -122,7 +123,7 @@ async fn t02_a_claude_name_stops_the_run_and_sends_nothing() {
     assert_eq!(error["kind"], "modelNotFound");
     assert_eq!(
         error["message"],
-        "Gemini doesn't know the model claude-sonnet-5-6. Check models.wake in your config."
+        "Claude doesn't know the model claude-sonnet-5-6. Check models.wake in your config."
     );
     assert!(rig.rows(&ran.chat).is_empty(), "nothing was paid for");
 }

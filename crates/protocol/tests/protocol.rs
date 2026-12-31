@@ -3,9 +3,9 @@
 use serde_json::{Value, json};
 use svapna_protocol::{
     BuildVersion, ChatEvent, ChatEventParams, ErrorCode, ErrorObject, HelloParams, HelloResult,
-    JsonRpcVersion, MessageRole, PROTOCOL_VERSION, ProviderSetKeyParams, Request, RequestId,
-    Response, Secret, ShutdownParams, ShutdownReason, SpanOrigin, StopReason, ToolResultOutcome,
-    UserMessageSpan, method,
+    JsonRpcVersion, MessageRole, PROTOCOL_VERSION, ProviderId, ProviderSetKeyParams, Request,
+    RequestId, Response, Secret, ShutdownParams, ShutdownReason, SpanOrigin, StopReason,
+    ToolResultOutcome, UserMessageSpan, method,
 };
 
 const MKEY: &str = "MKEY-43-secret-key-marker";
@@ -50,7 +50,7 @@ fn request(id: i64, method: &str, params: Value) -> Value {
 fn t43_secrets_redact() {
     let key = Secret::new(MKEY.to_owned());
     let set_key = ProviderSetKeyParams {
-        provider: "gemini".to_owned(),
+        provider: ProviderId::Gemini,
         key: key.clone(),
     };
     let hello = HelloParams {
@@ -167,6 +167,7 @@ fn t75_wire_shapes() {
             ChatEvent::Error {
                 kind: StopReason::Transient,
                 message: "x".to_owned(),
+                auth: None,
             },
             "error",
         ),
