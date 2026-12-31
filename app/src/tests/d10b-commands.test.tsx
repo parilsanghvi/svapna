@@ -188,11 +188,53 @@ describe("T-D10b-09 what is a command, and what is text", () => {
   });
 });
 
+describe("T-B2-23 pasted commands (B2 PA9)", () => {
+  const pasteAll = async (words: string): Promise<void> => {
+    await user(() => {
+      act(() => {
+        box().focus();
+      });
+      paste(box(), words);
+    });
+    await press("Enter", {}, box());
+  };
+
+  test("/dream now is text and starts nothing", async () => {
+    const s = await openD();
+    await pasteAll("/dream now");
+    expect(writes(s)).toEqual(["chat.send"]);
+    expect(sent(s, "chat.send")).toEqual([
+      { chatId: "c2", message: spans(["/dream now", "pasted"]) },
+    ]);
+  });
+
+  test("/dream now picked once: pasted later it is still text", async () => {
+    const s = await openD();
+    await say("/d");
+    await press("ArrowDown", {}, box());
+    await press("Enter", {}, box());
+    await press("Enter", {}, box());
+    expect(writes(s)).toEqual(["dream.now"]);
+    await openChat(s, "c2");
+    await pasteAll("/dream now");
+    expect(writes(s)).toEqual(["dream.now", "chat.send"]);
+  });
+
+  test("/remember is refused with the reason, and is never a message", async () => {
+    const s = await openD();
+    failing(s, "pending.add", refuseP("pasted"));
+    await pasteAll("/remember Use tabs.");
+    expect(sent(s, "chat.send")).toEqual([]);
+    expect(box().value).toBe("/remember Use tabs.");
+    shows(chat(), w("CP2.pasted"));
+  });
+});
+
 describe("T-D10b-10 the list of commands while typing", () => {
   test("which rows, and none marked at first", async () => {
     await openD();
     await say("/");
-    expect(options().map(text)).toEqual([
+    expect(options().slice(0, 2).map(text)).toEqual([
       expect.stringContaining(w("CP1.remember.line")),
       expect.stringContaining(w("CP1.dreamNow.line")),
     ]);
@@ -210,7 +252,7 @@ describe("T-D10b-10 the list of commands while typing", () => {
   });
 
   test.each([
-    ["/d", 1],
+    ["/dr", 1],
     ["/x", 0],
     ["a/", 0],
     ["a /", 0],

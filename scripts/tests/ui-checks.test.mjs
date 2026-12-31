@@ -1813,44 +1813,26 @@ test("U4-86 a long chat", async () => {
   only(r, "long-list-skips", "tab-order");
 });
 
-const cutOf = (r, name) =>
-  r.lines.find((l) => l.startsWith(`CUT ${name}:`)) ?? "";
-const CUT = (all) => `Tab walked 75 of ${all} stops`;
-
-test("U4-99 more than 150 stops are walked in part, and said", async () => {
-  const r = await judged([], ["stops-150", "stops-151", "row-100-no-ring"]);
-  assert.equal(cutOf(r, "good"), "");
-  assert.equal(cutOf(r, "stops-150"), "");
-  assert.equal(cutOf(r, "stops-151"), `CUT stops-151: ${CUT(151)}`);
-  assert.equal(cutOf(r, "row-100-no-ring"), `CUT row-100-no-ring: ${CUT(205)}`);
+// B2 TB6: a long list is one stop, so nothing is left out of the walk; New chat is stop 1, so row 59 is stop 60.
+test("U4-99 every stop is walked, and more than 150 fail", async () => {
+  const r = await judged(
+    [
+      ["stops-151", "tab-trap: no end after 150 stops"],
+      ["row-60-no-ring", 'tab-ring: button.no-ring "Row 60"'],
+      ["row-100-no-ring", 'tab-ring: button.no-ring "Row 100"'],
+      ["row-100-same-ring", 'tab-ring: button.same-ring "Row 100"'],
+      ["row-100-see-through", 'tab-view: button.see-through "Row 100"'],
+      ["stops-first", "tab-ring: ", "New chat"],
+    ],
+    ["stops-150"],
+  );
+  only(r, "stops-151", "tab-trap");
+  assert.ok(!r.lines.some((l) => l.startsWith("CUT ")));
 });
 
-// New chat is stop 1, so row 59 is stop 60; of 205 stops, row 190 is the 15th from the end.
-test("U4-99 a fault well inside what is walked", async () => {
-  await judged([
-    ["stops-first", "tab-ring: ", "New chat"],
-    ["row-58-no-ring", 'tab-ring: button.no-ring "Row 58"'],
-    ["row-59-no-ring", 'tab-ring: button.no-ring "Row 59"'],
-    ["row-58-same-ring", 'tab-ring: button.same-ring "Row 58"'],
-    ["row-191-no-ring", 'tab-ring: button.no-ring "Row 191"'],
-    ["row-191-see-through", 'tab-view: button.see-through "Row 191"'],
-    ["stops-last", 'tab-ring: button.send.no-ring "Send"'],
-  ]);
-});
-
-test("U4-99 a fault at the 60th stop", async () => {
-  await judged([
-    ["row-59-same-ring", 'tab-ring: button.same-ring "Row 59"'],
-    ["row-59-see-through", 'tab-view: button.see-through "Row 59"'],
-  ]);
-});
-
-test("U4-99 a fault at the 15th stop from the end", async () => {
-  await judged([
-    ["row-190-no-ring", 'tab-ring: button.no-ring "Row 190"'],
-    ["row-190-same-ring", 'tab-ring: button.same-ring "Row 190"'],
-    ["row-190-see-through", 'tab-view: button.see-through "Row 190"'],
-  ]);
+test("U4-99 a list that arrows move through is one stop, however long", async () => {
+  const r = await judged([], ["one-stop-200"]);
+  assert.ok(r.passed("one-stop-200"), r.fail("one-stop-200"));
 });
 
 test("U4-87 every size, on a fresh load", async () => {
@@ -1870,7 +1852,7 @@ test("U4-87 every size, on a fresh load", async () => {
 test("U4-88 the walk always ends", async () => {
   const start = Date.now();
   await judged([
-    ["grows", "tab-trap: no end after 600 stops"],
+    ["grows", "tab-trap: no end after 150 stops"],
     ["vanishes", "tab-order: "],
   ]);
   assert.ok(Date.now() - start < 120_000);

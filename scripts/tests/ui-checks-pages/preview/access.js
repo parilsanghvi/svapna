@@ -488,9 +488,14 @@ export function access({ $, add, later, log, again }) {
     },
     "stops-150": () => many(150 - 5),
     "stops-151": () => many(151 - 5),
+    "one-stop-200": () => {
+      for (const b of many(200).slice(1)) {
+        b.tabIndex = -1;
+      }
+    },
     ...Object.fromEntries(
       ["no-ring", "same-ring", "see-through"].flatMap((fault) =>
-        [58, 59, 60, 100, 189, 190, 191].map((n) => [
+        [60, 100].map((n) => [
           `row-${n}-${fault}`,
           () => many(200, { [n]: fault }),
         ]),
@@ -499,10 +504,6 @@ export function access({ $, add, later, log, again }) {
     "stops-first": () => {
       many(200);
       ($(".sidebar button") ?? $(".show-side")).classList.add("no-ring");
-    },
-    "stops-last": () => {
-      many(200);
-      $(".send").classList.add("no-ring");
     },
 
     "many-faults": () => {
