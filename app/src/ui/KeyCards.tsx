@@ -1,5 +1,5 @@
 // The key of one provider, and the list of both (Claude C5 K1 to K4).
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ProviderId } from "../generated/ProviderId";
 import { KEYS_COPY, WAY_COPY } from "../model/modelCopy";
 import type { KeyCard as KeyCardState } from "../model/modelPicks";
@@ -116,6 +116,10 @@ function KeyForm({ store, card }: { store: AppStore; card: KeyCardState }) {
       s.dreams.settings.agreed.includes(card.provider),
   );
   const isClaudes = card.error === "wrongProvider";
+  // In a small window the field comes into view, and the title scrolls away instead.
+  useEffect(() => {
+    input.current?.scrollIntoView({ block: "nearest" });
+  }, []);
   const save = (as?: ProviderId) => {
     const el = input.current;
     if (el === null || el.value.trim() === "") {
@@ -324,8 +328,17 @@ function KeyRow({
   const add = () => {
     store.picks.addKey(provider, has);
   };
+  // The question took the focus with it; the row's last button takes it back.
+  const row = useRef<HTMLDivElement>(null);
+  const wasAsked = useRef(isAsked);
+  useLayoutEffect(() => {
+    if (wasAsked.current && !isAsked) {
+      [...(row.current?.querySelectorAll("button") ?? [])].at(-1)?.focus();
+    }
+    wasAsked.current = isAsked;
+  }, [isAsked]);
   return (
-    <div className="key-row" role="group" aria-labelledby={name}>
+    <div ref={row} className="key-row" role="group" aria-labelledby={name}>
       <div>
         <p id={name}>{PROVIDER_FULL[provider]}</p>
         <p className="quiet">{has ? KEYS_COPY.stored : KEYS_COPY.none}</p>
