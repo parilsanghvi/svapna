@@ -17,13 +17,15 @@ pub use completion::{
     CompletionOutcome, CompletionQuota, CompletionSpan, CompletionTask, CompletionVerdict,
     FileContent, QuotaState, SpanOrigin, render_completion,
 };
-pub use config::{ConfigWarning, DEFAULT_JUDGE_LIGHT, DEFAULT_JUDGE_STRONG, JudgeConfig};
+pub use config::{
+    ConfigWarning, DEFAULT_JUDGE_LIGHT, DEFAULT_JUDGE_STRONG, JudgeConfig, LIGHT_OFF, is_measured,
+};
 pub use input::{
     CommandPath, DenialBy, EarlierAction, Evidence, EvidenceRule, JudgeAction, JudgeInput, McpTool,
     MessageSpan, PathUse, Pin, RuleMatch, SimpleCommand, TaskAllow, TaskDenial, UserMessage,
     has_strong_evidence,
 };
-pub use judge::{Judge, STRONG_THINKING_LEVEL};
+pub use judge::{Judge, JudgePair, STRONG_THINKING_LEVEL};
 pub use meter::{Meter, MeterHandle, MeterRow};
 pub use outcome::{
     CallResult, FailureCause, JudgeCall, JudgeOutcome, JudgeRole, LightAnswer, LightAnswers,

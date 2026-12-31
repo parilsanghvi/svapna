@@ -56,6 +56,8 @@ pub struct TaskBook {
 pub struct AutoBook {
     task: Option<String>,
     open: bool,
+    /// Whether Claude declined a user message of the task (Claude C3 D7).
+    pub message_declined: bool,
     /// The task closed after only answering, so the next one keeps its state (P2.5 AO6).
     carried: bool,
     pending: Vec<UserMessage>,
@@ -148,6 +150,7 @@ impl AutoBook {
                     self.task = Some(task.to_owned());
                     if !self.carried {
                         self.current = TaskBook::default();
+                        self.message_declined = false;
                     }
                     self.carried = false;
                 }

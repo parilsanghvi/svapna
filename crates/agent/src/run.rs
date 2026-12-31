@@ -308,7 +308,7 @@ pub struct RunServices {
     /// The judge and Auto's test inputs (A3).
     pub auto: crate::auto::AutoServices,
     /// The gate's completion judge (O5 L5).
-    pub completion: Arc<svapna_judge::CompletionJudge>,
+    pub completion: Arc<dyn gates::EndCheck>,
     /// The gate's test hooks (O3).
     pub gate: crate::gate::GateSeams,
 }

@@ -14,6 +14,18 @@ pub const JUDGE_LIGHT_KEY: &str = "models.judgeLight";
 /// The `models.judgeStrong` key.
 pub const JUDGE_STRONG_KEY: &str = "models.judgeStrong";
 
+/// The value of `models.judgeLight` that runs no light stage (Claude C3 J4).
+pub const LIGHT_OFF: &str = "off";
+
+/// The strong models that passed the bar with this class table and prompt; CI fails a build in which `evals/judge/results.json` no longer says so (A5 K, Claude C3 J6).
+const MEASURED: [&str; 1] = [DEFAULT_JUDGE_STRONG];
+
+/// Whether `model` was measured as the strong stage (Claude C3 J6).
+#[must_use]
+pub fn is_measured(model: &str) -> bool {
+    MEASURED.contains(&model)
+}
+
 /// The two roles as set in config; `None` when unset, and never `models.wake`'s fallback (R1).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct JudgeConfig {

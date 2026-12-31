@@ -4,9 +4,9 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use svapna_dream::Models;
-use svapna_judge::{DEFAULT_JUDGE_LIGHT, DEFAULT_JUDGE_STRONG};
+use svapna_judge::{DEFAULT_JUDGE_LIGHT, DEFAULT_JUDGE_STRONG, LIGHT_OFF, is_measured};
 use svapna_provider::claude::model::SONNET_MODEL;
-use svapna_provider::{OFFERED_MODELS, ProviderId, Providers, provider_of, start_model};
+use svapna_provider::{OFFERED_MODELS, Provider, ProviderId, Providers, provider_of, start_model};
 use svapna_store::{
     ChatId, ChatMeta, Config, DEFAULT_WAKE_MODEL, KeptDreams, KeptModels, StartModel, Store,
     read_kept_models, write_kept_models,
@@ -20,9 +20,6 @@ const CHECKS_ON_CLAUDE: bool = false;
 /// Whether they may do dreams; the package that judges their dreams makes it true (J5).
 const DREAMS_ON_CLAUDE: bool = false;
 
-/// The value of `models.judgeLight` that runs no first check (J4).
-const OFF: &str = "off";
-
 /// Test-only stand-ins for what this build lets Claude's models do.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ModelSeams {
@@ -30,6 +27,8 @@ pub struct ModelSeams {
     pub checks_on_claude: Option<bool>,
     /// Dreams.
     pub dreams_on_claude: Option<bool>,
+    /// Another strong model that counts as measured (J6).
+    pub measured: Option<&'static str>,
 }
 
 /// A check that follows the provider of the chat it is for (J2).
@@ -55,13 +54,15 @@ struct Named {
 }
 
 impl Named {
-    fn of(config: &Config) -> Self {
+    fn of(config: &Config, providers: &Providers) -> Self {
         let role = |role| config.role_model(role).map(str::to_owned);
+        // A name that can't do the check counts as unset; config.toml's warnings say so (A2 R3, O5 R3).
+        let chats = |name: &String| name != LIGHT_OFF && providers.capabilities(name).chat;
         Self {
             wake: role("wake"),
             first: role("judgeLight"),
-            strong: role("judgeStrong"),
-            end: role("completionJudge"),
+            strong: role("judgeStrong").filter(chats),
+            end: role("completionJudge").filter(chats),
             dream: role("dream"),
             skeptic: role("dreamSkeptic"),
         }
@@ -89,7 +90,7 @@ impl ModelBook {
         Arc::new(Self {
             providers: providers.clone(),
             seams,
-            named: Mutex::new(Named::of(config)),
+            named: Mutex::new(Named::of(config, providers)),
             kept: kept(store, config),
             without_notes: Mutex::default(),
         })
@@ -168,7 +169,7 @@ impl ModelBook {
             CheckJob::End => (&named.end, DEFAULT_JUDGE_STRONG, Some(SONNET_MODEL)),
         };
         if let Some(name) = named {
-            let is_off = job == CheckJob::First && name == OFF;
+            let is_off = job == CheckJob::First && name == LIGHT_OFF;
             return (!is_off).then(|| name.clone());
         }
         let default = match chat {
@@ -182,6 +183,11 @@ impl ModelBook {
     pub fn may_check(&self, model: &str) -> bool {
         let on_claude = self.seams.checks_on_claude.unwrap_or(CHECKS_ON_CLAUDE);
         on_claude || provider_of(model) != ProviderId::Claude
+    }
+
+    /// Whether `model` was measured as Auto's strong check (J6).
+    pub fn is_measured(&self, model: &str) -> bool {
+        is_measured(model) || self.seams.measured == Some(model)
     }
 
     /// Whether this build lets `model` dream (J5).

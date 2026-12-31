@@ -137,6 +137,8 @@ pub struct Tail {
     pub mode: ChatMode,
     /// The model of its last `modelChanged` record (Claude C3 M3).
     pub model: Option<String>,
+    /// Whether the chat was told, on this model, that Auto's check is off (Claude C3 J5).
+    pub is_check_off_told: bool,
     /// A close or discard whose terminal `taskState` is missing (P2.5 C7).
     pub pending_close: Option<PendingClose>,
     /// A user's close or discard whose terminal `taskState` is stored and whose Q7 note is not yet.
@@ -560,8 +562,10 @@ impl Tail {
             }
             "modelChanged" => {
                 self.model = text("model").or(self.model.take());
+                self.is_check_off_told = false;
                 return;
             }
+            "autoCheckOff" => self.is_check_off_told = true,
             "permissionRuleUndone" => return,
             _ => {}
         }

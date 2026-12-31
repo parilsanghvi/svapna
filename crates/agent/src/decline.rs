@@ -67,8 +67,8 @@ impl DeclineBook {
         self.tried = 0;
     }
 
-    /// `model` declined a request: what was new in it is marked for good.
-    pub(crate) fn declined(&mut self, model: &str) {
+    /// `model` declined a request: what was new in it is marked for good; whether a user message was.
+    pub(crate) fn declined(&mut self, model: &str) -> bool {
         let fresh = std::mem::take(&mut self.fresh);
         self.tried = 0;
         let only_results =
@@ -78,6 +78,7 @@ impl DeclineBook {
         } else {
             Next::Gemini
         });
+        let before = self.messages.len();
         for new in fresh {
             match new {
                 Fresh::Message(at) => {
@@ -88,18 +89,13 @@ impl DeclineBook {
                 }
             }
         }
+        self.messages.len() > before
     }
 
     /// Whether the message at this place of the history was declined.
     #[must_use]
     pub fn has_message(&self, at: usize) -> bool {
         self.messages.contains(&at)
-    }
-
-    /// Whether a user message from this place of the history on was declined (D7).
-    #[must_use]
-    pub fn has_message_from(&self, from: usize) -> bool {
-        self.messages.iter().any(|at| *at >= from)
     }
 
     /// Whether the result of this call was declined.

@@ -18,6 +18,7 @@ use svapna_store::{ChatId, ChatMeta, ProjectId, Store, WorkspaceRecord};
 use tokio::sync::watch;
 
 use crate::chats::notification_line;
+use crate::checks::ChatChecks;
 use crate::conn::Shared;
 
 /// A preparation in flight.
@@ -450,7 +451,8 @@ pub fn provider_keys(providers: &svapna_provider::Providers) -> HeldKeysSource {
 }
 
 /// The tools' services for one run (P2.4 L1, T4). Blocking: the shell may be found now.
-pub fn run_services(shared: &Arc<Shared>) -> Arc<RunServices> {
+pub fn run_services(shared: &Arc<Shared>, chat: &ChatId) -> Arc<RunServices> {
+    let checks = Arc::new(ChatChecks::new(shared, chat));
     Arc::new(RunServices {
         rules: Arc::clone(&shared.rules),
         project_configs: Arc::clone(&shared.project_configs),
@@ -465,16 +467,19 @@ pub fn run_services(shared: &Arc<Shared>) -> Arc<RunServices> {
             shared: Arc::clone(shared),
         }),
         workspace_env: env(shared),
-        auto: auto_services(shared),
-        completion: Arc::clone(&shared.completion),
+        auto: auto_services(shared, Arc::clone(&checks)),
+        completion: checks,
         gate: shared.services.gate.clone(),
     })
 }
 
 /// The judge and the flow's seams every run uses (A3 F, J, U1).
-fn auto_services(shared: &Arc<Shared>) -> svapna_agent::auto::AutoServices {
+fn auto_services(
+    shared: &Arc<Shared>,
+    checks: Arc<ChatChecks>,
+) -> svapna_agent::auto::AutoServices {
     svapna_agent::auto::AutoServices {
-        judge: Arc::clone(&shared.auto.judge),
+        judge: shared.auto.judge.clone().unwrap_or(checks),
         seams: shared.auto.seams.clone(),
     }
 }

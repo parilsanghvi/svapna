@@ -6,8 +6,8 @@ use ts_rs::TS;
 
 use crate::UserMessageSpan;
 use crate::auto::{
-    AutoAvailability, AutoClass, AutoDegraded, AutoOutcome, AutoStage, PromptStop, ScriptPin,
-    ScriptView, TaskUsage,
+    AutoAvailability, AutoClass, AutoDegraded, AutoOutcome, AutoStage, JudgeCause, PromptStop,
+    ScriptPin, ScriptView, TaskUsage,
 };
 use crate::catch_up::{BranchAt, CatchUpSkipReason, CatchUpTotals, ChatMove, LeftOut};
 use crate::gate::{
@@ -889,6 +889,13 @@ pub enum ChatEvent {
     /// The chat's model changed; no request tells of it (Claude C3 M3).
     ModelChanged {
         /// The new model.
+        model: String,
+    },
+    /// Auto asks the user about each command that svapna's rules don't settle, for as long as the check's model stays; once per chat and model of the chat (Claude C3 J5, J6).
+    AutoCheckOff {
+        /// Why: `notReady` or `notMeasured`.
+        cause: JudgeCause,
+        /// The check's model.
         model: String,
     },
     /// What the model said it does between its tool calls; no part of its answer (Claude C3 T1).

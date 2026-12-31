@@ -2422,7 +2422,7 @@ async fn run_onboarding(
         blocking(move || {
             Ok::<_, StoreError>((
                 workspaces::run_workspace(&shared.store, &chat, &project, &folder),
-                workspaces::run_services(&shared),
+                workspaces::run_services(&shared, &chat),
                 read_history(&shared.store, &chat)?,
                 give_model(&shared, &chat)?,
             ))
@@ -2549,7 +2549,7 @@ fn launch(shared: &Arc<Shared>, chat: ChatId, plan: RunPlan) {
                 }
                 (
                     workspaces::run_workspace(&shared.store, &chat, &project, &folder),
-                    workspaces::run_services(&shared),
+                    workspaces::run_services(&shared, &chat),
                     give_model(&shared, &chat),
                 )
             })

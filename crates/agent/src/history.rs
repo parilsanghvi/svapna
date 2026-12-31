@@ -396,6 +396,13 @@ impl ChatHistory {
         place.min(self.messages.len())
     }
 
+    /// Whether Claude declined the user message with this seq (Claude C3 D3).
+    #[must_use]
+    pub fn has_declined(&self, seq: u64) -> bool {
+        let of_seq = self.user_starts.iter().find(|(s, _)| *s == seq);
+        of_seq.is_some_and(|(_, at)| self.declines.has_message(*at))
+    }
+
     /// What stands for a declined entry.
     fn left_out(&self, at: usize, part: &Part) -> Option<Part> {
         match part {
@@ -614,7 +621,8 @@ impl ChatHistory {
                     Some(DECLINED) => {
                         self.open_model = None;
                         let model = self.open_by.take().unwrap_or_default();
-                        self.declines.declined(&model);
+                        let has_message = self.declines.declined(&model);
+                        self.auto.message_declined |= has_message;
                     }
                     Some(reason) if !ends_waiting(reason) => self.declines.cut(),
                     _ => self.declines.answered(),

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use serde_json::Map;
-use svapna_judge::{CompletionCall, CompletionCalls, MeterHandle};
+use svapna_judge::{CompletionCall, CompletionCalls, CompletionJudge, MeterHandle};
 use svapna_protocol::{ChatEvent, GateLayerKind, ProjectConfig};
 use svapna_provider::clock::BoxFuture;
 
@@ -72,8 +72,10 @@ impl Loop {
                 Map::new(),
             )
             .await?;
-        let judge = Arc::clone(&self.services.completion);
-        let content = self.completion_content(config, tree, pass, going).await?;
+        let judge = self.services.completion.now();
+        let content = self
+            .completion_content(&judge, config, tree, pass, going)
+            .await?;
         if self.gate_over(going) {
             return Ok(stopped(going));
         }
@@ -119,6 +121,7 @@ impl Loop {
 
     async fn completion_content(
         &self,
+        judge: &CompletionJudge,
         config: &ProjectConfig,
         tree: &TakenTree,
         pass: &GatePass,
@@ -131,6 +134,7 @@ impl Loop {
         let cancel = Arc::clone(&self.cancel);
         let (config, tree) = (config.clone(), tree.clone());
         let (guard, layers) = (pass.guard.clone(), going.layers.clone());
+        let judge = judge.clone();
         blocking(move || {
             Facts {
                 env: &services.workspace_env,
@@ -144,7 +148,7 @@ impl Loop {
                 held_keys: &*services.held_keys,
                 cancel: &cancel,
             }
-            .content(&services.completion)
+            .content(&judge)
         })
         .await
         .ok_or(Fault)

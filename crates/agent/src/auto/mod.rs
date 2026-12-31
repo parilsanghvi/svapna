@@ -38,6 +38,14 @@ pub trait AutoJudge: Send + Sync {
     ) -> BoxFuture<'a, JudgeOutcome>;
     /// The class table its classes come from.
     fn class_table(&self) -> &ClassTable;
+    /// The strong stage's model as it is now, for a chat that is told why commands aren't checked (Claude C3 J5).
+    fn strong_model(&self) -> Option<String> {
+        None
+    }
+    /// Whether a stage would ask one of Claude's models now (Claude C3 D7).
+    fn asks_claude(&self) -> bool {
+        false
+    }
 }
 
 impl AutoJudge for Judge {
@@ -211,6 +219,9 @@ pub const fn cause_of(cause: FailureCause) -> JudgeCause {
             JudgeCause::MalformedVerdict
         }
         FailureCause::InputTooLarge => JudgeCause::InputTooLarge,
+        FailureCause::NotReady => JudgeCause::NotReady,
+        FailureCause::NotMeasured => JudgeCause::NotMeasured,
+        FailureCause::MessageDeclined => JudgeCause::MessageDeclined,
     }
 }
 

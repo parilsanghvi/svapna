@@ -23,7 +23,7 @@ pub use book::{
     mark_done_answer, mirror, task_gate,
 };
 pub use completion::{
-    COMPLETION_CALL_TYPE, COMPLETION_DISPLAY, CompletionAnswer, GATE_FAILURE_FIELD,
+    COMPLETION_CALL_TYPE, COMPLETION_DISPLAY, CompletionAnswer, EndCheck, GATE_FAILURE_FIELD,
     completion_failed_text, completion_will_run,
 };
 pub(crate) use completion::{

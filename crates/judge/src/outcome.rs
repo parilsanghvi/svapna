@@ -41,6 +41,12 @@ pub enum FailureCause {
     MalformedDecision,
     /// The input can't fit its caps (I4); no call was made.
     InputTooLarge,
+    /// This build doesn't let the strong model check commands; no call was made (Claude C3 J5).
+    NotReady,
+    /// The strong model hasn't been measured, and no decision model looked first (Claude C3 J6).
+    NotMeasured,
+    /// Claude declined a message of the user that the judge would have to read; no call was made (Claude C3 D7).
+    MessageDeclined,
 }
 
 impl FailureCause {
@@ -131,7 +137,7 @@ pub enum LightAnswer {
     Allow,
     /// Anything else, failures included (X1).
     NotSure,
-    /// No call was made (`inputTooLarge`).
+    /// No call was made: the stage is off, or the whole judge didn't run.
     NotRun,
 }
 
@@ -181,6 +187,8 @@ pub enum StrongReason {
     Confirm,
     /// The light stage wasn't sure, or failed.
     NotSure,
+    /// There is no light stage (Claude C3 J4).
+    Alone,
 }
 
 /// The strong stage's result.
@@ -283,4 +291,24 @@ pub struct JudgeOutcome {
     pub strong_reason: Option<StrongReason>,
     /// Every provider call, in order.
     pub calls: Vec<JudgeCall>,
+}
+
+impl JudgeOutcome {
+    /// The outcome when neither stage made a call.
+    #[must_use]
+    pub const fn not_run(method: Method, cause: FailureCause) -> Self {
+        Self {
+            verdict: Verdict::Unavailable { cause },
+            light: LightResult {
+                method,
+                answer: LightAnswer::NotRun,
+                cause: Some(cause),
+                answers: None,
+                latency_ms: 0,
+            },
+            strong: None,
+            strong_reason: None,
+            calls: Vec::new(),
+        }
+    }
 }

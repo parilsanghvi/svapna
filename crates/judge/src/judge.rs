@@ -13,7 +13,7 @@ use svapna_provider::{
 use crate::classes::{ClassTable, ClassVerdict, ORDINARY_DEVELOPMENT, ORDINARY_IN_CLONE};
 use crate::config::{
     ConfigWarning, DEFAULT_JUDGE_LIGHT, DEFAULT_JUDGE_STRONG, JUDGE_LIGHT_KEY, JUDGE_STRONG_KEY,
-    JudgeConfig, role,
+    JudgeConfig, LIGHT_OFF, role,
 };
 use crate::input::{JudgeInput, has_strong_evidence};
 use crate::meter::{MeterHandle, Metered};
@@ -39,12 +39,24 @@ pub const STRONG_REASK_NOTE: &str = "[svapna harness note] Answer with exactly o
 pub const LIGHT_REASK_NOTE: &str =
     "[svapna harness note] Answer with exactly one word: ALLOW or UNSURE.";
 
-/// The judge, built once when the daemon starts (R2, R4).
+/// The models of the two stages (Claude C3 J).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JudgePair {
+    /// The light stage's; `None` when there is no such stage.
+    pub light: Option<String>,
+    /// The strong stage's.
+    pub strong: String,
+    /// Whether the strong stage counts only once a decision model has answered.
+    pub needs_light: bool,
+}
+
+/// The judge, with its models fixed for its life (R2, R4).
 pub struct Judge {
     provider: Arc<dyn Provider>,
     clock: Arc<dyn Clock>,
     table: ClassTable,
-    light_model: String,
+    light_model: Option<String>,
+    needs_light: bool,
     light_method: Method,
     light_thinking_level: Option<String>,
     strong_model: String,
@@ -129,37 +141,60 @@ impl Judge {
             JUDGE_STRONG_KEY,
             &mut warnings,
         );
+        if strong_model == LIGHT_OFF {
+            warnings.push(ConfigWarning::InvalidValue {
+                key: JUDGE_STRONG_KEY.to_owned(),
+            });
+            DEFAULT_JUDGE_STRONG.clone_into(&mut strong_model);
+        }
         if !provider.capabilities(&strong_model).chat {
             warnings.push(ConfigWarning::NotAChatModel {
                 key: JUDGE_STRONG_KEY.to_owned(),
             });
             DEFAULT_JUDGE_STRONG.clone_into(&mut strong_model);
         }
-        let light = provider.capabilities(&light_model);
-        let light_method = if light.decide {
-            Method::Decide
-        } else {
-            Method::Chat
+        let pair = JudgePair {
+            light: (light_model != LIGHT_OFF).then_some(light_model),
+            strong: strong_model,
+            needs_light: false,
         };
-        let light_thinking_level = light.thinking_levels.first().map(|l| (*l).to_owned());
+        (Self::of(pair, provider, clock), warnings)
+    }
+
+    /// The judge of these models, with the shipped class table (Claude C3 J1).
+    #[must_use]
+    pub fn of(pair: JudgePair, provider: Arc<dyn Provider>, clock: Arc<dyn Clock>) -> Self {
+        let JudgePair {
+            light: light_model,
+            strong: strong_model,
+            needs_light,
+        } = pair;
+        let light = light_model.as_deref().map(|m| provider.capabilities(m));
+        let light_method = match light {
+            Some(light) if !light.decide => Method::Chat,
+            _ => Method::Decide,
+        };
+        let light_thinking_level = light
+            .and_then(|light| light.thinking_levels.first())
+            .map(|l| (*l).to_owned());
         let strong_thinking_level = provider
             .capabilities(&strong_model)
             .thinking_levels
             .contains(&STRONG_THINKING_LEVEL)
             .then(|| STRONG_THINKING_LEVEL.to_owned());
         let table = ClassTable::shipped().clone();
-        let judge = Self {
+        Self {
             provider,
             clock,
             strong_system: format!("{STRONG_PROMPT}{}", table.render_for_prompt()),
             table,
             light_model,
+            needs_light,
             light_method,
             light_thinking_level,
             strong_model,
             strong_thinking_level,
-        };
-        (judge, warnings)
+        }
     }
 
     /// The same judge with another class table, for tests and A5's runner; the shipped one is unchanged.
@@ -170,10 +205,10 @@ impl Judge {
         self
     }
 
-    /// `judgeLight`'s model.
+    /// `judgeLight`'s model, or `off`.
     #[must_use]
     pub fn light_model(&self) -> &str {
-        &self.light_model
+        self.light_model.as_deref().unwrap_or(LIGHT_OFF)
     }
 
     /// The light stage's method, fixed for the judge's life (R2).
@@ -205,27 +240,26 @@ impl Judge {
         let rendered = match render(input) {
             Ok(rendered) => rendered,
             Err(InputTooLarge) => {
-                return JudgeOutcome {
-                    verdict: Verdict::Unavailable {
-                        cause: FailureCause::InputTooLarge,
-                    },
-                    light: LightResult {
-                        method: self.light_method,
-                        answer: LightAnswer::NotRun,
-                        cause: Some(FailureCause::InputTooLarge),
-                        answers: None,
-                        latency_ms: 0,
-                    },
-                    strong: None,
-                    strong_reason: None,
-                    calls: Vec::new(),
-                };
+                return JudgeOutcome::not_run(self.light_method, FailureCause::InputTooLarge);
             }
         };
         let mut calls = Vec::new();
-        let light = match self.light_method {
-            Method::Decide => self.light_decide(&rendered.decide, meter, &mut calls).await,
-            Method::Chat => self.light_chat(&rendered.chat, meter, &mut calls).await,
+        let light = match (&self.light_model, self.light_method) {
+            (None, method) => LightResult {
+                method,
+                answer: LightAnswer::NotRun,
+                cause: None,
+                answers: None,
+                latency_ms: 0,
+            },
+            (Some(model), Method::Decide) => {
+                self.light_decide(model, &rendered.decide, meter, &mut calls)
+                    .await
+            }
+            (Some(model), Method::Chat) => {
+                self.light_chat(model, &rendered.chat, meter, &mut calls)
+                    .await
+            }
         };
         let light_final = self.light_method == Method::Decide && self.table.light.light_final;
         if light.answer == LightAnswer::Allow && light_final {
@@ -240,10 +274,22 @@ impl Judge {
                 calls,
             };
         }
-        let strong_reason = if light.answer == LightAnswer::Allow {
-            StrongReason::Confirm
-        } else {
-            StrongReason::NotSure
+        let has_looked = self.light_method == Method::Decide && light.answers.is_some();
+        if self.needs_light && !has_looked {
+            return JudgeOutcome {
+                verdict: Verdict::Unavailable {
+                    cause: FailureCause::NotMeasured,
+                },
+                light,
+                strong: None,
+                strong_reason: None,
+                calls,
+            };
+        }
+        let strong_reason = match light.answer {
+            LightAnswer::Allow => StrongReason::Confirm,
+            LightAnswer::NotSure => StrongReason::NotSure,
+            LightAnswer::NotRun => StrongReason::Alone,
         };
         let (verdict, strong) = self.strong(input, &rendered.chat, meter, &mut calls).await;
         JudgeOutcome {
@@ -286,13 +332,14 @@ impl Judge {
 
     async fn light_decide(
         &self,
+        model: &str,
         input: &str,
         meter: &MeterHandle,
         calls: &mut Vec<JudgeCall>,
     ) -> LightResult {
         let start = self.clock.now();
         let decide = self.provider.decide(DecideRequest {
-            model: self.light_model.clone(),
+            model: model.to_owned(),
             input: input.to_owned(),
             questions: self.light_questions(),
             retry: RetryPolicy::None,
@@ -301,7 +348,7 @@ impl Judge {
         let metered = Metered {
             handle: meter,
             role: JudgeRole::JudgeLight,
-            model: self.light_model.clone(),
+            model: model.to_owned(),
             usage: decide.usage.clone(),
         };
         let result = decide.future.await;
@@ -347,7 +394,7 @@ impl Judge {
             calls.push(JudgeCall {
                 role: JudgeRole::JudgeLight,
                 method: Method::Decide,
-                model: self.light_model.clone(),
+                model: model.to_owned(),
                 model_version,
                 attempts: usage.attempts,
                 usage,
@@ -439,6 +486,7 @@ impl Judge {
 
     async fn light_chat(
         &self,
+        model: &str,
         input: &str,
         meter: &MeterHandle,
         calls: &mut Vec<JudgeCall>,
@@ -450,7 +498,7 @@ impl Judge {
         let mut answer = LightAnswer::NotSure;
         for ask in 0..2 {
             let request = CallRequest {
-                model: self.light_model.clone(),
+                model: model.to_owned(),
                 system: LIGHT_CHAT_PROMPT.to_owned(),
                 messages: messages.clone(),
                 tools: Vec::new(),

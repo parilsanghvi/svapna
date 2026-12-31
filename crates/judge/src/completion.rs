@@ -96,6 +96,8 @@ pub enum CompletionCause {
     Blocked,
     /// Two malformed answers, a tool call, or an answer with no parts.
     MalformedVerdict,
+    /// This build doesn't let the model do this check (Claude C3 J5).
+    NotReady,
 }
 
 impl CompletionCause {
@@ -198,13 +200,16 @@ struct Answer {
     bytes: usize,
 }
 
-/// The completion judge, built once when the daemon starts (R4).
+/// The completion judge, with its model fixed for its life (R4).
+#[derive(Clone)]
 pub struct CompletionJudge {
     provider: Arc<dyn Provider>,
     clock: Arc<dyn Clock>,
     model: String,
     thinking_level: Option<String>,
     input_limit: u64,
+    /// Whether it may ask at all (Claude C3 J5).
+    is_ready: bool,
 }
 
 impl fmt::Debug for CompletionJudge {
@@ -352,8 +357,19 @@ impl CompletionJudge {
             });
             DEFAULT_JUDGE_STRONG.clone_into(&mut model);
         }
+        (Self::of(model, true, provider, clock), warnings)
+    }
+
+    /// The judge that asks `model`; one that isn't ready never does (Claude C3 J1, J5).
+    #[must_use]
+    pub fn of(
+        model: String,
+        is_ready: bool,
+        provider: Arc<dyn Provider>,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
         let capabilities = provider.capabilities(&model);
-        let judge = Self {
+        Self {
             thinking_level: capabilities
                 .thinking_levels
                 .contains(&COMPLETION_THINKING_LEVEL)
@@ -366,8 +382,8 @@ impl CompletionJudge {
             provider,
             clock,
             model,
-        };
-        (judge, warnings)
+            is_ready,
+        }
     }
 
     /// The model the judge asks (R2).
@@ -376,13 +392,16 @@ impl CompletionJudge {
         &self.model
     }
 
-    /// K9's early check, before any blob is read: the outcome when even the bare file list can't fit.
+    /// K9's early check, before any blob is read: the outcome when the model may not be asked, or even the bare file list can't fit.
     #[must_use]
     pub fn too_large_early(
         &self,
         task: &CompletionTask,
         changes: &[Change],
     ) -> Option<CompletionOutcome> {
+        if !self.is_ready {
+            return Some(self.could_not_run(CompletionCause::NotReady));
+        }
         self.over_limit(COMPLETION_PROMPT.len() + completion_input::least_bytes(task, changes))
             .then(|| self.could_not_run(CompletionCause::RequestTooLarge))
     }
@@ -449,6 +468,9 @@ impl CompletionJudge {
         quota: &dyn CompletionQuota,
         calls: &mut dyn CompletionCalls,
     ) -> Result<CompletionVerdict, CompletionCause> {
+        if !self.is_ready {
+            return Err(CompletionCause::NotReady);
+        }
         let mut messages = vec![user(content)];
         let mut bytes = COMPLETION_PROMPT.len() + content.len();
         for re_ask in [false, true] {
