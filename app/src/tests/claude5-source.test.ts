@@ -46,8 +46,8 @@ describe("T-C5-29 nothing more than agreed (UN1)", () => {
     expect(where(/fable/i)).toEqual([]);
   });
 
-  test("a price stands only with the dreams", () => {
-    expect(where(/\$\d/)).toEqual(["model/dreamCopy.ts"]);
+  test("no price stands in the window: the daemon says them", () => {
+    expect(where(/\$\d/)).toEqual([]);
   });
 
   test("the window can set a key only through its own command", () => {

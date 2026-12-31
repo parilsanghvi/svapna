@@ -23,14 +23,14 @@ fn mine(yes: &str) -> String {
     )
 }
 
-fn yes_to_both() -> String {
+pub fn yes_to_both() -> String {
     YES.replace("\"gemini\"", "\"gemini\", \"claude\"")
 }
 
-type Claude = Option<(Arc<dyn Transport>, String)>;
+pub type Claude = Option<(Arc<dyn Transport>, String)>;
 
 /// A build that lets Claude dream, with both keys.
-fn released(config: Option<String>, claude: &Claude) -> How {
+pub fn released(config: Option<String>, claude: &Claude) -> How {
     let seams = ModelSeams {
         dreams_on_claude: Some(true),
         ..ModelSeams::default()
@@ -43,32 +43,32 @@ fn released(config: Option<String>, claude: &Claude) -> How {
     }
 }
 
-fn file(dd: &Dd) -> String {
+pub fn file(dd: &Dd) -> String {
     std::fs::read_to_string(dd.off().config_file()).expect("the config")
 }
 
-async fn pick(c: &mut C, model: &str) -> Value {
+pub async fn pick(c: &mut C, model: &str) -> Value {
     let params = json!({ "job": "dreams", "model": model });
     c.call("models.set", params).await
 }
 
-fn needs_yes(answer: &Value) {
+pub fn needs_yes(answer: &Value) {
     assert_eq!(answer["error"]["data"]["reason"], "needsYes", "{answer}");
 }
 
 /// The yes of the card that names Claude and the picked model.
-async fn agrees(dd: &mut Dd) -> Value {
+pub async fn agrees(dd: &mut Dd) -> Value {
     let yes =
         json!({ "enabled": true, "providers": ["claude"], "keepAwake": false, "model": SONNET });
     dd.a.call("dream.consent", yes).await
 }
 
-async fn settings(c: &mut C) -> Value {
+pub async fn settings(c: &mut C) -> Value {
     c.call("dream.settings", json!({})).await["result"].clone()
 }
 
 /// The two models of dreams as svapna shows them, which its list of chats agrees with.
-async fn shown(c: &mut C) -> (String, String) {
+pub async fn shown(c: &mut C) -> (String, String) {
     let models = settings(c).await["models"].clone();
     let list = c.call("chat.list", json!({})).await;
     let picked = &list["result"]["models"]["dreams"]["picked"];
@@ -77,7 +77,7 @@ async fn shown(c: &mut C) -> (String, String) {
     (name("dream"), name("dreamSkeptic"))
 }
 
-fn both(dream: &str, skeptic: &str) -> (String, String) {
+pub fn both(dream: &str, skeptic: &str) -> (String, String) {
     (dream.to_owned(), skeptic.to_owned())
 }
 
@@ -92,7 +92,7 @@ async fn under_way(label: &str, config: String, claude: &Claude) -> Dd {
     dd
 }
 
-fn is_applied(dd: &Dd) {
+pub fn is_applied(dd: &Dd) {
     let runs = dd.runs();
     assert_eq!(runs.len(), 1, "{runs:?}");
     assert_eq!(runs[0]["ended"]["why"], "applied", "{runs:?}");

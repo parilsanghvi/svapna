@@ -17,7 +17,7 @@ const HELIUM: &str = "gemini-helium";
 const HYDROGEN: &str = "gemini-4-hydrogen";
 
 /// The yes of a week ago, to Claude.
-fn yes_to_claude() -> String {
+pub fn yes_to_claude() -> String {
     YES.replace("gemini", "claude")
 }
 
@@ -39,7 +39,7 @@ impl Transport for Ready {
     }
 }
 
-fn claude_key() -> String {
+pub fn claude_key() -> String {
     let tail = crate::support::canary_key().replace('_', "0");
     format!("{}{}{tail}", "sk-ant", "-api03-")
 }
@@ -83,6 +83,15 @@ fn updated(off: &Off) {
     let state = json!({ "v": 1, "chats": HELIUM });
     let file = off.home.lab.home.join("models.state.json");
     put(&file, state.to_string());
+}
+
+/// A build in which Claude hasn't passed, whatever golden result the repository holds.
+pub const fn not_released() -> Option<ModelSeams> {
+    Some(ModelSeams {
+        checks_on_claude: None,
+        dreams_on_claude: Some(false),
+        measured: None,
+    })
 }
 
 /// The nights with a dream, all else in its favour.
@@ -202,6 +211,7 @@ async fn t19_dreams_wait_for_the_build() {
             config: Some(config),
             keyless: !has_gemini,
             claude: claude.clone(),
+            models: not_released(),
             ..How::default()
         };
         let mut dd = off.start(&how).await;
@@ -249,6 +259,7 @@ async fn t23_a_home_with_only_a_claude_key() {
         config: None,
         keyless: true,
         claude,
+        models: not_released(),
         ..How::default()
     };
     let mut dd = off.start(&how).await;

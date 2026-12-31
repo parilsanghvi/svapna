@@ -63,11 +63,12 @@ Dreams read, argue and decide on Claude Sonnet 5.6 when the user wants that, und
 
 ## As built
 
-- **P2, P5** The prices stand in `crates/dream/src/price.rs`; `dream.settings` carries them as `prices`, and the window works out its lines from them, for any nightly limit. With two models the card shows the dearer one, and no price unless both are known.
-- **P6** "Some" real nights are three. The usual busy night is then the dearest of the last seven on that provider, at the price of the model the card is about. Nights are counted by dream, from the meter.
+- **P2, P5** The prices stand in `crates/dream/src/price.rs`; `dream.settings` carries them as `prices`, and the window works out its lines from them, for any nightly limit. With two models the card shows the dearer one's price, and none unless both are known. A line "Dreams use …" names the models the price line doesn't. The usual night is never shown dearer than the most a night can cost.
+- **P6** "Some" real nights are three. The usual busy night is then the dearest of the last seven on that provider, at the price of the model the card is about. Nights are counted by dream, from the meter; one in which the provider answered nothing isn't counted.
+- **Q1** For Claude's calls the note leaves out how many ran at the standard price, since all do.
 - **Q2** Where a provider counts the format itself, it isn't set aside a second time.
 - **X1** Three declines in a row end the night; an answer in between starts the count again. The count goes on across a restart of the steps but not of the daemon. The question that was declined counts as failed for tonight, as one with two bad answers does; that mark is on disk, so no restart asks it again.
 - **X1, X2** The note has three new lines: "Your provider declined several questions in a row.", "Your account's spend limit was reached." and "Your account's credit is used up."
-- **X4** The yes to the dreams model's provider is enough to dream. Without one to the arguing side's provider, the dreams model argues, the note says "One model argued both sides.", and the card still asks for the second provider.
+- **X4** The yes to the dreams model's provider is enough to dream. Without one to the arguing side's provider, the dreams model argues, the note says "One model argued both sides.", and the card still asks for the second provider. The Dreams page shows such a dream as any other.
 - **G1** `golden -- --model claude-sonnet-5-6 --live --max-tokens <n>`, in a build with `test-support` and `test-seam`. The limit is in tokens, each counted at the dearest price of the run: 1,800,000 tokens are at most $18. Claude's files are `golden/recording-claude` and `golden/results-claude`.
 - **G5** `crates/daemon/build.rs` reads the model and the logic version from Claude's recording, and counts it only beside a committed result of the same run that passed. That opens dreams for the provider: `claude-opus-5-6` named in config.toml may dream too (M3). Without such a pair, or after a change of the logic, Claude isn't offered for dreams, and dreams that use it wait with the reason "not ready".

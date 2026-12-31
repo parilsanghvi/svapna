@@ -204,7 +204,7 @@ async fn ask(caller: &mut Caller<'_>, key: &str, role: Role, phase: Phase) -> St
     let keep = |reply: &svapna_dream::Reply| Some(answer(&reply.text));
     Ok(match caller.ask(&ask, &keep).await? {
         Asked::Stop(stop) => Some(stop),
-        Asked::Good(_) | Asked::Bad | Asked::Failed => None,
+        Asked::Good(_) | Asked::Bad | Asked::Declined | Asked::Failed => None,
     })
 }
 

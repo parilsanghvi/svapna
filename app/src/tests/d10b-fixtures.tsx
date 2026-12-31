@@ -25,6 +25,7 @@ import type { ProjectConfigGetResult } from "../generated/ProjectConfigGetResult
 import type { UserMessageSpan } from "../generated/UserMessageSpan";
 import type { AllowedMethod, BatchItem } from "../relay/types";
 import { WORDS, type WordId, w } from "./d10b-copy";
+import { PRICES } from "./dream-prices";
 import {
   type FakeRelay,
   RelayFailure,
@@ -346,6 +347,7 @@ export const SET_ON: DreamSettingsResult = {
   models: { dream: MODEL, dreamSkeptic: MODEL },
   providers: [PROVIDER],
   agreed: [PROVIDER],
+  prices: PRICES,
 };
 export const SET_ASK: DreamSettingsResult = {
   ...SET_ON,
@@ -354,6 +356,13 @@ export const SET_ASK: DreamSettingsResult = {
   agreed: [],
 };
 export const SET_OFF: DreamSettingsResult = { ...SET_ON, enabled: false };
+// The model that learns has moved to a provider without a yes; in SET_OTHER only the arguing side has.
+export const SET_MOVED: DreamSettingsResult = {
+  ...SET_ON,
+  providers: ["other"],
+  models: { dream: "other-model", dreamSkeptic: "other-model" },
+  ask: true,
+};
 export const SET_OTHER: DreamSettingsResult = {
   ...SET_ON,
   providers: [PROVIDER, "other"],
@@ -1968,8 +1977,8 @@ export const consentWords = (): RegExp[] => [
   rx("CS2.sends", GEMINI),
   rx("CS2.when"),
   rx("CS2.key"),
-  rx("CS3.cost", HELIUM),
-  rx("CS2.limit.standard"),
+  rx("CS3.cost", exactly("$0.22 to $0.45"), HELIUM, "27 Dec 2026"),
+  rx("CS2.limit.standard", "150,000", exactly("about $1.13")),
   rx("CS2.typedOnly"),
   rx("CS2.windows"),
 ];

@@ -10,6 +10,7 @@ use svapna_provider::clock::BoxFuture;
 
 use crate::judge;
 use crate::recording::{Answer, Used};
+use crate::tongue::{Tongue, is_count};
 use crate::wire;
 
 /// What the stub says each call used.
@@ -195,6 +196,8 @@ pub struct Faults {
     pub refused: Option<(u16, u32)>,
     /// The dream's questions with these numbers, counted from 0, get no whole answer.
     pub broken: Vec<(usize, Broken)>,
+    /// Claude declines the questions that hold these words.
+    pub declined: Option<String>,
     /// Counting gets this status.
     pub uncounted: Option<u16>,
 }
@@ -480,6 +483,11 @@ impl Stub {
         json!({ "same": same })
     }
 
+    fn is_declined(&self, text: &str) -> bool {
+        let words = self.faults.declined.as_ref();
+        words.is_some_and(|words| text.contains(words.as_str()))
+    }
+
     fn is_garbled(&self, text: &str) -> bool {
         let Some((words, which)) = &self.faults.garbled else {
             return self.faults.rubbish;
@@ -512,15 +520,29 @@ impl Stub {
     }
 
     fn answer(&self, asked: &Asked) -> (u16, String) {
+        let tongue = Tongue::of(&asked.path);
         let refusal = |status: u16| {
-            let error = json!({ "error": { "code": status, "status": "NO", "message": "No." } });
+            let kind = match status {
+                401 => "authentication_error",
+                404 => "not_found_error",
+                529 => "overloaded_error",
+                _ => "api_error",
+            };
+            let error = match tongue {
+                Tongue::Gemini => {
+                    json!({ "error": { "code": status, "status": "NO", "message": "No." } })
+                }
+                Tongue::Claude => {
+                    json!({ "type": "error", "error": { "type": kind, "message": "No." } })
+                }
+            };
             (status, error.to_string())
         };
         if asked.is_count {
-            return self.faults.uncounted.map_or_else(
-                || (200, json!({ "totalTokens": INPUT }).to_string()),
-                refusal,
-            );
+            return self
+                .faults
+                .uncounted
+                .map_or_else(|| (200, tongue.count(Some(INPUT))), refusal);
         }
         if let Some(status) = self.is_refused(asked) {
             return refusal(status);
@@ -531,8 +553,16 @@ impl Stub {
             let texts: Vec<&str> = parts.filter_map(|part| part["text"].as_str()).collect();
             texts.join("\n")
         };
-        let system = joined(&body["systemInstruction"]["parts"]);
-        let text = joined(&body["contents"][0]["parts"]);
+        let [system, text] = match tongue {
+            Tongue::Gemini => [
+                joined(&body["systemInstruction"]["parts"]),
+                joined(&body["contents"][0]["parts"]),
+            ],
+            Tongue::Claude => [
+                joined(&body["system"]),
+                joined(&body["messages"][0]["content"]),
+            ],
+        };
         let said = if asked.is_judge() {
             self.judged(&serde_json::from_str(&text).unwrap_or_default())
         } else if self.is_garbled(&text) {
@@ -554,15 +584,25 @@ impl Stub {
                 .push(format!("a question that starts: {start}"));
             json!({})
         };
+        let is_declined = tongue == Tongue::Claude && self.is_declined(&text);
         let answer = Answer {
-            text: said.to_string(),
-            finish: "STOP".to_owned(),
+            text: if is_declined {
+                String::new()
+            } else {
+                said.to_string()
+            },
+            finish: match tongue {
+                Tongue::Claude if is_declined => "refusal",
+                Tongue::Claude => "end_turn",
+                Tongue::Gemini => "STOP",
+            }
+            .to_owned(),
             used: Used {
                 input: INPUT,
                 output: OUTPUT,
             },
         };
-        (200, wire::stream(&answer))
+        (200, tongue.stream(&answer))
     }
 }
 
@@ -600,7 +640,7 @@ impl Transport for Stub {
     ) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
         let mut asked = Asked {
             is_answered: false,
-            is_count: request.path.contains(":countTokens"),
+            is_count: is_count(&request.path),
             path: request.path,
             raw: String::from_utf8_lossy(&request.body).into_owned(),
         };
@@ -614,7 +654,10 @@ impl Transport for Stub {
             Some(Broken::Full) => Ok(wire::respond(503, String::new())),
             Some(Broken::Cut) => Ok(wire::respond(
                 200,
-                wire::stream(&a_start()).replace("finishReason", "nothing"),
+                Tongue::of(&asked.path)
+                    .stream(&a_start())
+                    .replace("finishReason", "nothing")
+                    .replace("message_stop", "ping"),
             )),
             Some(Broken::Nothing) => Err(TransportError::Io),
         };

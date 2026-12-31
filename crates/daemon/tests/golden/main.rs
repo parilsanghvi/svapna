@@ -26,6 +26,8 @@ mod run;
 mod scan;
 #[path = "../../examples/golden/set.rs"]
 mod set;
+#[path = "../../examples/golden/tongue.rs"]
+mod tongue;
 #[path = "../../examples/golden/wire.rs"]
 mod wire;
 
@@ -42,3 +44,4 @@ mod f_rows;
 mod g_real;
 mod h_live;
 mod i_limit;
+mod j_claude;

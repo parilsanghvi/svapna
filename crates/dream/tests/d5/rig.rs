@@ -19,7 +19,7 @@ use svapna_provider::clock::BoxFuture;
 use svapna_provider::{
     BodyStep, FakeExchange, FakeResponse, FakeTransport, GeminiOptions, GeminiParts,
     GeminiProvider, HttpRequest, HttpResponse, Jitter, KeyEntry, KeyStore as _, MemoryKeyStore,
-    TokioClock, Transport, TransportError,
+    Provider, TokioClock, Transport, TransportError,
 };
 use svapna_store::{ChatId, ProjectId, rfc3339_utc};
 
@@ -509,7 +509,7 @@ pub struct Rig {
     pub values: RedactionValues,
     said_at: BTreeMap<(ChatId, u64), SaidAt>,
     standing: Arc<Standing>,
-    provider: Arc<GeminiProvider>,
+    pub provider: Arc<dyn Provider>,
 }
 
 /// What a night's grouping gave.

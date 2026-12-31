@@ -436,6 +436,8 @@ export const DREAM_COPY = {
   "PB1.unsaved": "Not saved yet",
   "NT3.missing": "Scroll through all of it. {0} parts weren't on screen yet.",
   "NT3.missing.one": "Scroll through all of it. 1 part wasn't on screen yet.",
+  "CS2.model": "Dreams use {0}.",
+  "CS2.model.two": "Dreams use {0} to learn and {1} to argue against it.",
   "CS2.limit.standard": "A night stops at {0} tokens, {1} at most.",
   "CS2.otherProvider.instead":
     "Your dream models now use {0} instead of {1}. You haven't said yes to {0}.",

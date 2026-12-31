@@ -32,6 +32,8 @@ const KEY: &str = "SVAPNA_EVAL_PAID_KEY";
 const NO_KEY: &str = "a-replay-needs-no-key-7f3a9c";
 /// The models a dream uses unless the user chose others.
 const MODEL: &str = "gemini-helium";
+/// Claude's, whose run decides whether dreams are offered there.
+const CLAUDE_MODEL: &str = "claude-sonnet-5-6";
 
 /// The one key of a run; it is stored nowhere.
 struct OneKey(Option<Secret>);
@@ -110,7 +112,12 @@ async fn main() -> ExitCode {
     let lab = std::env::temp_dir().join(format!("svapna-lab-d11-{}", now.replace(':', "-")));
     let world = run::World {
         golden: crate_folder.join("golden"),
-        of: if on_claude { "-claude" } else { "" },
+        // Only the start model's run decides what is offered, so another one never takes its place.
+        of: match model.as_str() {
+            MODEL => String::new(),
+            CLAUDE_MODEL => "-claude".to_owned(),
+            other => format!("-{other}"),
+        },
         lab: lab.clone(),
         models: (model.clone(), model),
         inner: Arc::new(wire::Both {

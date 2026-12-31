@@ -652,13 +652,22 @@ impl Grouping<'_> {
         }
         let mut good = Vec::new();
         for question in &round.questions {
+            let declined = format!("b:{}", question.key);
+            if caller.run().stored(Trace::Debates, &declined)?.is_some() {
+                return Ok(Answers::Failed);
+            }
             let mut tries = 0;
             let answer = loop {
                 match question.ask(caller).await? {
                     Asked::Good(kept) => break stored(&kept, &question.names),
                     Asked::Stop(stop) => return Ok(Answers::Later(Some(stop))),
                     Asked::Bad if tries == 0 => tries = 1,
-                    Asked::Bad | Asked::Declined | Asked::Failed => break None,
+                    Asked::Declined => {
+                        let run = caller.run();
+                        run.append(Trace::Debates, &declined, &question.chats, Map::new())?;
+                        break None;
+                    }
+                    Asked::Bad | Asked::Failed => break None,
                 }
             };
             match answer {

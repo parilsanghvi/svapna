@@ -13,6 +13,7 @@ import {
   buttons,
   button,
   dch,
+  exactly,
   dst,
   failNext,
   field,
@@ -159,9 +160,13 @@ describe("T-D10b-23 the three settings", () => {
     expect(document.querySelector("dialog[open]")).toBeNull();
   });
 
-  test("the cost: a sum for the default model only", async () => {
+  test("the cost: a sum for a model whose price is known only", async () => {
     const s = await at();
-    shows(foot(), rx("CS3.cost", HELIUM), w("CS2.limit.standard"));
+    shows(
+      foot(),
+      rx("CS3.cost", exactly("$0.22 to $0.45"), HELIUM, "27 Dec 2026"),
+      w("CS2.limit.standard", "150,000", "about $1.13"),
+    );
     s.d.settings = {
       ...SET_ON,
       models: { dream: "other-model", dreamSkeptic: "other-model" },

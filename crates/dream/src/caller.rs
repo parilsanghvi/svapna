@@ -300,6 +300,7 @@ pub struct Caller<'a> {
     refused: usize,
     errors: u32,
     bad: Option<String>,
+    is_blocked: bool,
     over: Option<Over>,
 }
 
@@ -338,6 +339,7 @@ impl<'a> Caller<'a> {
             refused: 0,
             errors: 0,
             bad: None,
+            is_blocked: false,
             over: None,
         }
     }
@@ -473,6 +475,11 @@ impl<'a> Caller<'a> {
                 Next::Done(asked) => return Ok(asked),
             }
         }
+    }
+
+    /// Whether the last answer was bad because the provider blocked it, not because of its form (Claude C8 X3).
+    pub(crate) const fn was_blocked(&self) -> bool {
+        self.is_blocked
     }
 
     /// The model steps are over for this night after several declined questions in a row (Claude C8 X1).
@@ -705,6 +712,7 @@ impl<'a> Caller<'a> {
             "a dream call ended"
         );
 
+        self.is_blocked = matches!(ending, Err(ProviderError::Blocked { .. }));
         let mut is_gone = false;
         let sent = match ending {
             Ok((finish, kind)) => match keep(&Reply { text, finish, kind }) {
