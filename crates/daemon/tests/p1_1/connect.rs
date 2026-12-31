@@ -425,6 +425,7 @@ async fn t_sr_21_daemon_ends_after_the_rejection() {
     drop(d);
     let run = finish(&layout, child).await;
     assert!(run.ok().is_some(), "late token: {}", run.result);
+    assert_eq!(hello_lines(&layout), 1, "hellos the ended daemon got");
     assert!(run.connect() >= LATE_TOKEN, "took {:?}", run.connect());
 }
 

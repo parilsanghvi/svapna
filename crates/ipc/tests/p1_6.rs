@@ -615,6 +615,45 @@ async fn t_sr_22_locked_then_written() {
     assert_eq!(f.tokens.methods(), [OLD, NEW]);
 }
 
+/// T-SR-22 (c) (SR5, K20): a token file emptied after the rejection counts as unreadable and is waited for: once it holds the new token, connected.
+#[tokio::test]
+async fn t_sr_22_empty_then_written() {
+    let (home, token, f) = after_a_crash("sr22c");
+    let (c, ()) = tokio::join!(call(config(&home.0)), async {
+        f.rejections(1).await;
+        put(&token, "").await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        put(&token, NEW).await;
+    });
+    assert!(c.result.is_ok(), "{:?}", c.result);
+    assert_eq!(f.tokens.methods(), [OLD, NEW]);
+}
+
+/// T-SR-22 (d) (SR5, K20): a token file left empty past the 4 s is the token-file error, with one hello.
+#[tokio::test]
+async fn t_sr_22_empty_past_the_wait() {
+    let mut took = Vec::new();
+    for attempt in 0..3 {
+        let (home, token, f) = after_a_crash(&format!("sr22d-{attempt}"));
+        let (c, ()) = tokio::join!(call(config(&home.0)), async {
+            f.rejections(1).await;
+            put(&token, "").await;
+        });
+        assert!(
+            matches!(c.result, Err(ConnectError::TokenUnreadable(_))),
+            "{:?}",
+            c.result
+        );
+        assert_eq!(f.tokens.methods(), [OLD], "run {attempt}");
+        assert!(c.took >= WAIT_FLOOR, "gave up after {:?}", c.took);
+        took.push(c.took);
+        if c.took < WAIT_CEILING {
+            break;
+        }
+    }
+    assert!(took.iter().any(|d| *d < WAIT_CEILING), "{took:?}");
+}
+
 /// T-SR-22 (b) (SR5, K20): a token file locked past the 4 s is the token-file error, with one hello.
 #[tokio::test]
 async fn t_sr_22_locked_past_the_wait() {
