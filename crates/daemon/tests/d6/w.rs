@@ -31,6 +31,8 @@ pub const HANG: Duration = Duration::from_secs(60);
 pub const N21: &str = "2026-12-21";
 pub const N22: &str = "2026-12-22";
 pub const CAP: u64 = 150_000;
+/// The most a night of the trial may use.
+pub const TRIAL_CAP: u64 = 80_000;
 
 /// What the count of exits is set to when a daemon that called `exit` may go on.
 const LET_GO: usize = 100;
@@ -66,6 +68,7 @@ pub async fn until(what: &str, mut done: impl FnMut() -> bool) {
 pub type ProviderOf = Arc<dyn Fn(&str) -> String + Send + Sync>;
 
 /// How a daemon is started.
+#[expect(clippy::struct_excessive_bools, reason = "each is a choice of its own")]
 #[derive(Clone)]
 pub struct How {
     /// `config.toml`; none leaves the file as it is.
@@ -89,6 +92,10 @@ pub struct How {
     pub steps: Option<StepsMaker>,
     /// Memory's git in place of the real one.
     pub git: Option<PathBuf>,
+    /// The key of the trial's dreams, when there is a trial.
+    pub trial: Option<String>,
+    /// Whether the trial and its key are left to the variables, which only a process of the test's own may ask for.
+    pub by_variables: bool,
 }
 
 impl Default for How {
@@ -105,6 +112,8 @@ impl Default for How {
             provider_of: None,
             steps: None,
             git: None,
+            trial: None,
+            by_variables: false,
         }
     }
 }
@@ -178,6 +187,8 @@ pub struct Dd {
     pub seam: Seam,
     pub exits: Arc<AtomicUsize>,
     pub a: C,
+    /// The key of the trial's dreams, when there is a trial.
+    trial: Option<String>,
     /// How long the dream's thread may be at work with no timer set; real steps ask git.
     works: Duration,
 }
@@ -223,6 +234,11 @@ impl Off {
         self.home.lab.home.join("config.toml")
     }
 
+    /// The home that a trial's nights work on.
+    pub fn copy(&self) -> PathBuf {
+        self.home.lab.home.join("dream-trial")
+    }
+
     pub fn try_start(&self, how: &How, exits: &Arc<AtomicUsize>) -> std::io::Result<TestDaemon> {
         let script = self.script.clone();
         let steps: StepsMaker = how
@@ -230,6 +246,15 @@ impl Off {
             .clone()
             .unwrap_or_else(|| Arc::new(move || script.steps()));
         let exits = Arc::clone(exits);
+        let trial = if how.by_variables {
+            DreamSeams::from_environment(|name| std::env::var_os(name))
+        } else {
+            DreamSeams {
+                trial: how.trial.is_some(),
+                trial_key: how.trial.clone().map(Secret::new),
+                ..DreamSeams::default()
+            }
+        };
         let seams = DreamSeams {
             switched_on: how.switched_on,
             wall: Some(Arc::new(self.fc.clone())),
@@ -245,6 +270,7 @@ impl Off {
                     }
                 });
             })),
+            ..trial
         };
         let memory = MemorySeams {
             git: Some(Some(how.git.clone().unwrap_or_else(real_git))),
@@ -300,6 +326,9 @@ impl Off {
         if let Some(repo) = daemon.memory_repo() {
             let _ = self.script.memory.set(Arc::downgrade(&repo));
         }
+        if how.trial.is_some() && how.switched_on != Some(true) {
+            let _ = self.script.copy.set(self.copy());
+        }
         let d = D {
             daemon,
             tt: self.tf.tt.clone(),
@@ -317,10 +346,11 @@ impl Off {
             off: Some(self),
             exits,
             a,
+            trial: how.trial.clone().filter(|_| how.switched_on != Some(true)),
             works: Duration::from_millis(if how.real_steps { 10_000 } else { 200 }),
         };
         if how.waits {
-            let is_on = how.switched_on == Some(true);
+            let is_on = how.switched_on == Some(true) || how.trial.is_some();
             until("the dream's thread", || !is_on || dd.pc.listens()).await;
             dd.memory_ready().await;
             dd.settle().await;
@@ -607,8 +637,20 @@ impl Dd {
     /// YES, CAP, ONE and, while svapna may not keep the PC awake, AWAKE.
     #[track_caller]
     pub fn check(&self) {
-        self.tf.check(CAP);
-        let config = std::fs::read_to_string(self.off().config_file()).unwrap_or_default();
+        self.tf
+            .check(if self.trial.is_some() { TRIAL_CAP } else { CAP });
+        let file = |name: &str| std::fs::read_to_string(self.home().join(name));
+        let own = file("dream-trial.toml").unwrap_or_default();
+        let config = file("config.toml").unwrap_or_default() + &own;
+        if let Some(key) = &self.trial {
+            let all = self.tf.all();
+            assert!(all.iter().all(|seen| seen.api == *key), "KEYS: a dream's");
+            let tasks = self.tf.tt.requests();
+            assert!(
+                tasks.iter().all(|asked| asked.key != *key),
+                "KEYS: a task's"
+            );
+        }
         if !config.contains("keep_awake = true") {
             assert_eq!(self.pc.log(), [""; 0], "PW");
         }

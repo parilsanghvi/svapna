@@ -734,7 +734,7 @@ PR2 brings `start_fresh`. T-D1-80 to T-D1-83 also need D3, D6, D7, D9, D10a or D
 
 **T-D1-90 The line `placesRead`**
 - Verifies: SF3, L2, L6 (issue 347, fault 4).
-- Expect: its key and its field `base` are L2's. It is written once for one `base`; the same key a second time does nothing; a line with another key, a missing field or a `base` that is no commit id is refused. It is in the state after a restart, from the snapshot and from the whole ledger alike. A snapshot of before the change is read, and says that nothing was read back.
+- Expect: its key and its field `base` are L2's. It is written once for one `base`; the same key a second time does nothing; a line with another key, a missing field or a `base` that is no commit id is refused. It is in the state after a restart, from the snapshot and from the whole ledger alike. A snapshot of before the change is read, and says that nothing was read back. Without a fresh start the state keeps the `base` as the place where the ledger began anew; with one it keeps none. That is the same from the snapshot and from the whole ledger, and a snapshot without that field is read, with none.
 - Runs: [U].
 
 **T-D1-81 The night counts as used up**

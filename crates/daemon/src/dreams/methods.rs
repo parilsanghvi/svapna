@@ -424,8 +424,9 @@ fn write_and_follow(
 /// `dream.stop`: ends what can still be ended, and answers the same when nothing can.
 fn stop(call: &Call, _: &DreamStopParams) -> Result<DreamStopResult, Refusal> {
     call.connected()?;
-    if let Some(dreams) = call.shared.pending.dreams() {
-        call.shared.dreams.stop_tonight(&dreams);
+    let shared = &call.shared;
+    if let Some(dreams) = shared.dreams.state(shared) {
+        shared.dreams.stop_tonight(&dreams);
     }
     Ok(DreamStopResult {})
 }

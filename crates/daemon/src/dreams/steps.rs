@@ -29,6 +29,7 @@ use svapna_store::{ChatId, Clock, ProjectId, rfc3339_utc};
 use super::{Board, locked};
 use crate::chats::all_remembered;
 use crate::conn::Shared;
+use crate::memory::MemoryHub;
 use crate::memory::dream::checkout;
 use crate::workspaces::held_keys;
 
@@ -113,7 +114,8 @@ impl Dreaming {
     /// Reads the records and asks git. Blocking, on the dream's own thread.
     fn look(&mut self) -> StepResult {
         let shared = &self.shared;
-        let (Some(dreams), Some(git)) = (shared.pending.dreams(), shared.memory.git()) else {
+        let git = shared.dreams.memory(shared).and_then(MemoryHub::git);
+        let (Some(dreams), Some(git)) = (shared.dreams.state(shared), git) else {
             return Ok(Some(Stop::Retry));
         };
         let store = &shared.store;
@@ -155,7 +157,9 @@ impl Dreaming {
         let values = RedactionValues::new(secrets);
         let chats = tonight.facts.chats.iter();
         let projects: BTreeSet<ProjectId> = chats.filter_map(|chat| chat.project.clone()).collect();
-        let Some(memories) = shared.memory.seen_by(projects)? else {
+        let memory = shared.dreams.memory(shared);
+        let memories = memory.map(|memory| memory.seen_by(projects)).transpose()?;
+        let Some(memories) = memories.flatten() else {
             return Ok(Some(Stop::Retry));
         };
         let places = Places::new(shared, self.stopping());
@@ -196,7 +200,7 @@ impl Dreaming {
     fn label(&mut self, run: &Run) -> StepResult {
         let shared = &self.shared;
         let day = night_of(shared.store.clock(), run.started_at());
-        let dreams = shared.pending.dreams();
+        let dreams = shared.dreams.state(shared);
         let (Some(tonight), Some(dreams), Some(day)) = (&mut self.tonight, dreams, day) else {
             return Ok(Some(Stop::Retry));
         };
@@ -229,7 +233,9 @@ impl Dreaming {
         let Some((read, _)) = &tonight.read else {
             return Ok(Some(Stop::Retry));
         };
-        let Some((library, files)) = shared.memory.library()? else {
+        let memory = shared.dreams.memory(shared);
+        let library = memory.map(MemoryHub::library).transpose()?;
+        let Some((library, files)) = library.flatten() else {
             return Ok(Some(Stop::Retry));
         };
         let (state, facts) = (&tonight.state.ledger, &tonight.facts);
@@ -364,7 +370,7 @@ impl Dreaming {
     fn noting(&self, run: &Run, noted: BTreeMap<NodeId, Noted>) -> Result<Noting, DreamError> {
         let shared = &self.shared;
         let board = &shared.dreams.board;
-        let dreams = shared.pending.dreams();
+        let dreams = shared.dreams.state(shared);
         let before = dreams.map(|dreams| dreams.notes_before(board.wall()));
         let mut not_done = self.over.clone();
         not_done.extend(&board.known().held_back);
@@ -429,12 +435,12 @@ impl Around<'_> {
 }
 
 /// The values that may go nowhere, as they are now.
-fn values(shared: &Shared) -> Result<RedactionValues, DreamError> {
+pub(super) fn values(shared: &Shared) -> Result<RedactionValues, DreamError> {
     let held = held_keys(shared)().ok_or(DreamError::SecretsUnavailable)?;
     Ok(RedactionValues::new(redaction_values(&held)))
 }
 
-fn name_of(shared: &Shared, project: &ProjectId) -> String {
+pub(super) fn name_of(shared: &Shared, project: &ProjectId) -> String {
     let record = shared.store.load_project(project);
     let path = record.map(|record| record.last_known_path);
     let path = path.unwrap_or_default();
@@ -469,7 +475,7 @@ impl<'a> Places<'a> {
 
     fn on_default_branch(&self, project: &ProjectId, path: &str) -> Option<CodeRef> {
         let place = self.of(project)?;
-        let memory = &self.shared.memory;
+        let memory = self.shared.dreams.memory(self.shared)?;
         memory.on_default_branch(&place, path, &*self.given_up)
     }
 }
@@ -488,7 +494,7 @@ impl Lent for Places<'_> {
         let mut results = RefResults::default();
         for (project, refs) in projects {
             let found = self.of(&project).and_then(|place| {
-                let memory = &self.shared.memory;
+                let memory = self.shared.dreams.memory(self.shared)?;
                 memory.at_commit((&project, &place), &refs, deadline, &*self.given_up)
             });
             if let Some(found) = found {
@@ -506,7 +512,7 @@ impl Lent for Places<'_> {
     fn look_at(&self, project: &ProjectId, memory: CommitId, refs: &[CodeRef]) -> Vec<RefState> {
         let place = self.of(project);
         let states = place.and_then(|place| {
-            let hub = &self.shared.memory;
+            let hub = self.shared.dreams.memory(self.shared)?;
             hub.code_states((project, &place), memory, refs, &*self.given_up)
         });
         states.unwrap_or_default()

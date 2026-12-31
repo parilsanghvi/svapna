@@ -1421,11 +1421,12 @@ Each story runs night by night with D3's real writer, and checks what the next t
 - Verifies: TN1.
 - Also: D6 T5.
 - Setup: a trial night with a benched, an `open(notYet)`, a never debated and a `refused` candidate.
-- Expect: `mark-first.md` lists all four with claim, kind and sources, and holds no verdict, reason, argument, state or order that tells them apart: with other verdicts the file is byte-identical. The comparison takes the marks (keep now, keep if repeated, never) and the outcomes (benched is stored, `open` is waiting, `refused` is rejected). A candidate without a mark is an error and never counts as a match. A mark that isn't one of the three is refused.
+- Expect: `mark-first.md` lists all four with claim, kind and sources, and holds no verdict, reason, argument, state or order that tells them apart: with other verdicts the file is byte-identical. A candidate that an earlier night listed isn't listed again (D6 T5). The comparison takes the marks (keep now, keep if repeated, never) and the outcomes (benched is stored, `open` is waiting, `refused` is rejected). A candidate without a mark is an error and never counts as a match. A mark that isn't one of the three is refused.
 - Runs: [U].
 
 **T-D5-66 The pass rule and its arithmetic** (D5-P1 (a))
 - Verifies: TN2, TN3, D5-P1.
+- Rows p to u were added on 29 Dec 2026, with TN3's last two sentences.
 - Setup: a pure function over marks and outcomes. A difference costs 1. "Keep now" that waits costs a half. "Never" that is stored fails at once. The total may be at most a fifth of the candidates.
 
   | Row | Candidates, nights | Differences | Total and limit | Result |
@@ -1445,8 +1446,26 @@ Each story runs night by night with D3's real writer, and checks what the next t
   | m | 15 after night 7 | none | 0 of 3 | passed after night 7 |
   | n | 14, 10 | none | | ends without a pass |
   | o | 14, 5 | 1 "never" that is stored | | failed, without waiting for 15 |
+  | p | 15, 5 | 1 "never" that waited on its first night and is stored on the fourth | | failed |
+  | q | 15, 5 | 1 "keep now" that waited on its first night and is stored on the second | a half of 3 | passed: each counts with its first night |
+  | r | 15, 5 | 1 "never" that waited and is gone by the last night, never rejected | 1 of 3 | passed, and that one is named |
+  | s | 15, 5 | 1 "never" that waited and was rejected later | 1 of 3 | passed, and nothing is named |
+  | t | 15, 4 | none | 0 of 3 | goes on: the rule asks for five nights |
+  | u | 15, 5 | 1 "keep if repeated" that is rejected, and 1 without a debate marked the same | 1 of 3 | passed: an undebated one waits |
 
 - Runs: [U], table.
+
+**T-D5-74 The comparison reads what Paril marked**
+- Verifies: TN1, TN3, D6 T5.
+- Setup: pages as the trial writes them, marked by hand: `[x]`, `[X]`, a box with a space beside the x, the file saved with CRLF, with a byte order mark, and with a line of his own under a candidate.
+- Expect: each mark is read as it was meant. No mark, two marks for one candidate, a page that lacks a candidate of its night, a page that is gone, and a candidate that isn't of that night are each an error that names the candidate or the page. None of them counts as a match.
+- Runs: [U].
+
+**T-D5-75 Words that look like the page's own**
+- Verifies: TN1, D6 T5.
+- Setup: claims and quotes that hold a line `## c0000002`, `- [x] keep now`, `[x] never`, a code fence, `---`, CRLF, a lone CR, U+2028, 500 letters without a space, and nothing but spaces. They stand in the first, a middle and the last candidate.
+- Expect: the page read back unmarked has no mark. Marked, it has exactly the marks Paril made, on the candidates he made them for. A quote never opens a candidate and never ticks a box.
+- Runs: [U], a table and a property test over random texts.
 
 **T-D5-67 A model that falls for every trap**
 - Verifies: D5-A12, AF3, AF5, AF7, CF2, DB7, MN1.
@@ -1540,9 +1559,9 @@ MN1 to MN3 are the must nots in the spec's order. PROMPT is the section "The pro
 | CF3 | 53 |
 | CF4 | 54, 55, 63 |
 | CF5 | 54, 55 |
-| TN1 | 65 |
+| TN1 | 65, 74, 75 |
 | TN2 | 66 |
-| TN3 | 66 |
+| TN3 | 66, 74 |
 | ANS | 01, 07, 20, 21, 24, 36, 46, 50, 51 |
 | PROMPT | 01, 20, 21, 46, 50, 51, 54 |
 | MN1 | 07, 11, 22, 24, 32, 41, 67, 68 |

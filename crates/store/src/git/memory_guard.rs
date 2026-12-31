@@ -14,8 +14,8 @@ use crate::layout::{
     MEMORY_CONFIG, MEMORY_HEAD, memory_git_dir, memory_state_path, memory_tmp_dir,
 };
 
-/// `ERROR_ACCESS_DENIED` and `ERROR_SHARING_VIOLATION`, which another program's look at a file gives for a moment.
-const PASSING: [i32; 2] = [5, 32];
+/// `ERROR_ACCESS_DENIED`, `ERROR_SHARING_VIOLATION` and `ERROR_LOCK_VIOLATION`, which another program's look at a file gives for a moment.
+const PASSING: [i32; 3] = [5, 32, 33];
 /// How often such a refusal is tried again, and how far apart (Z37, issue 349).
 const RETRIES: u32 = 3;
 const DELAY: Duration = Duration::from_millis(50);
@@ -305,13 +305,19 @@ struct Held {
 
 /// Opens a regular file with one link so that nothing can change it (Z31, Z37).
 fn hold(path: &Path, cap: u64) -> io::Result<Held> {
-    let opened = patiently(path, || fsinfo::hold(path))?;
-    let info = opened.info;
-    if info.is_directory() || info.is_reparse_point() || info.links != 1 {
+    let is_own =
+        |info: &EntryInfo| !info.is_directory() && !info.is_reparse_point() && info.links == 1;
+    let (opened, bytes) = patiently(path, || {
+        let opened = fsinfo::hold(path)?;
+        let mut bytes = Vec::new();
+        if is_own(&opened.info) {
+            (&opened.file).take(cap).read_to_end(&mut bytes)?;
+        }
+        Ok((opened, bytes))
+    })?;
+    if !is_own(&opened.info) {
         return Err(io::Error::other("not a regular file with one link"));
     }
-    let mut bytes = Vec::new();
-    (&opened.file).take(cap).read_to_end(&mut bytes)?;
     Ok(Held {
         file: opened.file,
         bytes,

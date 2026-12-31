@@ -856,17 +856,27 @@ Left for PR2, since they need the scheduler, the steps or the daemon: every answ
 
 ## Trial nights (T)
 
+Updated on 29 Dec 2026 to T5, T8, T9 and T10 as Paril settled them, before the code was read.
+
+**TRIAL** is the setup of every case here unless it says otherwise: `SVAPNA_DREAM_TRIAL=1`, the shipped constant, a trial key KT that isn't the app's key KA, `dream-trial.toml` with `enabled = true` and a yes that names the provider, `config.toml` with no `[dreams]` at all, and real memory with 5 nodes. The variable and the key reach the daemon through its seams, never through the environment of the test, so no case depends on what is set on the machine. In T-D6-53 and T-D6-68 b, c and g they are real variables of a child process, read through `DreamSeams::from_environment` as `main` does it. T-D6-75 starts the real program.
+
+**Checked at the end of every case with TRIAL**
+
+- **REAL**: the real `memory.git`, `memory.state.json`, `dreams\` and `config.toml` are byte-identical before and after (SNAP), or still absent, but for what the case itself did in the app.
+- **KEYS**: every request and count of a dream carries KT, and every other request KA.
+- **CAP** with 80,000.
+
 **T-D6-53 Before the switch-on nothing dreams**
 - Verifies: T1, D6-A15, D6-R6, MN1
-- Setup: the shipped constant. DD with the home counted as installed. `dreams.enabled = true`, an open run on disk, S3 holding for three days.
-- Rows for `SVAPNA_DREAM_TRIAL`: absent; empty; `0`; `true`; set to `1` only after the daemon has started.
+- Setup: the shipped constant. DD with the home counted as installed. `dreams.enabled = true`, an open run on disk, S3 holding for three days. KT and a `dream-trial.toml` with a yes are there, so that only the variable is missing.
+- Rows for `SVAPNA_DREAM_TRIAL`: absent; empty; `0`; `true`; ` 1`; `1` with something behind it; set to `1` only after the daemon has started.
 - Steps: three nights, two restarts, `dream.now`, and `dream.consent` with yes.
-- Expect: nothing is sent, no run starts, PW is empty and no Run value is written. `dream.now` answers `off`. The yes is stored in the config. Start-up's `recover()` still runs. With the constant switched on in the test build, the same steps give a run each night.
-- Runs: [I].
+- Expect: nothing is sent, no run starts, no `dream-trial\` appears, PW is empty and no Run value is written. `dream.now` answers `off`. The yes is stored in the config. Start-up's `recover()` still runs. With the constant switched on in the test build, the same steps give a run each night.
+- Runs: [I], in a child process with real variables for each value. The last row holds by T-D6-57: the variables are read once, at the start.
 
 **T-D6-54 The copy**
 - Verifies: T1, T2, T7, S4, ST1, D6-P2
-- Setup: `SVAPNA_DREAM_TRIAL=1`, dreams on, real memory with 5 nodes.
+- Setup: TRIAL.
 
   | Row | What happens | Expected |
   |---|---|---|
@@ -878,21 +888,185 @@ Left for PR2, since they need the scheduler, the steps or the daemon: every answ
   | f | the second night | no new copy: what the first night wrote is there |
   | g | the variable is taken away and the daemon restarted | the folder stays byte-identical, and nothing dreams |
   | h | g, then set again | the trial goes on in the same folder |
+  | i | b's leftover holds a file that nobody can open yet, and the daemon is started twice | no night on a half copy and none on the real home; once the file is free, the leftover goes and a fresh copy is made |
 
 - Expect: in a, `memory.git` and `memory.state.json` in the copy fit each other: M1 opens it as `ok`. `recover()` runs on the copy.
 - Runs: [I], needs git.
 
 **T-D6-55 Three trial nights**
 - Verifies: T2, T3, T4, T5, T6, S1, B5, D6-P2, D6-A11
-- Setup: as T-D6-54, N22 to N24. The scripted steps give: in N22 a new candidate `c0000001` from task TK1 in chat CH1, and a debate; in N24 the same claim from TK2 in CH2. CH1 is deleted on Wed at noon.
+- Setup: TRIAL, N22 to N24. The scripted steps give: in N22 a new candidate `c0000001` from task TK1 in chat CH1, and a debate; in N24 the same claim from TK2 in CH2. CH1 is deleted on Wed at noon.
 - Expect:
-  - Real `memory.git`, `memory.state.json` and `dreams\` are byte-identical before and after (SNAP), or `dreams\` is still absent. Outside `dream-trial\` only the meter, the log, the config and the user's own chat delete changed.
+  - Real `memory.git`, `memory.state.json` and `dreams\` are byte-identical before and after (SNAP), or `dreams\` is still absent. Outside `dream-trial\` only the meter, the log and the user's own chat delete changed.
   - In the copy `c0000001` has one source after N22 and two after N24. Its watermarks have moved, so no part is read twice. The deleted chat's source is still there.
-  - Each run folder has `report.md` with the note, each debate and its tokens, and `mark-first.md` with the candidates. `mark-first.md` holds no verdict, reason code or score.
-  - The real meter has a row for each request, and SPENT in the copy equals their sum each night. With a cap of 58,000 no trial night passes it.
+  - Each run folder has `report.md` with the note, each debate and its tokens, and `mark-first.md` with the candidates that are new that night. `mark-first.md` holds no verdict, reason code or score.
+  - The real meter has a row for each request, and SPENT in the copy equals their sum each night.
+  - No window sees anything of it but `dream.status`: no note, no undo, no item of the waiting list, no memory on the memory page.
   - A task opened on Fri has the same system text, byte for byte, as one opened before the trial.
-  - With dreams off, or unanswered, a trial night sends nothing.
 - Runs: [I] **heavy**, needs git.
+
+**T-D6-64 The trial's own yes and cap**
+- Verifies: T8, T6, O2, O3, MN1
+- Setup: TRIAL with these forms of `dream-trial.toml`. `config.toml` has a yes and a cap of 150,000 in every row, so a trial that looks there is caught.
+
+  | Row | The file | Expected |
+  |---|---|---|
+  | a | none | nothing is sent, no count either; `dream.now` answers `notAnswered` |
+  | b | empty | as a |
+  | c | only `nightly_tokens = 40000` | as a |
+  | d | `enabled = false` with a stored yes | nothing is sent; `dream.now` answers `off` |
+  | e | `enabled = true` and no `agreed` | nothing is sent |
+  | f | `enabled = true`, `agreed` names another provider | nothing is sent; `dream.now` answers `providerNotAgreed` |
+  | g | cut in the middle, so that it is no TOML | nothing is sent |
+  | h | bytes that are no UTF-8 | nothing is sent |
+  | i | `enabled = "true"` | nothing is sent |
+  | j | a folder of that name | nothing is sent |
+  | k | the yes, and `nightly_tokens = "many"` | a run, but no model call (O2: a damaged cap is 0) |
+  | l | the yes, and `nightly_tokens = 0` | a run, but no model call |
+  | m | the yes and no cap | a run with calls |
+  | n | a yes that is written only after the daemon has started | nothing is sent until a restart, then a run |
+  | o | the yes, and `[models] dream = "another"` | the model is the real config's |
+
+- Runs: [I].
+
+**T-D6-65 What the user changes in the app during a trial**
+- Verifies: T8, O4, O5, D6-R1, MN1
+- Setup: TRIAL, daemon running.
+
+  | Row | In the app | Stored in `config.toml` | Reaches the trial |
+  |---|---|---|---|
+  | a | a cap of 5,000,000, and one of 1,000 | yes | no: the cap stays as it was at the start |
+  | b | another dream model | yes | no: requests go to the model of the start |
+  | c | `keep_awake` on, with the file's off | yes | no: PW stays empty |
+  | d | `keep_awake` off, with the file's on | yes | yes: the power request goes |
+  | e | a no, during a call | yes | yes: nothing more is sent |
+  | f | a no, then a yes | yes | the no only: nothing is sent until a restart |
+  | g | a yes, with no yes in the trial's file | yes | no: nothing is sent, `dream.now` answers `notAnswered` |
+
+- Expect: `dream-trial.toml` is byte-identical after each row.
+- Runs: [I].
+
+**T-D6-66 The trial's money**
+- Verifies: T9, B1, B2, B5, MN2
+- Setup: TRIAL with FULL.
+
+  | Row | The file's cap | Expected |
+  |---|---|---|
+  | a | none | 80,000: `dream.status` says so, and TRUE(n) never passes it |
+  | b | 58,000 | 58,000 |
+  | c | 80,000, 80,001 and 5,000,000 | 80,000 |
+  | d | a, and `dream.now` twice more in the same night | one night shares one cap; then `capUsed` |
+  | e | a, and a restart in the middle of a call | the cut call counts in full, and the night's total stays below 80,000 |
+
+- Runs: [I] + [U].
+
+**T-D6-67 Ten nights and no more**
+- Verifies: T9, B5, S1, MN2
+- Setup: TRIAL. A night counts once a model was asked in it.
+
+  | Row | Before | Expected |
+  |---|---|---|
+  | a | nine nights with calls | the tenth starts, asks and finishes |
+  | b | ten nights with calls | no run starts, nothing is sent or counted; `dream.now` starts none either |
+  | c | b, and a restart | as b |
+  | d | nine nights with calls and one that asked nothing | a run starts |
+  | e | ten nights with calls, two of them only in runs called off | as b |
+  | f | the tenth night's run is paused, and goes on the same night after a restart | it finishes |
+  | g | two runs in one night | that is one night |
+  | h | the tenth night is over with its run still open | it isn't resumed in the eleventh |
+  | i | ten nights whose one call never got an answer | as b |
+  | j | the tenth night's run is at work when that night ends at 22:00 | it asks nothing in the eleventh |
+  | k | a run's record can't be read at the start, after nine nights and after ten | nothing starts meanwhile; once it can be read, a run starts after nine and none after ten |
+
+- Runs: [I] + [U].
+
+**T-D6-68 Two keys that never meet**
+- Verifies: T10, T8, MN1
+- Setup: TRIAL. TF keeps the key each request carries.
+
+  | Row | What happens | Expected |
+  |---|---|---|
+  | a | a night, a task of the user, a judge's call, and a title | dreams carry KT, all others KA |
+  | b | no KT: absent, empty, only spaces | no trial: nothing is sent, no copy, and `dream.now` starts nothing |
+  | c | b with KA stored and a yes in both files | as b: nothing falls back to KA |
+  | d | KT and no KA | the dreams work; a task gets today's error for a missing key |
+  | e | the provider refuses KT (`badKey`) | the run ends as in B9, and KA is never tried |
+  | f | the user stores a new key in the app during the night | dreams go on with KT |
+  | g | without the variable, KT set | no request carries KT |
+
+- Runs: [I].
+
+**T-D6-69 The trial's key stays hidden**
+- Verifies: T10
+- Setup: TRIAL. The key stands in a chat the night reads, in a tool's output, and in the environment of the daemon.
+- Expect: a command of the agent sees neither the name with a value nor the value in another name. No request body, no file below the home, no log line and no answer on the pipe holds KT. Without the trial, KT isn't treated so by this rule (it may be by an older one).
+- Runs: [I].
+
+**T-D6-70 What isn't plain memory isn't copied**
+- Verifies: T2, D6-P2
+- Setup: M1's repository, on real NTFS.
+
+  | Row | Inside `memory.git` | Expected |
+  |---|---|---|
+  | a | nothing odd | the copy has the same files with the same bytes, and opens as `ok` with the same nodes |
+  | b | a junction to a folder outside with a secret file | refused; nothing of the outside is in the copy |
+  | c | a file link to a file outside (skipped with a reason where Windows doesn't allow one) | refused |
+  | d | `memory.git` itself is a junction | refused |
+  | e | the target exists already | refused, and what is there stays |
+  | f | memory is `held`, or an unfinished write waits | refused |
+  | g | another writer holds the lock | the copy waits or is refused, and never holds a half write |
+
+- Expect: in every row the source is byte-identical before and after.
+- Runs: [U] in `svapna-memory`.
+
+**T-D6-71 Without a copy there is no night**
+- Verifies: T2, S4, D6-P2, D6-R6
+- Setup: TRIAL, and the copy can't be made: `dream-trial.new\` can't be removed; a file named `dream-trial` is in the way; `dream-trial\` is a junction to the real home; the copy's `memory.git` was deleted by hand; the copy's `memory.state.json` is damaged.
+- Steps: a night, `dream.now`, a restart, a night.
+- Expect: no run folder, watermark, candidate or commit appears in the real home, whatever becomes of the copy. A night starts only on a copy that can be used. The user's own memory writes and tasks work.
+- Runs: [I].
+
+**T-D6-72 Once dreams are switched on, there is no trial**
+- Verifies: T1
+- Setup: TRIAL with the constant switched on in the test build, a yes in `config.toml` and none in `dream-trial.toml`.
+- Expect: the night works on the real memory with KA and the real config's cap. No `dream-trial\` is made, and one that is there stays byte-identical. The log has one line that says that the variable is ignored.
+- Runs: [I].
+
+**T-D6-73 The pages of all nights together**
+- Verifies: T5, T-D5-65's rules over more than one night
+- Setup: a trial folder with runs of three nights: `c1` is new in N22 and waits, is stored in N23; `c2` is new in N23 and refused; `c3` is new in N24.
+
+  | Row | What happens | Expected |
+  |---|---|---|
+  | a | each night in turn | `mark-first.md` lists c1, then c2, then c3, each once; the report of N24 has the outcome of all three |
+  | b | `report.md` of N23 couldn't be written | the night still counts as finished; the pages of N23 are there after N24, and no candidate is listed twice or never |
+  | c | `mark-first.md` of N23 couldn't be written | as b, and c2 can be marked |
+  | d | Paril has marked N22's page before N23 | his marks stay, byte for byte |
+  | e | a night with nothing new | a page that says so, and a report |
+  | f | a run that was called off, with a candidate that it left | that candidate is listed by the next finished night |
+
+- Runs: [U] + [I].
+
+**T-D6-74 The waiting list's answers during a trial**
+- Verifies: T2, T8, D9 M6
+- Setup: a night at 22:00, with `pending.add` and `project.setPreferences` called before it and after it.
+
+  | Row | The daemon | Expected in both answers, both times |
+  |---|---|---|
+  | a | TRIAL with a yes in `dream-trial.toml`, none in `config.toml` | `dreamsOff: true`: the yes is only about the copy |
+  | b | a, with a yes in `config.toml` too | `dreamsOff: true`: the user's own memory still learns nothing |
+  | c | no trial, dreams switched on, a yes in `config.toml` | no such field |
+
+- Expect: the night runs in every row, on the copy in a and b and on the real memory in c.
+- Runs: [I].
+
+**T-D6-75 The real program hands its variables over**
+- Verifies: T1, T10
+- Setup: the real `svapna-daemon.exe` on a new home of its own, with no `dream-trial.toml`. `GEMINI_API_KEY` is taken out of its environment, so nothing can be sent.
+- Rows for `SVAPNA_DREAM_TRIAL`: `1`; absent.
+- Steps: start it, connect, and quit it.
+- Expect: with `1`, its log has the line "the trial nights have no key, so there is no trial" once. Without the variable the line is absent. No `dream-trial\` appears in either.
+- Runs: [I], real Windows.
 
 ## The frame (I)
 
@@ -904,10 +1078,10 @@ Left for PR2, since they need the scheduler, the steps or the daemon: every answ
 - Runs: [U].
 
 **T-D6-57 Static checks and review**
-- Verifies: I, C2, B8, L1, P4, T1, T7, MN3, MN4, D6-G3
+- Verifies: I, C2, B8, L1, P4, T1, T7, T8, T10, MN3, MN4, D6-G3
 - [S] `svapna-dream` depends on no provider and not on `svapna-agent`. A request with the role `dream` or `dreamSkeptic` is built in one place, the `Caller` in `svapna-daemon`.
 - [S] No source sets a wake timer, a scheduled task, a service, or a machine-wide registry key, or asks for the screen or away mode.
-- [S] `SVAPNA_DREAM_TRIAL` is in no file of `app/`, in no config key and in no text for users. The constant that keeps dreams off is `false` until the switch-on PR.
+- [S] `SVAPNA_DREAM_TRIAL` and `dream-trial.toml` are in no file of `app/`, in no config key and in no text for users. The constant that keeps dreams off is `false` until the switch-on PR. Both variables and the folder's name stand in `dreams/trial.rs` alone, and `GEMINI_API_KEY` is read in one place there. `from_environment`, which reads both, is called once in the product's source: in the daemon's `main.rs`, at its start.
 - [R] There is no code for a quota setting. Nothing deletes `dream-trial\`. The runner holds D1's run lock for the whole run.
 - Runs: [S] + [R].
 
@@ -935,10 +1109,10 @@ Made by script from the "Verifies" lines. MN1 to MN4 are the must nots in the sp
 | ST1 | 01, 02, 54 |
 | ST2 | 03, 08, 19, 56 |
 | ST3 | 03, 56 |
-| S1 | 04, 05, 15, 16, 46, 55, 59, 60, 61, 63 |
+| S1 | 04, 05, 15, 16, 46, 55, 59, 60, 61, 63, 67 |
 | S2 | 05, 11, 14, 15, 28, 46, 61, 63 |
 | S3 | 06, 07, 13, 14, 17, 19, 21, 45, 61, 62 |
-| S4 | 08, 18, 19, 44, 47, 54 |
+| S4 | 08, 18, 19, 44, 47, 54, 71 |
 | S5 | 09, 12, 15, 16, 19, 28 |
 | S6 | 03, 08, 10, 11, 61 |
 | S7 | 02, 09, 10, 12, 36, 42, 56, 58, 62 |
@@ -950,15 +1124,15 @@ Made by script from the "Verifies" lines. MN1 to MN4 are the must nots in the sp
 | P5 | 22, 23, 31, 45, 59 |
 | P6 | 52 |
 | O1 | 21, 24, 25, 37, 44 |
-| O2 | 24, 25, 28, 61 |
-| O3 | 26 |
-| O4 | 19, 20, 27 |
-| O5 | 10, 21, 27, 28, 48, 62 |
-| B1 | 29, 30, 34, 35, 46, 62 |
-| B2 | 29, 30, 34, 42 |
+| O2 | 24, 25, 28, 61, 64 |
+| O3 | 26, 64 |
+| O4 | 19, 20, 27, 65 |
+| O5 | 10, 21, 27, 28, 48, 62, 65 |
+| B1 | 29, 30, 34, 35, 46, 62, 66 |
+| B2 | 29, 30, 34, 42, 66 |
 | B3 | 38 |
 | B4 | 12, 22, 29, 31, 32, 33, 34, 39, 40, 42, 58, 60 |
-| B5 | 16, 22, 31, 33, 34, 35, 55, 60 |
+| B5 | 16, 22, 31, 33, 34, 35, 55, 60, 66, 67 |
 | B6 | 29, 30, 31, 34 |
 | B7 | 26, 30, 32, 36, 46, 56, 60 |
 | B8 | 36, 57 |
@@ -982,20 +1156,23 @@ Made by script from the "Verifies" lines. MN1 to MN4 are the must nots in the sp
 | L3 | 48 |
 | L4 | 51 |
 | L5 | 50 |
-| T1 | 53, 54, 57 |
-| T2 | 54, 55 |
+| T1 | 53, 54, 57, 72, 75 |
+| T2 | 54, 55, 70, 71 |
 | T3 | 55 |
 | T4 | 55 |
-| T5 | 55 |
-| T6 | 55 |
+| T5 | 55, 73 |
+| T6 | 55, 64 |
 | T7 | 54, 57 |
+| T8 | 57, 64, 65, 68 |
+| T9 | 66, 67 |
+| T10 | 57, 68, 69, 75 |
 | PV1 | 38 |
 | PV2 | 41 |
 | PV3 | 49, 52 |
 | PV4 | 47 |
 | I | 04, 05, 29, 47, 56, 57 |
-| MN1 | 24, 27, 53 |
-| MN2 | 32, 34 |
+| MN1 | 24, 27, 53, 64, 65, 68 |
+| MN2 | 32, 34, 66, 67 |
 | MN3 | 13, 14, 17, 21, 57, 63 |
 | MN4 | 44, 57 |
 | D6-A1 | 04, 05, 11, 14, 15, 16, 28, 61 |
@@ -1014,7 +1191,7 @@ Made by script from the "Verifies" lines. MN1 to MN4 are the must nots in the sp
 | D6-A14 | 09, 12, 42, 43, 58 |
 | D6-A15 | 53 |
 | D6-P1 | 06, 13, 21, 63 |
-| D6-P2 | 54, 55 |
+| D6-P2 | 54, 55, 70, 71 |
 | D6-P3 | 44, 45, 59 |
 | D6-P4 | 48, 49 |
 | D6-P5 | 38, 41 |
@@ -1023,12 +1200,12 @@ Made by script from the "Verifies" lines. MN1 to MN4 are the must nots in the sp
 | D6-G2 | 29 |
 | D6-G3 | 36, 57 |
 | D6-G4 | 09, 12 |
-| D6-R1 | 27 |
+| D6-R1 | 27, 65 |
 | D6-R2 | 29, 42 |
 | D6-R3 | 16, 31, 35 |
 | D6-R4 | 01 |
 | D6-R5 | 23 |
-| D6-R6 | 53 |
+| D6-R6 | 53, 71 |
 | D6-S1 | 21, 44, 63 |
 | D6-S2 | 61, 62 |
 

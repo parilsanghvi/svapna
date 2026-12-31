@@ -131,7 +131,18 @@ pub fn powershell(script: &str) -> String {
 }
 
 /// Ends the program when the case fails.
-struct Program(std::process::Child);
+pub struct Program(pub std::process::Child);
+
+impl Program {
+    /// Quits it as the user does, and waits for its end.
+    pub async fn quit(&mut self, c: &mut C) {
+        let version = json!({ "semver": env!("CARGO_PKG_VERSION"), "buildId": "x" });
+        let quit = json!({ "reason": "userQuit", "clientVersion": version });
+        let r = c.call("daemon.shutdown", quit).await;
+        assert!(r.get("result").is_some(), "{r}");
+        until("its end", || self.0.try_wait().expect("a state").is_some()).await;
+    }
+}
 
 impl Drop for Program {
     fn drop(&mut self) {
@@ -168,14 +179,7 @@ async fn t51_no_window_and_it_stays_stopped() {
         "$end = (Get-Date).AddSeconds(5); $seen = 0; do {{ $all = @(Get-Process -Id {pid}) + @(Get-CimInstance Win32_Process -Filter 'ParentProcessId={pid}' | ForEach-Object {{ Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }}); $seen += @($all | Where-Object {{ $_.MainWindowHandle -ne 0 -or $_.Name -eq 'conhost' }}).Count; Start-Sleep -Milliseconds 500 }} while ((Get-Date) -lt $end); \"seen $seen\""
     );
     assert_eq!(powershell(&look), "seen 0", "a window or a console");
-    let version = json!({ "semver": env!("CARGO_PKG_VERSION"), "buildId": "x" });
-    let quit = json!({ "reason": "userQuit", "clientVersion": version });
-    let r = c.call("daemon.shutdown", quit).await;
-    assert!(r.get("result").is_some(), "{r}");
-    until("its end", || {
-        program.0.try_wait().expect("a state").is_some()
-    })
-    .await;
+    program.quit(&mut c).await;
     let pipe = svapna_ipc::home::pipe_name_for_home(&lab.home).expect("pipe");
     let watched = Instant::now();
     while watched.elapsed() < Duration::from_secs(10) {

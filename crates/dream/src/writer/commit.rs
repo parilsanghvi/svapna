@@ -86,6 +86,8 @@ struct Attempts<'a> {
     before_fresh: Option<BTreeMap<(Scope, NodeId), bool>>,
     /// Whether the places from before a fresh start are known.
     has_places: bool,
+    /// Where memory's history begins for a ledger that is new beside it, before the line that says so is written.
+    begins: Option<CommitId>,
     refs: Option<RefResults>,
     refused: BTreeMap<OpKey, String>,
     without_memory: bool,
@@ -113,6 +115,7 @@ impl Run {
             looks: None,
             before_fresh: None,
             has_places: false,
+            begins: None,
             refs: None,
             refused: BTreeMap::new(),
             without_memory: false,
@@ -141,7 +144,7 @@ impl Attempts<'_> {
             desk.memory_ok()
         })?;
         let reader = shared.memory.reader();
-        self.read_places(&reader)?;
+        self.read_places(&reader, base)?;
         self.read_users(&reader, base)?;
         self.read_acts(&reader, base)?;
         self.read_gave()?;
@@ -282,20 +285,36 @@ impl Attempts<'_> {
         Ok(())
     }
 
-    /// Reads once, on the first night after a fresh start, which places in memory are the user's (D1 SF3).
-    fn read_places(&mut self, reader: &MemoryReader) -> Result<(), DreamError> {
+    /// Reads once which places in memory are the user's: on the first night after a fresh start, and on the first of a new ledger beside a memory that dreams have changed, whose own ledger was deleted (D1 SF3).
+    fn read_places(&mut self, reader: &MemoryReader, head: CommitId) -> Result<(), DreamError> {
         if self.has_places {
             return Ok(());
         }
         let state = self.run.permit.0.glance().state()?;
-        if let Some(fresh) = &state.ledger.fresh {
-            let mark = Event::PlacesRead { base: fresh.base };
-            let key = format!("placesRead:{}", fresh.base);
+        let ledger = &state.ledger;
+        let base = match &ledger.fresh {
+            Some(fresh) => Some(fresh.base),
+            None if ledger.committed.is_empty() => {
+                let line = reader.whole_line(head, deadline())?;
+                // The run's own commit may be there already, before the ledger has heard of it.
+                let is_older = |one: &&LineCommit| {
+                    let run = one.trailers.dream_run.as_ref();
+                    run.is_some_and(|run| *run != self.run.id)
+                };
+                let newest = line.commits.iter().find(is_older);
+                newest.map(|one| one.id)
+            }
+            None => None,
+        };
+        self.begins = base;
+        if let Some(base) = base {
+            let mark = Event::PlacesRead { base };
+            let key = format!("placesRead:{base}");
             let is_known = self.run.permit.0.call("places", |desk| {
                 desk.seen(|now: &Current<'_>| now.knows(&key))
             })?;
             if !is_known {
-                let places = places_at(reader, fresh.base, &|time| self.day_of(time))?;
+                let places = places_at(reader, base, &|time| self.day_of(time))?;
                 self.decisions.events.extend(places);
                 self.decisions
                     .events
@@ -319,7 +338,8 @@ impl Attempts<'_> {
         };
         let state = self.run.permit.0.glance().state()?;
         let fresh = state.ledger.fresh.as_ref().map(|fresh| fresh.base);
-        if let Some(at) = line.commits.iter().position(|one| Some(one.id) == fresh) {
+        let start = fresh.or(state.ledger.begun).or(self.begins);
+        if let Some(at) = line.commits.iter().position(|one| Some(one.id) == start) {
             line.commits.truncate(at);
         }
         let users: Vec<_> = line

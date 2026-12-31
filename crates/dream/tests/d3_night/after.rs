@@ -135,6 +135,7 @@ fn t37_after_a_restart_and_before_it_is_settled() {
 fn t50_rejected_faded_restored() {
     let mut place = Place::begun("restored", Mem::d().night([fade("PA/pc000003")]));
     place.applies("the first night");
+    let first = place.home.lab.live();
     let hand = place.hand();
     let old = Mem::d();
     for (at, reason) in [
@@ -190,7 +191,12 @@ fn t50_rejected_faded_restored() {
     assert_eq!(out.applied(), Vec::<String>::new());
     assert_eq!(
         out.keys(),
-        ["scoreSet:vb000001:promoted", "scoreSet:pc000003:promoted"]
+        [
+            "scoreSet:vb000001:promoted".to_owned(),
+            "scoreSet:pc000003:promoted".to_owned(),
+            // The first night here has no facts and so left no line, as if the ledger were deleted (SF3).
+            format!("placesRead:{first}"),
+        ]
     );
     for id in ["vb000001", "pc000003"] {
         let known = &out.mem.state.ledger.nodes[&crate::nodes::id(id)];

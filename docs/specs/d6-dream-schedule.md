@@ -102,13 +102,16 @@ D6 builds the frame. The steps inside it (reading, debating, scoring, building) 
 
 ## Trial nights (T)
 
-- **T1 The switch** is the environment variable `SVAPNA_DREAM_TRIAL=1`, read at daemon start. It is in no setting and no screen. Until the PR that switches dreams on, a constant in the code stops a daemon without this variable from starting any run and from writing the Run value. Else a restart during the trial would dream on the real memory.
+- **T1 The switch** is the environment variable `SVAPNA_DREAM_TRIAL=1`, read at daemon start. It is in no setting and no screen. Until the PR that switches dreams on, a constant in the code stops a daemon without this variable from starting any run and from writing the Run value. Else a restart during the trial would dream on the real memory. Once dreams are switched on, the variable is ignored with a line in the log.
 - **T2 A copy, not a dry run.** With the switch on, a run works on `<svapna home>\dream-trial\`, which holds its own memory and its own `dreams\`. On the first trial night `memory.git` and `memory.state.json` are copied together, under M1's lock while the real memory is `ok`, into a temporary folder that is then renamed. ST1 and S4 look at the copy; while there is none yet and the real memory isn't `ok`, no run starts. Everything runs for real there: watermarks move, candidates gather a second source, memories get promoted. Real memory, real dream state and the agent never see any of it. A chat deleted meanwhile isn't removed from the copy.
 - **T3 Why.** A run that writes nothing at all would forget each night. Nothing that needs two sources or three days on the bench could then ever show up in five nights. Five nights still can't show behaviours, which take about ten days, or rewards and blame, since the agent never sees the copy.
 - **T4** Chats and task records are read from the real home, and nothing is written there but meter rows.
-- **T5** Each night leaves `report.md` in its run folder, holding the note, each debate and what it cost. The candidates are also listed in `mark-first.md`, without their outcomes, so Paril can mark them before looking.
-- **T6** Consent, the cap and the schedule hold as on a normal night.
+- **T5** Each night leaves `report.md` in its run folder, holding the note, each debate and what it cost. The candidates are also listed in `mark-first.md`, without their outcomes, so Paril can mark them before looking. A candidate is listed on its first night only. The report has the outcome of every candidate so far, so that one stored on a later night is seen too.
+- **T6** Consent and the schedule hold as on a normal night.
 - **T7** Switching the trial off leaves the folder. A developer deletes it by hand.
+- **T8 The yes and the settings** (Paril, 29 Dec 2026). A trial reads them once at daemon start from `<svapna home>\dream-trial.toml`, in the form of `config.toml`'s `[dreams]`. Without the file, or without a yes in it, nothing is sent. The real `config.toml` is never written for it, so nothing has to be taken back. The models are the real config's. What is changed in the app during a trial is stored as always, but only a no and the end of `keep_awake` reach the trial.
+- **T9 The money** (Paril, 29 Dec 2026). A trial night uses at most 80,000 tokens, or fewer if the file says so. After ten nights in which a model was asked, runs called off included, no run starts any more. Ten nights of nothing but output at the full price are $6.
+- **T10 The key** (Paril, 29 Dec 2026). A trial's dreams use the key in `GEMINI_API_KEY`, read once at daemon start, and never the app's own. Everything else uses the app's own and never that one. Without it there is no trial. While the trial runs, it counts as a key svapna holds: the agent's commands don't see it, and it is taken out of what dreams send and store.
 
 ## Changes elsewhere (PV)
 

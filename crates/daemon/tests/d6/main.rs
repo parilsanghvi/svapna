@@ -68,4 +68,7 @@ mod now;
 mod reads;
 mod starts;
 mod steps_aside;
+mod trial;
+mod trial_child;
+mod trial_rules;
 mod wire;
