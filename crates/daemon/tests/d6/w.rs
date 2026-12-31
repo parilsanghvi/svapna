@@ -246,13 +246,16 @@ impl Off {
             .clone()
             .unwrap_or_else(|| Arc::new(move || script.steps()));
         let exits = Arc::clone(exits);
+        let trial = if how.by_variables {
+            DreamSeams::from_environment(|name| std::env::var_os(name))
+        } else {
+            DreamSeams {
+                trial: how.trial.is_some(),
+                trial_key: how.trial.clone().map(Secret::new),
+                ..DreamSeams::default()
+            }
+        };
         let seams = DreamSeams {
-            trial: (!how.by_variables).then_some(how.trial.is_some()),
-            trial_key: how
-                .trial
-                .clone()
-                .filter(|_| !how.by_variables)
-                .map(Secret::new),
             switched_on: how.switched_on,
             wall: Some(Arc::new(self.fc.clone())),
             pc: Some(Arc::new(self.pc.clone())),
@@ -267,6 +270,7 @@ impl Off {
                     }
                 });
             })),
+            ..trial
         };
         let memory = MemorySeams {
             git: Some(Some(how.git.clone().unwrap_or_else(real_git))),

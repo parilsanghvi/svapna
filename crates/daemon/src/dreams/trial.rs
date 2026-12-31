@@ -1,5 +1,6 @@
 //! Trial nights: dreams that work on a copy of memory, which no window and no agent ever sees (V2.5 D6 T).
 
+use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -13,7 +14,7 @@ use svapna_provider::{GeminiProvider, KeyStore as _, KeyStoreError, MemoryKeySto
 use svapna_store::{DreamSettings, ProjectId, RunId, load_config};
 
 use super::steps::{name_of, values};
-use super::{Dreams, locked};
+use super::{DreamSeams, Dreams, locked};
 use crate::conn::Shared;
 use crate::memory::MemoryHub;
 
@@ -32,13 +33,17 @@ const KEY_VARIABLE: &str = "GEMINI_API_KEY";
 /// How long the pages of a night may take to read what they show.
 const PAGES_LIMIT: Duration = Duration::from_secs(30);
 
-pub(super) fn is_wanted() -> bool {
-    std::env::var_os(VARIABLE).is_some_and(|value| value == "1")
-}
-
-pub(super) fn key() -> Option<Secret> {
-    let key = std::env::var(KEY_VARIABLE).ok()?;
-    validate_key(&key).ok()
+impl DreamSeams {
+    /// What the environment says of a trial; `var` is handed in, since only the program's `main` reads variables.
+    pub fn from_environment(var: impl Fn(&str) -> Option<OsString>) -> Self {
+        let key = || validate_key(var(KEY_VARIABLE)?.to_str()?).ok();
+        let is_wanted = var(VARIABLE).is_some_and(|value| value == "1");
+        Self {
+            trial: is_wanted,
+            trial_key: is_wanted.then(key).flatten(),
+            ..Self::default()
+        }
+    }
 }
 
 /// What `dream-trial.toml` says, within the trial's cap; without the file there is no yes.

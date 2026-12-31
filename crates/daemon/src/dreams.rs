@@ -71,14 +71,14 @@ pub type ProviderOf = Arc<dyn Fn(&str) -> String + Send + Sync>;
 /// Makes the steps of one run.
 pub type StepsMaker = Arc<dyn Fn() -> Box<dyn Steps> + Send + Sync>;
 
-/// Test-only parts of dreams (D6); every field is empty in the product.
+/// What `main` read of a trial, and test-only parts of dreams that are empty in the product (D6).
 #[derive(Clone, Default)]
 pub struct DreamSeams {
     /// Whether dreams may run at all, in place of the constant.
     pub switched_on: Option<bool>,
-    /// Whether they run on a copy of memory, in place of the variable.
-    pub trial: Option<bool>,
-    /// The key of the trial's dreams, in place of the variable.
+    /// Whether they run on a copy of memory.
+    pub trial: bool,
+    /// The key of the trial's dreams.
     pub trial_key: Option<Secret>,
     /// The wall clock.
     pub wall: Option<Arc<dyn svapna_store::Clock>>,
@@ -367,14 +367,14 @@ impl Dreams {
 
 /// The trial, when it is wanted, has a key and dreams aren't switched on (T1).
 fn trial_of(seams: &DreamSeams, store: &Store, switched_on: bool) -> Option<Trial> {
-    if !seams.trial.unwrap_or_else(trial::is_wanted) {
+    if !seams.trial {
         return None;
     }
     if switched_on {
         tracing::warn!("dreams are switched on, so there is no trial");
         return None;
     }
-    let key = seams.trial_key.clone().or_else(trial::key);
+    let key = seams.trial_key.clone();
     if key.is_none() {
         tracing::warn!("the trial nights have no key, so there is no trial");
     }

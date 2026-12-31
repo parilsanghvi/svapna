@@ -81,7 +81,7 @@ pub struct Services {
     pub gate: svapna_agent::gate::GateSeams,
     /// Test-only hooks for memory (M4); empty in the product.
     pub memory: MemorySeams,
-    /// Test-only parts of dreams (V2.5 D6); empty in the product.
+    /// The trial that `main` read of, and test-only parts of dreams (V2.5 D6).
     pub dreams: DreamSeams,
 }
 

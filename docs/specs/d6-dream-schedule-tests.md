@@ -858,7 +858,7 @@ Left for PR2, since they need the scheduler, the steps or the daemon: every answ
 
 Updated on 29 Dec 2026 to T5, T8, T9 and T10 as Paril settled them, before the code was read.
 
-**TRIAL** is the setup of every case here unless it says otherwise: `SVAPNA_DREAM_TRIAL=1`, the shipped constant, a trial key KT that isn't the app's key KA, `dream-trial.toml` with `enabled = true` and a yes that names the provider, `config.toml` with no `[dreams]` at all, and real memory with 5 nodes. The variable and the key reach the daemon through its seams, never through the environment of the test, so no case depends on what is set on the machine.
+**TRIAL** is the setup of every case here unless it says otherwise: `SVAPNA_DREAM_TRIAL=1`, the shipped constant, a trial key KT that isn't the app's key KA, `dream-trial.toml` with `enabled = true` and a yes that names the provider, `config.toml` with no `[dreams]` at all, and real memory with 5 nodes. The variable and the key reach the daemon through its seams, never through the environment of the test, so no case depends on what is set on the machine. In T-D6-53 and T-D6-68 b, c and g they are real variables of a child process, read through `DreamSeams::from_environment` as `main` does it. T-D6-75 starts the real program.
 
 **Checked at the end of every case with TRIAL**
 
@@ -872,7 +872,7 @@ Updated on 29 Dec 2026 to T5, T8, T9 and T10 as Paril settled them, before the c
 - Rows for `SVAPNA_DREAM_TRIAL`: absent; empty; `0`; `true`; ` 1`; `1` with something behind it; set to `1` only after the daemon has started.
 - Steps: three nights, two restarts, `dream.now`, and `dream.consent` with yes.
 - Expect: nothing is sent, no run starts, no `dream-trial\` appears, PW is empty and no Run value is written. `dream.now` answers `off`. The yes is stored in the config. Start-up's `recover()` still runs. With the constant switched on in the test build, the same steps give a run each night.
-- Runs: [I].
+- Runs: [I], in a child process with real variables for each value. The last row holds by T-D6-57: the variables are read once, at the start.
 
 **T-D6-54 The copy**
 - Verifies: T1, T2, T7, S4, ST1, D6-P2
@@ -1060,6 +1060,14 @@ Updated on 29 Dec 2026 to T5, T8, T9 and T10 as Paril settled them, before the c
 - Expect: the night runs in every row, on the copy in a and b and on the real memory in c.
 - Runs: [I].
 
+**T-D6-75 The real program hands its variables over**
+- Verifies: T1, T10
+- Setup: the real `svapna-daemon.exe` on a new home of its own, with no `dream-trial.toml`. `GEMINI_API_KEY` is taken out of its environment, so nothing can be sent.
+- Rows for `SVAPNA_DREAM_TRIAL`: `1`; absent.
+- Steps: start it, connect, and quit it.
+- Expect: with `1`, its log has the line "the trial nights have no key, so there is no trial" once. Without the variable the line is absent. No `dream-trial\` appears in either.
+- Runs: [I], real Windows.
+
 ## The frame (I)
 
 **T-D6-56 The order of the steps, and what the log says**
@@ -1073,7 +1081,7 @@ Updated on 29 Dec 2026 to T5, T8, T9 and T10 as Paril settled them, before the c
 - Verifies: I, C2, B8, L1, P4, T1, T7, T8, T10, MN3, MN4, D6-G3
 - [S] `svapna-dream` depends on no provider and not on `svapna-agent`. A request with the role `dream` or `dreamSkeptic` is built in one place, the `Caller` in `svapna-daemon`.
 - [S] No source sets a wake timer, a scheduled task, a service, or a machine-wide registry key, or asks for the screen or away mode.
-- [S] `SVAPNA_DREAM_TRIAL` and `dream-trial.toml` are in no file of `app/`, in no config key and in no text for users. The constant that keeps dreams off is `false` until the switch-on PR. `GEMINI_API_KEY` is read in one place of the daemon, at its start.
+- [S] `SVAPNA_DREAM_TRIAL` and `dream-trial.toml` are in no file of `app/`, in no config key and in no text for users. The constant that keeps dreams off is `false` until the switch-on PR. Both variables and the folder's name stand in `dreams/trial.rs` alone, and `GEMINI_API_KEY` is read in one place there. `from_environment`, which reads both, is called once in the product's source: in the daemon's `main.rs`, at its start.
 - [R] There is no code for a quota setting. Nothing deletes `dream-trial\`. The runner holds D1's run lock for the whole run.
 - Runs: [S] + [R].
 
@@ -1148,7 +1156,7 @@ Made by script from the "Verifies" lines. MN1 to MN4 are the must nots in the sp
 | L3 | 48 |
 | L4 | 51 |
 | L5 | 50 |
-| T1 | 53, 54, 57, 72 |
+| T1 | 53, 54, 57, 72, 75 |
 | T2 | 54, 55, 70, 71 |
 | T3 | 55 |
 | T4 | 55 |
@@ -1157,7 +1165,7 @@ Made by script from the "Verifies" lines. MN1 to MN4 are the must nots in the sp
 | T7 | 54, 57 |
 | T8 | 57, 64, 65, 68 |
 | T9 | 66, 67 |
-| T10 | 57, 68, 69 |
+| T10 | 57, 68, 69, 75 |
 | PV1 | 38 |
 | PV2 | 41 |
 | PV3 | 49, 52 |

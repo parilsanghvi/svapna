@@ -1,11 +1,14 @@
-//! The two variables of a trial, in a process of the test's own so that no other test sees them (T-D6-53, 68 b, c and g, and 69).
+//! The two variables of a trial, in a process of the test's own so that no other test sees them (T-D6-53, 68 b, c and g, 69, and 75).
 
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use serde_json::json;
 
+use crate::c::C;
+use crate::h::Lab;
 use crate::h24::{always, clone_of, one, run_with};
 use crate::lab::{Home, TK1};
+use crate::login::Program;
 use crate::nodes::PA;
 use crate::rec::{ENDED, Nights, Pc, STARTED, end_record};
 use crate::support::{all_files, canary_key, say};
@@ -87,7 +90,37 @@ fn t69_the_key_stays_hidden() {
     assert_eq!(said, "shown", "the control: without a trial it is no key");
 }
 
-/// The process that the tests above start.
+/// T-D6-75: `main` hands its variables over, which only the real program shows; no key and no yes, so nothing is ever sent.
+#[tokio::test(flavor = "multi_thread")]
+async fn t75_the_real_program_hands_its_variables_over() {
+    const NO_KEY: &str = "the trial nights have no key, so there is no trial";
+    for (switch, lines) in [(Some("1"), 1), (None, 0)] {
+        let lab = Lab::empty("t75");
+        let mut command = Command::new(env!("CARGO_BIN_EXE_svapna-daemon"));
+        command
+            .env("SVAPNA_HOME", &lab.home)
+            .env_remove(SWITCH)
+            .env_remove(KEY)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        if let Some(switch) = switch {
+            command.env(SWITCH, switch);
+        }
+        let mut program = Program(command.spawn().expect("the daemon"));
+        let token = lab.home.join("daemon").join("token");
+        until("the token", || token.exists()).await;
+        let mut c = C::new(&lab.home).await;
+        program.quit(&mut c).await;
+        let log = lab.home.join("logs").join("daemon.log");
+        let log = std::fs::read_to_string(log).expect("the log");
+        assert!(!log.is_empty(), "{switch:?}: an empty log proves nothing");
+        assert_eq!(log.matches(NO_KEY).count(), lines, "{switch:?}: {log}");
+        assert!(!lab.home.join("dream-trial").exists(), "{switch:?}");
+    }
+}
+
+/// The process that the tests of [`child`] start.
 #[test]
 #[ignore = "started by the tests above"]
 fn t53_child() {

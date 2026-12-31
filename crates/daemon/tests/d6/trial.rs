@@ -513,28 +513,37 @@ async fn t55_a_real_dream_on_the_copy() {
     assert!(!real.contains("Svapna-Dream-Run: "), "{real}");
 }
 
-/// T-D6-57 [S]: no screen, setting or text for users knows of the trial, and its key is read in one place.
+/// T-D6-57 [S]: no screen, setting or text for users knows of the trial, and its variables are read in one place, for which only the daemon's `main` asks.
 #[test]
 fn t57_where_the_trials_names_stand() {
+    const TRIAL: &str = "crates/daemon/src/dreams/trial.rs";
+    const NAMES: [&str; 3] = ["GEMINI_API_KEY", "SVAPNA_DREAM_TRIAL", "dream-trial"];
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
     let crates = std::fs::read_dir(root.join("crates")).expect("the crates");
     let crates = crates.flatten().map(|one| one.path().join("src"));
     let app = ["app/src", "app/src-tauri/src"].map(|name| root.join(name));
-    let mut named = Vec::new();
+    let (mut named, mut readers) = (Vec::new(), Vec::new());
     for folder in crates.chain(app).filter(|folder| folder.is_dir()) {
         for (path, bytes) in crate::support::all_files(&folder) {
             let text = String::from_utf8_lossy(&bytes);
-            for name in ["SVAPNA_DREAM_TRIAL", "GEMINI_API_KEY", "dream-trial"] {
-                let own = path.file_name().expect("a name").to_string_lossy();
+            let own = path.strip_prefix(&root).expect("a file of the product");
+            let own = own.to_string_lossy().replace('\\', "/");
+            for name in NAMES {
                 named.extend(text.contains(name).then(|| format!("{own} {name}")));
             }
+            let calls = text.matches("from_environment").count();
+            readers.extend((calls > 0).then_some((own, calls)));
         }
     }
     named.sort();
-    let own = ["GEMINI_API_KEY", "SVAPNA_DREAM_TRIAL", "dream-trial"];
-    assert_eq!(named, own.map(|name| format!("trial.rs {name}")));
-    let text = std::fs::read_to_string(root.join("crates/daemon/src/dreams/trial.rs"));
+    assert_eq!(named, NAMES.map(|name| format!("{TRIAL} {name}")));
+    readers.sort();
+    let once = |file: &str| (file.to_owned(), 1);
+    let main = once("crates/daemon/src/main.rs");
+    assert_eq!(readers, [once(TRIAL), main], "its definition and one call");
+    let text = std::fs::read_to_string(root.join(TRIAL));
     let text = text.expect("the source");
     assert_eq!(text.matches("GEMINI_API_KEY").count(), 1);
     assert_eq!(text.matches("var(KEY_VARIABLE)").count(), 1);
+    assert_eq!(text.matches("KEY_VARIABLE").count(), 2, "and its name");
 }
