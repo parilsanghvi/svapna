@@ -114,11 +114,10 @@ pub(super) async fn part(
         if (checks.is_gone)() {
             return Ok(Ended::Gone);
         }
-        let (gone, whole_answer) = (AtomicBool::new(false), AtomicBool::new(false));
+        let gone = AtomicBool::new(false);
         let teller = caller.teller();
         let tell = |lost: Lost<'_>, reason: Reason| teller.tell(|| told(chat, lost, reason));
         let keep = |reply: &Reply| {
-            whole_answer.store(true, Relaxed);
             if (checks.is_gone)() {
                 gone.store(true, Relaxed);
                 return None;
@@ -139,7 +138,7 @@ pub(super) async fn part(
             Asked::Stop(stop) => return Ok(Ended::Stop(stop)),
             Asked::Declined => return Ok(Ended::Failed),
             Asked::Bad if gone.load(Relaxed) => return Ok(Ended::Gone),
-            Asked::Bad if whole_answer.load(Relaxed) => {
+            Asked::Bad if !caller.was_blocked() => {
                 (unusable, answered) = (unusable + 1, true);
                 if unusable == 2 {
                     return Ok(Ended::Failed);

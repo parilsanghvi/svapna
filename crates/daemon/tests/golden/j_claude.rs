@@ -455,7 +455,7 @@ fn c8_t31_which_model_a_run_is_for() {
 
 fn on_claude(place: &Place, inner: Arc<dyn Transport>) -> World {
     World {
-        of: "-claude",
+        of: "-claude".to_owned(),
         models: (SONNET.to_owned(), SONNET.to_owned()),
         ..place.world(inner)
     }

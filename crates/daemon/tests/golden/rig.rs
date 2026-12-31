@@ -108,7 +108,7 @@ impl Place {
     pub fn world(&self, inner: Arc<dyn Transport>) -> World {
         World {
             golden: self.golden(),
-            of: "",
+            of: String::new(),
             lab: self.lab(),
             models: (DREAM.to_owned(), DREAM.to_owned()),
             inner,

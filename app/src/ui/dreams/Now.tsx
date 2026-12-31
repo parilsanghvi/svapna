@@ -6,7 +6,7 @@ import { DREAM_COPY, type DreamKey, say } from "../../model/dreamCopy";
 import {
   type DreamFault,
   type DreamsState,
-  needsYes,
+  mayDream,
   newProviders,
   providersNamed,
 } from "../../model/dreams";
@@ -303,7 +303,7 @@ export function NowLine({ store }: { store: AppStore }) {
   const d = useAppState(store, (s) => s.dreams);
   const memory = useAppState(store, (s) => s.memory.status?.state);
   const { settings, status, statusFault, nowSaid, stop } = d;
-  const isNoYes = settings !== null && needsYes(settings);
+  const isNoYes = settings !== null && !mayDream(settings);
   const said =
     nowSaid?.fault === null
       ? whyNone(nowSaid.why, settings, undefined, memory)

@@ -275,6 +275,12 @@ export function needsYes(s: DreamSettingsResult): boolean {
   return s.enabled !== true || newProviders(s).length > 0;
 }
 
+// Claude C8 X4: the yes to the provider of the model that learns is enough to dream; the first one named is that.
+export function mayDream(s: DreamSettingsResult): boolean {
+  const [first] = s.providers;
+  return s.enabled === true && first !== undefined && s.agreed.includes(first);
+}
+
 export function newProviders(s: DreamSettingsResult): string[] {
   return s.providers.filter((p) => !s.agreed.includes(p));
 }

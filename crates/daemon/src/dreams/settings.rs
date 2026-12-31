@@ -241,6 +241,8 @@ fn prices(store: &Store) -> Vec<DreamPrice> {
         nights
             .into_iter()
             .map(|(_, calls)| calls)
+            // One that got no answer at all says nothing of what a night costs.
+            .filter(|calls| calls.iter().any(|call| call.output > 0))
             .collect::<Vec<_>>()
     };
     let price = |price: &svapna_dream::price::Price| {

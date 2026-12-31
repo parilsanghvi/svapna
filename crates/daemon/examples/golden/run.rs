@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::json;
-use svapna_daemon_lib::provider::{KeyStore, Transport};
+use svapna_daemon_lib::provider::{KeyStore, ProviderId, Transport, provider_of};
 use svapna_dream::{grouping, reading};
 use svapna_protocol::Secret;
 use svapna_provider::clock::BoxFuture;
@@ -37,7 +37,7 @@ pub struct World {
     /// The folder with the set, the recording and the results.
     pub golden: PathBuf,
     /// What the names of the recording's and the results' folders end with: each provider has its own.
-    pub of: &'static str,
+    pub of: String,
     /// An empty folder to work in.
     pub lab: PathBuf,
     /// The dream's model and the skeptic's.
@@ -202,10 +202,15 @@ fn cost(world: &World, most: u64, lines: &mut Lines) -> Result<Secret, End> {
         reason = "a sum of money is shown with two decimals"
     )]
     let dollars = most as f64 / 1e6 * dearest;
+    // Claude has no cheaper tier (Claude C8 Q1).
+    let on_flex = if provider_of(dream) == ProviderId::Gemini {
+        format!(" (at most ${:.2} on flex)", dollars / 2.0)
+    } else {
+        String::new()
+    };
     lines.add(format!(
-        "at most {} tokens, at most ${dollars:.2} (at most ${:.2} on flex)",
-        grouped(most),
-        dollars / 2.0
+        "at most {} tokens, at most ${dollars:.2}{on_flex}",
+        grouped(most)
     ));
     let key = world.key.clone().filter(|key| !key.is_empty());
     key.map(Secret::new)

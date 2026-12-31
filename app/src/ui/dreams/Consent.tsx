@@ -36,11 +36,19 @@ function priceOf({
 
 const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
-// A night's limit if every token were one of the answer.
-function mostWords({ output }: DreamPrice, tokens: number): string {
-  const cents = (tokens * output) / 1_000_000;
-  const whole = Math.ceil(cents);
-  return `${whole === cents ? "" : "about "}${dollars(whole)}`;
+// Every model a dream uses, where the price names none or only the dearer one (Claude C8 P2, X4).
+function modelWords(s: DreamSettingsResult): Words | null {
+  const { dream, dreamSkeptic } = s.models;
+  const name = (model: string) => {
+    const known = modelName(model);
+    return known === model ? { value: model } : known;
+  };
+  if (dream !== dreamSkeptic) {
+    return say("CS2.model.two", name(dream), name(dreamSkeptic));
+  }
+  return s.nightlyTokens > 0 && priceOf(s) !== undefined
+    ? null
+    : say("CS2.model", name(dream));
 }
 
 // CS3: what a night costs, and where it stops; a limit of 0 costs nothing.
@@ -53,18 +61,20 @@ export function costWords(s: DreamSettingsResult): Words {
   if (price === undefined) {
     return say("CS3.priceUnknown", usualTokens);
   }
-  const { usualLow, usualHigh, model, asOf } = price;
+  const { usualLow, usualHigh, model, output, asOf } = price;
+  // The limit if every token were one of the answer; no usual night costs more.
+  const cents = (nightlyTokens * output) / 1_000_000;
+  const most = Math.ceil(cents);
+  const [low, high] = [Math.min(usualLow, most), Math.min(usualHigh, most)];
   const usual =
-    usualLow === usualHigh
-      ? dollars(usualHigh)
-      : `${dollars(usualLow)} to ${dollars(usualHigh)}`;
+    low === high ? dollars(high) : `${dollars(low)} to ${dollars(high)}`;
   return [
     ...say("CS3.cost", usual, modelName(model), asOf),
     " ",
     ...say(
       "CS2.limit.standard",
       nightlyTokens,
-      mostWords(price, nightlyTokens),
+      `${most === cents ? "" : "about "}${dollars(most)}`,
     ),
   ];
 }
@@ -101,6 +111,7 @@ function Points({
   const { providers, nightlyTokens, models } = settings;
   const hasOld = useAppState(store, () => store.hasOldChats());
   const isLimitSaid = nightlyTokens === 0 || priceOf(settings) !== undefined;
+  const names = modelWords(settings);
   return (
     <ul className="dream-points">
       <li>
@@ -115,7 +126,13 @@ function Points({
       </li>
       {!isShort && <li>{DREAM_COPY["CS2.when"]}</li>}
       <li>
-        {DREAM_COPY["CS2.key"]} <Sentence words={costWords(settings)} />
+        {DREAM_COPY["CS2.key"]}{" "}
+        {names !== null && (
+          <>
+            <Sentence words={names} />{" "}
+          </>
+        )}
+        <Sentence words={costWords(settings)} />
         {!isLimitSaid && (
           <>
             {" "}
