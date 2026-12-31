@@ -53,10 +53,11 @@ fn with_a_stop(home: &Path, chat: &str) {
 
 /// The result that a start of svapna gave this call, and what the window hears when it opens the line.
 async fn repaired(d: &D, chat: &str, call_id: &Value) -> (Value, Value) {
+    // The repair is over once svapna takes a window.
+    let mut window = Window::open(d).await;
     let mut records = d.messages(chat).into_iter();
     let result = records.find(|r| r["type"] == "toolResult" && r["callId"] == *call_id);
     let result = result.expect("the repair's result");
-    let mut window = Window::open(d).await;
     let params = json!({ "chatId": chat, "seq": result["seq"] });
     let opened = window.done("chat.toolResult", params).await;
     (result, opened["outside"].clone())

@@ -117,7 +117,12 @@ async fn t26_the_answer_is_checked_again() {
             "{row}"
         );
         let logged = s.logged("toolCall").pop().expect("a record");
-        assert_eq!(logged["outside"]["rule"], Value::Null, "{row}");
+        // A block that decided is logged (U5); an allowance that couldn't be saved has no id.
+        let decided = match row {
+            "blocked" => json!("0193a1b2-c3d4-7e5f-8a9b-000000000003"),
+            _ => Value::Null,
+        };
+        assert_eq!(logged["outside"]["rule"], decided, "{row}");
         // The next card may offer it again.
         put_rules(&s, &before);
         accept_rules(&mut s).await;

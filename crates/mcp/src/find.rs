@@ -248,11 +248,18 @@ fn forms(found: &Candidate<'_>) -> Vec<String> {
 fn whole(ranked: &[Candidate<'_>]) -> Vec<String> {
     let size = |text: &String| text.chars().count() + 1;
     let all: Vec<Vec<String>> = ranked.iter().take(WHOLE).map(forms).collect();
-    let least: Vec<usize> = all
-        .iter()
-        .map(|forms| forms.iter().map(size).min().unwrap_or_default())
-        .collect();
+    let sizes = |form: usize| -> Vec<usize> {
+        let texts = all.iter().filter_map(|forms| forms.get(form));
+        texts.map(size).collect()
+    };
     let mut room = MAX_ANSWER_CHARS - LINES_ROOM;
+    // No match loses its inputs' texts so that another one can keep a longer description.
+    let with_texts = sizes(1);
+    let least = if with_texts.iter().sum::<usize>() <= room {
+        with_texts
+    } else {
+        sizes(2)
+    };
     let mut out: Vec<String> = Vec::new();
     for (at, forms) in all.into_iter().enumerate() {
         let mut free = room.saturating_sub(least[at]);

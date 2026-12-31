@@ -347,6 +347,14 @@ fn servers_of_task(tasks: &[Map<String, Value>], task_id: &str) -> Option<Vec<(S
         .collect()
 }
 
+/// Whether an earlier run of the task is recorded.
+fn ran_before(tasks: &[Map<String, Value>], task_id: &str) -> bool {
+    tasks.iter().any(|record| {
+        let text = |field: &str| record.get(field).and_then(Value::as_str);
+        text("taskId") == Some(task_id) && matches!(text("type"), Some("continued" | "resumed"))
+    })
+}
+
 impl Loop {
     fn runs_programs(&self) -> bool {
         self.workspace.writable == Writable::Yes
@@ -372,16 +380,23 @@ impl Loop {
         };
         let (project, programs) = (self.workspace.project_id.clone(), self.runs_programs());
         let (store, chat) = (Arc::clone(&self.rec.store), self.rec.chat_id.clone());
-        let task_id = self.rec.task_id.clone();
+        let (task_id, resumes) = (self.rec.task_id.clone(), self.resume.is_some());
         let servers = blocking(move || {
             let tasks = store.read_tasks(&chat).unwrap_or_default();
             if let Some(servers) = servers_of_task(&tasks, &task_id) {
                 return servers;
             }
+            // Only a task that began with servers has the record, so a later run without one has none.
+            if resumes || ran_before(&tasks, &task_id) {
+                return Vec::new();
+            }
             let servers: Vec<(String, String)> = usable(&tools, &project, programs)
                 .into_iter()
                 .map(|server| (server.id, server.name))
                 .collect();
+            if servers.is_empty() {
+                return servers;
+            }
             let listed: Vec<Value> = servers
                 .iter()
                 .map(|(id, name)| json!({ "id": id, "name": name }))

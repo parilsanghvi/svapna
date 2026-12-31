@@ -103,9 +103,12 @@ async fn t12_what_is_shown_is_sent() {
         .await;
     let card = s.card().await;
     assert_eq!(fs.sent(), 0, "before the answer");
+    // A window can't hold such a number, so it gets the digits; the server still gets the number.
+    let mut shown = input.clone();
+    shown["number"] = json!("12345678901234567");
     let want = json!({
         "kind": "call", "server": "Git \"Hub\"", "place": fs.url(), "isProgram": false,
-        "tool": "post_comment", "description": "The tool post_comment.", "input": input,
+        "tool": "post_comment", "description": "The tool post_comment.", "input": shown,
         "paths": [], "mayHaveRun": false, "why": [], "isAllowed": false,
     });
     assert_eq!(card["outside"], want);

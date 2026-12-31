@@ -53,11 +53,14 @@ async fn t37_why_a_card_asks() {
     let _ = asks_because(&mut s, "delete_repo", &["auto", "alwaysAsk"], false).await;
     mode(&mut s, "ask").await;
 
-    let _ = s
-        .quiet([call("GitHub", "read_issue", &number(9)), say("ok")])
-        .await;
-    let card = asks_because(&mut s, "read_issue", &[], true).await;
-    assert_eq!(card["outside"]["mayHaveRun"], true, "{card}");
+    // Only in the same task (MCP4 V7).
+    let again = |n: i64| call("GitHub", "read_issue", &number(n));
+    let events = s.run([again(9), again(1), say("ok")], "deny").await;
+    let shown = cards(&events);
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    let card = &shown[0]["outside"];
+    let told = (&card["mayHaveRun"], &card["why"], &card["isAllowed"]);
+    assert_eq!(told, (&json!(true), &json!([]), &json!(true)), "{card}");
 
     let rules = rules_text(&s);
     put_rules(&s, &format!("{rules}\n# mine\n"));

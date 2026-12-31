@@ -10,6 +10,10 @@ const MAX_WEIGHT: u64 = 100_000;
 const MAX_CHAIN: usize = 500;
 /// The deepest input.
 const MAX_INPUT_DEPTH: usize = 64;
+/// How deep a check may go: every level of the input can start the longest chain again.
+const MAX_CHECK_DEPTH: usize = 4_000;
+/// The check calls itself for each of those levels, so it has a stack of its own.
+const STACK_BYTES: usize = 64 * 1024 * 1024;
 /// The most a pattern may take once compiled, in bytes.
 const MAX_PATTERN_BYTES: usize = 1024 * 1024;
 const MAX_FAULTS: usize = 5;
@@ -56,13 +60,25 @@ pub fn check_input(
     schema: &Map<String, Value>,
     input: &Map<String, Value>,
 ) -> Result<(), InputFault> {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(STACK_BYTES)
+            .spawn_scoped(scope, || check_here(schema, input))
+            .ok()
+            .and_then(|check| check.join().ok())
+            .unwrap_or(Err(InputFault::CannotBeChecked))
+    })
+}
+
+fn check_here(schema: &Map<String, Value>, input: &Map<String, Value>) -> Result<(), InputFault> {
     let input = Value::Object(input.clone());
-    if is_deeper_than(&input, MAX_INPUT_DEPTH) {
-        return Err(InputFault::CannotBeChecked);
-    }
+    let depth = (0..=MAX_INPUT_DEPTH)
+        .find(|levels| !is_deeper_than(&input, *levels))
+        .ok_or(InputFault::CannotBeChecked)?;
     let mut schema = Value::Object(schema.clone());
     drop_unknown_patterns(&mut schema);
-    let weight = Weights::check(&schema).ok_or(InputFault::CannotBeChecked)?;
+    let longest = MAX_CHAIN.min(MAX_CHECK_DEPTH / depth.max(1));
+    let weight = Weights::check(&schema, longest).ok_or(InputFault::CannotBeChecked)?;
     let validator = jsonschema::options()
         .with_pattern_options(jsonschema::PatternOptions::regex().size_limit(MAX_PATTERN_BYTES))
         .build(&schema)
@@ -211,16 +227,19 @@ fn values_in(value: &Value) -> u64 {
 /// How often each schema looks at the value it is given.
 struct Weights<'a> {
     root: &'a Value,
-    /// By address; `None` while it is being counted, so a circle is seen.
-    counted: HashMap<*const Value, Option<u64>>,
+    /// By address, with the length of its longest chain; `None` while it is being counted, so a circle is seen.
+    counted: HashMap<*const Value, Option<(u64, usize)>>,
+    /// The longest chain that is followed.
+    longest: usize,
 }
 
 impl<'a> Weights<'a> {
     /// The weight of the heaviest schema; `None` when one goes in a circle, is too heavy, or refers to something svapna doesn't follow.
-    fn check(root: &'a Value) -> Option<u64> {
+    fn check(root: &'a Value, longest: usize) -> Option<u64> {
         let mut weights = Self {
             root,
             counted: HashMap::new(),
+            longest,
         };
         let kind = root.get("$schema").and_then(Value::as_str);
         let is_draft_4 = kind.is_some_and(|kind| kind.contains("draft-04"));
@@ -232,7 +251,7 @@ impl<'a> Weights<'a> {
             if !seen.insert(std::ptr::from_ref(schema)) {
                 continue;
             }
-            heaviest = heaviest.max(weights.of(schema, MAX_CHAIN)?);
+            heaviest = heaviest.max(weights.of(schema, longest)?.0);
             if let Value::Object(map) = schema {
                 let has_own_address = map.get(address).is_some_and(Value::is_string);
                 if has_own_address && !std::ptr::eq(schema, root) {
@@ -247,9 +266,9 @@ impl<'a> Weights<'a> {
         Some(heaviest)
     }
 
-    fn of(&mut self, schema: &'a Value, chain: usize) -> Option<u64> {
+    fn of(&mut self, schema: &'a Value, chain: usize) -> Option<(u64, usize)> {
         let Value::Object(map) = schema else {
-            return Some(1);
+            return Some((1, 1));
         };
         let at = std::ptr::from_ref(schema);
         if let Some(counted) = self.counted.get(&at) {
@@ -273,15 +292,17 @@ impl<'a> Weights<'a> {
                 _ => {}
             }
         }
-        let mut weight: u64 = 1;
+        let (mut weight, mut length): (u64, usize) = (1, 1);
         for schema in same {
-            weight = weight.checked_add(self.of(schema, chain)?)?;
-            if weight > MAX_WEIGHT {
+            let (more, below) = self.of(schema, chain)?;
+            weight = weight.checked_add(more)?;
+            length = length.max(below + 1);
+            if weight > MAX_WEIGHT || length > self.longest {
                 return None;
             }
         }
-        self.counted.insert(at, Some(weight));
-        Some(weight)
+        self.counted.insert(at, Some((weight, length)));
+        Some((weight, length))
     }
 
     /// The schema a reference inside the same description names.

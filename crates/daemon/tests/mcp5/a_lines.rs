@@ -160,11 +160,11 @@ async fn t26_who_decided() {
     fs.on("tools/call", by_number);
     let id = s.add("GitHub", &fs, None).await;
     let _ = remember(&mut s, "GitHub", "read_issue").await;
-    let _ = s.quiet([get(1), get(2), get(4), say("ok")]).await;
     let own = s.t.d.home().join("rules").display().to_string();
     let into_svapna = call("GitHub", "read_issue", &json!({ "path": own }));
-    let asks = [get(1), into_svapna, say("ok")];
-    let events = s.run(asks, "allowOnce").await;
+    // After the one that broke off the tool asks again in the same task (MCP4 V7).
+    let used = [get(1), get(2), get(4), get(1), into_svapna, say("ok")];
+    let events = s.run(used, "allowOnce").await;
     assert_eq!(cards(&events).len(), 2);
     add_rule(&mut s, 1, "ask", &id, Some("delete_repo")).await;
     add_rule(&mut s, 2, "deny", &id, Some("post_comment")).await;
