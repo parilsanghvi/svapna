@@ -14,7 +14,7 @@ use svapna_store::rfc3339_utc;
 use crate::args::{self, Wish};
 use crate::judge::{self, Judge, Two};
 use crate::matching::{
-    ANYWHERE, Caught, LED, Learned, Matched, Night, Place, Same, Unknown, caught, matched, unknown,
+    Caught, LED, Learned, Matched, Night, Place, Same, Unknown, caught, matched, unknown,
 };
 use crate::nights::{Evening, Look, Outside, Pick, Played, play};
 use crate::pass::{Base, Counts, LOOKS, mark};
@@ -140,7 +140,7 @@ async fn go(args: &[String], world: &World, lines: &mut Lines) -> Result<End, En
         dream: dream.clone(),
         skeptic: skeptic.clone(),
         judge: judge::MODEL.to_owned(),
-        judge_prompt: judge::prompt_hash(ANYWHERE),
+        judge_prompt: judge::prompt_hash(""),
         trap_prompt: judge::prompt_hash(LED),
     };
     let pairs = known(recording.as_ref(), &made);
@@ -656,21 +656,21 @@ impl Running<'_> {
             lines.push(format!("points {} {points:.3}{wanted}", before.id));
         }
         lines.extend(main.skipped.iter().cloned());
-        lines.extend(self.cut());
         counts.unread = unread;
         Ok(Outcome { counts, lines })
     }
 
-    /// The line of the dream's answers that reached their limit so far.
-    fn cut(&self) -> Option<String> {
+    /// The report's lines, with those about more looks, about answers that reached their limit, and the numbers; `look` is the only one it is about.
+    fn finished(&self, result: &Outcome, look: Option<&str>) -> Vec<String> {
         let mut by = BTreeMap::new();
         for call in self.wire.calls() {
+            let is_here = look.is_none_or(|look| call.look == look) && call.look != JUDGE;
             let is_cut = |own: &Answer| own.finish == "MAX_TOKENS";
-            if call.answer.as_ref().is_some_and(is_cut) {
+            if is_here && call.answer.as_ref().is_some_and(is_cut) {
                 *by.entry((self.label)(&call)).or_default() += 1;
             }
         }
-        report::cut(&by)
+        finished(result, report::cut(&by))
     }
 
     /// Two more looks at an item, each with only its chats.
@@ -716,7 +716,7 @@ impl Running<'_> {
 
     async fn replay(mut self, recording: &Recording, lines: &mut Lines) -> Result<End, End> {
         let result = self.recorded(recording).await?;
-        let own = finished(&result);
+        let own = self.finished(&result, None);
         for line in &own {
             lines.add(line.clone());
         }
@@ -778,7 +778,7 @@ impl Running<'_> {
         base: Option<&Base>,
         lines: &mut Lines,
     ) -> Result<End, End> {
-        let report = finished(result);
+        let report = self.finished(result, None);
         for line in report.iter().chain(&result.counts.news(base)) {
             lines.add(line.clone());
         }
@@ -818,8 +818,9 @@ impl Running<'_> {
             let old = self.old(&played).await?;
             let gone = old.iter().map(|(id, _, old)| report::old(id, *old));
             result.lines.extend(gone);
+            let said = self.finished(&result, Some(&own));
             report.push(own);
-            report.extend(finished(&result));
+            report.extend(said);
             let Counts {
                 must,
                 extras,
@@ -975,9 +976,10 @@ const fn severity(caught: &Caught) -> u8 {
     }
 }
 
-/// The report's lines, with those about more looks and the numbers.
-fn finished(result: &Outcome) -> Vec<String> {
+/// The report's lines, with these and the numbers.
+fn finished(result: &Outcome, cut: Option<String>) -> Vec<String> {
     let mut lines = result.lines.clone();
+    lines.extend(cut);
     let unread = result.counts.unread.iter();
     lines.extend(unread.map(|chat| format!("not read to its end: {chat}")));
     let word = |found: &bool| if *found { "found" } else { "missed" };

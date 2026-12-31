@@ -26,8 +26,12 @@ pub struct Files {
 impl Files {
     /// Writes them in place of whatever set is there.
     pub fn write(&self, golden: &Path) {
-        let set = golden.join("set");
-        let _ = fs::remove_dir_all(&set);
+        self.write_to(&golden.join("set"));
+    }
+
+    /// The same for a set in a folder of any name, with all that is in it.
+    pub fn write_to(&self, set: &Path) {
+        let _ = fs::remove_dir_all(set);
         let chats = set.join("chats");
         fs::create_dir_all(&chats).expect("a folder for the chats");
         let put = |path: &Path, value: &Value| {

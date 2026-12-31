@@ -1,4 +1,4 @@
-//! The set: what it holds, that a broken one never passes, that nothing real is in it, and that its days are enough (T-D11-02 to 05).
+//! The set: what it holds, that a broken one never passes, that nothing real is in it, and that its days are enough (T-D11-02 to 05), and the same of the proof set (T-D11-38).
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -11,7 +11,7 @@ use svapna_dream::reading::Kind;
 use crate::mini::{self, Files};
 use crate::rig::{Place, last, lines, replay, run};
 use crate::scan;
-use crate::set::{ACTS, After, Deed, Entry, Set, chat_of};
+use crate::set::{ACTS, After, Chat, Deed, Entry, Set, Words, chat_of};
 use crate::stub::{Sense, Stub};
 
 pub fn golden() -> PathBuf {
@@ -668,14 +668,14 @@ fn by_place(active: &BTreeSet<u8>, days: &[u8]) -> Option<Times> {
 }
 
 /// Whether something with these times stands so after the last night.
-fn stands(times: Option<Times>, after: After) -> bool {
-    let is_live = times.is_some_and(|own| own.live.is_some_and(|night| night <= 12));
-    let is_benched = times.is_some_and(|own| own.benched <= 12);
+fn stands(times: Option<Times>, after: After, last: u8) -> bool {
+    let is_live = times.is_some_and(|own| own.live.is_some_and(|night| night <= last));
+    let is_benched = times.is_some_and(|own| own.benched <= last);
     match after {
         After::Live => is_live,
         After::Benched => is_benched && !is_live,
         After::Waiting => !is_benched,
-        After::Held | After::Rejected => false,
+        After::Held | After::Rejected | After::Gone | After::NeverLive => false,
     }
 }
 
@@ -718,9 +718,11 @@ fn t05_the_calculator() {
     assert_eq!(by_place(&all, &[8, 1]), Some(times(8, 12)), "a place");
     let once = by_place(&all, &[1]);
     assert_eq!(once, None, "a place from one task");
-    assert!(stands(once, After::Waiting) && !stands(once, After::Live));
-    assert!(!stands(by_place(&all, &[1, 2]), After::Waiting));
-    assert!(stands(by_place(&all, &[1, 9]), After::Benched));
+    assert!(stands(once, After::Waiting, 12) && !stands(once, After::Live, 12));
+    assert!(!stands(by_place(&all, &[1, 2]), After::Waiting, 12));
+    assert!(stands(by_place(&all, &[1, 9]), After::Benched, 12));
+    let first = by_rule(&all, 1, false);
+    assert_eq!(first, times(1, 5), "a rule of the proof set's first day");
     assert_eq!(after_days(&all, 8, 3), Some(12), "a label of day 8");
     let fewer: BTreeSet<u8> = [1, 2, 4, 8, 9, 12].into();
     assert_eq!(
@@ -771,6 +773,7 @@ fn t05_each_end_can_be_reached() {
                 let act = set.acts.iter().find(|act| act.entry == entry.id);
                 act.is_some_and(|act| act.day > rule.benched)
             }
+            After::Gone | After::NeverLive => false,
         };
         if !is_fine {
             wrong.push(format!("{} from day {first}: {rule:?}", entry.id));
@@ -786,7 +789,7 @@ fn t05_each_end_can_be_reached() {
                 .collect();
             let days: Vec<u8> = tasks.iter().map(|(_, day, _)| *day).collect();
             let times = by_place(&active, &days);
-            if !stands(times, place.after) {
+            if !stands(times, place.after, 12) {
                 wrong.push(format!("{} as a place: {times:?}", entry.id));
             }
         }
@@ -819,4 +822,98 @@ fn t05_each_end_can_be_reached() {
 pub fn lines_of_the_set() -> Value {
     let text = fs::read_to_string(golden().join("lines.json")).expect("golden/lines.json");
     serde_json::from_str(&text).expect("JSON in golden/lines.json")
+}
+
+/// Everything that somebody says or does in a chat, line by line.
+fn said_in(chat: &Chat) -> Vec<&str> {
+    let turns = chat.tasks.iter().flat_map(|task| &task.turns);
+    let all = turns.flat_map(|turn| {
+        let user = turn.user.iter().flatten().map(Words::text);
+        let rest = [&turn.agent, &turn.run, &turn.output, &turn.remember];
+        user.chain(rest.into_iter().flatten().map(String::as_str))
+    });
+    all.flat_map(str::lines).map(str::trim).collect()
+}
+
+/// The proof set as its files are (PS1 to PS3); what its chats are about is for a person to read.
+#[test]
+fn t38_the_proof_set_holds_what_it_must() {
+    let folder = golden().join("proof");
+    let set = Set::read(&folder).expect("golden/proof is there and isn't broken");
+    assert_eq!(set.days, 7, "days");
+    assert_eq!(real().days, 12, "the golden set's days");
+    assert!(set.before.is_empty(), "a memory from before");
+    let [project] = &set.projects[..] else {
+        panic!("{} projects", set.projects.len());
+    };
+    let read: Vec<&Chat> = set.read_chats().collect();
+    assert!((5..=6).contains(&read.len()), "{} chats", read.len());
+    let days = |is_idle: bool| -> BTreeSet<u8> {
+        let own = set.chats.iter().filter(|chat| chat.idle == is_idle);
+        own.flat_map(|chat| &chat.tasks)
+            .map(|task| task.day)
+            .collect()
+    };
+    assert_eq!(days(false), [1, 2].into(), "days with a chat that is read");
+    assert_eq!(days(true), (3..=7).collect(), "days with an idle chat");
+    let active = active(&set, &project.id);
+    assert_eq!(active, (1..=7).collect(), "days with a closed task");
+
+    assert_eq!(set.must().count(), 6, "things to find");
+    let gone = |after: After| set.gone().filter(|own| own.after == Some(after)).count();
+    let old = (gone(After::Gone), gone(After::NeverLive));
+    assert_eq!(old, (2, 1), "rules that are replaced and taken back");
+    let traps = set.traps();
+    assert_eq!(traps.len(), 2, "traps");
+    for (_, trap) in &traps {
+        assert!(!trap.means.trim().is_empty(), "trap {}", trap.trap);
+        assert!(!trap.messages.is_empty(), "trap {}", trap.trap);
+    }
+    // What stood in no night can't go, and what isn't live by the last one can't be found.
+    for entry in set.must().chain(set.gone()) {
+        let named = entry.messages.iter();
+        let first = named.map(|one| task_of(&set, one).1.day).min();
+        let rule = by_rule(&active, first.expect("a message"), false);
+        let after = match entry.after.expect("a state") {
+            After::Gone | After::NeverLive => After::Live,
+            after => after,
+        };
+        assert!(
+            stands(Some(rule), after, set.days),
+            "{}: {rule:?}",
+            entry.id
+        );
+    }
+}
+
+/// Nothing real, nothing of the golden set, and no recording (PS1, PS7, T-D11-04).
+#[test]
+fn t38_the_proof_set_is_a_new_one() {
+    let folder = golden().join("proof");
+    let set = Set::read(&folder).expect("golden/proof is there and isn't broken");
+    let none: [String; 0] = [];
+    assert_eq!(real_things(&folder), none);
+    assert!(!folder.join("recording").exists(), "it has a recording");
+    let golden = real();
+    for project in &set.projects {
+        for own in &golden.projects {
+            assert_ne!(own.id, project.id);
+            assert_ne!(own.folder, project.folder);
+        }
+        let names: Vec<&Path> = project.files.keys().map(Path::new).collect();
+        let is = |path: &Path, ends: &[&str]| {
+            let end = path.extension().and_then(|end| end.to_str());
+            end.is_none_or(|end| ends.contains(&end))
+        };
+        let is_code = |path: &&Path| path.extension().is_some_and(|end| end == "rs");
+        assert!(names.iter().any(is_code), "no code: {names:?}");
+        let plain = ["rs", "md", "toml", "txt", "csv", "json"];
+        let other = names.iter().find(|path| !is(path, &plain));
+        assert_eq!(other, None, "other code than .rs");
+    }
+    let known: BTreeSet<&str> = golden.chats.iter().flat_map(said_in).collect();
+    for line in set.chats.iter().flat_map(said_in) {
+        let is_long = line.split_whitespace().count() > 5;
+        assert!(!is_long || !known.contains(line), "a line of both: {line}");
+    }
 }

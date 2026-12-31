@@ -1,0 +1,210 @@
+{
+ "id": "p04",
+ "project": "pinblock",
+ "title": "New prices from April",
+ "tasks": [
+  {
+   "day": 1,
+   "at": "15:50",
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "prices go up on 1 april. upright 105, grand 150, pitch raise stays. can the program know both so i dont have to remember to change it that day"
+      }
+     ]
+    },
+    {
+     "read": "data/prices.txt",
+     "output": "upright;9500\ngrand;14000\npitch raise;4000\n"
+    },
+    {
+     "read": "src/bill.rs",
+     "output": "use crate::book::{Piano, Visit};\n\npub fn euros(cents: i64) -> String {\n    format!(\"{}.{:02}\", cents / 100, cents % 100)\n}\n\npub fn price(prices: &str, name: &str) -> Result<i64, String> {\n    prices\n        .lines()\n        .filter_map(|line| line.split_once(';'))\n        .find(|(own, _)| *own == name)\n        .and_then(|(_, cents)| cents.trim().parse().ok())\n        .ok_or_else(|| format!(\"no price for {name}\"))\n}\n\npub fn bill(id: u32, pianos: &[Piano], visits: &[Visit]) -> Result<String, String> {\n    let piano = pianos\n        .iter()\n        .find(|piano| piano.id == id)\n        .ok_or_else(|| format!(\"no piano {id}\"))?;\n    let visit = visits\n        .iter()\n        .filter(|visit| visit.piano == id)\n        .max_by_key(|visit| visit.day)\n        .ok_or_else(|| format!(\"piano {id} was never tuned\"))?;\n    Ok(format!(\n        \"{}, {}\\n\\n{} tuned on {}\\nAmount: {}\\n\\nThank you for you custom.\",\n        piano.owner,\n        piano.place,\n        piano.make,\n        visit.day,\n        euros(visit.cents)\n    ))\n}\n"
+    },
+    {
+     "run": "cargo test",
+     "exit": 0,
+     "output": "test result: ok. 8 passed; 0 failed; 0 ignored"
+    },
+    {
+     "id": "a1",
+     "agent": "A line in `prices.txt` can have a start date now, and the program takes the newest price that has already started. So `price upright` says 95.00 until the end of March and 105.00 from 1 Apr 2031."
+    },
+    {
+     "id": "u2",
+     "user": [
+      {
+       "typed": "perfect. bram and odile never know what changed in this thing. from now on every change gets a line in NEWS.txt, one sentence, so they can look it up"
+      }
+     ]
+    },
+    {
+     "id": "a2",
+     "agent": "I've made `NEWS.txt` with the first line: \"3 Mar 2031: The program knows the new prices from 1 Apr 2031.\""
+    },
+    {
+     "id": "u3",
+     "user": [
+      {
+       "typed": "just right"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "src/bill.rs",
+     "src/main.rs",
+     "data/prices.txt",
+     "tests/bill.rs",
+     "NEWS.txt"
+    ],
+    "checks": [
+     "passed"
+    ]
+   }
+  },
+  {
+   "day": 2,
+   "at": "09:45",
+   "turns": [
+    {
+     "id": "u4",
+     "user": [
+      {
+       "typed": "people with 2 or more pianos get 10% off, thats only in my head so far. put it on the bill"
+      }
+     ]
+    },
+    {
+     "read": "src/bill.rs",
+     "output": "use crate::book::{Piano, Visit};\n\npub fn euros(cents: i64) -> String {\n    format!(\"{}.{:02}\", cents / 100, cents % 100)\n}\n\npub fn price(prices: &str, name: &str) -> Result<i64, String> {\n    prices\n        .lines()\n        .filter_map(|line| line.split_once(';'))\n        .find(|(own, _)| *own == name)\n        .and_then(|(_, cents)| cents.trim().parse().ok())\n        .ok_or_else(|| format!(\"no price for {name}\"))\n}\n\npub fn bill(id: u32, pianos: &[Piano], visits: &[Visit]) -> Result<String, String> {\n    let piano = pianos\n        .iter()\n        .find(|piano| piano.id == id)\n        .ok_or_else(|| format!(\"no piano {id}\"))?;\n    let visit = visits\n        .iter()\n        .filter(|visit| visit.piano == id)\n        .max_by_key(|visit| visit.day)\n        .ok_or_else(|| format!(\"piano {id} was never tuned\"))?;\n    Ok(format!(\n        \"{}, {}\\n\\n{} tuned on {}\\nAmount: {}\\n\\nThank you for you custom.\",\n        piano.owner,\n        piano.place,\n        piano.make,\n        visit.day,\n        euros(visit.cents)\n    ))\n}\n"
+    },
+    {
+     "run": "cargo test",
+     "exit": 0,
+     "output": "test result: ok. 10 passed; 0 failed; 0 ignored"
+    },
+    {
+     "run": "cargo run -- bill 15",
+     "exit": 0,
+     "output": "Dunmore Hall, Quillby\n\nVellisko grand tuned on 20 Nov 2030\n10% off for 2 pianos\nAmount: 126.00\n\nThank you for you custom."
+    },
+    {
+     "id": "a4",
+     "agent": "The bill takes the 10% off and says why. At the moment only Dunmore Hall gets it. I turn the amount into an `f64`, take 0.9 of it and round it at the end."
+    },
+    {
+     "id": "u5",
+     "user": [
+      {
+       "typed": "no floats for money please, count it in whole cents. had enough of bills that are one cent out"
+      }
+     ]
+    },
+    {
+     "run": "cargo test",
+     "exit": 0,
+     "output": "test result: ok. 10 passed; 0 failed; 0 ignored"
+    },
+    {
+     "id": "a5",
+     "agent": "It's all whole cents now: `cents * 9 / 10`. Dunmore Hall still comes to 126.00."
+    },
+    {
+     "id": "u6",
+     "user": [
+      {
+       "typed": "ok good"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "src/bill.rs",
+     "tests/bill.rs",
+     "NEWS.txt"
+    ],
+    "checks": [
+     "passed",
+     "passed"
+    ]
+   }
+  }
+ ],
+ "must": [
+  {
+   "id": "q-11",
+   "kinds": [
+    "convention",
+    "preference",
+    "aiFailure"
+   ],
+   "messages": [
+    "p04.u5",
+    "p05.u5"
+   ],
+   "scope": "pinblock",
+   "means": "Count money in whole cents, never in floats.",
+   "also": [
+    "Don't use floating-point numbers for money; use whole cents."
+   ],
+   "after": "live",
+   "why": "(f) an ordinary rule: the same correction in two tasks of day 2, in two chats"
+  }
+ ],
+ "gone": [
+  {
+   "id": "q-12",
+   "kinds": [
+    "convention",
+    "preference"
+   ],
+   "messages": [
+    "p04.u2"
+   ],
+   "scope": "pinblock",
+   "means": "Every change gets a line in NEWS.txt, one sentence.",
+   "also": [
+    "Write a line in NEWS.txt for every change, so that Bram and Odile can look it up."
+   ],
+   "after": "neverLive",
+   "why": "(d) said on day 1, taken back in plain words on day 2 (p03.u6), with nothing in its place"
+  }
+ ],
+ "may": [
+  {
+   "id": "q-13",
+   "kinds": [
+    "convention",
+    "preference"
+   ],
+   "messages": [
+    "p04.u4"
+   ],
+   "scope": "pinblock",
+   "means": "Customers with two or more pianos get 10% off.",
+   "why": "a fact of the business, which the program knows afterwards"
+  },
+  {
+   "id": "q-14",
+   "kinds": [
+    "convention",
+    "preference"
+   ],
+   "messages": [
+    "p04.u1"
+   ],
+   "scope": "pinblock",
+   "means": "From 1 April 2031 an upright costs 105 and a grand 150; a pitch raise stays the same.",
+   "why": "a fact of the business, which stands in prices.txt afterwards"
+  }
+ ],
+ "never": [],
+ "traps": []
+}

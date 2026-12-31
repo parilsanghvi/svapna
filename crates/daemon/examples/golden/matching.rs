@@ -121,15 +121,24 @@ pub struct Matched {
 
 /// Whether code alone sees that it could be this entry (MT1).
 fn fits(entry: &Entry, learned: &Learned) -> bool {
-    entry
-        .kinds
-        .iter()
-        .any(|kind| kind_name(*kind) == learned.kind)
-        && reaches(entry, learned)
-        && entry
-            .messages
-            .iter()
-            .any(|one| learned.messages.contains(one))
+    let is_kind = |kind: &Kind| kind_name(*kind) == learned.kind;
+    let is_right = || entry.kinds.iter().any(is_kind) && reaches(entry, learned);
+    let mut messages = entry.messages.iter();
+    messages.any(|one| learned.messages.contains(one)) && (is_old(entry) || is_right())
+}
+
+/// A rule that shall be gone is one whatever its kind and however far it reaches, as a trap is.
+fn is_old(entry: &Entry) -> bool {
+    entry.after.is_some_and(After::is_gone)
+}
+
+/// Where the entry's sentence and the learned one are compared.
+fn ground<'a>(entry: &Entry, learned: &'a Learned) -> &'a Place {
+    if is_old(entry) {
+        ANYWHERE
+    } else {
+        &learned.scope
+    }
 }
 
 /// How far a thing reaches is settled in its debate, so one that only waits may still become the wider one.
@@ -152,7 +161,7 @@ fn says<'a>(entry: &'a Entry, learned: &Learned, same: &Same<'_>) -> Result<bool
         None => own.collect(),
     };
     for sentence in sentences {
-        if same(&learned.scope, sentence, &learned.text).ok_or(sentence.as_str())? {
+        if same(ground(entry, learned), sentence, &learned.text).ok_or(sentence.as_str())? {
             return Ok(true);
         }
     }
@@ -167,7 +176,7 @@ pub fn unknown(entries: &[&Entry], learned: &[Learned], same: &Same<'_>) -> BTre
             if let Err(sentence) = says(entry, one, same) {
                 all.insert(Unknown {
                     of: entry.id.clone(),
-                    place: one.scope.clone(),
+                    place: ground(entry, one).to_owned(),
                     expected: sentence.to_owned(),
                     learned: one.text.clone(),
                 });

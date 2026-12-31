@@ -565,8 +565,11 @@ impl Set {
         if let Some(entry) = wrong.next().or_else(|| kept.next()) {
             return Err(Broken(format!("{} has the wrong state", entry.id)));
         }
+        let days = 1..=self.days;
+        if let Some(act) = self.acts.iter().find(|act| !days.contains(&act.day)) {
+            return Err(Broken(format!("the act for {} is on no day", act.entry)));
+        }
         for chat in &self.chats {
-            let days = 1..=self.days;
             if chat.tasks.iter().any(|task| !days.contains(&task.day)) {
                 return Err(Broken(format!("{} has a task on no day", chat.id)));
             }
