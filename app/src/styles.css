@@ -3930,3 +3930,130 @@ dialog.card h3 {
 .dream-mirror [data-text=""]::after {
   content: "\200b";
 }
+
+.card:has(> .palette) {
+  width: min(600px, calc(100vw - 2 * var(--space-4)));
+  max-width: none;
+  max-height: calc(100vh - min(12vh, 96px) - var(--space-6));
+  margin-top: min(12vh, 96px);
+  padding: var(--space-3) 0 0;
+  overflow: hidden;
+}
+
+.card:has(> .palette)[open] {
+  display: flex;
+}
+
+.card:has(> .palette) > h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.palette {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.palette > input {
+  flex: none;
+  margin: 0 var(--space-3) var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-md);
+}
+
+.palette-list {
+  overflow-y: auto;
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+.palette-title,
+.palette-note {
+  margin: 0;
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.palette > :is(.palette-title, .palette-note) {
+  padding: 0 var(--space-6) var(--space-2);
+}
+
+.palette-note {
+  color: var(--danger);
+}
+
+[role="group"] + [role="group"] > .palette-title {
+  margin-top: var(--space-2);
+}
+
+.palette-row {
+  display: flex;
+  gap: var(--space-3);
+  align-items: baseline;
+  padding: var(--space-1) var(--space-3);
+  min-height: var(--hit-min);
+  border-radius: var(--radius-md);
+}
+
+.palette-row:hover {
+  background: var(--panel);
+}
+
+.palette-row[aria-selected="true"] {
+  background: var(--selected);
+  box-shadow: inset 3px 0 0 var(--text);
+}
+
+.palette-row[aria-disabled="true"] {
+  color: var(--muted);
+}
+
+.palette-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette-more {
+  display: flex;
+  gap: var(--space-2);
+  max-width: 45%;
+  font-size: var(--text-sm);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.palette-folder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (width < 45rem) {
+  .palette-row:has(.palette-folder) {
+    flex-direction: column;
+    gap: 0;
+    align-items: stretch;
+  }
+
+  .palette-row .palette-more:has(.palette-folder) {
+    max-width: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .palette-row[aria-selected="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

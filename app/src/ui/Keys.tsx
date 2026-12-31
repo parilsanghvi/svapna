@@ -59,9 +59,10 @@ export function useAppKeys(
   store: AppStore,
   collapsed: ReadonlySet<string>,
   onList: () => void,
+  onPalette: () => void,
 ): void {
-  const latest = useRef({ collapsed, onList });
-  latest.current = { collapsed, onList };
+  const latest = useRef({ collapsed, onList, onPalette });
+  latest.current = { collapsed, onList, onPalette };
   useEffect(() => {
     const press: Record<Exclude<AppKey, "tools">, () => void> = {
       next: () => {
@@ -84,6 +85,9 @@ export function useAppKeys(
       list: () => {
         latest.current.onList();
       },
+      palette: () => {
+        latest.current.onPalette();
+      },
     };
     const onKey = (e: KeyboardEvent) => {
       const key = appKeyOf(e);
@@ -104,13 +108,13 @@ export function useAppKeys(
   }, [store]);
 }
 
-export function KeysCard({ onClose }: { onClose: () => void }) {
-  // KY5: the key that opens the list closes it.
+// KY5, B2 PA1: the key that opens a card closes it.
+export function useClosingKey(key: AppKey, onClose: () => void): void {
   const latest = useRef(onClose);
   latest.current = onClose;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (appKeyOf(e) === "list" && !e.repeat) {
+      if (appKeyOf(e) === key && !e.repeat) {
         e.preventDefault();
         e.stopImmediatePropagation();
         latest.current();
@@ -120,7 +124,11 @@ export function KeysCard({ onClose }: { onClose: () => void }) {
     return () => {
       window.removeEventListener("keydown", onKey, { capture: true });
     };
-  }, []);
+  }, [key]);
+}
+
+export function KeysCard({ onClose }: { onClose: () => void }) {
+  useClosingKey("list", onClose);
   return (
     <Card title={KEYS_COPY.title} onClose={onClose}>
       <div className="memory-dialog-body key-groups">

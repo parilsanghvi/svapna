@@ -23,6 +23,7 @@ import { OnboardingBar, SetupCard } from "./Onboarding";
 import { Button } from "./parts/Button";
 import { Icon } from "./parts/Icon";
 import { Notice } from "./parts/Notice";
+import { Palette } from "./Palette";
 import { KeysCard, useAppKeys } from "./Keys";
 import { SettingsPage } from "./Settings";
 import { ChatRows } from "./Rows";
@@ -306,9 +307,17 @@ export function App({ store }: { store: AppStore }) {
   );
   const side = useSidebarFrame(view);
   const [isListOpen, setIsListOpen] = useState(false);
-  useAppKeys(store, collapsed, () => {
-    setIsListOpen(true);
-  });
+  const [isPaletteOpen, setIsPaletteOpen] = useState(false);
+  useAppKeys(
+    store,
+    collapsed,
+    () => {
+      setIsListOpen(true);
+    },
+    () => {
+      setIsPaletteOpen(true);
+    },
+  );
   const toggleSidebar = useRef(side.toggle);
   toggleSidebar.current = side.toggle;
 
@@ -478,6 +487,15 @@ export function App({ store }: { store: AppStore }) {
           onClose={() => {
             setIsListOpen(false);
           }}
+        />
+      )}
+      {isPaletteOpen && (
+        <Palette
+          store={store}
+          onClose={() => {
+            setIsPaletteOpen(false);
+          }}
+          toggleSidebar={side.toggle}
         />
       )}
     </div>

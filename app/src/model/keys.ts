@@ -1,6 +1,6 @@
 // The app's keys: what each press means and the list a user reads (pol5 KY).
 export type AppKey =
-  "next" | "previous" | "message" | "settings" | "tools" | "list";
+  "next" | "previous" | "message" | "settings" | "tools" | "list" | "palette";
 
 type Press = Pick<
   KeyboardEvent,
@@ -11,6 +11,7 @@ const WITH_CTRL: Partial<Record<string, AppKey>> = {
   l: "message",
   ",": "settings",
   o: "tools",
+  k: "palette",
 };
 
 // KY6: "/" needs Shift on some keyboards, so it counts with and without.
@@ -83,6 +84,7 @@ export const KEY_LIST: readonly KeyGroup[] = [
       ["Ctrl+,", "Settings of this chat's project"],
       ["Ctrl+S", "Save the settings"],
       ["Esc", "Go back from a page, or close a dialog"],
+      ["Ctrl+K", "Actions and chats"],
       ["Ctrl+/ or F1", "This list"],
     ],
   },

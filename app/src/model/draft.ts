@@ -63,6 +63,7 @@ function normalize(segments: Segment[]): Segment[] {
 export class Draft {
   private segments: Segment[] = [];
   private nextChip = 1;
+  private filled: string | null = null;
   private readonly undo: { before: DraftSnapshot; after: DraftSnapshot }[] = [];
   private readonly redo: { before: DraftSnapshot; after: DraftSnapshot }[] = [];
   private readonly listeners = new Set<() => void>();
@@ -281,6 +282,18 @@ export class Draft {
       }
     }
     return out;
+  }
+
+  // B2 Q1: the list of commands put these letters in, which counts as typing the command, and as nothing else.
+  markFilled(): void {
+    this.filled = this.display();
+  }
+
+  isTypedCommand(): boolean {
+    return (
+      this.segments.every((s) => s.kind === "text" && s.origin === "typed") ||
+      this.display().trimEnd() === this.filled
+    );
   }
 
   // Whitespace-only or empty: not sent (C18).

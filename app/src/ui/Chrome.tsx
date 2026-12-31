@@ -168,12 +168,12 @@ function keepFocus(el: HTMLLIElement) {
 }
 
 // Sidebar T2: when the chat was last active, falling back to its creation for an older daemon.
-function activityOf(info: SidebarEntry["info"]): string {
+export function activityOf(info: SidebarEntry["info"]): string {
   return info.lastActivityAt ?? info.createdAt;
 }
 
 // Sidebar T4: "now", minutes, hours, a weekday within the week, then the date.
-function ago(at: string, now: number): string {
+export function ago(at: string, now: number): string {
   const t = new Date(at).getTime();
   if (Number.isNaN(t)) {
     return at;

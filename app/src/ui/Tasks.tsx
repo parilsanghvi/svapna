@@ -9,13 +9,7 @@ import {
 } from "react";
 import type { GateChange } from "../generated/GateChange";
 import type { TaskUsage } from "../generated/TaskUsage";
-import {
-  type BringBackLine,
-  type Row,
-  hasEdits,
-  isReplayed,
-  waitingGate,
-} from "../model/chat";
+import { type BringBackLine, type Row, hasEdits } from "../model/chat";
 import {
   BRING_BACK_COPY,
   GATE_COPY,
@@ -598,25 +592,13 @@ export function TaskActions({
   chatId: string;
 }) {
   const info = useAppState(store, (s) => s.sidebar[chatId]?.info);
-  const fromEvents = useAppState(
-    store,
-    (s) => s.views[chatId]?.taskOpen ?? null,
-  );
-  const deleted = useAppState(store, (s) => s.views[chatId]?.deleted ?? false);
-  // O9 G2: while the checks run, Mark done is the one action the daemon takes.
-  const checking = useAppState(store, (s) => s.views[chatId]?.gate != null);
-  // UI-2 GC6: while a gate card waits, its own Mark done is the only one.
-  const gateWaits = useAppState(store, (s) => {
-    const view = s.views[chatId];
-    return isReplayed(view)
-      ? waitingGate(view) !== null
-      : s.sidebar[chatId]?.info.pendingGateCardId != null;
-  });
+  const offered = useAppState(store, () =>
+    store.offeredTaskActions(chatId).join(" "),
+  ).split(" ");
   const connected = useAppState(store, (s) => s.connection === "connected");
   const busy = useAppState(store, (s) => s.taskBusy[chatId]);
   const error = useAppState(store, (s) => s.taskErrors[chatId]);
   const confirming = useAppState(store, (s) => s.discardConfirm === chatId);
-  const readOnly = useAppState(store, () => store.isReadOnly(chatId));
   // pol3 CE1.
   const edited = useAppState(store, (s) => {
     const view = s.views[chatId];
@@ -627,21 +609,17 @@ export function TaskActions({
       hasEdits(view)
     );
   });
-  // O9 B2: the daemon refuses every task action in an onboarding chat.
-  if (info === undefined || deleted || info.kind === "onboarding") {
+  if (info === undefined || offered[0] === "") {
     return null;
   }
-  const open = fromEvents ?? info.openTask;
   const running = info.state === "running";
-  if (!open || (running && !checking) || info.state === "interrupted") {
-    return null;
-  }
+  const canDiscard = offered.includes("discard");
   const disabled = !connected || busy !== undefined;
   return (
     <div className="task-actions">
       {edited && !running && <p>{TASK_COPY.inCopy}</p>}
       <div className="actions">
-        {!gateWaits && (
+        {offered.includes("markDone") && (
           <Button
             disabled={disabled}
             onClick={() => {
@@ -651,7 +629,7 @@ export function TaskActions({
             {TASK_COPY.markDone}
           </Button>
         )}
-        {!running && (
+        {offered.includes("close") && (
           <Button
             disabled={disabled}
             onClick={() => {
@@ -661,7 +639,7 @@ export function TaskActions({
             {TASK_COPY.close}
           </Button>
         )}
-        {!running && !readOnly && (
+        {canDiscard && (
           <Button
             disabled={disabled || confirming}
             onClick={() => {
@@ -672,7 +650,7 @@ export function TaskActions({
           </Button>
         )}
       </div>
-      {confirming && !running && !readOnly && (
+      {confirming && canDiscard && (
         <Confirm
           label={TASK_COPY.discard}
           text={TASK_COPY.confirmDiscard}

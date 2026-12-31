@@ -267,6 +267,7 @@ export function Composer({
         "pasted",
       );
       applying.current = false;
+      draft.markFilled();
       setCaret(el, draft, caret);
       el.focus();
     }

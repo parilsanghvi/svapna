@@ -69,9 +69,11 @@ import {
   applyEvent,
   choicesFor,
   emptyView,
+  isReplayed,
   liveAsk,
   modeAt,
   pendingReview,
+  waitingGate,
 } from "./chat";
 import { displayRows } from "./fold";
 import {
@@ -129,6 +131,14 @@ import { MemoryPages } from "./memoryPages";
 import { DreamPages, type PagesHost } from "./dreamPages";
 import { type Target, learningPage } from "./dreamNote";
 import { NotedThings } from "./noted";
+import {
+  type ActionId,
+  type SlashCommand,
+  modeOfAction,
+  needsDaemon,
+  refusedCopy,
+  slashCommandOf,
+} from "./palette";
 import {
   type FormEdits,
   type OnboardingDraft,
@@ -1787,6 +1797,120 @@ export class AppStore {
   }
 
   // O9 C1's test without its read-only part (UI-1 NC2).
+  // T3, O9 G2, UI-2 GC6, B2 PA2: what the user may do with this chat's task now.
+  offeredTaskActions(chatId: string): readonly TaskAction[] {
+    const info = this.state.sidebar[chatId]?.info;
+    const view = this.state.views[chatId];
+    const running = info?.state === "running";
+    if (
+      info === undefined ||
+      info.kind === "onboarding" ||
+      info.state === "interrupted" ||
+      view?.deleted === true ||
+      !(view?.taskOpen ?? info.openTask) ||
+      (running && view?.gate == null)
+    ) {
+      return [];
+    }
+    const gateWaits = isReplayed(view)
+      ? waitingGate(view) !== null
+      : info.pendingGateCardId != null;
+    return [
+      ...(gateWaits ? [] : (["markDone"] as const)),
+      ...(running ? [] : (["close"] as const)),
+      ...(running || this.isReadOnly(chatId) ? [] : (["discard"] as const)),
+    ];
+  }
+
+  // B2 PA2: the actions that can be done now, the connection aside.
+  actionsNow(): readonly ActionId[] {
+    const { openChatId, sidebar, taskBusy, modePending } = this.state;
+    const info = openChatId === null ? undefined : sidebar[openChatId]?.info;
+    const isChat = info?.kind === "chat";
+    const tasks =
+      openChatId === null || taskBusy[openChatId] !== undefined
+        ? []
+        : this.offeredTaskActions(openChatId);
+    const mode = openChatId === null ? null : this.modeOf(openChatId);
+    const canSwitch =
+      openChatId !== null && mode !== null && modePending[openChatId] !== true;
+    return [
+      "newChat",
+      ...(info === undefined ? [] : (["newHere"] as const)),
+      ...(this.waitingChats().length === 0 ? [] : (["waiting"] as const)),
+      ...tasks,
+      ...(canSwitch
+        ? (["mode:ask", "mode:acceptEdits", "mode:auto"] as const).filter(
+            (id) =>
+              modeOfAction(id) !== mode &&
+              (id !== "mode:auto" || this.autoOffered()),
+          )
+        : []),
+      ...(isChat ? (["settings"] as const) : []),
+      "memory",
+      ...(this.state.dreams.on ? (["dreams"] as const) : []),
+      "sidebar",
+      "log",
+    ];
+  }
+
+  // B2 PA3: each action as its own button does it; the sidebar is the window's.
+  act(id: ActionId, toggleSidebar: () => void): void {
+    if (
+      !this.actionsNow().includes(id) ||
+      (needsDaemon(id) && this.state.connection !== "connected")
+    ) {
+      return;
+    }
+    const chatId = this.state.openChatId;
+    const mode = modeOfAction(id);
+    if (
+      chatId !== null &&
+      (mode !== null || id === "markDone" || id === "close" || id === "discard")
+    ) {
+      this.openChat(chatId);
+      if (mode !== null) {
+        void this.chooseMode(chatId, mode);
+      } else if (id === "discard") {
+        this.openDiscard(chatId);
+      } else if (id === "markDone" || id === "close") {
+        void this.taskAction(chatId, id);
+      }
+      return;
+    }
+    switch (id) {
+      case "newChat":
+        void this.newChat();
+        break;
+      case "newHere":
+        void this.newChatHere();
+        break;
+      case "waiting":
+        this.openLongestWaiting();
+        break;
+      case "settings": {
+        const info =
+          chatId === null ? undefined : this.state.sidebar[chatId]?.info;
+        if (info !== undefined) {
+          this.openSettings(info.projectId);
+        }
+        break;
+      }
+      case "memory":
+        this.openMemory({ kind: "user" });
+        break;
+      case "dreams":
+        this.openDreams();
+        break;
+      case "sidebar":
+        toggleSidebar();
+        break;
+      case "log":
+        this.openLog();
+        break;
+    }
+  }
+
   isNewChat(chatId: string): boolean {
     const view = this.state.views[chatId];
     return (
@@ -2379,7 +2503,15 @@ export class AppStore {
       return;
     }
     const spans = draft.spans();
-    const command = commandOf(textOf(spans), this.state.dreams.on);
+    const slash = draft.isTypedCommand() ? slashCommandOf(textOf(spans)) : null;
+    if (slash !== null) {
+      this.runSlash(chatId, slash, draft);
+      return;
+    }
+    const command = commandOf(
+      textOf(spans),
+      this.state.dreams.on && draft.isTypedCommand(),
+    );
     if (command !== null) {
       await this.runCommand(chatId, command, draft);
       return;
@@ -2418,6 +2550,16 @@ export class AppStore {
   }
 
   // V2.5 D10b CP: a command goes out at once, whatever the chat does, and never as a message.
+  // B2 PA9: a command that can't be carried out now stays in the box, with the reason.
+  private runSlash(chatId: string, slash: SlashCommand, draft: Draft): void {
+    if (!this.actionsNow().includes(slash.action)) {
+      this.noted.refuseCommand(chatId, [refusedCopy(slash)]);
+      return;
+    }
+    this.clearDraft(draft);
+    this.act(slash.action, () => undefined);
+  }
+
   private async runCommand(
     chatId: string,
     command: Command,
