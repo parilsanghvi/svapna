@@ -112,6 +112,7 @@ const PLAIN_NOT = "Not brought back";
 const FOLDER = "C:\\work\\beta";
 const PILL = "waiting on you";
 const [CRITICAL, WEAKENED, TESTS, RISKY, CHANGED, REST, WHOLE] = COPY.V5;
+const ONLY = "Changed files";
 const [BINARY, HIDDEN, SHOW, CUT, NOT_IN, FAILED] = COPY.V8;
 const CANARY = "+TOKEN=zq-revealed-canary";
 
@@ -642,8 +643,8 @@ describe("V1, V2: the card, its header and reasons", () => {
     ["struggle", "thirdBlock", V3.thirdBlock],
     ["agent", "approve", V3.agent],
     ["agent", "inspect", V3.agent],
-    ["minimum", "approve", V3.minimum],
-    ["minimum", "inspect", V3.minimum],
+    ["minimum", "approve", V3.minimum.approve],
+    ["minimum", "inspect", V3.minimum.inspect],
     ["zzz", undefined, V3.other],
     ["testChange", "zzz", V3.other],
     ["struggle", "zzz", V3.other],
@@ -889,8 +890,8 @@ describe("V4: sections and diffs", () => {
         ],
       }),
     );
-    await openPart(REST);
-    expect(files(REST).map((li) => lineOf(head(li)))).toEqual([
+    await openPart(ONLY);
+    expect(files(ONLY).map((li) => lineOf(head(li)))).toEqual([
       `a.ts · ${st.added}`,
       `b.ts · ${st.modified}`,
       `c.ts · ${st.deleted}`,
@@ -898,7 +899,7 @@ describe("V4: sections and diffs", () => {
       `e.ts · ${st.modified}`,
       `x<U+000A>${HS_SHOWN} · ${st.added}`,
     ]);
-    plainText(part(REST));
+    plainText(part(ONLY));
   });
 
   // The patch's shown lines, each with whether it is drawn as added or removed.
@@ -958,14 +959,14 @@ describe("V4: sections and diffs", () => {
         "run.sh": () => diffOf({ text: `${mode.join("\n")}\n` }),
       }),
     });
-    expect(patch(await openFile(REST, "l"))).toEqual(
+    expect(patch(await openFile(ONLY, "l"))).toEqual(
       two.flatMap((l, i) =>
         [0, 2, 3, 6, 8, 9].includes(i)
           ? []
           : [[l, i === 5 ? "-" : i === 11 ? "+" : ""]],
       ),
     );
-    expect(patch(await openFile(REST, "run.sh"))).toEqual(
+    expect(patch(await openFile(ONLY, "run.sh"))).toEqual(
       mode.slice(1).map((l) => [l, ""]),
     );
   });
@@ -976,7 +977,7 @@ describe("V4: sections and diffs", () => {
         "h.ts": () => diffOf({ text: `@@ -1 +1,4 @@\n+${HS}\n${HSL}\n` }),
       }),
     });
-    const row = await openFile(REST, "h.ts");
+    const row = await openFile(ONLY, "h.ts");
     expect(must(row.querySelector("pre")).textContent).toBe(
       `@@ -1 +1,4 @@\n+${HS_SHOWN}\n${HSL_SHOWN}\n`,
     );
@@ -1013,11 +1014,11 @@ describe("V4: sections and diffs", () => {
       ["err", FAILED],
       ["odd", FAILED],
     ] as const) {
-      const row = await openFile(REST, path);
+      const row = await openFile(ONLY, path);
       expect(under(row), path).toBe(line);
       expect(row.querySelector("pre"), path).toBeNull();
     }
-    const cut = await openFile(REST, "cut");
+    const cut = await openFile(ONLY, "cut");
     expect(before(must(cut.querySelector("pre")), exact(cut, CUT))).toBe(true);
     expect(sent(s, "review.diff")).toHaveLength(7);
   });
@@ -1034,20 +1035,20 @@ describe("V4: sections and diffs", () => {
         },
       }),
     });
-    const row = await openFile(REST, "src/a.ts");
+    const row = await openFile(ONLY, "src/a.ts");
     expect(under(row)).toBe(FAILED);
     expect(row.querySelectorAll("button")).toHaveLength(1);
     ok = true;
     await push(s, [conn("reconnecting")]);
     await push(s, [UP, stateChangedR("c3", "idle", lastSeq(s))]);
-    await click(head(part(REST)));
-    await click(head(part(REST)));
+    await click(head(part(ONLY)));
+    await click(head(part(ONLY)));
     expect(sent(s, "review.diff")).toHaveLength(1);
-    await click(head(must(files(REST)[0])));
+    await click(head(must(files(ONLY)[0])));
     expect(sent(s, "review.diff")).toHaveLength(1);
-    await click(head(must(files(REST)[0])));
+    await click(head(must(files(ONLY)[0])));
     expect(sent(s, "review.diff")).toHaveLength(2);
-    expect(patch(must(files(REST)[0]))).toHaveLength(4);
+    expect(patch(must(files(ONLY)[0]))).toHaveLength(4);
   });
 });
 
@@ -1123,7 +1124,7 @@ describe("V4: a secret-named file", () => {
         RC_ENV,
         env(() => shown, plain),
       );
-      const row = await openFile(REST, ENV);
+      const row = await openFile(ONLY, ENV);
       expect(under(row)).toBe(`${HIDDEN} ${SHOW}`);
       expect(row.querySelector("pre")).toBeNull();
       expect(reveals(s)).toEqual([]);
@@ -1137,7 +1138,7 @@ describe("V4: a secret-named file", () => {
       RC_ENV,
       env(() => shown),
     );
-    const row = await openFile(REST, ENV);
+    const row = await openFile(ONLY, ENV);
     await click(button(row, SHOW));
     expect(reveals(s)).toEqual([
       { chatId: "c3", cardId: "rv1", path: ENV, reveal: true },
@@ -1161,7 +1162,7 @@ describe("V4: a secret-named file", () => {
       RC_ENV,
       env(() => d.promise),
     );
-    const row = await openFile(REST, ENV);
+    const row = await openFile(ONLY, ENV);
     await push(s, [conn("reconnecting")]);
     expect(button(row, SHOW).disabled).toBe(true);
     await push(s, [UP]);
@@ -1180,7 +1181,7 @@ describe("V4: a secret-named file", () => {
       RC_ENV,
       env(() => ({ ...NOTHING, binary: true })),
     );
-    const row = await openFile(REST, ENV);
+    const row = await openFile(ONLY, ENV);
     await click(button(row, SHOW));
     expect(under(row)).toBe(BINARY);
     next();
@@ -1189,7 +1190,7 @@ describe("V4: a secret-named file", () => {
         RC_ENV,
         env(() => answer),
       );
-      const odd = await openFile(REST, ENV);
+      const odd = await openFile(ONLY, ENV);
       await click(button(odd, SHOW));
       expect(odd.querySelector("pre")).toBeNull();
       expect(text(odd)).toContain(FAILED);
@@ -1208,7 +1209,7 @@ describe("V4: a secret-named file", () => {
         return shown;
       }),
     );
-    const row = await openFile(REST, ENV);
+    const row = await openFile(ONLY, ENV);
     await click(button(row, SHOW));
     expect(under(row)).toBe(`${HIDDEN} ${SHOW}${FAILED}`);
     expect(reveals(s)).toHaveLength(1);
@@ -1228,7 +1229,7 @@ describe("V4: a secret-named file", () => {
         RC_ENV,
         env(() => shown),
       );
-      await click(button(await openFile(REST, ENV), SHOW));
+      await click(button(await openFile(ONLY, ENV), SHOW));
       expect(stateText(s)).toContain(CANARY);
       await tell(s, end);
       gone(s, CANARY);
@@ -1247,12 +1248,12 @@ describe("V4: a secret-named file", () => {
         RC_ENV,
         env(() => shown),
       );
-      await click(button(await openFile(REST, ENV), SHOW));
+      await click(button(await openFile(ONLY, ENV), SHOW));
       expect(stateText(s)).toContain(CANARY);
       await away(s);
       gone(s, CANARY);
       await click(chatRow("c3"));
-      const row = await openFile(REST, ENV);
+      const row = await openFile(ONLY, ENV);
       expect(under(row)).toBe(`${HIDDEN} ${SHOW}`);
       gone(s, CANARY);
       expect(reveals(s)).toHaveLength(1);
@@ -1270,7 +1271,7 @@ describe("V4: a secret-named file", () => {
         RC_ENV,
         env(() => d.promise),
       );
-      await click(button(await openFile(REST, ENV), SHOW));
+      await click(button(await openFile(ONLY, ENV), SHOW));
       await away(s);
       d.resolve(shown);
       await settle();
@@ -2557,7 +2558,7 @@ describe("Hygiene and copy", () => {
     await readAll();
     await click(must(card().querySelector(".fold.inline")));
     const raw =
-      /zq-model|rv1|\bmodified\b|\binspect\b|\bapprove\b|disputed|minimum\b(?<!review minimum)|reviewCard|keep\b/;
+      /zq-model|rv1|\bmodified\b|\binspect\b|\bapprove\b|disputed|minimum\b|reviewCard|keep\b/;
     expect(shownText()).not.toMatch(raw);
     await tell(s, rcAnswered("bringBack"));
     expect(shownText()).not.toMatch(raw);
