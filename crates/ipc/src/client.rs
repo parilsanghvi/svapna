@@ -454,6 +454,28 @@ impl Context {
         Ok(())
     }
 
+    /// The token to send now, or `None` to wait and read again (K20).
+    fn next_token(
+        &self,
+        in_window: bool,
+        refused: Option<&Secret>,
+        call_start: Instant,
+    ) -> Result<Option<Secret>, ConnectError> {
+        let can_wait = call_start.elapsed() < TOKEN_WAIT;
+        match read_token(&self.token) {
+            Ok(token) if refused == Some(&token) && can_wait => Ok(None),
+            Ok(token) if refused == Some(&token) => Err(ConnectError::HandshakeRejected),
+            Ok(token) => Ok(Some(token)),
+            Err(e)
+                if in_window
+                    || (can_wait && (e.kind() == io::ErrorKind::NotFound || refused.is_some())) =>
+            {
+                Ok(None)
+            }
+            Err(e) => Err(ConnectError::TokenUnreadable(e)),
+        }
+    }
+
     /// Opens the pipe (starting the daemon if none listens), checks its owner, sends `daemon.hello`.
     async fn connect_and_hello(&self, may_start: bool) -> Result<Hello, ConnectError> {
         let call_start = Instant::now();
@@ -494,26 +516,10 @@ impl Context {
                 .check(pipe.as_handle())
                 .map_err(ConnectError::PipeOwnerRefused)?;
 
-            let token = match read_token(&self.token) {
-                Ok(token) if refused == Some(&token) => {
-                    if call_start.elapsed() >= TOKEN_WAIT {
-                        return Err(ConnectError::HandshakeRejected);
-                    }
-                    drop(pipe);
-                    sleep(RETRY_PAUSE).await;
-                    continue;
-                }
-                Ok(token) => token,
-                Err(e)
-                    if in_window
-                        || ((e.kind() == io::ErrorKind::NotFound || refused.is_some())
-                            && call_start.elapsed() < TOKEN_WAIT) =>
-                {
-                    drop(pipe);
-                    sleep(RETRY_PAUSE).await;
-                    continue;
-                }
-                Err(e) => return Err(ConnectError::TokenUnreadable(e)),
+            let Some(token) = self.next_token(in_window, refused, call_start)? else {
+                drop(pipe);
+                sleep(RETRY_PAUSE).await;
+                continue;
             };
 
             let mut stream = Stream::new(pipe);
