@@ -9,7 +9,7 @@ import { WORDS } from "./d10b-copy";
 const read = (pattern: Record<string, unknown>) =>
   Object.entries(pattern) as [string, string][];
 const suites = read(
-  import.meta.glob("./d10b-*.{ts,tsx}", {
+  import.meta.glob(["./d10b-*.{ts,tsx}", "./claude5-dreams.test.tsx"], {
     query: "?raw",
     import: "default",
     eager: true,
