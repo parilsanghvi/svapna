@@ -1,6 +1,6 @@
 # Small repairs from the open issues: test cases (written from the spec, before any code)
 
-Test agent, 31 Dec 2026. Source: [i142-small-repairs.md](i142-small-repairs.md), SR1 to SR5. Also used: [P1.1](p1.1-protocol.md) K18, K20 and H2, T-P1.1-25 of [its cases](p1.1-protocol-tests.md), T-P2.3-42 of [P2.3](p2.3-shell-tests.md). The updates section gets no cases here.
+Test agent, 31 Dec 2026. Source: [i142-small-repairs.md](i142-small-repairs.md), SR1 to SR6. Also used: [P1.1](p1.1-protocol.md) K18, K20 and H2, T-P1.1-25 of [its cases](p1.1-protocol-tests.md), T-P2.3-42 of [P2.3](p2.3-shell-tests.md). The updates section gets no cases here.
 
 ## Where a case runs
 
@@ -88,37 +88,74 @@ Test agent, 31 Dec 2026. Source: [i142-small-repairs.md](i142-small-repairs.md),
 **T-SR-15 An upgrade doesn't break the anchors** [S]
 - Expected: none of the four anchors holds a version number, where the text allows it.
 
-## SR5 A key left by a crashed daemon: waits for Paril, not automated
+## SR5 A key left by a crashed daemon
 
-Every case counts the hellos the daemon got. A file is written only after the daemon has rejected the first hello. **OLD** is the rejected token, **NEW** the daemon's own. The client did not start the daemon.
+Approved by Paril on 31 Dec 2026, then checked against the spec again and automated before the code was seen. Every case counts the hellos the daemon got. A file is written only after the daemon has answered the first hello with -32002. **OLD** is the rejected token, **NEW** the daemon's own. The client did not start the daemon.
 
-**T-SR-16 The new token arrives** [D] (waits for Paril)
+[D] is `crates/daemon/tests/p1_1/connect.rs`: a real daemon and a client program, with the hellos and rejections counted in the daemon's log. [I] is `crates/ipc/tests/p1_6.rs`: a fake daemon that takes only NEW and records the token of every hello. The late-token stand-in is a daemon of the same build that writes its token 5 s after its start, or never.
+
+A lower time bound holds in every run. An upper bound needs the best of up to three runs, so a case stops at the first run inside it.
+
+**T-SR-16 The new token arrives** [D]
 - Setup: OLD on disk. After the rejection NEW is written, as a temporary file renamed into place.
-- Expected: connected to the same daemon (its PID), two hellos: OLD, then NEW. No daemon started.
+- Expected: connected to the same daemon (its PID), two hellos, one of them rejected. No daemon started.
+- Auto: `t_sr_16_new_token_after_the_rejection`. The tokens of the two hellos are checked in T-SR-19 (a) and 22 (a), since the daemon never logs one.
 
-**T-SR-17 A wrong token that never changes** [D] (waits for Paril; replaces T-P1.1-25 (a))
+**T-SR-17 A wrong token that never changes** [D] (is T-P1.1-25 (a))
 - Steps: three runs of the client, timed around the call.
-- Expected: the handshake error with one hello in each run. Every run takes at least 3.9 s, the best of three at most 9 s.
+- Expected: the handshake error with one hello in each run. Every run takes at least 3.9 s, the best of three less than 9 s.
+- Auto: `t25_token_problems_running_daemon`, variant a. `t68_handshake_errors` also expects one hello, and now takes about 4 s.
 
-**T-SR-18 Another wrong token** [D] (waits for Paril)
+**T-SR-18 Another wrong token** [I]
 - Setup: after the rejection the file gets a third token.
-- Expected: the handshake error right after the second hello, not after the 4 s: the best of three runs ends within 2 s of that hello. Two hellos, none with OLD twice.
+- Expected: the handshake error right after the second hello, not after the 4 s: the best run ends within 2 s of that hello. Two hellos: OLD, then the third token.
+- Auto: `t_sr_18_another_wrong_token`.
 
-**T-SR-19 The file is deleted after the rejection** [D] (waits for Paril)
-- Rows: (a) NEW is written later: connected, two hellos. (b) never written: the token-file error, at least 3.9 s from the call's start, best of three at most 9 s, one hello.
+**T-SR-19 The file is deleted after the rejection** [I]
+- Rows: (a) NEW is written 300 ms later: connected, hellos OLD and NEW. (b) never written: the token-file error (not found). (c) OLD is written again 300 ms later: the handshake error, since the last read found the rejected token. (b) and (c): one hello, at least 3.9 s, the best run less than 9 s.
+- Auto: `t_sr_19_deleted_then_written` (a), `t_sr_19_last_read_decides` (b, c).
 
-**T-SR-20 The server check fails on the second connection** [I] (waits for Paril)
-- Setup: a check that passes the first connection and refuses the second. NEW is on disk by then.
-- Expected: the check's own error, one hello, and NEW is never sent.
+**T-SR-20 The server check fails on the second connection** [I]
+- Setup: a check that passes the first connection. On the second it writes NEW to the file, then refuses, so NEW is on disk by then in every run.
+- Expected: the check's own error, two checks, one hello, and NEW is never sent.
+- Auto: `t_sr_20_second_server_check_fails`.
 
-**T-SR-21 The daemon ends after the rejection** [D] (waits for Paril)
-- Rows: (a) a call that may start a daemon starts one and connects, also when the new daemon's token arrives more than 4 s after the call began. (b) one that may not gets the error for no daemon.
+**T-SR-21 The daemon ends after the rejection** [D, I]
+- Rows: (a) [D] a call that may start a daemon starts one and connects: with the real daemon, and with the late-token stand-in, whose token arrives more than 4 s after the call began. (b) [I] one that may not gets the error for no daemon.
+- The daemon that ended got one hello. A newly started one may get several inside its 10 s window, so those aren't counted.
+- Auto: `t_sr_21_daemon_ends_after_the_rejection` (a), `t_sr_21_daemon_ends` (b).
 
-**T-SR-22 The file is locked after the rejection** [D] (waits for Paril)
-- Rows: (a) held for about 300 ms, then NEW: connected, two hellos. (b) held past the 4 s: the token-file error, one hello.
+**T-SR-22 The file is locked or empty after the rejection** [I]
+- Rows: (a) held for about 300 ms, NEW written under the lock: connected, hellos OLD and NEW. (b) held past the 4 s: the token-file error, one hello, at least 3.9 s, the best run less than 9 s. (c) emptied, NEW written 300 ms later: connected, hellos OLD and NEW. (d) left empty past the 4 s: as (b), since an empty file counts as unreadable.
+- Auto: `t_sr_22_locked_then_written` (a), `t_sr_22_locked_past_the_wait` (b), `t_sr_22_empty_then_written` (c), `t_sr_22_empty_past_the_wait` (d).
 
-**T-SR-23 What stays as it was** [D] (waits for Paril)
-- Rows: (a) a file unreadable before any rejection: the token-file error at once, no hello. (b) a version mismatch, and `CallerRefused`: at once, no second try. (c) a call that started the daemon keeps its 10 s window, and one whose window has run out gets today's error at once.
+**T-SR-23 What stays as it was** [D, I]
+- Rows: (a) [I] a file locked before any rejection: the token-file error at once, no hello (T-P1.1-25 (c) has the same for a folder in the file's place). (b) [I] a version mismatch, and `CallerRefused`: at once, one hello. (c) [D] a call that started the daemon keeps its 10 s window: a token after 5 s is in time. With a token that never comes, the handshake error comes when the window ends: after at least 10 s, the best run less than 13 s, so no further 4 s are added.
+- "At once" is the best run under 2 s.
+- Auto: `t_sr_23_unreadable_before_any_rejection` (a), `t_sr_23_never_retried` (b), `t_sr_23_start_window_unchanged` (c).
 
-**T-SR-24 The written rule** [S] (waits for Paril)
+**T-SR-24 The written rule** [S]
 - Expected: K20 in P1.1 holds this rule and no "Known gap".
+- By reading, 31 Dec 2026: passed. K20 names the 4 s from the call's start, the server check before every read, the one hello with another token, the second -32002 as the error at once and -32002's error after the 4 s, and points to SR5 for the rest. No "Known gap" is left in P1.1.
+
+## SR6 The slow cases of issue 239
+
+All [H]: `ci-modes-harness.ps1` for 99, 104, 93 and 88, `ci-harness.ps1` for 48b. Each runs with `-ShimBuilds`, which now also turns `cargo check` and `cargo run` into logged no-ops: `ci.ps1` got those two steps after the shims were written, so a shimmed run compiled the daemon and the judge's evaluation for real. Only the types freshness check of 88 and 93 still compiles (the protocol crate). In 88, 93 and 99 the shims also skip the app's own tests (`Skip-ShimVitest`): they take about 4 minutes a run, prove nothing about which steps run, and one of them failed under load.
+
+The cases stay run by hand; none runs on GitHub.
+
+| Case | Why it failed | Repair |
+| --- | --- | --- |
+| T-P1.0-99 (c) | It added a second `[dependencies]` table to `crates/store/Cargo.toml`, which has one by now, and it left `static.ps1` on, which refuses the unknown crate before cargo deny. | The seed goes into the existing table, and `static.ps1` is stubbed as in (a) and (b). |
+| T-P1.0-104 | The same second table. Under the shims it also failed because it builds nothing, so the shim log is empty. | The same, and an empty shim log is allowed. |
+| T-P1.0-93 | It expected a full pass for a base that can't be found. Since A2 T1 such a run fails at the class table check. | For the two bases that can't be found: "running every check" with the reason, nothing skipped, and the failure at the class table check. No base at all: every step runs and passes, as before. `static.ps1` is stubbed. |
+| T-P1.0-88 | It allowed no skipped step. Without a base, A2 T1's class table check is skipped. | Exactly that one step may be skipped, and the steps added since (the daemon check, the judge results check, the three browser steps) are expected too. The browser scripts and `static.ps1` are stubbed: the case is about which steps run. |
+| T-P1.0-48b | The crate it added, svapna-winsys, is a dependency of the store by now, so the manifest was invalid. | It adds svapna-policy. The first step that reads the lock file, the policy purity check, must stop the run and name `--locked`. |
+
+Mistakes planted in `scripts/ci.ps1` of a scratch clone, one per rule; each must make its case fail:
+
+- 99: `pnpm audit` and the npm licence check left out of changed mode (rows a, b), and cargo deny no longer chosen by a changed manifest (row c).
+- 104: `pnpm audit` and cargo deny left out of advisories mode.
+- 93: a base that can't be found, and no base at all, no longer set the reason that selects everything.
+- 88: `-Mode` defaults to `changed`.
+- 48b: `cargo tree` in the policy purity check without `--locked`.
