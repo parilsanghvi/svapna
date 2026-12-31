@@ -50,7 +50,8 @@ $S = @{
     clippy = '^cargo clippy$'; test = '^(cargo test|test \S+/\S+$)'; types = '^scripts/gen-types\.ps1'; deny = '^cargo deny$'
     advisories = '^cargo deny check advisories$'; appDebug = '^tauri build --debug --no-bundle$'; appRelease = '^tauri build --no-bundle$'
     devtools = '^cargo clippy \(svapna-provider, devtools\)$'
-    clean = '^clean tree$'
+    clean = '^clean tree$'; classTable = '^class table version check \(A2 T1\)$'; daemonCheck = '^cargo check \(svapna-daemon, as installed\)$'
+    judge = '^judge results check \(A5 K1\)$'; ui = '^browser checks \(UI-4\)$'; features = '^feature checks in the browser$'; checker = '^tests of the browser checks \(UI-4\)$'
 }
 function Assert-Mode($r, [bool]$Pass, [string[]]$Must = @(), [string[]]$MustNot = @(), [string]$FailAt = '', [string[]]$Text = @()) {
     $tail = Get-Tail $r.Text 15
@@ -356,11 +357,20 @@ if (Select-Case 'T-P1.0-93') {
     Test-Case 'T-P1.0-93' 'a base that cannot be diffed fails closed to everything (C24.2)' {
         Reset-Clone $c $base
         Write-Utf8 (Join-Path $c 'docs/harness-note.md') "# Note`n"
+        # Which steps run is the question here, so static.ps1 is stubbed.
+        Skip-ShimVitest
+        Disable-StaticChecks $c
         Save-Seed $c
         foreach ($b in @('0123456789abcdef0123456789abcdef01234567', 'not a commit', '')) {
             $r = if ($b -eq '') { Invoke-CiMode $c @('-Mode', 'changed', '-AppBuild', 'debug') } else { Invoke-Changed $c $b }
             $name = if ($b) { "base '$b'" } else { 'no -Base' }
-            foreach ($p in (Assert-Mode $r $true (@('lint', 'audit', 'licences', 'types', 'deny') + $rustAny + $frontAll) @())) { "${name}: $p" }
+            if ($b -eq '') { $found = @(Assert-Mode $r $true (@('lint', 'audit', 'licences', 'types', 'deny') + $rustAny + $frontAll) @()) }
+            else {
+                # A2 T1: a run given a base it can't find stops at the class table check, with every step before it run.
+                $found = @(Assert-Mode $r $false @('lint', 'pnpm', 'static') @() 'classTable' @([regex]::Escape("running every check (fail closed: the base commit '$b' is not available)")))
+                if ($r.Skipped.Count) { $found += "skipped: $($r.Skipped -join ', ')" }
+            }
+            foreach ($p in $found) { "${name}: $p" }
             if ($r.Text -notmatch 'fail closed') { "${name}: output does not say it failed closed" }
             if ($r.Summary -notmatch 'Fail closed') { "${name}: the job summary does not say it failed closed" }
         }
@@ -1424,10 +1434,8 @@ if (-not $Offline -and (Select-Case 'T-P1.0-104')) {
         if ($r.Summary -notmatch 'advisories only') { 'the job summary does not name advisories mode' }
         Write-Host "    clean advisories run took $($r.Secs) s (coder measured about 4 s)"
         Reset-Clone $c $base
-        $p = Join-Path $c 'crates/store/Cargo.toml'
-        Write-Utf8 $p (([System.IO.File]::ReadAllText($p)).TrimEnd("`n") + "`n`n[dependencies]`nsmallvec = `"=0.6.13`"`n")
-        $u = Invoke-Cmd cargo @('metadata', '--format-version', '1') -WorkDir $c
-        if ($u.Code -ne 0) { "lock update failed: $(Get-Tail $u.Text 5)"; return }
+        Add-RustDep $c 'smallvec = "=0.6.13"'
+        Update-Lock $c
         Save-Seed $c
         foreach ($x in (Assert-Mode (Invoke-CiMode $c @('-Mode', 'advisories')) $false @() @() 'advisories' @('RUSTSEC-'))) { "(cargo) $x" }
         Reset-Clone $c $base
@@ -1438,12 +1446,13 @@ if (-not $Offline -and (Select-Case 'T-P1.0-104')) {
         foreach ($x in (Assert-Mode (Invoke-CiMode $c @('-Mode', 'advisories')) $false @() @() 'audit' @('lodash'))) { "(npm) $x" }
         Reset-Clone $c $base
         $null = Invoke-Cmd pnpm @('--dir', 'app', 'install', '--frozen-lockfile') -WorkDir $c
-    }
+    } -NoShimNeeded
 }
 
 # --- dependency triggers (C24.2) ---------------------------------------------
 if (-not $Offline -and (Select-Case 'T-P1.0-99')) {
     Test-Case 'T-P1.0-99' 'dependency changes trigger cargo deny, pnpm audit and the npm licence check (C24.2)' {
+        Skip-ShimVitest
         $npmSeed = Join-Path $WorkRoot 'seed-npm'
         if (Test-Path -LiteralPath $npmSeed) { Remove-Item -LiteralPath $npmSeed -Recurse -Force }
         Write-Utf8 (Join-Path $npmSeed 'package.json') "{ `"name`": `"harness-seed-npm`", `"version`": `"1.0.0`", `"license`": `"GPL-3.0-only`", `"main`": `"index.js`" }`n"
@@ -1466,13 +1475,13 @@ if (-not $Offline -and (Select-Case 'T-P1.0-99')) {
         if (Test-Path -LiteralPath $crate) { Remove-Item -LiteralPath $crate -Recurse -Force }
         Write-Utf8 (Join-Path $crate 'Cargo.toml') "[package]`nname = `"harness-seed-crate`"`nversion = `"0.1.0`"`nedition = `"2021`"`nlicense = `"GPL-3.0-only`"`n"
         Write-Utf8 (Join-Path $crate 'src/lib.rs') "//! Seed crate.`n"
-        $p = Join-Path $c 'crates/store/Cargo.toml'
-        Write-Utf8 $p (([System.IO.File]::ReadAllText($p)).TrimEnd("`n") + "`n`n[dependencies]`nharness-seed-crate = { path = `"$($crate.Replace('\', '/'))`" }`n")
-        $u = Invoke-Cmd cargo @('metadata', '--format-version', '1') -WorkDir $c
-        if ($u.Code -ne 0) { "lock update failed: $(Get-Tail $u.Text 5)"; return }
+        Add-RustDep $c "harness-seed-crate = { path = `"$($crate.Replace('\', '/'))`" }"
+        Update-Lock $c
+        Disable-StaticChecks $c
         Save-Seed $c
         foreach ($x in (Assert-Mode (Invoke-Changed $c $base) $false @() @() 'deny' @('GPL-3\.0'))) { "(c) GPL crate: $x" }
-    }}
+    }
+}
 
 # --- the workflow's inline steps, run locally (C24.4, C24.1) -----------------
 function Get-StepScript([string]$Name) {
@@ -1573,16 +1582,22 @@ if (Select-Case 'T-P1.0-85') {
 if (Select-Case 'T-P1.0-88') {
     Test-Case 'T-P1.0-88' 'no parameters equals -Mode full: every step, release build (C24.6)' {
         Reset-Clone $c $base
+        # static.ps1 reads the browser scripts, so both are stubbed.
+        Skip-ShimVitest
+        Disable-BrowserChecks $c
+        Disable-StaticChecks $c
+        Save-Seed $c
         $a = Invoke-CiMode $c @()
         $b = Invoke-CiMode $c @('-Mode', 'full')
-        foreach ($p in (Assert-Mode $a $true (@('lint', 'pnpm', 'static', 'audit', 'licences', 'types', 'deny', 'appRelease', 'devtools', 'clean') + $frontAll + @('fmt', 'clippy', 'test')) @('appDebug', 'advisories'))) { "(no parameters) $p" }
+        foreach ($p in (Assert-Mode $a $true (@('lint', 'pnpm', 'static', 'audit', 'licences', 'types', 'deny', 'appRelease', 'devtools', 'daemonCheck', 'judge', 'ui', 'features', 'checker', 'clean') + $frontAll + @('fmt', 'clippy', 'test')) @('appDebug', 'advisories'))) { "(no parameters) $p" }
         $ai = [array]::IndexOf($a.Ran, 'tauri build --no-bundle')
         foreach ($d in @('audit', 'licences', 'deny')) {
             $di = @(for ($i = 0; $i -lt $a.Ran.Count; $i++) { if ($a.Ran[$i] -match $S[$d]) { $i } })
             if ($di.Count -and $di[0] -lt $ai) { "(no parameters) '$d' ran before the app build (C24.4b)" }
         }
         if ($a.Text -notmatch '(?m)^==> cargo test\s*$') { 'full mode does not test the whole workspace' }
-        if ($a.Skipped.Count) { "full mode skipped: $($a.Skipped -join ', ')" }
+        # A2 T1: without a base there is no class table to compare with, the one step a full run skips.
+        if (($a.Skipped -join ', ') -cne 'class table version check') { "full mode skipped '$($a.Skipped -join ', ')', expected only the class table version check" }
         if (($a.Ran -replace '\(\d+ files\)', '' -join '|') -ne ($b.Ran -replace '\(\d+ files\)', '' -join '|')) { "no parameters ran '$($a.Ran -join '; ')' but -Mode full ran '$($b.Ran -join '; ')'" }
         if ($b.Code -ne 0) { "-Mode full failed: $(Get-Tail $b.Text 8)" }
     }
