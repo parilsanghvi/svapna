@@ -1,6 +1,6 @@
 # Small repairs from the open issues (31 Dec 2026)
 
-Read by: Neon 31 Dec v1 and v3 (v3: SR1, SR5, SR6), Fable 31 Dec v2. v4 takes in Neon's points on v3.
+Read by: Neon 31 Dec v1 and v3 (v3: SR1, SR5, SR6), Fable 31 Dec v2 and v4 (v4: SR5, SR6). v4 takes in Neon's points on v3.
 
 Paril asked on 31 Dec 2026 to solve the open issues before he tests svapna on 2 and 3 January. This spec covers the small ones: issues 156, 153, 358, the four stale text anchors of 239, and 142. Issue 142 changes rule K20 of [P1.1](p1.1-protocol.md); Paril said yes to it on 31 Dec 2026. SR1 to SR4 were merged first (PR 387), SR5 and SR6 follow. Only SR5 changes behaviour a user sees.
 
