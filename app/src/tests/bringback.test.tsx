@@ -269,7 +269,7 @@ describe("P2.8 task divider", () => {
 describe("P2.8 relay", () => {
   test("T-P2.8-35 the window's allow-list holds task.bringBack and still not daemon.shutdown or provider.setKey", () => {
     expect(ALLOWED_METHODS as readonly string[]).toContain("task.bringBack");
-    expect(ALLOWED_METHODS).toHaveLength(62 + D10B_METHODS.length); // 22, then A3 M5 and S8's two, O1 P7's three, O3 P8's gate.answer, O6 P8's two, O7 P6's onboarding.start, O9 L3's two, M4 WT5's 28, catch-up M1's chat.moveBranch and V2.5 D10b's 26
+    expect(ALLOWED_METHODS).toHaveLength(63 + D10B_METHODS.length); // 22, then A3 M5 and S8's two, O1 P7's three, O3 P8's gate.answer, O6 P8's two, O7 P6's onboarding.start, O9 L3's two, M4 WT5's 28, catch-up M1's chat.moveBranch, V2.5 D10b's 26 and pol6 RN6's chat.rename
     expect(ALLOWED_METHODS as readonly string[]).not.toContain(
       "daemon.shutdown",
     );

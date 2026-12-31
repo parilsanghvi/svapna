@@ -75,7 +75,7 @@ Texts are typed in the tests, never imported. **LINE** = "Edits are in the priva
 - **T-POL3-44** [C] A press goes to the end, and text after that is followed.
 - **T-POL3-45** [C] Pressed by Enter or Space: BOX has the focus. A click: the focus stays where it was.
 - **T-POL3-46** [C] JUMP isn't in a live region, and the scroll position is the same before and after it shows.
-- **T-POL3-47** [B] It stands where CARDLINE stands, at the same height, also at 720x480 with double text, dark; no row moves when it comes.
+- **T-POL3-47** [B] It stands where CARDLINE stands, at the same height, also at 720x480 with double text, dark; no row moves when it comes, and Tab through the rows leaves no control under it.
 
 ## KY Keys (A, but for F2)
 
@@ -106,7 +106,7 @@ Texts are typed in the tests, never imported. **LINE** = "Edits are in the priva
 - **T-POL3-69** [C] RN2: the name is selected; empty for no title; Enter, Tab and a click elsewhere save; Esc cancels and does nothing else; the same text, and leaving a field with nothing to see in it (empty, spaces, hidden characters only), send nothing and close it; Enter there takes the name away; a click on another chat saves and opens it, also in the slid-over sidebar.
 - **T-POL3-70** [C] RN2: the window losing the focus and the list sorted while typing: the text and the focus stay.
 - **T-POL3-71** [C] RN2a: no input and no second request while it saves; the focus goes to the row, unless it left before.
-- **T-POL3-72** [C] RN2b: two chats, two fields; news about the chat leaves the text; the field goes with the chat.
+- **T-POL3-72** [C] RN2b: two chats, two fields; news about the chat leaves the text; the field goes with the chat. A window made narrow while one types: the field is there, unsent, when the sidebar is.
 - **T-POL3-73** [C] RN2c, KY6: Ctrl+N, Ctrl+Shift+N, Ctrl+J, Ctrl+B, the arrow keys and the table's keys do nothing of their own in the field.
 - **T-POL3-74** [U] RN3: control and direction characters, white space, zero-width characters, joiners kept but not at the end, only joiners is empty, 80 characters counted as the automatic title does, 80 wide characters.
 - **T-POL3-75** [D] RN4, RN5: a name wins over the automatic title, an empty one brings that back; `meta.json` has `name` beside `title`; an older `meta.json` reads as before; it is there after a restart.

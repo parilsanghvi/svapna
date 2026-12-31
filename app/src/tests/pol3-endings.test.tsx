@@ -319,6 +319,89 @@ describe("CE2 the header", () => {
   );
 });
 
+describe("CE3 a left-out nested repository is named", () => {
+  const flags = (): string[] =>
+    Array.from(chatPane().querySelectorAll(".task-flags"), text);
+  const ended = (o: Parameters<typeof finishedG>[0]): Promise<Setup9> =>
+    openA(
+      [
+        ...START,
+        ...EDIT,
+        finishedG({
+          commit: "c".repeat(40),
+          flags: ["nestedRepoSkipped"],
+          ...o,
+        }),
+      ],
+      "idle",
+      { openTask: false },
+    );
+  const ONE =
+    ", because it is a git repository of its own. It's still in the private copy.";
+  const MANY =
+    ", because they are git repositories of their own. They're still in the private copy.";
+
+  test.each<[string[], number | undefined, string]>([
+    [["vendor/lib"], undefined, `vendor/lib${ONE}`],
+    [["a", "b"], undefined, `a and b${MANY}`],
+    [["a", "b", "c"], undefined, `a, b and c${MANY}`],
+    [["a", "b", "c", "d", "e"], undefined, `a, b, c, d and e${MANY}`],
+    [["a", "b", "c", "d", "e"], 3, `a, b, c, d, e and 3 more${MANY}`],
+  ])("T-POL3-13 %j and %s more", async (nestedLeftOut, more, words) => {
+    await ended({
+      nestedLeftOut,
+      ...(more === undefined ? {} : { nestedLeftOutMore: more }),
+    });
+    expect(flags()).toEqual([`svapna didn't bring back ${words}`]);
+    expect(
+      Array.from(chatPane().querySelectorAll(".task-flags code"), text),
+    ).toEqual(nestedLeftOut);
+  });
+
+  test("T-POL3-14 an older record keeps today's words", async () => {
+    await ended({});
+    expect(flags()).toEqual(["svapna left out a nested repository"]);
+  });
+
+  test("T-POL3-14 another flag beside it keeps its words", async () => {
+    await ended({
+      flags: ["nestedRepoSkipped", "branchSwitched"],
+      nestedLeftOut: ["a"],
+    });
+    expect(flags()).toEqual([
+      "the agent had switched branches in the private copy",
+      `svapna didn't bring back a${ONE}`,
+    ]);
+  });
+
+  test("T-POL3-14 a discarded task keeps today's words", async () => {
+    await openA(
+      [
+        ...START,
+        {
+          type: "taskDiscarded",
+          taskId: "t1",
+          filesDiscarded: 1,
+          flags: ["nestedRepoSkipped"],
+        },
+      ],
+      "idle",
+      { openTask: false },
+    );
+    expect(chatPane().textContent).toContain(
+      "svapna left out a nested repository",
+    );
+  });
+
+  test("T-POL3-15 a hostile path is drawn escaped", async () => {
+    await ended({ nestedLeftOut: ["a\u202Eb<b>c</b>"] });
+    expect(flags()).toEqual([
+      `svapna didn't bring back a<U+202E>b<b>c</b>${ONE}`,
+    ]);
+    expect(chatPane().querySelector(".task-flags b")).toBeNull();
+  });
+});
+
 const named = (name: string): HTMLButtonElement[] =>
   buttons(document.body, name);
 const RESUME = (): HTMLButtonElement => {

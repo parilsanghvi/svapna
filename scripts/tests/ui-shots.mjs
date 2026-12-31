@@ -4108,6 +4108,37 @@ async function pathParts(page) {
   return wrong;
 }
 
+// UI-4 AC3 (T-POL3-47): Tab through the chat's rows leaves no control under what lies over their end.
+async function tabUnder(page, over) {
+  await page.evaluate(() => {
+    const { top } = document.querySelector(".rows").getBoundingClientRect();
+    [...document.querySelectorAll(".rows button")]
+      .find((b) => b.getBoundingClientRect().top >= top)
+      .focus();
+  });
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.press("Tab");
+    await page.waitForTimeout(60);
+    const under = await page.evaluate((name) => {
+      const [el, cover] = [
+        document.activeElement,
+        document.querySelector(name),
+      ];
+      if (cover === null || !el.matches(".rows *")) {
+        return null;
+      }
+      const [a, b] = [el, cover].map((e) => e.getBoundingClientRect());
+      return a.bottom > b.top + 1 && a.top < b.bottom - 1
+        ? `Tab leaves ${el.textContent.trim()} under ${name}`
+        : null;
+    }, over);
+    if (under !== null) {
+      return [under];
+    }
+  }
+  return [];
+}
+
 // pol3 JN (T-POL3-39 to 47): the button stands over the composer where the waiting line does, moves nothing, and goes to the end by mouse and by keyboard; scrolling or a resize alone shows none.
 async function jumpToNewest(page) {
   const wrong = [];
@@ -4174,6 +4205,8 @@ async function jumpToNewest(page) {
         wrong.push(`${at}: the message box has the focus: ${end.inBox}`);
       }
     }
+    await goTo(page, "newest", px);
+    wrong.push(...say(`${w}x${h} at ${px}`, await tabUnder(page, ".jump")));
   }
   await resize(page, 1000, 700);
   await goTo(page, "long-chat");
@@ -4319,6 +4352,154 @@ async function toolDetails(page) {
     }
     if (Math.min(...times) > 500) {
       wrong.push(`${where}: ${times.map(Math.round).join()} ms`);
+    }
+  }
+  return wrong;
+}
+
+// pol6 RN (T-POL3-70, 79, 81): the name field is whole and in view in its row with the longest names, saving and after a failure, and covers no other row; a list sorted under it, the menu and Tab do as RN2 says.
+async function renameChat(page) {
+  const wrong = [];
+  const NAMES = {
+    "80 wide": "\u5b57".repeat(80),
+    "right to left":
+      "\u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd ".repeat(9),
+    unbroken: "unbroken".repeat(38),
+  };
+  const show = async (px) => {
+    await goTo(page, "stopped", px);
+    if ((await sideNow(page)) === "hidden") {
+      await slideOver(page);
+      await page.waitForTimeout(300);
+    }
+    await page.locator('.chat-item[data-chat="c1"] .chat-row').focus();
+    await page.keyboard.press("F2");
+    await page.waitForTimeout(200);
+  };
+  const look = () =>
+    page.evaluate(() => {
+      const box = document.querySelector(".chat-rename input");
+      const item = box?.closest(".chat-item");
+      const others = [
+        ...document.querySelectorAll(".chat-item, .group-toggle"),
+      ].filter((el) => el !== item);
+      const [b, i] = [box, item].map((el) => el?.getBoundingClientRect());
+      const line = document.querySelector(".rename-error");
+      const part = document.querySelector(".chat-rename");
+      const r = part?.getBoundingClientRect();
+      const over = others.filter((el) => {
+        const o = el.getBoundingClientRect();
+        return o.height > 0 && o.top < r.bottom - 0.5 && o.bottom > r.top + 0.5;
+      });
+      return {
+        wrong: [
+          ...window.fits(),
+          ...window.seen(box, "the field"),
+          ...(line === null ? [] : window.seen(line, "the error")),
+          ...(line !== null && line.scrollWidth > line.clientWidth + 1
+            ? ["the error is cut"]
+            : []),
+          ...(b !== undefined && b.right <= i.right + 0.5 && b.left >= i.left
+            ? []
+            : ["the field leaves its row"]),
+          ...(over.length === 0 ? [] : [`it lies over ${over.length} rows`]),
+        ],
+        text: box?.value,
+        isFocused: document.activeElement === box,
+        hasError: line !== null,
+        readOnly: box?.readOnly,
+      };
+    });
+  for (const [w, h, px] of SIZES_3) {
+    const at = `${w}x${h} at ${px}`;
+    await resize(page, w, h);
+    for (const [what, name] of Object.entries(NAMES)) {
+      await show(px);
+      const box = page.locator(".chat-rename input");
+      await box.fill(name);
+      const typed = await look();
+      wrong.push(...say(`${at}, ${what}`, typed.wrong));
+      await page.evaluate(() => {
+        const was = console.debug;
+        console.debug = (...words) => {
+          if (words[1] === "chat.rename") {
+            throw new Error("not today");
+          }
+          was(...words);
+        };
+      });
+      await box.press("Enter");
+      await page.waitForTimeout(250);
+      const failed = await look();
+      wrong.push(...say(`${at}, ${what}, failed`, failed.wrong));
+      if (!failed.hasError || failed.readOnly || failed.text !== name) {
+        wrong.push(`${at}, ${what}: after a failure ${JSON.stringify(failed)}`);
+      }
+    }
+  }
+  await resize(page, 1440, 900);
+  await show(14);
+  const kept = "Half a na";
+  await page.locator(".chat-rename input").fill(kept);
+  for (const chatId of ["c2", "c1", "c5", "c4"]) {
+    await page.evaluate((id) => {
+      window.sorted = (window.sorted ?? 0) + 1;
+      window.pushToApp("chat.stateChanged", {
+        chatId: id,
+        state: "idle",
+        lastSeq: 1000,
+        pendingAsk: false,
+        lastActivityAt: `2027-01-0${window.sorted}T10:00:00Z`,
+      });
+    }, chatId);
+    await page.waitForTimeout(150);
+    const got = await look();
+    if (!got.isFocused || got.text !== kept || got.readOnly) {
+      wrong.push(`sorted for ${chatId}: ${JSON.stringify(got)}`);
+    }
+  }
+  const relayed = [];
+  page.on("console", (m) => {
+    if (m.text().includes("chat.rename")) {
+      relayed.push(m.text());
+    }
+  });
+  await page.keyboard.press("Tab");
+  await page.waitForTimeout(200);
+  if (relayed.length !== 1 || !relayed[0].includes(kept)) {
+    wrong.push(`Tab sent ${JSON.stringify(relayed)}`);
+  }
+  const named = () =>
+    page.evaluate(() => {
+      const box = document.querySelector(".chat-rename input");
+      return box === null
+        ? "no field"
+        : box !== document.activeElement
+          ? "not focused"
+          : box.value.slice(box.selectionStart, box.selectionEnd) === box.value
+            ? "ok"
+            : "not selected";
+    });
+  for (const by of ["mouse", "keyboard"]) {
+    await goTo(page, "stopped", 14);
+    const row = page.locator('.chat-item[data-chat="c1"] .chat-row');
+    await row.click({ button: "right" });
+    await page.waitForTimeout(200);
+    if (by === "mouse") {
+      await page.getByRole("menuitem").first().click();
+    } else {
+      await page.keyboard.press("Enter");
+    }
+    await page.waitForTimeout(250);
+    if ((await named()) !== "ok") {
+      wrong.push(`the menu by ${by}: ${await named()}`);
+    }
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(100);
+    await page.keyboard.press("F2");
+    await page.waitForTimeout(200);
+    if ((await named()) !== "ok") {
+      wrong.push(`F2 after Esc, ${by}: ${await named()}`);
     }
   }
   return wrong;
@@ -8110,6 +8291,7 @@ const SHOTS = [
       "183-newest": ["newest", jumpToNewest],
       "184-keys": ["keys", keyList],
       "185-path": ["stopped", pathParts],
+      "187-rename": ["rename", renameChat],
     }).map(([name, [s, steps]]) => ({
       name: `${name}-${scheme}`,
       s,

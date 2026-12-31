@@ -34,6 +34,7 @@ import {
   hideSidebar,
   openFour,
   openId,
+  showSidebar,
   usePol2Env,
 } from "./pol2-fixtures";
 import {
@@ -535,7 +536,7 @@ describe("KY5 the list", () => {
     asked(s, {});
   });
 
-  test("T-POL3-60 its groups, every key the spec names, and no F2 yet", async () => {
+  test("T-POL3-60 its groups, and every key the spec names", async () => {
     await openFour();
     await press("F1");
     expect(Array.from(must(list()).querySelectorAll("caption"), text)).toEqual([
@@ -562,6 +563,7 @@ describe("KY5 the list", () => {
         "Enter",
         "Esc",
         "Esc",
+        "F2",
         "N",
         "Shift+Enter",
         "Shift+Tab",
@@ -601,13 +603,15 @@ describe("KY5 the list", () => {
           if (!ctrlKey && !isFunctionKey) {
             continue;
           }
-          const e = createEvent.keyDown(document.body, {
+          await showSidebar();
+          const target = key === "F2" ? chatRow("B") : document.body;
+          const e = createEvent.keyDown(target, {
             key,
             ctrlKey,
             shiftKey,
           });
           act(() => {
-            fireEvent(document.body, e);
+            fireEvent(target, e);
           });
           await settle();
           if (e.defaultPrevented) {
@@ -616,7 +620,10 @@ describe("KY5 the list", () => {
               `${ctrlKey ? "Ctrl+" : ""}${shiftKey ? "Shift+" : ""}${name}`,
             );
           }
-          if (list() !== null) {
+          if (
+            list() !== null ||
+            document.querySelector(".chat-rename") !== null
+          ) {
             await press("Escape");
           }
         }

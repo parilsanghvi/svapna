@@ -215,7 +215,8 @@ describe("sidebar upgrade (T1 to T5)", () => {
     expect(titleOf("c1")).toBe("gamma");
     expect(titleOf("m1")).toBe("<b>bold</b> & co");
     expect(nav().querySelector("b")).toBeNull();
-    expect(rowOf("a1").title).toBe("C:\\work\\alpha");
+    expect(rowOf("a1").title).toBe("fix the login bug\nC:\\work\\alpha");
+    expect(rowOf("b1").title).toBe("C:\\work\\beta");
   });
 
   test("T-P1.6-210 one header per project, named from projectPath with the full path as tooltip; the newest chat's folder without one", async () => {
@@ -301,14 +302,14 @@ describe("sidebar upgrade (T1 to T5)", () => {
     expect(s.fr.requests("chat.create")).toHaveLength(2);
   });
 
-  test("T-P1.6-214 the row menu has New chat in this folder above Delete chat; it creates in the row's folder without opening the row", async () => {
+  test("T-P1.6-214 the row menu has Rename, New chat in this folder and Delete chat; it creates in the row's folder without opening the row", async () => {
     const s = await sidebarOf();
     const menu = await openMenu("a1");
     expect(
       within(menu)
         .getAllByRole("menuitem")
         .map((b) => b.textContent),
-    ).toEqual(["New chat in this folder", "Delete chat"]);
+    ).toEqual(["RenameF2", "New chat in this folder", "Delete chat"]);
     fireEvent.keyDown(menu, { key: "Escape" });
     await settle();
     const wt = await openMenu("a2");
@@ -334,7 +335,7 @@ describe("sidebar upgrade (T1 to T5)", () => {
     expect(s.fr.requests("chat.create")).toHaveLength(1);
   });
 
-  test("T-P1.6-215 the folder name follows the time only when it differs from the project path; the row tooltip is the chat's folder", async () => {
+  test("T-P1.6-215 the folder name follows the time only when it differs from the project path; the row tooltip is the chat's title above its folder", async () => {
     await sidebarOf([
       ...preList(),
       info("a3", {
@@ -355,8 +356,8 @@ describe("sidebar upgrade (T1 to T5)", () => {
       expect(whereOf(id), id).toBeNull();
     }
     expect(whereOf("c2")).toBe("gamma-2");
-    expect(rowOf("a2").title).toBe("C:\\work\\alpha-wt");
-    expect(rowOf("a3").title).toBe("c:\\work\\ALPHA\\");
+    expect(rowOf("a2").title).toBe("a2-folder\nC:\\work\\alpha-wt");
+    expect(rowOf("a3").title).toBe("a3-folder\nc:\\work\\ALPHA\\");
   });
 
   test("T-P1.6-216 relative time: now, minutes, hours, weekday within a week, then the date; one 60 s sidebar timer refreshes it", async () => {
