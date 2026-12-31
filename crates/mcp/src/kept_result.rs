@@ -69,6 +69,28 @@ pub fn text_of(result: &ToolResult) -> String {
     }
 }
 
+/// Only what the server wrote, without svapna's lines about what was left out; `None` for nothing.
+#[must_use]
+pub fn said(result: &ToolResult) -> Option<String> {
+    let texts = result.parts.iter().filter_map(|part| match part {
+        Part::Text(text) if !text.trim().is_empty() => Some(text.as_str()),
+        _ => None,
+    });
+    let texts: Vec<&str> = texts.collect();
+    let text = match (&result.data, texts.is_empty()) {
+        (Some(data), true) => serde_json::to_string_pretty(data).unwrap_or_default(),
+        _ => texts.join("\n"),
+    };
+    Some(without_controls(&text)).filter(|text| !text.trim().is_empty())
+}
+
+/// Whether an answer has nothing at all, not even something svapna leaves out.
+#[must_use]
+pub fn is_empty(result: &ToolResult) -> bool {
+    let has_other = |part: &Part| matches!(part, Part::LeftOut { .. });
+    said(result).is_none() && !result.parts.iter().any(has_other)
+}
+
 /// The part of a text that is kept, and whether something was lost.
 #[must_use]
 pub fn kept(text: &str) -> (&str, bool) {

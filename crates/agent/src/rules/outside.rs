@@ -298,7 +298,7 @@ impl RulesBook {
         let own = servers.as_ref().and_then(|book| book.of_project(project));
         let is_known = own.is_some();
         let own = own.and_then(|own| own.into_iter().find(|(id, ..)| id == server));
-        let fingerprint = servers.and_then(|servers| servers.fingerprint(project, server));
+        let fingerprint = servers.and_then(|servers| servers.entry(project, server));
         let is_changed = fingerprint.is_some_and(|(now, _)| Some(&now) != entry.as_ref());
         let rests = match rule.verdict {
             Decision::Allow if self.approved(project, rule).is_none() => {

@@ -82,7 +82,9 @@ fn without(text: &str, bad: impl Fn(char) -> bool) -> Checked<()> {
     Ok(())
 }
 
-fn is_hidden(c: char) -> bool {
+/// Whether a character can't be seen or changes how others are read (C1).
+#[must_use]
+pub fn is_hidden(c: char) -> bool {
     let category = CodePointMapData::<GeneralCategory>::new().get(c);
     matches!(
         category,

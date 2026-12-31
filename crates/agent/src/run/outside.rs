@@ -36,7 +36,7 @@ use crate::tools::input_paths::{self, PathNotes};
 use crate::tools::outside::{marked, word_for};
 use crate::tools::outside_line::{Facts, ended, how_of, line_of, missing, told};
 use crate::tools::outside_tools::{
-    CallArgs, FIND_TOOL, Find, call_args, find_args, still_to_fill_in,
+    CallArgs, FIND_TOOL, Find, call_args, find_args, quoted, still_to_fill_in,
 };
 use crate::tools::paths::is_secret_path;
 use crate::tools::{ToolRun, text::one_line};
@@ -55,6 +55,9 @@ const HIDDEN: &str = "[hidden]";
 const MAY_HAVE_RUN: &str =
     "The call may have run. Check what it did, or ask the user, before you call it again.";
 const NOT_SENT: &str = "Nothing was sent.";
+const NO_ONE: &str = "no one can answer permission prompts here";
+/// The most of a path of the agent on a card or in a sentence.
+const MAX_PATH_CHARS: usize = 200;
 const BLOCKED: &str = "is blocked by a rule of the user.";
 
 /// The daemon's list of servers and its connections.
@@ -111,6 +114,21 @@ struct StartAsk {
     reply: oneshot::Sender<Result<StartFiles, ToolFault>>,
 }
 
+/// What becomes of a start before the user is asked.
+enum Start {
+    GoesOn(Usable),
+    Asks(StartAsk),
+    Ended,
+}
+
+/// Which starts the window hears of (MCP5 D4a).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tells {
+    All,
+    /// A lookup says it only of a program whose tools were never read, which may download first.
+    First,
+}
+
 /// What it takes to see whether a start needs a card.
 #[derive(Clone)]
 struct StartLook {
@@ -122,7 +140,7 @@ struct StartLook {
 
 impl StartLook {
     /// Files as in the chat's starting copy, or allowed before in this chat, start without a card; else the ask comes back with those that changed (C5).
-    async fn at(self, ask: StartAsk) -> Option<StartAsk> {
+    async fn at(self, ask: StartAsk) -> Start {
         let StartAsk {
             server,
             files,
@@ -152,15 +170,20 @@ impl StartLook {
             Some((changed, _)) if changed.is_empty() => Ok(StartFiles::Same),
             Some((_, true)) => Ok(StartFiles::Changed),
             Some((files, false)) => {
-                return Some(StartAsk {
+                return Start::Asks(StartAsk {
                     server,
                     files,
                     reply,
                 });
             }
         };
+        let goes_on = answer.is_ok();
         let _ = reply.send(answer);
-        None
+        if goes_on {
+            Start::GoesOn(server)
+        } else {
+            Start::Ended
+        }
     }
 }
 
@@ -218,8 +241,21 @@ fn one_word(word: &str) -> String {
     }
 }
 
-fn quoted(name: &str) -> String {
-    Value::from(name).to_string()
+/// A text of the agent as svapna's own sentence may hold it: cut, kept values blanked out before the cut, and in quotes it can't end.
+fn repeated(text: &str, max: usize, hidden: &[Secret]) -> String {
+    quoted(&one_line(&blanked(text, hidden), max))
+}
+
+fn blanked_args(call: &TurnCall, hidden: &[Secret]) -> Map<String, Value> {
+    let mut args = Value::Object(call.args.clone());
+    svapna_mcp::blank_out(hidden, &mut args);
+    args.as_object().cloned().unwrap_or_default()
+}
+
+fn blanked(text: &str, hidden: &[Secret]) -> String {
+    let mut text = Value::from(text);
+    svapna_mcp::blank_out(hidden, &mut text);
+    text.as_str().unwrap_or_default().to_owned()
 }
 
 fn names(servers: &[Usable]) -> String {
@@ -281,18 +317,15 @@ fn unsent(
 
 /// The result with what the log and the chat's line keep of it (R3, O3); kept values are blanked out of all that may repeat what the agent wrote.
 fn finished(mut done: Done, call: &TurnCall, facts: Facts, hidden: &[Secret]) -> Done {
-    let mut args = Value::Object(call.args.clone());
-    svapna_mcp::blank_out(hidden, &mut args);
-    done.log.insert("args".to_owned(), args);
+    let args = blanked_args(call, hidden);
+    done.log.insert("args".to_owned(), Value::Object(args));
     let run = &mut done.run;
     let mut texts = vec![&mut run.display];
     if !run.ok {
         texts.extend([&mut run.model_text, &mut run.full_text]);
     }
     for text in texts {
-        let mut blanked = Value::from(std::mem::take(text));
-        svapna_mcp::blank_out(hidden, &mut blanked);
-        blanked.as_str().unwrap_or_default().clone_into(text);
+        *text = blanked(text, hidden);
     }
     let mut facts = Value::Object(facts);
     svapna_mcp::blank_out(hidden, &mut facts);
@@ -433,7 +466,7 @@ impl Loop {
         &mut self,
         call: &TurnCall,
         work: impl Future<Output = T>,
-        mut asks: mpsc::UnboundedReceiver<StartAsk>,
+        (mut asks, tells): (mpsc::UnboundedReceiver<StartAsk>, Tells),
     ) -> Result<Option<T>, Fault> {
         let mut work = pin!(work);
         let cancel = Arc::clone(&self.cancel);
@@ -447,17 +480,26 @@ impl Loop {
         let mut waiting = VecDeque::new();
         let mut out = None;
         loop {
-            let Some(ask) = waiting.pop_front() else {
+            let Some(start) = waiting.pop_front() else {
                 tokio::select! {
                     biased;
                     () = cancel.cancelled() => return Ok(None),
+                    Some(found) = looks.next(), if !looks.is_empty() => waiting.push_back(found),
                     out = &mut work => return Ok(Some(out)),
                     Some(ask) = asks.recv() => looks.push(look.clone().at(ask)),
-                    Some(found) = looks.next(), if !looks.is_empty() => waiting.extend(found),
                 }
                 continue;
             };
-            {
+            let ask = match start {
+                Start::Asks(ask) => ask,
+                Start::GoesOn(server) => {
+                    self.tell_start(call, &server, tells).await?;
+                    continue;
+                }
+                Start::Ended => continue,
+            };
+            let server = ask.server.clone();
+            let is_allowed = {
                 let mut card = pin!(self.ask_start(call, ask));
                 loop {
                     tokio::select! {
@@ -465,9 +507,12 @@ impl Loop {
                         answered = &mut card => break answered?,
                         done = &mut work, if out.is_none() => out = Some(done),
                         Some(ask) = asks.recv() => looks.push(look.clone().at(ask)),
-                        Some(found) = looks.next(), if !looks.is_empty() => waiting.extend(found),
+                        Some(found) = looks.next(), if !looks.is_empty() => waiting.push_back(found),
                     }
                 }
+            };
+            if is_allowed {
+                self.tell_start(call, &server, tells).await?;
             }
             if out.is_some() {
                 return Ok(out);
@@ -475,8 +520,8 @@ impl Loop {
         }
     }
 
-    /// The card of a start whose files changed (C5).
-    async fn ask_start(&mut self, call: &TurnCall, ask: StartAsk) -> Result<(), Fault> {
+    /// The card of a start whose files changed (C5); whether the user let it start.
+    async fn ask_start(&mut self, call: &TurnCall, ask: StartAsk) -> Result<bool, Fault> {
         let StartAsk {
             server,
             files: changed,
@@ -511,8 +556,9 @@ impl Loop {
             Card::Denied => Err(ToolFault::NotAllowed),
             Card::Stopped | Card::NoOne => Err(ToolFault::Stopped),
         };
+        let is_allowed = answer.is_ok();
         let _ = reply.send(answer);
-        Ok(())
+        Ok(is_allowed)
     }
 
     /// The changed files as the card shows them; one that may hold secrets, or can't be read, by its path only (MCP5 D3).
@@ -532,7 +578,7 @@ impl Loop {
             let hidden = hidden?;
             let git = ScriptGit::open(&services.workspace_env, &store, &chat, None);
             let views = paths.iter().map(|path| {
-                let view = start_view(git.as_ref(), &root, path);
+                let view = start_view(git.as_ref(), &root, path, &hidden);
                 without_kept(view, &hidden).unwrap_or_else(|| only_path(&root, path))
             });
             Some(views.collect())
@@ -540,40 +586,34 @@ impl Loop {
         shown.await.flatten().unwrap_or(bare)
     }
 
-    /// Tells the window that a program has to start for a call, before it does; the first start may be a download (MCP5 D4a).
+    /// Tells the window that a program starts now; the first start may be a download (MCP5 D4a).
     async fn tell_start(
         &mut self,
         call: &TurnCall,
-        tools: &OutsideTools,
         server: &Usable,
-        facts: &mut Facts,
+        tells: Tells,
     ) -> Result<(), Fault> {
-        let Some(is_first) = self.has_to_start(tools, server).await else {
-            return Ok(());
+        let is_first = match self.services.outside.clone() {
+            Some(tools) => {
+                let (project, id) = (self.workspace.project_id.clone(), server.id.clone());
+                blocking(move || tools.connections.saved_tools(&project, &id).is_none())
+                    .await
+                    .unwrap_or_default()
+            }
+            None => return Ok(()),
         };
-        facts.insert("started".to_owned(), Value::Bool(true));
-        let stage = if is_first {
-            OutsideStage::StartingFirst
-        } else {
-            OutsideStage::Starting
-        };
-        self.tell_stage(call, stage, &server.name).await
-    }
-
-    /// Whether a use of the server has to start its program, and then whether svapna never read its tools.
-    async fn has_to_start(&self, tools: &OutsideTools, server: &Usable) -> Option<bool> {
-        if !server.is_program() || !self.runs_programs() {
-            return None;
+        self.started_for = Some(call.call_id.clone());
+        match (is_first, tells) {
+            (true, _) => {
+                self.tell_stage(call, OutsideStage::StartingFirst, &server.name)
+                    .await
+            }
+            (false, Tells::All) => {
+                self.tell_stage(call, OutsideStage::Starting, &server.name)
+                    .await
+            }
+            (false, Tells::First) => Ok(()),
         }
-        let connections = Arc::clone(&tools.connections);
-        let (project, chat) = (
-            self.workspace.project_id.clone(),
-            self.rec.chat_id.to_string(),
-        );
-        let id = server.id.clone();
-        blocking(move || connections.has_to_start(&project, &chat, &id))
-            .await
-            .flatten()
     }
 
     async fn tell_stage(
@@ -666,8 +706,16 @@ impl Loop {
 
     /// Saves the rule of an "allow and remember", if what the card showed still holds (MCP4 A3); `None` when it wasn't saved, and the call then runs once.
     async fn remember(&self, remember: Remember<'_>) -> Option<String> {
-        let Remember { args, notes, shown } = remember;
-        let now = self.first_checks(args, &mut Map::new()).await.ok()?;
+        let Remember {
+            args,
+            notes,
+            shown,
+            hidden,
+        } = remember;
+        let now = self
+            .first_checks(args, hidden, &mut Map::new())
+            .await
+            .ok()?;
         if now.0.id != shown.server || now.1 != *notes {
             return None;
         }
@@ -764,17 +812,32 @@ impl Loop {
 
     /// `find_tool`, with what the agent wrote blanked out like a call's input; `None` when a Stop ended it.
     pub(super) async fn find_outside(&mut self, call: &TurnCall) -> Result<Option<Done>, Fault> {
-        let hidden = match self.services.outside.clone() {
-            Some(tools) => self.secrets(&tools).await.map(|secrets| secrets.hidden),
-            None => None,
-        };
         let mut facts = Facts::new();
-        let done = self.find(call, &mut facts).await?;
-        Ok(done.map(|done| finished(done, call, facts, &hidden.unwrap_or_default())))
+        let secrets = match self.services.outside.clone() {
+            Some(tools) => match self.secrets(&tools).await {
+                Some(secrets) => secrets,
+                None => return Ok(Some(without_keys(call, OutsideHow::Lookup))),
+            },
+            None => Secrets {
+                hidden: Vec::new(),
+                env: Vec::new(),
+            },
+        };
+        let call = TurnCall {
+            args: blanked_args(call, &secrets.hidden),
+            ..call.clone()
+        };
+        let done = self.find(&call, &secrets, &mut facts).await?;
+        Ok(done.map(|done| finished(done, &call, facts, &secrets.hidden)))
     }
 
     /// A lookup, or a kept result.
-    async fn find(&mut self, call: &TurnCall, facts: &mut Facts) -> Result<Option<Done>, Fault> {
+    async fn find(
+        &mut self,
+        call: &TurnCall,
+        secrets: &Secrets,
+        facts: &mut Facts,
+    ) -> Result<Option<Done>, Fault> {
         ended(facts, OutsideHow::Lookup);
         let find = match find_args(&call.args) {
             Ok(find) => find,
@@ -793,10 +856,10 @@ impl Loop {
             facts.insert("query".to_owned(), Value::from(query.clone()));
         }
         match find {
-            Find::Tools(query) => self.look_up(call, &query).await,
+            Find::Tools(query) => self.look_up(call, &query, secrets, facts).await,
             Find::Search { result, query } => {
                 let found = self
-                    .kept(&result, move |text| {
+                    .kept(&result, facts, move |text| {
                         kept_result::search(text, &query).map(|found| (found, None))
                     })
                     .await;
@@ -804,7 +867,7 @@ impl Loop {
             }
             Find::Read { result, position } => {
                 let read = self
-                    .kept(&result, move |text| {
+                    .kept(&result, facts, move |text| {
                         kept_result::read_from(text, position)
                             .map(|(piece, note)| (piece, Some(note)))
                     })
@@ -818,6 +881,7 @@ impl Loop {
     async fn kept(
         &self,
         id: &str,
+        facts: &mut Facts,
         read: impl FnOnce(&str) -> Result<(String, Option<String>), String> + Send + 'static,
     ) -> Done {
         let (store, chat) = (Arc::clone(&self.rec.store), self.rec.chat_id.clone());
@@ -842,15 +906,22 @@ impl Loop {
                 let text = marked(&piece, &word_for(&piece), note.as_deref());
                 Done::of(ToolRun::ok(text.clone(), text, display))
             }
-            Some(Err(text)) => Done::of(ToolRun::error(text, display)),
-            None => Done::of(ToolRun::error(
-                "There is no kept result with this id in this chat.".to_owned(),
-                display,
-            )),
+            other => {
+                let none = || "There is no kept result with this id in this chat.".to_owned();
+                let text = other.and_then(Result::err).unwrap_or_else(none);
+                told(facts, &text, None);
+                Done::of(ToolRun::error(text, display))
+            }
         }
     }
 
-    async fn look_up(&mut self, call: &TurnCall, query: &str) -> Result<Option<Done>, Fault> {
+    async fn look_up(
+        &mut self,
+        call: &TurnCall,
+        query: &str,
+        secrets: &Secrets,
+        facts: &mut Facts,
+    ) -> Result<Option<Done>, Fault> {
         let servers = self.usable().await;
         let Some(tools) = self
             .services
@@ -859,10 +930,8 @@ impl Loop {
             .filter(|_| !servers.is_empty())
         else {
             let text = "The user has no outside tool server that this chat can use.";
+            told(facts, text, None);
             return Ok(Some(failure(&call.name, text, "no server")));
-        };
-        let Some(secrets) = self.secrets(&tools).await else {
-            return Ok(Some(failure(&call.name, &keys_unreadable(), "not run")));
         };
         let mut faults = Vec::new();
         let (sender, asks) = mpsc::unbounded_channel();
@@ -876,13 +945,9 @@ impl Loop {
                 faults.push(format!("{} {BLOCKED}", quoted(&server.name)));
                 continue;
             }
-            if self.has_to_start(&tools, server).await == Some(true) {
-                self.tell_stage(call, OutsideStage::StartingFirst, &server.name)
-                    .await?;
-            }
             uses.push((
                 server.clone(),
-                self.use_of(&tools, &secrets, server, &sender),
+                self.use_of(&tools, secrets, server, &sender),
             ));
         }
         drop(sender);
@@ -891,7 +956,10 @@ impl Loop {
                 let found = used.tools.connections.tools(&used.who(), &server.id).await;
                 (server.name.clone(), found)
             }));
-        let Some(read) = self.with_start_cards(call, reading, asks).await? else {
+        let Some(read) = self
+            .with_start_cards(call, reading, (asks, Tells::First))
+            .await?
+        else {
             return Ok(None);
         };
         let mut lists: Vec<Found> = Vec::new();
@@ -941,15 +1009,16 @@ impl Loop {
     async fn first_checks(
         &self,
         args: &CallArgs,
+        hidden: &[Secret],
         facts: &mut Map<String, Value>,
-    ) -> Result<(Usable, PathNotes), String> {
+    ) -> Result<(Usable, PathNotes), Refusal> {
         let servers = self.usable().await;
         let Some(server) = servers.iter().find(|s| s.name == args.server).cloned() else {
-            return Err(format!(
+            return Err(Refusal::of(format!(
                 "There is no server {} that this chat can use. The servers are: {}.",
-                quoted(&one_line(&args.server, 100)),
+                repeated(&args.server, 100, hidden),
                 names(&servers)
-            ));
+            )));
         };
         for (field, value) in [
             ("serverId", &server.id),
@@ -959,30 +1028,42 @@ impl Loop {
             facts.insert(field.to_owned(), Value::from(value.clone()));
         }
         if let Some(text) = to_fill_in(&server) {
-            return Err(format!("{text} {NOT_SENT}"));
+            return Err(Refusal::of(format!("{text} {NOT_SENT}")));
         }
         if let Some(rule) = self.blocked_by(&server.id, Some(&args.tool)).await {
-            if !rule.is_empty() {
+            let is_by_rule = !rule.is_empty();
+            if is_by_rule {
                 facts.insert("rule".to_owned(), Value::from(rule));
             }
-            return Err(blocked_text(&server, &args.tool));
+            return Err(Refusal {
+                text: blocked_text(&server, &args.tool, hidden),
+                is_by_rule,
+            });
         }
         if !server.reads_this_pc() {
             return Ok((server, PathNotes::default()));
         }
         let (input, home) = (args.input.clone(), self.home.clone());
         let base: PathBuf = self.workspace.root.join(&self.workspace.start);
-        let notes = blocking(move || input_paths::look(&input, &base, &home))
+        let mut notes = blocking(move || input_paths::look(&input, &base, &home))
             .await
-            .ok_or("svapna could not check the paths in this call.")?;
+            .ok_or_else(|| {
+                Refusal::of("svapna could not check the paths in this call.".to_owned())
+            })?;
         if notes.refused.is_empty() {
-            Ok((server, notes))
-        } else {
-            Err(format!(
-                "refused: this is the path of a secret file: {}. {NOT_SENT}",
-                notes.refused.join(", ")
-            ))
+            for text in &mut notes.named {
+                *text = one_line(&blanked(text, hidden), MAX_PATH_CHARS);
+            }
+            return Ok((server, notes));
         }
+        let paths = notes.refused.iter();
+        let paths: Vec<String> = paths
+            .map(|path| repeated(path, MAX_PATH_CHARS, hidden))
+            .collect();
+        Err(Refusal::of(format!(
+            "refused: this is the path of a secret file: {}. {NOT_SENT}",
+            paths.join(", ")
+        )))
     }
 
     /// `call_tool`, with what the log keeps of it (R3); `None` when a Stop came before it was sent.
@@ -995,19 +1076,7 @@ impl Loop {
             )));
         };
         let Some(secrets) = self.secrets(&tools).await else {
-            let mut facts = Facts::new();
-            let done = unsent(
-                call,
-                &mut facts,
-                (&keys_unreadable(), None),
-                OutsideHow::Failed,
-            );
-            // Without the keys nothing can be blanked out, so nothing of the call is kept.
-            let bare = TurnCall {
-                args: Map::new(),
-                ..call.clone()
-            };
-            return Ok(Some(finished(done, &bare, facts, &[])));
+            return Ok(Some(without_keys(call, OutsideHow::Failed)));
         };
         let mut facts = Facts::new();
         let done = self
@@ -1027,41 +1096,48 @@ impl Loop {
         let refuse = |facts: &mut Facts, words: (&str, Option<&str>), how: OutsideHow| {
             Ok(Some(unsent(call, facts, words, how)))
         };
+        let hidden = &secrets.hidden;
         let args = match call_args(&call.args) {
             Ok(args) => args,
-            Err(text) => return refuse(facts, (&text, None), OutsideHow::Failed),
-        };
-        let (server, notes) = match self.first_checks(&args, facts).await {
-            Ok(checked) => checked,
             Err(text) => {
-                let how = how_refused(facts, OutsideHow::Failed);
-                return refuse(facts, (&text, None), how);
+                // The sentence may cut a name, so it is made from the names without kept values.
+                let text = call_args(&blanked_args(call, hidden)).err().unwrap_or(text);
+                return refuse(facts, (&text, None), OutsideHow::Failed);
+            }
+        };
+        let (server, notes) = match self.first_checks(&args, hidden, facts).await {
+            Ok(checked) => checked,
+            Err(refusal) => {
+                let how = refusal.how(OutsideHow::Failed);
+                return refuse(facts, (&refusal.text, None), how);
             }
         };
         let (sender, asks) = mpsc::unbounded_channel();
         let used = self.use_of(tools, secrets, &server, &sender);
         drop(sender);
-        self.tell_start(call, tools, &server, facts).await?;
         let id = server.id.clone();
         let reading = {
             let used = used.clone();
             async move { used.tools.connections.ready(&used.who(), &id).await }
         };
-        let Some(found) = self.with_start_cards(call, reading, asks).await? else {
+        let Some(found) = self
+            .with_start_cards(call, reading, (asks, Tells::All))
+            .await?
+        else {
             return Ok(None);
         };
         let found = match found {
             Ok(found) => found,
             Err(fault) => {
-                let (text, theirs) = words_of(&fault, &server.name, NOT_SENT);
-                return refuse(facts, (&text, theirs), how_of(fault.kind()));
+                let (text, theirs) = self.why_not_open(&fault, &server.name);
+                return refuse(facts, (&text, theirs), self.how_not_open(&fault));
             }
         };
         let Some(tool) = found.list.find(&args.tool).cloned() else {
             let text = format!(
                 "{} has no tool {}. Look for it with {FIND_TOOL}. {NOT_SENT}",
                 quoted(&server.name),
-                quoted(&one_line(&args.tool, 128))
+                repeated(&args.tool, 128, hidden)
             );
             return refuse(facts, (&text, None), OutsideHow::Failed);
         };
@@ -1091,7 +1167,7 @@ impl Loop {
         let decided = self.decide(&now, &notes, mode).await;
         if let Some(rule) = decided.blocked_by {
             facts.insert("rule".to_owned(), Value::from(rule));
-            let text = blocked_text(&server, &tool.name);
+            let text = blocked_text(&server, &tool.name, hidden);
             return refuse(facts, (&text, None), OutsideHow::Blocked);
         }
         if let Some(rule) = decided.rule {
@@ -1129,6 +1205,7 @@ impl Loop {
             args: &args,
             notes: &notes,
             shown: now,
+            hidden: &secrets.hidden,
         });
         let answered = self
             .outside_card(call, summary, card, remember, mode)
@@ -1148,20 +1225,19 @@ impl Loop {
             Card::Denied => return refuse(facts, (USER_DENIED, None), OutsideHow::Denied),
             Card::Stopped => return Ok(None),
             Card::NoOne => {
-                let text = "no one can answer permission prompts here";
-                return refuse(facts, (text, None), OutsideHow::Failed);
+                return refuse(facts, (NO_ONE, None), OutsideHow::Failed);
             }
         }
         // C3: what needs no connection is checked again before a program may start again.
-        match self.first_checks(&args, facts).await {
+        match self.first_checks(&args, hidden, facts).await {
             Ok((now, again)) if now.id == server.id && again == notes => {}
             Ok(_) => {
                 let (text, _) = words_of(&ToolFault::ChangedWhileWaiting, &server.name, NOT_SENT);
                 return refuse(facts, (&text, None), OutsideHow::NotSent);
             }
-            Err(text) => {
-                let how = how_refused(facts, OutsideHow::NotSent);
-                return refuse(facts, (&text, None), how);
+            Err(refusal) => {
+                let how = refusal.how(OutsideHow::NotSent);
+                return refuse(facts, (&refusal.text, None), how);
             }
         }
         let shown = Shown {
@@ -1192,12 +1268,15 @@ impl Loop {
                 used.tools.connections.prepare(&who, &id, &shown).await
             }
         };
-        let Some(prepared) = self.with_start_cards(call, preparing, asks).await? else {
+        let Some(prepared) = self
+            .with_start_cards(call, preparing, (asks, Tells::All))
+            .await?
+        else {
             return Ok(None);
         };
         match prepared {
             Ok(prepared) => {
-                if facts.remove("started").is_some() {
+                if self.started_for.as_ref() == Some(&call.call_id) {
                     self.tell_stage(call, OutsideStage::Calling, &server.name)
                         .await?;
                 }
@@ -1205,10 +1284,31 @@ impl Loop {
                     .await
             }
             Err(fault) => {
-                let (text, theirs) = words_of(&fault, &server.name, NOT_SENT);
-                let how = how_of(fault.kind());
+                let (text, theirs) = self.why_not_open(&fault, &server.name);
+                let how = self.how_not_open(&fault);
                 Ok(Some(unsent(call, facts, (&text, theirs), how)))
             }
+        }
+    }
+
+    /// Whether a start ended because nobody was there to answer its card.
+    fn is_unanswered(&self, fault: &ToolFault) -> bool {
+        matches!(fault, ToolFault::Stopped) && !self.cancel.is_cancelled()
+    }
+
+    fn why_not_open<'a>(&self, fault: &'a ToolFault, server: &str) -> (String, Option<&'a str>) {
+        if self.is_unanswered(fault) {
+            (format!("{NO_ONE}. {NOT_SENT}"), None)
+        } else {
+            words_of(fault, server, NOT_SENT)
+        }
+    }
+
+    fn how_not_open(&self, fault: &ToolFault) -> OutsideHow {
+        if self.is_unanswered(fault) {
+            OutsideHow::Failed
+        } else {
+            how_of(fault.kind())
         }
     }
 
@@ -1227,7 +1327,7 @@ impl Loop {
         let (store, chat) = (Arc::clone(&self.rec.store), self.rec.chat_id.clone());
         let mut shown_input = Value::Object(input.clone());
         svapna_mcp::blank_out(&secrets.hidden, &mut shown_input);
-        let begins = Map::from_iter([
+        let mut begins = Map::from_iter([
             ("type".to_owned(), Value::from("started")),
             ("callId".to_owned(), Value::from(call.call_id.clone())),
             ("taskId".to_owned(), Value::from(self.rec.task_id.clone())),
@@ -1240,6 +1340,12 @@ impl Loop {
             ),
             ("input".to_owned(), shown_input),
         ]);
+        // What a crash leaves must still say who decided.
+        for field in ["rule", "answer"] {
+            if let Some(value) = facts.get(field) {
+                begins.insert(field.to_owned(), value.clone());
+            }
+        }
         let noted = blocking(move || store.append_log_flushed(&chat, &begins).is_ok()).await;
         if noted != Some(true) {
             let text = format!("svapna could not record that the call begins. {NOT_SENT}");
@@ -1263,10 +1369,19 @@ impl Loop {
             }
         };
         let may_have_run = result.as_ref().is_err_and(|failed| failed.may_have_run);
-        facts.insert("sent".to_owned(), Value::Bool(true));
+        // The service was gone or proved to be another one, so nothing left this PC.
+        let is_sent = !result.as_ref().is_err_and(|failed| {
+            !failed.may_have_run
+                && matches!(
+                    failed.fault,
+                    ToolFault::NotReached { .. } | ToolFault::NotProved
+                )
+        });
+        facts.insert("sent".to_owned(), Value::Bool(is_sent));
         facts.insert("mayHaveRun".to_owned(), Value::Bool(may_have_run));
         let tool = facts.get("tool").and_then(Value::as_str);
-        let display = format!("{}: {}", server.name, tool.unwrap_or_default());
+        let tool = blanked(tool.unwrap_or_default(), &secrets.hidden);
+        let display = format!("{}: {tool}", server.name);
         let run = self
             .outside_result(result, server, one_line(&display, 80), facts)
             .await;
@@ -1287,7 +1402,10 @@ impl Loop {
                 let (end, how) = match (failed.may_have_run, self.cancel.is_cancelled()) {
                     (true, true) => (MAY_HAVE_RUN, OutsideHow::Stopped),
                     (true, false) => (MAY_HAVE_RUN, OutsideHow::BrokeOff),
-                    (false, _) => ("", OutsideHow::Failed),
+                    (false, _) if facts.get("sent") == Some(&Value::Bool(true)) => {
+                        ("", OutsideHow::Failed)
+                    }
+                    (false, _) => (NOT_SENT, OutsideHow::NotStarted),
                 };
                 let (text, theirs) = words_of(&failed.fault, &server.name, end);
                 ended(facts, how);
@@ -1299,7 +1417,12 @@ impl Loop {
         if result.is_error {
             let text: String = text.chars().take(MAX_ERROR_CHARS).collect();
             ended(facts, OutsideHow::Failed);
-            facts.insert("serverText".to_owned(), Value::from(text.clone()));
+            let said = kept_result::said(&result);
+            missing(facts, &result.parts, None, said.is_none());
+            if let Some(said) = said {
+                let said: String = said.chars().take(MAX_ERROR_CHARS).collect();
+                facts.insert("serverText".to_owned(), Value::from(said));
+            }
             let note = "[svapna: the tool says that it failed.]";
             return ToolRun::error(marked(&text, &word_for(&text), Some(note)), display);
         }
@@ -1312,7 +1435,8 @@ impl Loop {
             (false, false) => None,
         };
         ended(facts, OutsideHow::Done);
-        missing(facts, &result.parts, cut, text == kept_result::NO_OUTPUT);
+        let is_empty = kept_result::is_empty(&result);
+        missing(facts, &result.parts, cut, is_empty);
         let note = note.map(|note| {
             facts.insert("result".to_owned(), Value::from(id));
             if is_cut {
@@ -1344,8 +1468,8 @@ impl Loop {
     }
 }
 
-fn blocked_text(server: &Usable, tool: &str) -> String {
-    let tool = plain_name(&one_line(tool, 128));
+fn blocked_text(server: &Usable, tool: &str, hidden: &[Secret]) -> String {
+    let tool = repeated(tool, 128, hidden);
     format!("{tool} on {} {BLOCKED} {NOT_SENT}", quoted(&server.name))
 }
 
@@ -1367,12 +1491,38 @@ fn keys_unreadable() -> String {
     )
 }
 
-/// A refusal of the first checks: blocked when they found the rule.
-fn how_refused(facts: &Facts, else_how: OutsideHow) -> OutsideHow {
-    if facts.contains_key("rule") {
-        OutsideHow::Blocked
-    } else {
-        else_how
+/// A use without the keys svapna holds: nothing can be blanked out, so nothing of what the agent wrote is kept.
+fn without_keys(call: &TurnCall, how: OutsideHow) -> Done {
+    let mut facts = Facts::new();
+    let done = unsent(call, &mut facts, (&keys_unreadable(), None), how);
+    let bare = TurnCall {
+        args: Map::new(),
+        ..call.clone()
+    };
+    finished(done, &bare, facts, &[])
+}
+
+/// Why the first checks say no.
+struct Refusal {
+    text: String,
+    /// A rule of the user blocks it, and its id is known.
+    is_by_rule: bool,
+}
+
+impl Refusal {
+    const fn of(text: String) -> Self {
+        Self {
+            text,
+            is_by_rule: false,
+        }
+    }
+
+    const fn how(&self, otherwise: OutsideHow) -> OutsideHow {
+        if self.is_by_rule {
+            OutsideHow::Blocked
+        } else {
+            otherwise
+        }
     }
 }
 
@@ -1392,6 +1542,7 @@ struct Remember<'a> {
     args: &'a CallArgs,
     notes: &'a PathNotes,
     shown: OutsideTool,
+    hidden: &'a [Secret],
 }
 
 /// How a call goes on after its checks (MCP4 part 2).
@@ -1473,6 +1624,7 @@ fn start_view(
     git: Option<&ScriptGit>,
     root: &std::path::Path,
     path: &std::path::Path,
+    hidden: &[Secret],
 ) -> ScriptView {
     let mut view = only_path(root, path);
     let Ok(bytes) = std::fs::read(path) else {
@@ -1487,11 +1639,13 @@ fn start_view(
     if view.binary == Some(true) {
         return view;
     }
-    let text = String::from_utf8_lossy(&bytes);
+    // Before any cut, so that no half of a kept value is left at one.
+    let shown = |bytes: &[u8]| blanked(&String::from_utf8_lossy(bytes), hidden);
+    let text = shown(&bytes);
     view.lines = u64::try_from(text.lines().count()).ok();
-    let start = git.and_then(|git| git.blob_text(&git.baseline(&view.path)?));
+    let start = git.and_then(|git| git.blob_text(&git.baseline(&rel_in(root, path)?)?));
     if let Some(start) = start {
-        let start = String::from_utf8_lossy(&start);
+        let start = shown(&start);
         let (entries, is_cut) = scripts::cut_diff(scripts::diff_entries(&start, &text));
         view.diff = Some(entries);
         view.diff_against = Some(DiffAgainst::Baseline);
@@ -1527,21 +1681,24 @@ fn start_record(server_id: &str, file: &NamedFile) -> Map<String, Value> {
     record
 }
 
-/// Whether a file is the one in the chat's starting commit; one that can't be compared isn't.
-fn is_as_at_the_start(git: &ScriptGit, root: &std::path::Path, file: &NamedFile) -> bool {
-    let Ok(rel) = file.path.strip_prefix(root) else {
-        return false;
-    };
+/// A file's name as git knows it: in the letters on disk, since a command's author may have typed others.
+fn rel_in(root: &std::path::Path, path: &std::path::Path) -> Option<String> {
+    let rel = path.strip_prefix(root).ok()?;
     let rel = rel.to_string_lossy().replace('\\', "/");
-    // git tells names apart by case, a command's author may not.
-    let on_disk = fsinfo::final_path(&file.path).ok().and_then(|path| {
+    let on_disk = fsinfo::final_path(path).ok().and_then(|path| {
         let root = fsinfo::final_path(root).ok()?;
         let real = path.strip_prefix(root).ok()?;
         Some(real.to_string_lossy().replace('\\', "/"))
     });
-    let rel = on_disk
-        .filter(|real| real.to_lowercase() == rel.to_lowercase())
-        .unwrap_or(rel);
+    let real = on_disk.filter(|real| real.to_lowercase() == rel.to_lowercase());
+    Some(real.unwrap_or(rel))
+}
+
+/// Whether a file is the one in the chat's starting commit; one that can't be compared isn't.
+fn is_as_at_the_start(git: &ScriptGit, root: &std::path::Path, file: &NamedFile) -> bool {
+    let Some(rel) = rel_in(root, &file.path) else {
+        return false;
+    };
     let Ok(bytes) = std::fs::read(&file.path) else {
         return false;
     };

@@ -981,6 +981,8 @@ struct Loop {
     memory_view: Option<Box<RunView>>,
     /// The outside tool servers the task began with, by id (V2.6 MCP3 T3).
     outside_ids: Vec<String>,
+    /// The last call that had to start a program (V2.6 MCP5 D4a).
+    started_for: Option<String>,
 }
 
 impl Loop {
@@ -2174,6 +2176,7 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         memory,
         start_memory,
         outside_ids: Vec::new(),
+        started_for: None,
     };
     let outcome = match mode {
         RunMode::Chat => Box::pin(agent.run()).await,

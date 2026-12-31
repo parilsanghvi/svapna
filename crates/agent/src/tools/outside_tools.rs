@@ -121,6 +121,20 @@ pub fn find_args(args: &Map<String, Value>) -> Result<Find, String> {
     }
 }
 
+/// A name in quotes that it can't end, with codes for what can't be seen (V2.6 MCP5 B2).
+#[must_use]
+pub fn quoted(name: &str) -> String {
+    let mut seen = String::with_capacity(name.len());
+    for c in name.chars() {
+        if svapna_mcp::is_hidden(c) && !c.is_control() {
+            seen.push_str(&format!("<U+{:04X}>", u32::from(c)));
+        } else {
+            seen.push(c);
+        }
+    }
+    Value::from(seen).to_string()
+}
+
 /// What a `call_tool` call asks for.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CallArgs {
@@ -141,9 +155,9 @@ pub fn call_args(args: &Map<String, Value>) -> Result<CallArgs, String> {
         .keys()
         .find(|name| !matches!(name.as_str(), "server" | "tool" | "input"))
     {
-        let name = super::text::one_line(name, 80);
+        let name = quoted(&super::text::one_line(name, 80));
         return Err(bad(&format!(
-            "\"{name}\" is not known here; a tool's own inputs go into input"
+            "{name} is not known here; a tool's own inputs go into input"
         )));
     }
     let text = |name: &str| {

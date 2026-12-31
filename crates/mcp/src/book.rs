@@ -658,6 +658,21 @@ impl ToolServerBook {
     /// What an approval names of a server in use and whether it is a program, or `None` when it is off, gone or not in the project.
     #[must_use]
     pub fn fingerprint(&self, project: &ProjectId, server_id: &str) -> Option<(String, bool)> {
+        self.entry_if(project, server_id, |server| server.on)
+    }
+
+    /// As [`ToolServerBook::fingerprint`], also of a server that is off.
+    #[must_use]
+    pub fn entry(&self, project: &ProjectId, server_id: &str) -> Option<(String, bool)> {
+        self.entry_if(project, server_id, |_| true)
+    }
+
+    fn entry_if(
+        &self,
+        project: &ProjectId,
+        server_id: &str,
+        fits: fn(&Server) -> bool,
+    ) -> Option<(String, bool)> {
         let mut inner = lock(&self.inner);
         self.refresh(&mut inner, false);
         if inner.state() == ToolServersState::Unreadable {
@@ -666,7 +681,7 @@ impl ToolServerBook {
         let server = inner
             .accepted_servers()
             .iter()
-            .find(|s| s.id == server_id && s.on && s.shows_in(project.as_str()))?;
+            .find(|s| s.id == server_id && fits(s) && s.shows_in(project.as_str()))?;
         let is_program = matches!(server.setup, Setup::Program { .. });
         Some((inner.fingerprint(server), is_program))
     }

@@ -297,7 +297,7 @@ impl ToolConnections {
 
     /// What was saved of a server as it is now, and whether it is a program.
     fn saved(&self, project: &ProjectId, server_id: &str) -> Option<(Option<SavedList>, bool)> {
-        let (fingerprint, is_program) = self.book.fingerprint(project, server_id)?;
+        let (fingerprint, is_program) = self.book.entry(project, server_id)?;
         let of = ListOf {
             server_id: server_id.to_owned(),
             fingerprint,
@@ -312,18 +312,10 @@ impl ToolConnections {
         Some(self.saved(project, server_id)?.0?.connection())
     }
 
-    /// The last list that was read of a server that is on; it starts nothing and asks no server.
+    /// The last list that was read of a server, also while it is off; it starts nothing and asks no server.
     #[must_use]
     pub fn saved_tools(&self, project: &ProjectId, server_id: &str) -> Option<ToolList> {
         self.saved(project, server_id)?.0?.list
-    }
-
-    /// Whether a chat's use of a server has to start its program, and then whether its tools were never read. Blocking.
-    #[must_use]
-    pub fn has_to_start(&self, project: &ProjectId, chat: &str, server_id: &str) -> Option<bool> {
-        let (saved, is_program) = self.saved(project, server_id)?;
-        let has_list = saved.is_some_and(|saved| saved.list.is_some());
-        (is_program && !self.is_running(chat, server_id)).then_some(!has_list)
     }
 
     async fn entry(

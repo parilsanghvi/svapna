@@ -142,11 +142,13 @@ pub fn result_of(log: &[Facts], call_id: &str, with_kept: bool) -> OutsideResult
     };
     let facts = record.get(OUTSIDE_FIELD).and_then(Value::as_object);
     let noted = |field: &str| facts.and_then(|facts| text(facts, field));
+    let is_answer = facts.and_then(|facts| as_wire(facts, "how")) == Some(OutsideHow::Done);
     let is_ok = record.get("outcome").and_then(Value::as_str) == Some("ok");
     OutsideResult {
         input: input(record.get("args").and_then(|args| args.get("input"))),
         fault: noted("fault"),
         server_text: noted("serverText"),
-        kept: text(record, "fullResult").filter(|_| with_kept && is_ok),
+        // What a lookup gave holds svapna's own sentences and marks.
+        kept: text(record, "fullResult").filter(|_| with_kept && is_ok && is_answer),
     }
 }

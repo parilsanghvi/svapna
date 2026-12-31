@@ -13,7 +13,7 @@ const MAX_PATH_CHARS: usize = 4_096;
 /// What the paths in an input mean for the call.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PathNotes {
-    /// The texts that are a path to a secret file: the call is refused.
+    /// The texts that are a path to a secret file, whole: the call is refused.
     pub refused: Vec<String>,
     /// The texts the card must name: a path into svapna's folder, or a mention of it or of a secret file.
     pub named: Vec<String>,
@@ -52,9 +52,8 @@ pub fn look(input: &Map<String, Value>, base: &Path, home: &Path) -> PathNotes {
 }
 
 fn push_new(list: &mut Vec<String>, text: &str) {
-    let text = super::text::one_line(text, 200);
-    if !list.contains(&text) {
-        list.push(text);
+    if !list.iter().any(|known| known == text) {
+        list.push(text.to_owned());
     }
 }
 
