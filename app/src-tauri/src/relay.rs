@@ -22,7 +22,7 @@ use tokio::sync::mpsc;
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// The only methods `daemon_request` forwards (A2, P2.6 L1, P2.8 A2, O1 P7, O6 P8, O7 P6, O9 RW4, M4 WT5, V2.5 D9 E4).
-pub const ALLOWED_METHODS: [&str; 88] = [
+pub const ALLOWED_METHODS: [&str; 95] = [
     method::PROJECT_RESOLVE,
     method::PROJECT_ANSWER,
     method::CHAT_CREATE,
@@ -43,6 +43,13 @@ pub const ALLOWED_METHODS: [&str; 88] = [
     method::RULES_ADD,
     method::RULES_REMOVE,
     method::RULES_ACKNOWLEDGE,
+    method::TOOL_SERVERS_LIST,
+    method::TOOL_SERVERS_ADD,
+    method::TOOL_SERVERS_EDIT,
+    method::TOOL_SERVERS_SET_ON,
+    method::TOOL_SERVERS_REMOVE,
+    method::TOOL_SERVERS_ACCEPT_CHANGE,
+    method::TOOL_SERVERS_PUT_BACK,
     method::TASK_MARK_DONE,
     method::TASK_CLOSE,
     method::TASK_DISCARD,
