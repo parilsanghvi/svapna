@@ -997,6 +997,21 @@ function pickedFiles(
 }
 
 // Catch-up A5: the review card, the clash or the finished task that waits, the newest first.
+const EDITS: ReadonlySet<string> = new Set(["edit_file", "write_file"]);
+
+// pol3 CE1: whether a file edit of the chat's last task went through; what a shell command changed isn't known here.
+export function hasEdits(view: ChatView): boolean {
+  for (const row of view.rows.toReversed()) {
+    if (row.kind === "taskEnd" || row.kind === "taskDiscarded") {
+      return false;
+    }
+    if (row.kind === "tool" && row.outcome === "ok" && EDITS.has(row.name)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function waitsFor(view: ChatView): WaitsFor | null {
   const at =
     view.review === null ? undefined : placeOf(view, `r:${view.review}`);

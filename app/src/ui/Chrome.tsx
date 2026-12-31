@@ -209,6 +209,19 @@ function groupsOf(sidebar: Record<string, SidebarEntry>): Group[] {
   return groups.sort((a, b) => b.latest.localeCompare(a.latest));
 }
 
+// pol5 KY1: the chats as the sidebar lists them, a closed group's passed over but for the open chat.
+export function chatOrder(
+  sidebar: Record<string, SidebarEntry>,
+  collapsed: ReadonlySet<string>,
+  open: string | null,
+): string[] {
+  return groupsOf(sidebar).flatMap((group) =>
+    group.entries
+      .map((entry) => entry.info.chatId)
+      .filter((id) => id === open || !collapsed.has(group.projectId)),
+  );
+}
+
 // UI-3 NL2a: the page under a slid-over sidebar is off, so Tab goes round inside it.
 function wrapTab(e: React.KeyboardEvent<HTMLElement>): void {
   if (e.key !== "Tab") {

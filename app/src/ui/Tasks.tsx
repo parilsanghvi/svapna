@@ -11,6 +11,7 @@ import type { TaskUsage } from "../generated/TaskUsage";
 import {
   type BringBackLine,
   type Row,
+  hasEdits,
   isReplayed,
   waitingGate,
 } from "../model/chat";
@@ -589,6 +590,16 @@ export function TaskActions({
   const error = useAppState(store, (s) => s.taskErrors[chatId]);
   const confirming = useAppState(store, (s) => s.discardConfirm === chatId);
   const readOnly = useAppState(store, () => store.isReadOnly(chatId));
+  // pol3 CE1.
+  const edited = useAppState(store, (s) => {
+    const view = s.views[chatId];
+    return (
+      view !== undefined &&
+      s.sidebar[chatId]?.info.state !== "running" &&
+      store.hasCopy(chatId) &&
+      hasEdits(view)
+    );
+  });
   // O9 B2: the daemon refuses every task action in an onboarding chat.
   if (info === undefined || deleted || info.kind === "onboarding") {
     return null;
@@ -601,6 +612,7 @@ export function TaskActions({
   const disabled = !connected || busy !== undefined;
   return (
     <div className="task-actions">
+      {edited && !running && <p>{TASK_COPY.inCopy}</p>}
       <div className="actions">
         {!gateWaits && (
           <Button

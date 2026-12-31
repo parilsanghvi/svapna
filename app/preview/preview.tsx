@@ -114,6 +114,7 @@ const busy =
     "init",
     "many-notices",
     "long-chat-live",
+    "newest",
     "waiting-two",
     "waiting-long",
     "status-long",
@@ -1282,7 +1283,7 @@ function events(): ChatEvent[] {
   if (isDreams(scenario)) {
     return dreamEvents(scenario);
   }
-  if (scenario.startsWith("long-chat")) {
+  if (scenario.startsWith("long-chat") || scenario === "newest") {
     return longChat();
   }
   // UI-3 U3-77: a new chat whose private copy is ready.
@@ -1584,6 +1585,28 @@ function events(): ChatEvent[] {
             : "Gemini had a problem or the connection dropped. Finished steps are kept. Press Try again, or send a message.",
       },
       { type: "taskState", taskId: "t2", state: "stopped", reason },
+    );
+  }
+  if (scenario === "stopped-restart") {
+    list.push(
+      {
+        type: "toolResult",
+        callId: "k4",
+        name: "edit_file",
+        outcome: "ok",
+        display: "edit crates/daemon/src/model.rs (+12 -3)",
+      },
+      {
+        type: "error",
+        kind: "interruptedByRestart",
+        message: "svapna was restarted while answering.",
+      },
+      {
+        type: "taskState",
+        taskId: "t2",
+        state: "stopped",
+        reason: "interruptedByRestart",
+      },
     );
   }
   if (scenario === "stopped") {
@@ -2353,6 +2376,30 @@ if (notSent) {
       send("c4", "Round to cents"),
     ];
     return Promise.all([...elsewhere, send("c1", "Also add a test")]);
+  });
+}
+if (scenario === "newest") {
+  soon(600, () => {
+    const rows = document.querySelector(".rows");
+    if (rows !== null) {
+      rows.scrollTop = rows.scrollHeight / 2;
+    }
+    window.setTimeout(() => {
+      relay.add([
+        { type: "messageStarted", messageId: "newest", role: "model" },
+        {
+          type: "textDelta",
+          messageId: "newest",
+          partIndex: 0,
+          text: "The tests pass now.",
+        },
+      ]);
+    }, 200);
+  });
+}
+if (scenario === "keys") {
+  soon(300, () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "F1" }));
   });
 }
 if (scenario === "clash-brought") {

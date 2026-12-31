@@ -1037,11 +1037,27 @@ input[type="checkbox"] {
 }
 
 .chat-header .chat-path {
+  display: flex;
   min-width: 0;
   max-width: 50%;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.path-start,
+.path-end {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.path-start {
+  flex: 0 100000 auto;
+}
+
+.path-end {
+  flex: 0 1 auto;
 }
 
 .chat-header .ws-line {
@@ -1116,6 +1132,22 @@ input[type="checkbox"] {
   animation: show-late 100ms step-end;
 }
 
+.jump {
+  pointer-events: auto;
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  height: var(--waiting-line);
+  margin: 0 auto;
+  gap: var(--space-1);
+  align-items: center;
+  white-space: nowrap;
+  background: var(--surface-raised);
+  border-color: var(--border-field);
+  font-size: var(--text-sm);
+}
+
+.jump:focus-visible,
 .waiting-line:focus-visible {
   outline-offset: -2px;
 }
@@ -2137,6 +2169,11 @@ hr.task-start {
   width: 100%;
   margin: 0 auto;
   padding: var(--space-2) 0 var(--space-4);
+}
+
+.task-actions > p {
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
 }
 
 .task-error,
@@ -3637,6 +3674,35 @@ section > .dream-end {
   color: var(--danger);
   font-size: var(--text-sm);
   margin-bottom: var(--space-1);
+}
+.card:has(> .key-groups) {
+  width: 56rem;
+}
+.key-groups {
+  columns: 22rem;
+  column-gap: var(--space-5);
+}
+.key-list {
+  break-inside: avoid;
+  width: 100%;
+  margin-bottom: var(--space-3);
+  border-collapse: collapse;
+}
+.key-list caption {
+  font-weight: 600;
+  text-align: left;
+  margin-bottom: var(--space-1);
+}
+.key-list :is(th, td) {
+  padding: var(--space-1) 0;
+  text-align: left;
+  vertical-align: baseline;
+}
+.key-list tbody th {
+  width: 40%;
+  padding-right: var(--space-3);
+  font-weight: inherit;
+  color: var(--muted);
 }
 dialog.card h3 {
   margin: var(--space-3) 0 var(--space-1);

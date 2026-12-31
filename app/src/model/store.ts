@@ -71,6 +71,7 @@ import {
   modeAt,
   pendingReview,
 } from "./chat";
+import { displayRows } from "./fold";
 import {
   type Part,
   backOnBranchParts,
@@ -367,6 +368,7 @@ export interface AppState {
   rules: Record<string, RulesStatusParams>;
   rulesAck: Record<string, RulesAck>;
   toolGroups: Record<string, Record<string, true>>;
+  toolLines: Record<string, Record<string, true>>;
   autoAvailability: AutoAvailability;
   noticeAcks: Record<string, number | null>;
   degraded: Record<string, readonly string[]>;
@@ -449,6 +451,7 @@ const initial: AppState = {
   rules: {},
   rulesAck: {},
   toolGroups: {},
+  toolLines: {},
   autoAvailability: "off",
   noticeAcks: {},
   degraded: {},
@@ -2246,7 +2249,9 @@ export class AppStore {
       info?.kind === "chat" &&
       info.state === "stopped" &&
       view?.taskOpen === true &&
-      (view.lastStop === "transient" || view.lastStop === "rateLimited");
+      (view.lastStop === "transient" ||
+        view.lastStop === "rateLimited" ||
+        view.lastStop === "interruptedByRestart");
     return canHelp ? view.stopId : null;
   }
 
@@ -2300,7 +2305,10 @@ export class AppStore {
         state === "stopped" &&
         view?.lastStop === "interruptedByRestart"
       ) {
-        await this.resume(chatId);
+        const stopId = this.stopToTry(chatId);
+        await (stopId === null
+          ? this.resume(chatId)
+          : this.tryAgain(chatId, stopId));
       }
       return;
     }
@@ -2843,6 +2851,40 @@ export class AppStore {
         ? without(groups, groupId)
         : { ...groups, [groupId]: true as const };
     this.set({ toolGroups: { ...this.state.toolGroups, [chatId]: next } });
+  }
+
+  toggleToolLine(chatId: string, rowId: string): void {
+    const lines = this.state.toolLines[chatId] ?? {};
+    const next =
+      lines[rowId] === true
+        ? without(lines, rowId)
+        : { ...lines, [rowId]: true as const };
+    this.set({ toolLines: { ...this.state.toolLines, [chatId]: next } });
+  }
+
+  // pol5 KY4: closes every open tool group and call, or opens the groups when none is open.
+  toggleToolDetails(chatId: string): void {
+    const { views, toolGroups, toolLines } = this.state;
+    const lines = toolLines[chatId] ?? {};
+    const shown = displayRows(
+      views[chatId]?.rows ?? [],
+      this.chatState(chatId) === "running",
+      toolGroups[chatId] ?? {},
+    );
+    const isAnyOpen = shown.some((d) =>
+      d.kind === "toolGroup"
+        ? d.open
+        : d.kind === "row" && lines[d.row.id] === true,
+    );
+    const groups = shown.flatMap((d) =>
+      d.kind === "toolGroup" && !isAnyOpen
+        ? [[d.group.id, true as const] as const]
+        : [],
+    );
+    this.set({
+      toolGroups: { ...toolGroups, [chatId]: Object.fromEntries(groups) },
+      toolLines: { ...toolLines, [chatId]: {} },
+    });
   }
 
   modeOf(chatId: string): ChatMode | null {
