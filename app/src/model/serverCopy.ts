@@ -1,4 +1,4 @@
-// Every sentence of the MCP servers page and its form, once (V2.6 MCP5); {x} is filled in.
+// Every sentence about MCP servers and their tools, once (V2.6 MCP5); {x} is filled in.
 export const SERVER_COPY = {
   // The way in, on a project's settings page.
   "in.title": "MCP servers",
@@ -314,6 +314,166 @@ export const SERVER_COPY = {
   "err.badCharacterAny": "This holds a character svapna doesn't take.",
   "err.other": "svapna can't take this.",
   "err.again": "Enter this again. The saved value can't be used here.",
+
+  // The card before a call.
+  "card.showAll": "Show all",
+  "card.showLess": "Show less",
+  "card.head": "{tool} on {server}",
+  "card.service": "This is a service, so what the call sends leaves this PC.",
+  "card.sent": "What the call sends:",
+  "card.nothing": "The call sends no input.",
+  "card.cut": "… {rest} of {n} characters are hidden.",
+  "card.cutList": "… {rest} of {n} entries are hidden.",
+  "card.cutLines": "… {rest} of {n} lines are hidden.",
+  "card.cutPlace": "… {rest} more characters",
+  "card.more": "More below",
+  "card.odd":
+    "The hidden part holds {n} characters you couldn't see or could mistake for others.",
+  "card.oddOne":
+    "The hidden part holds 1 character you couldn't see or could mistake for another.",
+  "card.moreInputs": "{n} more inputs are hidden.",
+  "card.moreInputsOne": "1 more input is hidden.",
+  "card.whole": "All {n} characters:",
+  "card.theirs": "{server} says this about the tool. svapna hasn't checked it.",
+  "card.title": "Title:",
+  "card.does": "Description:",
+  "card.reads": "Only reads:",
+  "card.yes": "yes",
+  "card.no": "no",
+  "card.notSaid": "not said",
+  "card.covers":
+    "Allow and remember covers this tool on this server in {project}, with any input.",
+
+  // Why a card asks, or has only two answers.
+  "why.auto":
+    "In Auto, svapna asks before every call to an MCP tool, also for a tool you allowed.",
+  "why.readOnly":
+    "In a read-only chat, svapna asks before every call to an MCP tool, also for a tool you allowed.",
+  "why.always": "A rule of yours makes svapna ask each time.",
+  "why.paths":
+    "The input mentions a secret file or svapna's own folder, so svapna asks each time:",
+  "why.rulesHeld":
+    "The permission rules were changed outside svapna. Until you press “Acknowledge” in the notice about that change, svapna asks each time and can't remember an answer.",
+  "why.rulesBad":
+    "svapna can't read the permission rules, so it asks each time and can't remember an answer.",
+  "why.mayHaveRun":
+    "An earlier call of this tool may have run, and svapna doesn't know how it ended. Check that before you allow another.",
+  "why.askOnce":
+    "You allowed this tool before. If you allow this call, svapna goes by that again.",
+
+  // What changed since you allowed a tool.
+  "chg.tool":
+    "You allowed this tool before. {server} changed it since then, so svapna asks again.",
+  "chg.server":
+    "You allowed this tool before. The settings of {server} were changed since then, so svapna asks again.",
+  "chg.both":
+    "You allowed this tool before. The settings of {server} and the tool itself were changed since then, so svapna asks again.",
+  "chg.record":
+    "A rule allows this tool, but svapna has no record that you allowed it on a card, so svapna asks.",
+  "chg.same":
+    "The tool changed in a part that isn't shown here, such as the end of a very long text.",
+  "chg.theirs":
+    "{server}'s own words, old and new. svapna hasn't checked them.",
+  "chg.then": "When you allowed it",
+  "chg.now": "Now",
+  "chg.titleOf": "Title",
+  "chg.description": "Description",
+  "chg.reads": "Only reads",
+  "chg.newInput": "New input {name}",
+  "chg.goneInput": "Removed input {name}",
+  "chg.changedInput": "Changed input {name}",
+  "chg.none": "Not there",
+  "chg.moreInputs": "{n} more inputs changed.",
+  "chg.moreInputsOne": "1 more input changed.",
+
+  // The card before a program starts.
+  "start.head": "Start {server}?",
+  "start.why":
+    "This chat changed files that the command names, so svapna asks before it starts the program:",
+  "start.new": "New file",
+  "start.notShown":
+    "svapna doesn't show this file here, because it may hold secrets.",
+  "start.cut": "The file goes on, but svapna shows no more of it here.",
+  "start.risk": "svapna doesn't notice changes to other files that these load.",
+  "start.covers":
+    "Allow in this chat lets this server start without asking until one of these files changes again. Calls of its tools still ask as usual.",
+  "start.yes": "Allow in this chat",
+
+  // Lines in the chat.
+  "line.failedAlone": "Failed: {name}",
+  "line.doneAlone": "Done: {name}",
+  "line.waiting": "Waiting for your answer: {tool} on {server}",
+  "line.starting":
+    "Starting {server} for the first time. It may be downloading, which can take up to 3 minutes.",
+  "line.startingAgain": "Starting {server}…",
+  "line.running": "Calling {tool} on {server}…",
+  "line.done": "Called {tool} on {server}",
+  "line.pictureOne": "1 picture left out",
+  "line.picture": "{n} pictures left out",
+  "line.soundOne": "1 sound left out",
+  "line.sound": "{n} sounds left out",
+  "line.fileOne": "1 file left out",
+  "line.file": "{n} files left out",
+  "line.cut": "long answer, the agent got the first 4,000 characters",
+  "line.lost": "the answer was over 1 MB, and the rest is lost",
+  "line.failed": "Failed: {tool} on {server}",
+  "line.denied": "You denied {tool} on {server}",
+  "line.blocked": "Blocked by a rule of yours: {tool} on {server}",
+  "line.stopped": "May have run: {tool} on {server}. You stopped it.",
+  "line.broke": "May have run: {tool} on {server}. The call broke off.",
+  "line.restart": "May have run: {tool} on {server}. svapna restarted.",
+  "line.notSent": "Not sent: {tool} on {server}",
+  "line.notStarted": "You didn't let {server} start",
+  "line.lookup": "Looked for an MCP tool: {query}",
+  "line.lookupAll": "Looked for MCP tools",
+  "line.search": "Searched the rest of a long answer: {query}",
+  "line.read": "Read more of a long answer",
+  "line.sent": "Sent:",
+  "line.wouldSend": "It would have sent:",
+  "line.answer": "{server} answered. These are its own words:",
+  "line.nothing": "{server} sent an empty answer.",
+  "line.wrote": "{server} wrote this:",
+  "line.rule": "It ran without a card, because you allowed this tool before.",
+  "line.look":
+    "svapna doesn't know how this call ended. Look on {server} before you try it again.",
+  "line.notSentWhy":
+    "The tool, its server or the connection changed while the card waited, so svapna sent nothing.",
+
+  // After an answer, folded.
+  "fold.remembered": "Allowed and remembered: {tool} on {server}",
+  "fold.start": "Allowed in this chat: {server} may start",
+
+  // The Discard card.
+  "disc.many":
+    "The task also made {n} calls to MCP tools, reads included. Discard doesn't undo those.",
+  "disc.one":
+    "The task also made 1 call to an MCP tool. Discard doesn't undo it.",
+
+  // MCP tools in the rules list.
+  "rules.title": "MCP tools",
+  "rules.help":
+    "“Allow” comes only from your answer on a card. Rules that deny or ask are written by hand in the rules file.",
+  "rules.tool": "Tool",
+  "rules.rule": "Rule",
+  "rules.every": "Every tool",
+  "rules.allow": "Allow",
+  "rules.deny": "Deny",
+  "rules.ask": "Ask",
+  "rules.off": "This server is off.",
+  "rules.gone": "A server that isn't in the list",
+  "rules.goneHelp":
+    "This rule does nothing, because its server isn't in the list.",
+  "rules.restsChanged":
+    "Paused, because the server was changed. The next call asks.",
+  "rules.restsRecord":
+    "Paused, because svapna has no record that you allowed it on a card. The next call asks.",
+  "rules.unknown":
+    "This tool wasn't in the last list svapna read from {server}. Check the name in the rules file.",
+
+  // The notice in a read-only chat.
+  "ro.services":
+    "Read-only holds for this folder only. An MCP server with a URL can still change things where it runs, so svapna asks before each call. MCP servers that are programs don't start here.",
+  "ro.short": "Read-only, except services",
 } as const;
 
 export type ServerKey = keyof typeof SERVER_COPY;
@@ -338,3 +498,9 @@ export function countText(
 ): string {
   return serverText(n === 1 ? `${key}One` : key, { n, ...filling });
 }
+
+// D6: what the Discard question adds when the task called MCP tools.
+export const sentCallsText = (n: number): string =>
+  n === 1
+    ? SERVER_COPY["disc.one"]
+    : serverText("disc.many", { n: n.toLocaleString() });

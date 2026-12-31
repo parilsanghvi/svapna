@@ -789,6 +789,23 @@ input[type="checkbox"] {
   margin: 0;
 }
 
+.out-cut button {
+  font-size: var(--text-xs);
+  color: var(--text);
+}
+.out-place .link {
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  margin-block: calc((1lh - var(--hit-min)) / 2);
+}
+.out-more .link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--text);
+}
+
 /* End of the shared parts */
 
 :focus-visible {
@@ -4237,4 +4254,311 @@ dialog.card h3 {
 }
 .theirs pre {
   border: none;
+}
+
+/* V2.6 MCP5: the card before a call to an MCP tool ("out-"). */
+.ts-more .memory-facts code,
+.ts-held code,
+.out-list code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+}
+.out-head {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.out-head code {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+.out-place {
+  margin: var(--space-0-5) 0 0;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.out-card .ask-script {
+  margin-bottom: var(--space-2);
+}
+
+.out-kind {
+  margin: var(--space-0-5) 0 var(--space-2);
+}
+.out-card .ask-reason {
+  overflow-wrap: anywhere;
+}
+.out-card .ask-block.out-in {
+  max-height: none;
+  white-space: normal;
+  overflow: visible;
+  font-family: inherit;
+  font-size: inherit;
+  margin-top: var(--space-1);
+}
+.out-in > div {
+  display: grid;
+  grid-template-columns: minmax(6rem, 10rem) minmax(0, 1fr);
+  gap: 0 var(--space-3);
+  padding: var(--space-0-5) 0;
+}
+.out-in > div + div {
+  border-top: 1px solid var(--border);
+}
+.out-in dt {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.out-in dd {
+  margin: 0;
+  min-width: 0;
+}
+.out-in pre {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: inherit;
+}
+.out-in pre.all {
+  max-height: 12lh;
+  overflow-y: auto;
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-md);
+  padding: var(--space-1) var(--space-2);
+  background: var(--bg);
+}
+.out-in > .more {
+  display: block;
+}
+.out-in dl {
+  margin: 0;
+}
+.out-cut {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-family: var(--font-sans);
+}
+.out-card .theirs > .who {
+  font-family: var(--font-sans);
+}
+.out-paths {
+  margin: 0 0 var(--space-2);
+  padding-left: 1.143rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+.out-card .ask-foot > .ask-rule code {
+  overflow-wrap: anywhere;
+}
+.out-card .ask-rule {
+  overflow-wrap: anywhere;
+}
+.out-cover-low {
+  display: none;
+}
+/* The two headings of a comparison stand once, over the first pair, while both columns fit. */
+@container rows (width >= 34rem) {
+  .out-card .ts-pair ~ .ts-pair .when {
+    display: none;
+  }
+}
+/* In a low window the sentence scrolls with the card, the message box takes one line, and the names get the room. */
+@container chat (height < 20.5rem) {
+  .out-card .ask-foot > .ask-rule {
+    display: none;
+  }
+  .out-card .out-cover-low {
+    display: block;
+  }
+  .out-head {
+    font-size: var(--text-sm);
+    line-height: 1.35;
+  }
+  .out-head code {
+    font-size: var(--text-xs);
+  }
+  .row.ask-card.out-card {
+    padding: var(--space-2) var(--space-3);
+  }
+  .out-card .ask-foot > .actions {
+    margin-top: var(--space-1);
+  }
+}
+@container rows (width < 34rem) {
+  .out-in > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .out-card .ts-pair {
+    grid-template-columns: 1fr;
+  }
+}
+@container chat (height < 20.5rem) {
+  .below-rows.with-out-card .composer {
+    padding-block: var(--space-1) var(--space-2);
+  }
+  .below-rows.with-out-card .composer-box {
+    flex-direction: row;
+    align-items: center;
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-lg);
+  }
+  .below-rows.with-out-card .mode-anchor {
+    display: none;
+  }
+}
+.esc {
+  margin-inline: 3px;
+}
+.out-gone {
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  font-style: italic;
+}
+.out-more {
+  margin-bottom: var(--space-1);
+}
+.out-more[hidden] {
+  display: none;
+}
+/* The tool and its server stay at the top while a long card scrolls; in a low window they scroll with it. */
+@container chat (height >= 20.5rem) {
+  .out-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--bg);
+    padding-block: var(--space-1);
+    margin-top: calc(-1 * var(--space-1));
+  }
+}
+.row.ask-card.out-card.off {
+  border-color: var(--border-field);
+}
+
+/* V2.6 MCP5: the chat's lines and the rules of MCP tools. */
+.out-lines .theirs pre {
+  margin: var(--space-1) 0 0;
+}
+.rules-table tbody th {
+  font-weight: 600;
+  padding-top: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.rules-table tbody th .help {
+  font-weight: 400;
+}
+.out-rules td:first-child {
+  padding-left: var(--space-3);
+}
+.out-rules :is(td, th[scope="col"]):not(:first-child) {
+  white-space: nowrap;
+}
+.out-rules td[colspan] {
+  white-space: normal !important;
+}
+.out-line .gap {
+  color: var(--muted);
+}
+.ro-short {
+  display: none;
+}
+@container chat (height < 20.5rem) {
+  .ro-short {
+    display: inline;
+    color: var(--muted);
+    font-size: var(--text-xs);
+  }
+}
+/* In a narrow window a rule's verdict, date and Remove stand below its tool. */
+@container main (width < 40rem) {
+  .out-rules thead {
+    display: none;
+  }
+  .out-rules,
+  .out-rules tbody {
+    display: block;
+  }
+  .out-rules tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: var(--space-3);
+  }
+  .out-rules tr > :first-child {
+    flex: 1 0 100%;
+  }
+  .out-rules tr > td:not(:first-child) {
+    border: none;
+    padding-block: 0 var(--space-1);
+  }
+  .out-rules tr > td:not([colspan]):first-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+  .out-rules tr > td:nth-child(2) {
+    padding-left: var(--space-3);
+  }
+  .out-rules tr > td:last-child:not(:first-child) {
+    margin-left: auto;
+  }
+}
+.ro-short {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.ro-short + .ws-peek {
+  flex: none;
+}
+.ts-pair .box,
+.theirs pre,
+.out-lines .theirs pre {
+  border: none;
+}
+.settings .out-group {
+  color: var(--text);
+  font-size: var(--title-section);
+  margin-top: var(--space-4);
+}
+.out-rules td:first-child {
+  padding-left: 0;
+}
+.out-rules .fact {
+  color: var(--muted);
+}
+.out-rules td:last-child {
+  padding-right: 0;
+  text-align: right;
+}
+.out-rules td[colspan] {
+  text-align: left;
+}
+.out-rules tr > td:nth-child(2) {
+  padding-left: 0 !important;
+}
+.status-line .link.held-small {
+  min-height: 0;
+  line-height: inherit;
+  font-size: inherit;
+  align-self: baseline;
+}
+
+@container chat (height < 20.5rem) {
+  .before-composer:has(+ .with-out-card) > .held-servers {
+    display: none;
+  }
+
+  .before-composer:has(+ .with-out-card):not(:has(> :not(.held-servers))) {
+    min-height: 0;
+    padding-bottom: 0;
+  }
 }

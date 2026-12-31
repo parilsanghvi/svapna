@@ -32,6 +32,7 @@ import type { DreamStatus } from "../generated/DreamStatus";
 import type { MemoryScope } from "../generated/MemoryScope";
 import type { NewRule } from "../generated/NewRule";
 import type { OnboardingStartResult } from "../generated/OnboardingStartResult";
+import type { OutsideResult } from "../generated/OutsideResult";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PermissionScriptTextResult } from "../generated/PermissionScriptTextResult";
 import type { PendingChangedParams } from "../generated/PendingChangedParams";
@@ -350,6 +351,8 @@ export interface AppState {
   keyCardClosedAt: string | null;
   keySaved: boolean;
   toolResults: Record<string, string>;
+  // What a use of an MCP tool sent and got, by the same key (V2.6 MCP5 D5).
+  outsideResults: Record<string, OutsideResult>;
   answers: Record<string, AnswerState>;
   gateAnswers: Record<string, GateAnswerState>;
   reviewAnswers: Record<string, ReviewAnswerState>;
@@ -435,6 +438,7 @@ const initial: AppState = {
   keyCardClosedAt: null,
   keySaved: false,
   toolResults: {},
+  outsideResults: {},
   answers: {},
   gateAnswers: {},
   reviewAnswers: {},
@@ -644,7 +648,8 @@ export class AppStore {
     set: (servers) => {
       this.set({ servers });
     },
-    shown: () => this.serversProject() ?? this.settingsProject(),
+    shown: () =>
+      this.serversProject() ?? this.settingsProject() ?? this.heldShown(),
   });
   // An open form with unsaved input; it asks before anything takes its place (V2.6 MCP5).
   private hold: ((go: () => void) => void) | null = null;
@@ -2246,6 +2251,14 @@ export class AppStore {
   // The project whose settings the main pane shows, on the page or on the form.
   private configProject(): string | null {
     return this.settingsProject() ?? this.formProject();
+  }
+
+  // To the change of the MCP servers' list, from a chat.
+  openHeldServers(): void {
+    const project = this.heldShown();
+    if (project !== null) {
+      this.openServers(project);
+    }
   }
 
   // UI-1 HC3: the project whose held settings the main pane already names.
@@ -4345,7 +4358,11 @@ export class AppStore {
     return error === null;
   }
 
-  async fetchToolResult(chatId: string, seq: number): Promise<void> {
+  async fetchToolResult(
+    chatId: string,
+    seq: number,
+    isOutside = false,
+  ): Promise<void> {
     const key = `${chatId}:${String(seq)}`;
     if (this.state.toolResults[key] !== undefined) {
       return;
@@ -4355,7 +4372,14 @@ export class AppStore {
       const r = await this.req<ChatToolResultResult>("chat.toolResult", {
         chatId,
         seq,
+        ...(isOutside && { withKept: true }),
       });
+      if (r.outside != null) {
+        const { outside } = r;
+        this.set({
+          outsideResults: { ...this.state.outsideResults, [key]: outside },
+        });
+      }
       const copy = r.modelCopy as {
         output?: unknown;
         message?: unknown;

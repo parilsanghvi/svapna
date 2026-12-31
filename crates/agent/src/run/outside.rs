@@ -602,14 +602,13 @@ impl Loop {
             }
             None => return Ok(()),
         };
-        self.started_for = Some(call.call_id.clone());
         match (is_first, tells) {
             (true, _) => {
-                self.tell_stage(call, OutsideStage::StartingFirst, &server.name)
+                self.tell_stage(call, OutsideStage::StartingFirst, (&server.name, None))
                     .await
             }
             (false, Tells::All) => {
-                self.tell_stage(call, OutsideStage::Starting, &server.name)
+                self.tell_stage(call, OutsideStage::Starting, (&server.name, None))
                     .await
             }
             (false, Tells::First) => Ok(()),
@@ -620,12 +619,13 @@ impl Loop {
         &mut self,
         call: &TurnCall,
         stage: OutsideStage,
-        server: &str,
+        (server, tool): (&str, Option<&str>),
     ) -> Result<(), Fault> {
         let event = ChatEvent::ToolProgress {
             call_id: call.call_id.clone(),
             stage,
             server: server.to_owned(),
+            tool: tool.map(plain_name),
         };
         self.rec.put(event, Map::new()).await.map(|_| ())
     }
@@ -1276,10 +1276,8 @@ impl Loop {
         };
         match prepared {
             Ok(prepared) => {
-                if self.started_for.as_ref() == Some(&call.call_id) {
-                    self.tell_stage(call, OutsideStage::Calling, &server.name)
-                        .await?;
-                }
+                let names = (server.name.as_str(), Some(tool.name.as_str()));
+                self.tell_stage(call, OutsideStage::Calling, names).await?;
                 self.send_outside(call, (server, secrets), prepared, input, facts)
                     .await
             }

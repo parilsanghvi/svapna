@@ -21,6 +21,7 @@ import { placeParts, samePlace } from "../model/catchUpCopy";
 import { Escaped } from "./AskCard";
 import { Words } from "./CatchUp";
 import { announce } from "./Live";
+import { SERVER_COPY } from "../model/serverCopy";
 import { Button } from "./parts/Button";
 
 // W3: what a read-only, failed or damaged chat says, in the header and on a refused edit.
@@ -363,6 +364,12 @@ export function WorkspaceLine({
     (s) => s.views[chatId]?.justMoved ?? false,
   );
   const state = w?.state ?? listed;
+  // V2.6 MCP5 B11: read-only holds for the folder, not for what a service does.
+  const hasService = useAppState(store, (s) => {
+    const project = s.sidebar[chatId]?.info.projectId ?? "";
+    const servers = s.servers.lists[project] ?? [];
+    return servers.some((one) => one.on && one.setup.kind === "service");
+  });
   const toggle = (className: string) => (
     <Button
       kind="link"
@@ -382,11 +389,13 @@ export function WorkspaceLine({
     return <div className="ws-line">{WORKSPACE_COPY.preparing}</div>;
   }
   const readOnly = readOnlyLine(state, w?.reason);
+  const onlyHere = state === "readOnly" && hasService;
   if (readOnly !== null) {
     return (
       <>
         <div className={open ? "ws-line read-only open" : "ws-line read-only"}>
           {readOnly}
+          {onlyHere && ` ${SERVER_COPY["ro.services"]}`}
           {state !== "readOnly" &&
             w?.message !== undefined &&
             w.message !== null &&
@@ -397,6 +406,9 @@ export function WorkspaceLine({
             )}
           {w?.install != null && <InstallOutcome r={w.install} readOnly />}
         </div>
+        {onlyHere && !open && (
+          <span className="ro-short">{SERVER_COPY["ro.short"]}</span>
+        )}
         {toggle("ws-toggle ws-peek")}
       </>
     );

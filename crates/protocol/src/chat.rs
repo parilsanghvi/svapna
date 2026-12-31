@@ -715,7 +715,7 @@ pub enum ChatEvent {
         #[ts(optional = nullable)]
         outside: Option<OutsideLine>,
     },
-    /// Where a use of an outside tool is that had to start a program (V2.6 MCP5 D4a).
+    /// Where a use of an outside tool is: its program starts, or the call goes out (V2.6 MCP5 D4a).
     ToolProgress {
         /// The call.
         call_id: String,
@@ -723,6 +723,10 @@ pub enum ChatEvent {
         stage: OutsideStage,
         /// The server's name.
         server: String,
+        /// The tool that is called now.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional = nullable)]
+        tool: Option<String>,
     },
     /// A model message ended; `finishReason` is Gemini's raw reason, or `error` (G3).
     MessageEnded {

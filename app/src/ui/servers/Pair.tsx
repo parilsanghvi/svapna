@@ -14,7 +14,7 @@ function Side({
   isNew,
 }: {
   when: ServerKey;
-  parts: readonly ComparePart[];
+  parts: readonly ComparePart[] | null;
   isNew: boolean;
 }) {
   const Changed = isNew ? "ins" : "del";
@@ -22,7 +22,10 @@ function Side({
     <div className="col">
       <div className="when">{SERVER_COPY[when]}</div>
       <div className="box">
-        {parts.map((part, i) => {
+        {parts === null && (
+          <span className="gap">{SERVER_COPY["chg.none"]}</span>
+        )}
+        {parts?.map((part, i) => {
           if (part.kind === "gap") {
             return (
               <span key={i} className="gap">
@@ -50,17 +53,22 @@ export function Pair({
   whenNow = "held.now",
 }: {
   what: ReactNode;
-  before: string;
-  now: string;
+  // `null` for a side that isn't there.
+  before: string | null;
+  now: string | null;
   whenBefore?: ServerKey;
   whenNow?: ServerKey;
 }) {
-  const sides = compared(before, now);
+  const sides = compared(before ?? "", now ?? "");
   return (
     <div className="ts-pair">
       <div className="what">{what}</div>
-      <Side when={whenBefore} parts={sides.before} isNew={false} />
-      <Side when={whenNow} parts={sides.now} isNew />
+      <Side
+        when={whenBefore}
+        parts={before === null ? null : sides.before}
+        isNew={false}
+      />
+      <Side when={whenNow} parts={now === null ? null : sides.now} isNew />
     </div>
   );
 }

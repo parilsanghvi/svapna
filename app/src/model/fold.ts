@@ -263,6 +263,12 @@ function taskStart(rows: Row[], end: number): number {
   return start;
 }
 
+// V2.6 MCP5 D6: the calls to MCP tools that went out since the last task ended; Discard can't take them back.
+export const sentCalls = (rows: Row[]): number =>
+  rows
+    .slice(taskStart(rows, rows.length))
+    .filter((row) => row.kind === "tool" && row.outside?.sent === true).length;
+
 // P2.5 AO4: the end of a task that only answered shows its memories, if any; one that wrote no answer keeps its line.
 function onlyAnswered(rows: Row[], end: number, row: TaskEndRow): boolean {
   return (

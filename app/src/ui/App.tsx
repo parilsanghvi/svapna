@@ -4,6 +4,7 @@ import { type AppStore, useAppState } from "../model/store";
 import { DELETE_COPY, ONBOARDING_COPY, START_COPY } from "../model/copy";
 import { escapedText } from "../model/escape";
 import { visitNow } from "../model/dreams";
+import { liveAsk } from "../model/chat";
 import { visitOf } from "../model/memory";
 import { ConnectionCards, DeleteCard, KeyCard, ProjectAskCard } from "./Cards";
 import { Escaped } from "./AskCard";
@@ -18,6 +19,7 @@ import { OnboardingBar, SetupCard } from "./Onboarding";
 import { Button } from "./parts/Button";
 import { Icon } from "./parts/Icon";
 import { Notice } from "./parts/Notice";
+import { HeldServersLine } from "./servers/HeldLine";
 import { ServersPage } from "./servers/Page";
 import { SettingsPage } from "./Settings";
 import { ChatRows } from "./Rows";
@@ -57,7 +59,9 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
   useFadeOnArrival(span, queueNotice, () =>
     pane.current?.querySelector(".before-composer > .notice:not(.held-line)"),
   );
-  useFadeOnArrival(span, held, () => pane.current?.querySelector(".held-line"));
+  useFadeOnArrival(span, held, () =>
+    pane.current?.querySelector(".held-line:not(.held-servers)"),
+  );
   const connected = useAppState(store, (s) => s.connection === "connected");
   const deleted = useAppState(store, (s) => s.views[chatId]?.deleted ?? false);
   const installing = useAppState(store, () => store.installing(chatId));
@@ -67,6 +71,12 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
   const starting = useAppState(
     store,
     () => onboarding && store.isPreparing(chatId),
+  );
+
+  // The card for an MCP tool gets the room of the message box in a low window (V2.6 MCP5).
+  const asksOutside = useAppState(
+    store,
+    (s) => (liveAsk(s.views[chatId])?.outside ?? null) !== null,
   );
 
   const checking = useAppState(
@@ -171,12 +181,15 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
             place="pane"
           />
         )}
+        {info !== undefined && (
+          <HeldServersLine store={store} projectId={info.projectId} />
+        )}
         {fresh && <MemoryChatNotice store={store} />}
         <SetupCard store={store} chatId={chatId} />
         <ChatConsent store={store} chatId={chatId} />
         {!onboarding && <QueuedList store={store} chatId={chatId} />}
       </div>
-      <div className="below-rows">
+      <div className={asksOutside ? "below-rows with-out-card" : "below-rows"}>
         {info !== undefined && onboarding ? (
           <OnboardingBar
             store={store}

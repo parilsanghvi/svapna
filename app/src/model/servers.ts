@@ -60,7 +60,7 @@ export interface ServersHost {
   connected: () => boolean;
   servers: () => ServersState;
   set: (servers: ServersState) => void;
-  // The project whose servers are on screen.
+  // The project whose servers are on screen, or that of the open chat.
   shown: () => string | null;
 }
 
@@ -147,6 +147,14 @@ export class ServersBook {
 
   row(id: string): ServerRowState {
     return this.host.servers().rows[id] ?? IDLE_ROW;
+  }
+
+  // A chat only needs to know whether a change waits and whether a service is on.
+  need(project: string): void {
+    const { lists, status } = this.host.servers();
+    if (status === null || lists[project] === undefined) {
+      void this.load(project);
+    }
   }
 
   // A page that opens starts without what an earlier visit said.
