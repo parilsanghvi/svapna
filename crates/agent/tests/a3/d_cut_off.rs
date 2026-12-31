@@ -405,7 +405,7 @@ fn t92_h_repair_before_a_send() {
     chat.allow("c2");
     let mut history = chat.history();
     let repaired = repair_history(&chat.store(), &chat.id, &mut history, &settings());
-    assert!(!repaired.expect("the repair").is_empty());
+    assert_ne!(repaired.expect("the repair").len(), 0);
     let want = told(&[("run_shell", COMMAND), ("edit_file", FILE)]);
     assert_eq!(earlier(&history), want);
     assert_eq!(earlier(&chat.history()), want);
