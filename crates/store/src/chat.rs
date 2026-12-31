@@ -375,12 +375,9 @@ pub fn title_of(record: &Map<String, Value>) -> Option<String> {
 /// The name the user typed for a chat, cleaned as a title is, without zero-width characters but the two joiners; `None` when nothing is left to see (pol6 RN3).
 #[must_use]
 pub fn name_of(typed: &str) -> Option<String> {
-    let mut name = clean_title(typed.chars().filter(|c| !is_zero_width(*c)))?;
-    while name.ends_with(is_joiner) {
-        name.pop();
-    }
-    let name = name.trim_end();
-    (!name.chars().all(|c| is_joiner(c) || c == ' ')).then(|| name.to_owned())
+    let cleaned = clean_title(typed.chars().filter(|c| !is_zero_width(*c)))?;
+    let name = cleaned.trim_end_matches(|c| is_joiner(c) || c == ' ');
+    (!name.is_empty()).then(|| name.to_owned())
 }
 
 const fn is_joiner(c: char) -> bool {
@@ -390,7 +387,7 @@ const fn is_joiner(c: char) -> bool {
 const fn is_zero_width(c: char) -> bool {
     matches!(
         c,
-        '\u{00AD}' | '\u{180E}' | '\u{200B}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}'
+        '\u{00AD}' | '\u{034F}' | '\u{180E}' | '\u{200B}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}'
     )
 }
 

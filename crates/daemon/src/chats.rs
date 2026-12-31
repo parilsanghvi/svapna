@@ -89,6 +89,8 @@ struct RunRt {
     task_id: Option<String>,
     /// A user's close or discard holds the lock: no run goes, so `chat.cancel` leaves it be and `chat.queue` waits for it (P2.5 Q10, Q11).
     close: bool,
+    /// The user's delete of the chat holds the lock, so it takes no name any more (pol6 RN6).
+    deletes: bool,
     /// A Stop has claimed the run, perhaps before its record is stored; Mark done is then refused (O3 M2).
     stopping: bool,
     /// The gate run going, which Mark done may cancel (O3 M2).
@@ -170,6 +172,23 @@ impl Rest {
             Some(ChatWaitsFor::BringBack)
         } else {
             (self.has_failed_gate && self.has_ended_waiting).then_some(ChatWaitsFor::FailedCheck)
+        }
+    }
+
+    /// Follows a stored record, read whole only when it can change anything.
+    fn follow_record(&mut self, record: &Map<String, Value>) {
+        let is_one = matches!(
+            record.get("type").and_then(Value::as_str),
+            Some(
+                "taskBroughtBack"
+                    | "taskBringBackHeld"
+                    | "gateStarted"
+                    | "gateFinished"
+                    | "taskState"
+            )
+        );
+        if is_one && let Some(event) = records::event_of_record(record) {
+            self.follow(&event);
         }
     }
 
@@ -682,6 +701,7 @@ impl ChatHub {
         let cancel = Arc::new(CancelToken::new());
         rt.run = Some(RunRt {
             close: false,
+            deletes: false,
             stopping: false,
             gate: None,
             claim,
@@ -714,6 +734,7 @@ impl ChatHub {
         let cancel = Arc::new(CancelToken::new());
         rt.run = Some(RunRt {
             close: false,
+            deletes: false,
             stopping: false,
             gate: None,
             claim,
@@ -856,6 +877,7 @@ impl ChatHub {
                 rt.next_turn = Some(rt.queue.pending_ids());
                 rt.run = Some(RunRt {
                     close: false,
+                    deletes: false,
                     stopping: false,
                     gate: None,
                     claim: next,
@@ -925,7 +947,9 @@ impl ChatHub {
             pending_review_id,
             pending_review_mode,
             pending_gate_card_id: self.pending_gate(chat),
-            waits_for: self.waits_for(chat),
+            waits_for: self
+                .waits_for(chat)
+                .filter(|w| *w != ChatWaitsFor::FailedCheck || state != ChatState::Running),
         };
         let line = notification_line(
             method::CHAT_STATE_CHANGED,
@@ -976,10 +1000,20 @@ impl ChatHub {
     }
 
     fn waits_for(&self, chat: &ChatId) -> Option<ChatWaitsFor> {
+        self.lock().chats.get(chat).and_then(|rt| {
+            rt.rest
+                .waits_for()
+                .filter(|w| *w != ChatWaitsFor::FailedCheck || rt.gate_card.is_none())
+        })
+    }
+
+    /// Whether the user's delete of the chat is under way (pol6 RN6).
+    fn is_deleting(&self, chat: &ChatId) -> bool {
         self.lock()
             .chats
             .get(chat)
-            .and_then(|rt| rt.rest.waits_for())
+            .and_then(|rt| rt.run.as_ref())
+            .is_some_and(|run| run.deletes)
     }
 
     fn set_rest(&self, chat: &ChatId, rest: Rest) {
@@ -1252,6 +1286,7 @@ impl ChatHub {
         let cancel = Arc::new(CancelToken::new());
         rt.run = Some(RunRt {
             close: false,
+            deletes: false,
             stopping: false,
             gate: None,
             claim,
@@ -1283,6 +1318,7 @@ impl ChatHub {
         let cancel = Arc::new(CancelToken::new());
         rt.run = Some(RunRt {
             close: true,
+            deletes: false,
             stopping: false,
             gate: None,
             claim,
@@ -1309,6 +1345,7 @@ impl ChatHub {
         }
         rt.run = Some(RunRt {
             close: true,
+            deletes: false,
             stopping: false,
             gate: None,
             claim,
@@ -1345,6 +1382,7 @@ impl ChatHub {
         }
         rt.run = Some(RunRt {
             close: false,
+            deletes: true,
             stopping: false,
             gate: None,
             claim,
@@ -1373,6 +1411,7 @@ impl ChatHub {
         rt.leaving = true;
         rt.run = Some(RunRt {
             close: true,
+            deletes: false,
             stopping: false,
             gate: None,
             claim,
@@ -1437,6 +1476,7 @@ impl ChatHub {
         if let Some(task_id) = rt.queued.take() {
             rt.run = Some(RunRt {
                 close: false,
+                deletes: false,
                 stopping: false,
                 gate: None,
                 claim,
@@ -1479,6 +1519,7 @@ impl ChatHub {
         let cancel = Arc::new(CancelToken::new());
         rt.run = Some(RunRt {
             close: false,
+            deletes: false,
             stopping: false,
             gate: None,
             claim,
@@ -1513,6 +1554,7 @@ impl ChatHub {
             if let Some(rt) = state.chats.get_mut(&chat) {
                 rt.run = Some(RunRt {
                     close: false,
+                    deletes: false,
                     stopping: false,
                     gate: None,
                     claim,
@@ -3905,17 +3947,10 @@ fn repair_at_start(
     let mut recorded = HashSet::new();
     let mut tail = Tail::new();
     let mut reviews = ReviewBook::default();
-    let mut is_held = false;
+    let mut rest = Rest::default();
     store.scan_messages(chat, |record| {
         reviews.apply(&record);
-        match record.get("type").and_then(Value::as_str) {
-            Some("taskBroughtBack") => is_held = false,
-            Some("taskBringBackHeld") => {
-                is_held |=
-                    record.get("reason").and_then(Value::as_str) != Some("earlierNotBroughtBack");
-            }
-            _ => {}
-        }
+        rest.follow_record(&record);
         if !onboarding
             && record.get("type").and_then(Value::as_str) == Some(records::REMEMBERED_TYPE)
         {
@@ -3970,9 +4005,8 @@ fn repair_at_start(
         review_card: reviews.pending().map(|c| (c.card_id.clone(), c.mode)),
         gate_card: tail.gate().pending_card().map(|(_, card)| card.to_owned()),
         rest: Rest {
-            is_held,
-            has_failed_gate: tail.gate_failed(),
             has_ended_waiting: matches!(tail.terminal, Some((TaskRunState::Waiting, _))),
+            ..rest
         },
     })
 }
@@ -5508,7 +5542,7 @@ pub async fn rename(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Valu
     let store = Arc::clone(&shared.store);
     let hub = Arc::clone(&shared.chats);
     let title = blocking(move || -> Result<Option<String>, ChatError> {
-        if store.is_being_deleted(&id) {
+        if store.is_being_deleted(&id) || hub.is_deleting(&id) {
             return Err(ChatError::Reason(InvalidParamsReason::UnknownChat));
         }
         let title = store.rename_chat(&id, &p.name)?;
@@ -5517,7 +5551,7 @@ pub async fn rename(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Valu
         loop {
             hub.broadcast_state(&id, meta.state, meta.last_seq, store.sidebar_fields(&id));
             let now = store.chat_meta(&id)?;
-            if now.state == meta.state {
+            if now.state == meta.state && now.shown_title() == meta.shown_title() {
                 return Ok(title);
             }
             meta = now;
