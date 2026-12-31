@@ -704,6 +704,13 @@ export function FindBar({
       }
       const key = appKeyOf(e);
       if (e.key === "Escape") {
+        // The message box's own lists close first.
+        if (
+          e.target instanceof HTMLTextAreaElement &&
+          e.target.hasAttribute("aria-controls")
+        ) {
+          return;
+        }
         e.preventDefault();
         e.stopImmediatePropagation();
         if (!e.repeat) {

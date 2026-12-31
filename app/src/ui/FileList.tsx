@@ -46,6 +46,7 @@ export function useFiles(
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [marked, setMarked] = useState(0);
   const shutAt = useRef<number | null>(null);
+  const shutIn = useRef("");
   const isOffered = useAppState(
     store,
     (s) =>
@@ -107,7 +108,12 @@ export function useFiles(
     marked: shown,
     onInput: () => {
       const now = caretWord();
-      if (draft.display()[shutAt.current ?? -1] !== "@") {
+      const text = draft.display();
+      if (shutAt.current !== null) {
+        shutAt.current += movedBy(shutIn.current, text, shutAt.current);
+        shutIn.current = text;
+      }
+      if (text[shutAt.current ?? -1] !== "@") {
         shutAt.current = null;
       }
       setAt(now === null || now.start === shutAt.current ? null : now);
@@ -144,6 +150,7 @@ export function useFiles(
         setMarked(shown === 0 ? last : shown - 1);
       } else if (e.key === "Escape") {
         shutAt.current = at.start;
+        shutIn.current = draft.display();
         setAt(null);
       } else if (e.key === "Enter" || e.key === "Tab") {
         const path = files[shown];
@@ -158,6 +165,15 @@ export function useFiles(
       return true;
     },
   };
+}
+
+// How far an edit before place `at` moved what stands there.
+function movedBy(was: string, now: string, at: number): number {
+  let same = 0;
+  while (same < was.length && was[same] === now[same]) {
+    same += 1;
+  }
+  return same <= at ? now.length - was.length : 0;
 }
 
 const optionId = (id: string, i: number): string => `${id}-${String(i)}`;

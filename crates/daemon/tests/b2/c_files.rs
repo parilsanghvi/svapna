@@ -246,11 +246,11 @@ async fn t71_left_out(f: &Files, w: &mut Win) {
     }
 }
 
-/// T-B2-71, Q12: "Hard links aren't looked at".
+/// T-B2-71, Q12: the engine refuses a file with a second hard link, so neither is offered.
 async fn t71_hard_links(f: &Files, w: &mut Win) {
     for chat in [&f.copied, &f.own] {
         let (files, _) = ask(w, chat, "hard-").await;
-        assert_eq!(files, ["hard-one.txt", "hard-two.txt"]);
+        assert_eq!(files, Vec::<String>::new());
     }
 }
 

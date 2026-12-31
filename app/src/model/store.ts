@@ -3696,7 +3696,7 @@ export class AppStore {
     const origin =
       mainView.kind === "search" && search !== null
         ? search.origin
-        : this.originNow(null);
+        : this.whereNow();
     this.hideReviewSecrets();
     this.set({
       mainView: { kind: "search" },
@@ -3712,6 +3712,18 @@ export class AppStore {
       },
     });
     void this.runSearch();
+  }
+
+  // SE1: Back leads to the very page the search was opened from.
+  private whereNow(): MemoryOrigin {
+    switch (this.state.mainView.kind) {
+      case "memory":
+        return { kind: "memory", left: this.memory.left() };
+      case "dreams":
+        return { kind: "dreams", left: this.dreaming.left() };
+      default:
+        return this.originNow(null);
+    }
   }
 
   setSearchText(text: string): void {
@@ -3765,8 +3777,8 @@ export class AppStore {
     from: string,
     scroll: number,
   ): void {
-    this.setSearch({ from, scroll, backFrom: chatId });
     this.openChat(chatId);
+    this.setSearch({ from, scroll, backFrom: chatId });
     const [range] = hit?.ranges ?? [];
     if (hit !== null && range !== undefined) {
       this.openFind(hit.line.slice(range.start, range.end), hit.seq);
