@@ -402,6 +402,101 @@ fn ps_t15_arguments() {
 
 type Edit = fn(&mut JobCommand);
 
+/// The arguments that the first trial of the MCP library passed through a batch file.
+const ODD: [&str; 13] = [
+    "a b",
+    "",
+    "\"",
+    "\\\"",
+    "C:\\x\\",
+    "%PATH%",
+    "!x!",
+    "^",
+    "a&echo PWNED>pwned.txt",
+    "a|b",
+    "(x)",
+    "é 日本",
+    "a\"&b%c",
+];
+
+/// The spy behind a `tool.cmd` in a folder of this name, and the variables of a report.
+fn batch(lab: &Lab, folder: &str) -> (PathBuf, PathBuf, Vec<(OsString, OsString)>) {
+    let dir = lab.root.join(folder);
+    std::fs::create_dir_all(&dir).expect("folder");
+    let script = dir.join("tool.cmd");
+    let line = format!("@\"%~dp0..\\{}\" %*\r\n", lab.name);
+    std::fs::write(&script, line).expect("batch file");
+    let out = lab.fresh("report");
+    let windows = std::env::var_os("SystemRoot").expect("SystemRoot");
+    let env = vec![
+        ("SystemRoot".into(), windows),
+        (h::MODE.into(), "report".into()),
+        (h::OUT.into(), out.clone().into_os_string()),
+        (h::STEPS.into(), OsString::new()),
+    ];
+    (script, out, env)
+}
+
+/// T-MCP2-04: a batch file that may start gets every odd argument exactly, alone and together, and nothing in them runs.
+#[test]
+fn mcp2_t04_batch_arguments() {
+    let lab = Lab::new("mcp2t04");
+    let alone = ODD.iter().map(std::slice::from_ref);
+    for args in alone.chain([&ODD[..]]) {
+        let (script, out, env) = batch(&lab, "a folder é (1) & more");
+        let mut cmd = JobCommand::new(&script);
+        cmd.allow_batch()
+            .args(args)
+            .exact_env(env)
+            .current_dir(&lab.root);
+        let r = h::run(&cmd, &out);
+        assert!(r.crt[1..] == *args, "C runtime: {:?} for {args:?}", r.crt);
+        assert!(r.args[1..] == *args, "Rust: {:?} for {args:?}", r.args);
+        assert!(!lab.root.join("pwned.txt").exists(), "{args:?}");
+    }
+}
+
+/// T-MCP2-06: `exact_env` gives these variables and none of this process's own.
+#[test]
+fn mcp2_t06_exact_environment() {
+    let lab = Lab::new("mcp2t06");
+    let (_, out, mut env) = batch(&lab, "sub");
+    env.push(("SVI_ONE".into(), "a=b é".into()));
+    let mut cmd = JobCommand::new(&lab.exe);
+    cmd.exact_env(env.clone());
+    let r = h::run(&cmd, &out);
+    let mut names: Vec<String> = r.env.iter().map(|(name, _)| folded(name)).collect();
+    names.retain(|name| !name.starts_with('='));
+    names.sort();
+    let mut want: Vec<String> = env.iter().map(|(name, _)| folded(name)).collect();
+    want.sort();
+    assert_eq!(names, want);
+    let one = r.env.iter().find(|(name, _)| name == "SVI_ONE");
+    assert_eq!(one.map(|(_, value)| value), Some(&"a=b é".into()));
+}
+
+/// T-MCP2-04: what `cmd.exe` can't be given exactly is refused, and nothing ran.
+#[test]
+fn mcp2_t04_batch_refused() {
+    let lab = Lab::new("mcp2t04r");
+    let mut wrong = Vec::new();
+    for arg in ["a\nb", "a\rb", "a\r\n", "a\0b"] {
+        let (script, out, env) = batch(&lab, "plain");
+        let mut cmd = JobCommand::new(&script);
+        cmd.allow_batch().args(["first", arg]).exact_env(env);
+        wrong.extend(refused(&format!("{arg:?}"), &cmd, &[out]).err());
+    }
+    let (script, out, env) = batch(&lab, "100%PATH%");
+    let mut cmd = JobCommand::new(&script);
+    cmd.allow_batch().exact_env(env);
+    wrong.extend(refused("a % in the path", &cmd, &[out]).err());
+    let (script, out, env) = batch(&lab, "plain");
+    let mut cmd = JobCommand::new(&script);
+    cmd.exact_env(env);
+    wrong.extend(refused("a batch file nobody allowed", &cmd, &[out]).err());
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// PS-T16: a NUL anywhere is refused (PS10).
 #[test]
 fn ps_t16_nul_refused() {

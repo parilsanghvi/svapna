@@ -41,7 +41,14 @@ url = "2.5.9"
 # Ids of servers and kept values (MCP1 L1, K1).
 uuid = { version = "1.29.3", features = ["v7"] }
 
+# MCP2 tests: the made-up tool program that svapna starts; it does what a file says and writes down what it was given (test-only).
+[[test]]
+name = "mcp2_program"
+harness = false
+
 [dev-dependencies]
+# T-MCP2-22 needs a TLS server with a bad certificate; reqwest brings this version already.
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "std"] }
 # The crate's own tests use the step hook.
 svapna-mcp = { path = ".", features = ["test-support"] }
 
