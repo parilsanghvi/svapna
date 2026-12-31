@@ -195,6 +195,9 @@ fn env_value(
                 .ok_or_else(|| enter_again(field))
         }
         NewToolServerArg::Secret(ToolServerSecret::Value(value)) => {
+            if value.expose().is_empty() {
+                return Err(refused(field, Problem::Empty));
+            }
             checked(value.expose())?;
             Ok(Arg::Kept(entered.keep(value.expose().to_owned())))
         }
