@@ -395,6 +395,14 @@ pub fn service_with(
     )
 }
 
+/// The service with these headers beside its key.
+pub fn with_headers(mut server: NewToolServer, sent: Vec<NewToolServerEnv>) -> NewToolServer {
+    if let NewToolServerSetup::Service { headers, .. } = &mut server.setup {
+        *headers = sent;
+    }
+    server
+}
+
 pub fn program(
     name: &str,
     command: &str,

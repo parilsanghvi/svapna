@@ -190,6 +190,11 @@ impl Program {
         self.plan["era"].as_str().unwrap_or("new")
     }
 
+    /// The version it speaks when it is an old one.
+    fn version(&self) -> &str {
+        self.plan["version"].as_str().unwrap_or("2025-11-25")
+    }
+
     fn good(&self, id: &Value, mut result: Value) -> Value {
         if self.era() == "new" {
             result["resultType"] = json!("complete");
@@ -220,14 +225,14 @@ impl Program {
                     }),
                 )),
                 "old" => say(&unknown()),
-                "listsOld" => say(&refused("2025-11-25")),
+                "listsOld" => say(&refused(self.version())),
                 "noneShared" => say(&refused("2099-01-01")),
                 _ => {}
             },
             Some("initialize") if self.era() != "silent" => say(&self.good(
                 id,
                 json!({
-                    "protocolVersion": "2025-11-25", "capabilities": { "tools": { "listChanged": true } },
+                    "protocolVersion": self.version(), "capabilities": { "tools": { "listChanged": true } },
                     "serverInfo": { "name": "fp", "version": "1" },
                 }),
             )),

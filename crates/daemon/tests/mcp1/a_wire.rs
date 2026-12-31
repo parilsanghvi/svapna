@@ -46,6 +46,7 @@ async fn t01_the_list_on_the_wire() {
             "kind": "service", "address": SITE, "addressSecret": false, "header": "Authorization",
             "addressRest": { "valueId": setup["addressRest"]["valueId"], "state": "saved" },
             "key": { "valueId": setup["key"]["valueId"], "state": "saved" },
+            "headers": [],
         },
     });
     let mut without_reading = first.clone();
@@ -267,4 +268,70 @@ fn t_bookkeeping() {
             "{name}"
         );
     }
+}
+
+/// T-MCP1-56, 57, 60: further headers on the wire: the plain one's text, the ticked one's id, what is refused, and a held change; neither is logged.
+#[tokio::test]
+async fn t56_further_headers() {
+    let (t, mut a, mut b) = T::new("t56").await;
+    let (first, second) = ("MARK-56-QaWsEdRfTg", "MARK-56-ZxCvBnMkLp");
+    let header = |name: &str, value: Value| json!({ "name": name, "value": value });
+    let team = header("X-Team", json!({ "text": first }));
+    let mut server = service("GitHub", SITE, Some(KEY));
+    let token = json!({ "secret": { "value": KEY2 } });
+    server["setup"]["headers"] = json!([team, header("X-Project-Token", token)]);
+    let id = a.add(&t.pa, &server).await;
+    a.read_by_itself(&t.pa, &id).await;
+    let shown = b.view(&t.pa, &id).await["setup"]["headers"].clone();
+    let kept = shown[1]["value"]["kept"]["valueId"].clone();
+    let saved = json!({ "kept": { "valueId": kept, "state": "saved" } });
+    assert_eq!(shown, json!([team, header("X-Project-Token", saved)]));
+    assert_eq!(t.kept().len(), 4, "two values with their part 0");
+
+    let before = t.disk();
+    for (headers, want) in [
+        (
+            json!([header("Cookie", json!({ "text": KEY2 }))]),
+            "invalidServer headers reservedHeader",
+        ),
+        (
+            json!([header("X-Team", json!({ "text": format!("{KEY2}\nX: 1") }))]),
+            "invalidServer headers.X-Team badCharacter",
+        ),
+        (
+            json!([team, header("x-team", json!({ "text": KEY2 }))]),
+            "invalidServer headers.x-team twice",
+        ),
+        (
+            json!([header("X-Team", json!({ "secret": { "keep": kept } }))]),
+            "enterKeyAgain headers.X-Team",
+        ),
+    ] {
+        let mut server = service("New", SITE, None);
+        server["setup"]["headers"] = headers;
+        let params = json!({ "projectId": t.pa, "server": server });
+        let r = a.call("toolServers.add", params).await;
+        refused(&r, want, want);
+    }
+    assert_eq!(t.disk(), before);
+
+    let ticked = format!("{{ secret = {kept} }}");
+    let text = t.text();
+    assert_eq!(text.matches(&ticked).count(), 1, "{text}");
+    t.put(&text.replace(&ticked, &format!("\"{second}\"")));
+    let status = b.list(&t.pa).await["status"].clone();
+    let change = &status["changes"][0];
+    let old = json!({ "kept": { "valueId": kept } });
+    let old = json!([team, header("X-Project-Token", old)]);
+    assert_eq!(change["before"]["setup"]["headers"], old);
+    let new = header("X-Project-Token", json!({ "text": second }));
+    assert_eq!(change["after"]["setup"]["headers"], json!([team, new]));
+    assert_eq!(change["deletesKeys"], true, "{change}");
+    let hash = json!({ "hash": status["hash"] });
+    let _ = b.done("toolServers.acceptChange", hash).await;
+    assert_eq!(t.kept().len(), 2, "KEY and its part 0");
+    assert!(!logged(&id).is_empty(), "the log is on");
+    let log = log_text();
+    assert!(!log.contains(first) && !log.contains(second), "logged");
+    t.swept(&[&a, &b], &[KEY, KEY2]);
 }

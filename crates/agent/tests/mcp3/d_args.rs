@@ -118,6 +118,12 @@ fn t36_placeholders() {
         }))
     };
     let plain = |text: &str| json!({ "text": text });
+    let with_header = |value: Value| {
+        setup(json!({
+            "kind": "service", "address": "https://example.test/mcp", "addressSecret": false,
+            "header": "Authorization", "headers": [{ "name": "X-Team", "value": value }],
+        }))
+    };
     let kept = json!({ "kept": { "valueId": "x", "state": "saved" } });
     for (setup, named) in [
         (program("<path to node>", plain("a"), plain("b")), "command"),
@@ -133,6 +139,7 @@ fn t36_placeholders() {
         (service("https://example.test/<team>/mcp"), "address"),
         (service("https://example.test/%3Cteam%3E/mcp"), "address"),
         (service("https://example.test/${TEAM}"), "address"),
+        (with_header(plain("team-${TEAM}")), "X-Team"),
     ] {
         assert_eq!(still_to_fill_in(&setup), [named], "{setup:?}");
     }
@@ -140,6 +147,8 @@ fn t36_placeholders() {
         program("npx", plain("a < b > 3"), kept.clone()),
         program("npx", kept.clone(), plain("cost: $5")),
         service("https://example.test/mcp?a=1"),
+        with_header(plain("blue")),
+        with_header(kept),
     ] {
         assert_eq!(still_to_fill_in(&setup), Vec::<String>::new(), "{setup:?}");
     }
