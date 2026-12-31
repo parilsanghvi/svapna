@@ -4,6 +4,10 @@
 mod support;
 
 mod cases;
+mod claude_bar;
+mod claude_cli;
+mod claude_money;
+mod claude_round;
 mod cli;
 mod count;
 mod play;

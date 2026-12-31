@@ -53,15 +53,51 @@ fn all_sources() -> (PathBuf, Vec<PathBuf>) {
     (crates, files)
 }
 
-/// T-C2-41: no source knows the variables or the file of another login to Claude.
+/// The one file of our own test sign-in, which only a test build has (Claude C6 R8).
+const SIGN_IN: &str = "provider/src/sign_in.rs";
+
+/// T-C2-41 and T-C6-37: no source knows the variables or the file of another login to Claude, but for our own test sign-in.
 #[test]
 fn c2_t41_no_other_login_is_known() {
-    for file in all_sources().1 {
+    let (crates, files) = all_sources();
+    for file in files {
         let text = read(&file);
-        for word in ["ANTHROPIC_", ".credentials.json", "claudeAiOauth"] {
+        let is_ours = file == crates.join(SIGN_IN);
+        for word in [
+            "ANTHROPIC_",
+            "print-credentials",
+            "oauth-2025-04-20",
+            "claude-signin",
+            "SVAPNA_TEST_ANT",
+        ] {
+            assert_eq!(text.contains(word), is_ours, "{word} in {}", file.display());
+        }
+        for word in [".credentials.json", "claudeAiOauth"] {
             assert!(!text.contains(word), "{word} in {}", file.display());
         }
     }
+}
+
+/// T-C6-37: every use of the test sign-in stands behind the feature.
+#[test]
+fn c6_t37_the_sign_in_is_behind_the_feature() {
+    let crates = repo().join("crates");
+    let lf = |path: &str| read(&crates.join(path)).replace("\r\n", "\n");
+    let provider = lf("provider/src/lib.rs");
+    assert_eq!(provider.matches("sign_in").count(), 1);
+    assert!(provider.contains("#[cfg(feature = \"test-seam\")]\npub mod sign_in;"));
+    let daemon = lf("daemon/src/lib.rs");
+    let gated = "#[cfg(feature = \"test-seam\")]\nfn claude_client(";
+    let (before, own) = daemon.split_once(gated).expect("the gated client");
+    let (own, after) = own.split_once("\n}\n").expect("its end");
+    assert!(own.contains("sign_in"));
+    assert!(!before.contains("sign_in") && !after.contains("sign_in"));
+    let (_, files) = all_sources();
+    let users: Vec<PathBuf> = files
+        .into_iter()
+        .filter(|file| read(file).contains("sign_in::"))
+        .collect();
+    assert_eq!(users, [crates.join("daemon/src/lib.rs")]);
 }
 
 #[test]

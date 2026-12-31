@@ -65,8 +65,7 @@ async fn t35_a_broken_file_while_svapna_runs() {
             config: Some(started.clone()),
             ..How::default()
         };
-        let mut how = how.released().on(&w);
-        how.models.measured = Some(SONNET);
+        let how = how.released().on(&w);
         let t = T::start("c4t35", &BOTH, &how);
         let mut c = t.client().await;
         let chat = chat_in(&t, &mut c, &w, "auto").await;

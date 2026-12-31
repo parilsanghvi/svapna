@@ -4,9 +4,9 @@ use serde_json::{Value, json};
 use svapna_protocol::ProviderId;
 
 use crate::a3::{always, events_of, rules, shell_rule};
-use crate::cl::{self, SONNET, says};
+use crate::cl::{self, OPUS, SONNET, says};
 use crate::h::{HELIUM, How, T, last};
-use crate::looks::{end_check, is_end_check, judged, writes};
+use crate::looks::{end_check, ends_on_claude, is_end_check, judged, writes};
 use crate::support::{call, say, turn};
 use crate::turns::{finish, refusal};
 
@@ -27,7 +27,7 @@ fn could_not_run(t: &T, chat: &str, events: &[(u64, Value)], cause: &str) {
 
 #[tokio::test]
 async fn t18_the_end_check_before_its_test() {
-    let (_w, t, mut c, chat) = judged("c3t18", How::wake(SONNET)).await;
+    let (_w, t, mut c, chat) = judged("c3t18", How::wake(SONNET).held_back()).await;
     t.push([writes("toolu_1"), finish("toolu_2")]);
     let events = crate::a3::run(&t, &mut c, &chat.id, always("allowOnce")).await;
     could_not_run(&t, &chat.id, &events, "notReady");
@@ -50,6 +50,35 @@ async fn t18_the_end_check_before_its_test() {
     t.done();
 }
 
+/// T-C6-25 and 27: with nothing set, the end check of a chat on any of Claude's models is Sonnet's, in the build as it is, measured or not.
+#[tokio::test]
+async fn c6_t25_t27_sonnet_checks_the_end() {
+    for model in [SONNET, OPUS] {
+        let (_w, t, mut c, chat) = judged("c6t25", How::wake(model)).await;
+        t.push([writes("toolu_1"), finish("toolu_2")]);
+        t.push(ends_on_claude(says("DONE")));
+        let events = crate::a3::run(&t, &mut c, &chat.id, always("allowOnce")).await;
+        assert_eq!(last(&events, "taskState")["state"], "finished", "{model}");
+        let check = end_check(&t, &chat.id);
+        assert_eq!(check["state"], "passed", "{model}: {check}");
+        assert_eq!(check["verdict"]["model"], SONNET, "{model}: {check}");
+        let body = t.last_body();
+        assert!(is_end_check(&body) && body["model"] == SONNET, "{model}");
+        assert_eq!(body["output_config"]["effort"], "medium", "{model}");
+        t.wait_idle(&chat.id).await;
+        let rows = t.meter();
+        let ends: Vec<&Value> = rows
+            .iter()
+            .filter(|row| row.to_string().contains("completionJudge"))
+            .collect();
+        assert_eq!(ends.len(), 1, "{model}: {rows:#?}");
+        assert_eq!(ends[0]["provider"], "claude", "{model}");
+        assert_eq!(ends[0]["model"], SONNET, "{model}");
+        assert!(t.tt.requests().is_empty(), "{model}");
+        t.done();
+    }
+}
+
 /// Claude gets the short text in a declined message's place, Gemini the message.
 #[tokio::test]
 async fn t39_a_declined_message_in_the_end_check() {
@@ -65,7 +94,7 @@ async fn t39_a_declined_message_in_the_end_check() {
         if on_gemini {
             t.tt.push(say("DONE"));
         } else {
-            t.push([says("DONE")]);
+            t.push(ends_on_claude(says("DONE")));
         }
         let events = crate::a3::run(&t, &mut c, &chat.id, always("allowOnce")).await;
         assert_eq!(last(&events, "taskState")["state"], "finished");
@@ -86,7 +115,8 @@ async fn t39_a_declined_message_in_the_end_check() {
 #[tokio::test]
 async fn t40_a_declined_end_check() {
     let (_w, t, mut c, chat) = judged("c3t40e", How::wake(SONNET).released()).await;
-    t.push([writes("toolu_1"), finish("toolu_2"), refusal(&[], None)]);
+    t.push([writes("toolu_1"), finish("toolu_2")]);
+    t.push(ends_on_claude(refusal(&[], None)));
     let events = crate::a3::run(&t, &mut c, &chat.id, always("allowOnce")).await;
     could_not_run(&t, &chat.id, &events, "blocked");
     assert!(t.tt.requests().is_empty(), "nobody else is asked");
@@ -114,6 +144,7 @@ async fn t42_nothing_crosses_over() {
                 cl::answer(&[cl::read("toolu_3", "src/new.rs")], "tool_use"),
                 finish("toolu_4"),
             ]);
+            t.push(ends_on_claude(says("DONE")));
         } else {
             let summary = json!({ "summary": "All of it." });
             let turns = [

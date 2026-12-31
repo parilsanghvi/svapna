@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use svapna_agent::auto::{AutoBook, AutoSeams, IoCounts};
+use svapna_agent::auto::{AutoBook, AutoJudge, AutoSeams, IoCounts};
 use svapna_daemon_lib::provider::clock::BoxFuture;
 use svapna_daemon_lib::provider::{
     Clock, GeminiOptions, HttpRequest, HttpResponse, KeyEntry, KeyStore, KeyStoreError,
@@ -155,6 +155,8 @@ pub struct How {
     pub own: Option<[String; 2]>,
     /// Where clones go; svapna home when absent.
     pub clones: Option<PathBuf>,
+    /// The judge in place of the daemon's own.
+    pub judge: Option<Arc<dyn AutoJudge>>,
 }
 
 impl How {
@@ -175,9 +177,16 @@ impl How {
         self
     }
 
-    /// The build lets Claude do the checks.
+    /// The build lets Claude do the checks, and Sonnet was measured.
     pub fn released(mut self) -> Self {
         self.models.checks_on_claude = Some(true);
+        self.models.measured = Some(crate::cl::SONNET);
+        self
+    }
+
+    /// The build doesn't let Claude do the checks.
+    pub fn held_back(mut self) -> Self {
+        self.models.checks_on_claude = Some(false);
         self
     }
 }
@@ -289,6 +298,7 @@ impl T {
                 auto: Some(AutoSetup {
                     elevated: Some(false),
                     seams,
+                    judge: how.judge.clone(),
                     ..AutoSetup::default()
                 }),
                 claude: Some(Arc::new(door.clone())),

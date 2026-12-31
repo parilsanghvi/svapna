@@ -17,8 +17,8 @@ use crate::turns::refusal;
 
 #[tokio::test]
 async fn t17_auto_on_claude_before_its_test() {
-    let (w, t, mut c, chat) = auto("c3t17", How::wake(SONNET)).await;
-    let how = How::wake(SONNET).on(&w);
+    let (w, t, mut c, chat) = auto("c3t17", How::wake(SONNET).held_back()).await;
+    let how = How::wake(SONNET).held_back().on(&w);
     rules(
         &t,
         &mut c,
@@ -141,7 +141,7 @@ impl Row {
         if self.look == Look::Silent {
             how.clock = Some(clock.clone());
         }
-        how.models.checks_on_claude = self.is_released.then_some(true);
+        how.models.checks_on_claude = Some(self.is_released);
         how.models.measured = self.measured;
         how
     }
@@ -322,9 +322,9 @@ async fn t21_a_strong_check_nobody_measured() {
             ..PLAIN
         },
         Row {
-            label: "g, for another version of the table",
+            label: "g, for a model nobody measured",
             light: Some("off"),
-            strong: Some(SONNET),
+            strong: Some(OPUS),
             is_released: true,
             want: Want::Asks("notMeasured", &[]),
             ..PLAIN
@@ -334,14 +334,61 @@ async fn t21_a_strong_check_nobody_measured() {
     }
 }
 
+/// T-C6-15: a model of Claude's that nobody measured decides only after the decision model has answered for this very command.
+#[tokio::test]
+async fn c6_t15_an_unmeasured_model_behind_the_first_check() {
+    const BEHIND: Row = Row {
+        light: Some(DECISION),
+        strong: Some(OPUS),
+        is_released: true,
+        ..PLAIN
+    };
+    for row in [
+        Row {
+            label: "a clear yes",
+            look: Look::Sure,
+            want: Want::Runs(&[DECISION], &[]),
+            ..BEHIND
+        },
+        Row {
+            label: "not sure",
+            want: Want::Runs(&[DECISION], &[OPUS]),
+            ..BEHIND
+        },
+        Row {
+            label: "failing",
+            look: Look::Busy,
+            want: Want::AsksOnce("notMeasured", &[DECISION]),
+            ..BEHIND
+        },
+        Row {
+            label: "timing out",
+            look: Look::Silent,
+            want: Want::AsksOnce("notMeasured", &[DECISION]),
+            ..BEHIND
+        },
+        Row {
+            label: "a chat model in its place",
+            light: Some(HELIUM),
+            want: Want::Asks("notMeasured", &[]),
+            ..BEHIND
+        },
+        Row {
+            label: "alone, in a chat on Claude",
+            chat: SONNET,
+            light: Some("off"),
+            want: Want::Asks("notMeasured", &[]),
+            ..BEHIND
+        },
+    ] {
+        Box::pin(row.check()).await;
+    }
+}
+
 /// Each check goes by its own chat, whichever chat asked before, and follows a switch.
 #[tokio::test]
 async fn t16_every_check_asks_anew() {
-    let how = || {
-        let mut how = How::default().released();
-        how.models.measured = Some(SONNET);
-        how
-    };
+    let how = || How::default().released();
     let w = World::new("c3t16");
     let t = T::start("c3t16", &[ProviderId::Gemini], &how().on(&w));
     let mut c = t.client().await;
@@ -405,11 +452,10 @@ async fn t39_a_declined_message_and_the_checks() {
         ("c", DECISION, HELIUM, true),
         ("d", "off", HELIUM, true),
     ] {
-        let mut how = How::with(&format!(
+        let how = How::with(&format!(
             "wake = \"{SONNET}\"\njudgeLight = \"{light}\"\njudgeStrong = \"{strong}\""
         ))
         .released();
-        how.models.measured = Some(SONNET);
         let (_w, t, mut c, chat) = auto("c3t39", how).await;
         gemini_checks(&t, Look::Unsure, ALLOW);
         let rule = shell_rule(1, "allow", &["echo", "pushes"], false);
@@ -448,8 +494,7 @@ async fn t39_a_declined_message_and_the_checks() {
 /// Row e, and the task after a declined message: the check works as usual.
 #[tokio::test]
 async fn t39_where_the_check_misses_nothing() {
-    let mut how = How::wake(SONNET).released();
-    how.models.measured = Some(SONNET);
+    let how = How::wake(SONNET).released();
     let (_w, t, mut c, chat) = auto("c3t39e", how).await;
     let looks = |id| cl::answer(&[cl::read(id, "README.md")], "tool_use");
     t.push([looks("toolu_1"), refusal(&[], None)]);
@@ -484,8 +529,7 @@ async fn t39_where_the_check_misses_nothing() {
 #[tokio::test]
 async fn t40_a_declined_check() {
     for is_repeat in [false, true] {
-        let mut how = How::wake(SONNET).released();
-        how.models.measured = Some(SONNET);
+        let how = How::wake(SONNET).released();
         let (_w, t, mut c, chat) = auto("c3t40", how).await;
         let rule = shell_rule(1, "allow", &["echo", "ruled"], false);
         rules(&t, &mut c, &chat.project, &rule).await;

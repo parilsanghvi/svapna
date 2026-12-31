@@ -60,13 +60,11 @@ async fn t21_an_unmeasured_check_needs_the_first_ones_answer() {
     fake.assert_done();
     for light in [None, Some(STRONG)] {
         let (judge, fake) = of(light);
-        if light.is_some() {
-            fake.push([chat("ALLOW")]);
-        }
         let outcome = judge.judge(&ji1(), &meter).await;
         let cause = FailureCause::NotMeasured;
         assert_eq!(outcome.verdict, Verdict::Unavailable { cause });
         assert!(outcome.strong.is_none(), "{outcome:?}");
+        assert!(fake.requests().is_empty(), "{light:?} looked");
     }
 }
 
@@ -75,7 +73,6 @@ fn t22_measured_is_the_whole_name() {
     assert!(is_measured(STRONG));
     for name in [
         "gemini-4-hydrogen",
-        "claude-sonnet-5-6",
         "claude-opus-5-6",
         "Gemini-Helium",
         "gemini-helium ",
