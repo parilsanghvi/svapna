@@ -235,7 +235,7 @@ While the answer runs, and again after it has ended:
 **T-B1-32 One real folder passes the check** [rust] (DR5) **PLANT**
 - Rows, all in a lab folder: a plain folder; an empty one; names with spaces, `é`, an emoji, `&`, `'`, `%41` and `#`; a path longer than 260 characters; a folder whose name ends in `.txt`; a hidden folder; a junction to a folder; the root of a drive; a folder on a network share, compared with whether Windows can open it (A8).
 - Expected: `dropped_folder` gives the path as Windows gave it.
-- PLANT, in `dropped_folder`: it always answers `None`. The case goes red. Not done yet: it needs a build.
+- PLANT, in `dropped_folder`: it always answers `None`. The case goes red. Done 31 Dec: red as said.
 
 **T-B1-33 Everything else gives no path** [rust] (DR5, DR2, N2) **PLANT**
 
@@ -251,7 +251,7 @@ While the answer runs, and again after it has ended:
 | h | a real folder behind `\\.\`, `\\?\`, `//./`, `//?/` and mixed slashes (A8) |
 
 - Expected: `dropped_folder` gives `None`, so the path reaches no event.
-- PLANT 1, in `dropped_folder`: `path.is_dir()` is left out. Rows a, b and e go red (the first one met stops the case). PLANT 2: the first of several paths is taken. Row c goes red. PLANT 3: the device check is left out. Row h goes red. Not done yet: they need a build.
+- PLANT 1, in `dropped_folder`: `path.is_dir()` is left out. Rows a, b and e go red (the first one met stops the case). PLANT 2: the first of several paths is taken. Row c goes red. PLANT 3: the device check is left out. Row h goes red. All three done 31 Dec: red as said.
 
 **T-B1-34 The drag's events** [rust] (DR5, DR3)
 - Rows: over, left; a drop with a folder; a drop without; the window is busy while things are dragged in and out twice and dropped twice.
