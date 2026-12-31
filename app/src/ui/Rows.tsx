@@ -244,7 +244,7 @@ function LongText({ text }: { text: string }) {
   const [isCut, setCut] = useState(false);
   useLayoutEffect(() => {
     const el = ref.current;
-    if (el === null || isOpen) {
+    if (el === null || isOpen || typeof ResizeObserver === "undefined") {
       return undefined;
     }
     const look = () => {

@@ -204,6 +204,7 @@ interface Scene {
   usage?: ProviderUsage[];
   answers?: Partial<Record<string, () => Promise<unknown>>>;
   keyError?: string;
+  pasted?: string;
   then?: (store: AppStore, relay: ModelsRelay) => unknown;
 }
 
@@ -233,7 +234,7 @@ const saveKey =
     await first(store);
     const field = document.querySelector<HTMLInputElement>(".key-input");
     if (field !== null) {
-      field.value = "a-made-up-key-for-the-picture";
+      field.value = scene?.pasted ?? "a-made-up-key-for-the-picture";
       field.form?.requestSubmit();
     }
   };
@@ -334,7 +335,7 @@ const SCENES: Record<string, Scene> = {
   "b-looks-claude": {
     model: SONNET,
     keys: ["claude"],
-    keyError: "wrongProvider",
+    pasted: ["sk", "ant", "made", "up", "for", "the", "picture"].join("-"),
     then: saveKey(askKey(HELIUM)),
   },
   "b-not-claude": {

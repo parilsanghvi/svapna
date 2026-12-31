@@ -1,5 +1,5 @@
 // The chat's model beside its mode, and the menu for it and for svapna's other jobs (Claude C5 W1 to W9).
-import { type ReactNode, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { JobModels } from "../generated/JobModels";
 import type { ModelJob } from "../generated/ModelJob";
 import type { ProviderId } from "../generated/ProviderId";
@@ -19,52 +19,17 @@ import {
 import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { Button } from "./parts/Button";
-import { Icon } from "./parts/Icon";
-import { useMenu } from "./parts/Menu";
+import {
+  GroupedMenu,
+  MenuGroup,
+  MenuNote,
+  MenuOpens,
+  MenuPick,
+} from "./parts/Menu";
 
 const JOBS: readonly ModelJob[] = ["autoChecks", "endCheck", "dreams"];
 
-function Pick({
-  label,
-  hint,
-  isOn,
-  isOff,
-  onPick,
-}: {
-  label: string;
-  hint?: string | undefined;
-  isOn: boolean;
-  isOff: boolean;
-  onPick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="menuitemradio"
-      aria-checked={isOn}
-      tabIndex={-1}
-      disabled={isOff}
-      onClick={onPick}
-    >
-      {isOn && <Icon name="check" />}
-      <Escaped text={label} oneLine />
-      {hint !== undefined && <span className="menu-hint">{hint}</span>}
-    </button>
-  );
-}
-
-function Group({ head, children }: { head: string; children: ReactNode }) {
-  return (
-    <div className="menu-group" role="group" aria-label={head}>
-      <div className="menu-head">{head}</div>
-      {children}
-    </div>
-  );
-}
-
-const Note = ({ children }: { children: ReactNode }) => (
-  <p className="menu-note">{children}</p>
-);
+const Name = ({ text }: { text: string }) => <Escaped text={text} oneLine />;
 
 interface ListProps {
   store: AppStore;
@@ -97,11 +62,11 @@ function ThisChat({ store, chatId, isOff, back }: ListProps) {
       all.indexOf(model) === i,
   );
   return (
-    <Group head={MODEL_COPY.chat}>
+    <MenuGroup head={MODEL_COPY.chat}>
       {[...OFFERED.map((m) => m.id), ...others].map((model) => (
-        <Pick
+        <MenuPick
           key={model}
-          label={modelName(model)}
+          label={<Name text={modelName(model)} />}
           hint={hint(model)}
           isOn={model === now}
           isOff={isOff || pending !== undefined}
@@ -111,8 +76,8 @@ function ThisChat({ store, chatId, isOff, back }: ListProps) {
           }}
         />
       ))}
-      {isRunning && <Note>{MODEL_COPY.next}</Note>}
-    </Group>
+      {isRunning && <MenuNote>{MODEL_COPY.next}</MenuNote>}
+    </MenuGroup>
   );
 }
 
@@ -142,28 +107,20 @@ function AllOfSvapna({
       : `${checkName(job, waits.to)}…`;
   };
   return (
-    <Group head={MODEL_COPY.all}>
+    <MenuGroup head={MODEL_COPY.all}>
       {JOBS.filter((job) => job !== "dreams" || hasDreams).map((job) => (
-        <button
+        <MenuOpens
           key={job}
-          type="button"
-          role="menuitem"
-          tabIndex={-1}
-          className="opens"
-          data-came-from={cameFrom === job ? "" : undefined}
-          onClick={() => {
+          label={JOB_NAME[job]}
+          hint={<Name text={hint(job)} />}
+          isFrom={cameFrom === job}
+          onOpen={() => {
             store.picks.openMenu(chatId, job);
           }}
-        >
-          {JOB_NAME[job]}
-          <Icon name="chevron-right" />
-          <span className="menu-hint">
-            <Escaped text={hint(job)} oneLine />
-          </span>
-        </button>
+        />
       ))}
-      {hasDreams && <Note>{MODEL_COPY.dreamsRead}</Note>}
-    </Group>
+      {hasDreams && <MenuNote>{MODEL_COPY.dreamsRead}</MenuNote>}
+    </MenuGroup>
   );
 }
 
@@ -202,22 +159,15 @@ function JobList({
     void store.picks.setJob(job, to);
   };
   return (
-    <div className="menu-group" role="group" aria-label={JOB_NAME[job]}>
-      <button
-        type="button"
-        role="menuitem"
-        tabIndex={-1}
-        className="menu-back"
-        aria-label={MODEL_COPY.back}
-        onClick={() => {
-          store.picks.openMenu(chatId);
-        }}
-      >
-        <Icon name="chevron-left" />
-        {JOB_NAME[job]}
-      </button>
+    <MenuGroup
+      head={JOB_NAME[job]}
+      backLabel={MODEL_COPY.back}
+      onBack={() => {
+        store.picks.openMenu(chatId);
+      }}
+    >
       {!isDreams && (
-        <Pick
+        <MenuPick
           label={MODEL_COPY.same}
           hint={
             chat === null || (chat === "claude" && !canClaude)
@@ -230,9 +180,9 @@ function JobList({
         />
       )}
       {models.map((id) => (
-        <Pick
+        <MenuPick
           key={id}
-          label={label(id, providerOf(id))}
+          label={<Name text={label(id, providerOf(id))} />}
           hint={detail(id)}
           isOn={picked === id}
           isOff={isOff || isWaiting}
@@ -240,11 +190,17 @@ function JobList({
         />
       ))}
       {byHand.map((id) => (
-        <Pick key={id} label={id} isOn isOff onPick={back} />
+        <MenuPick
+          key={id}
+          label={<Name text={id} />}
+          isOn
+          isOff
+          onPick={back}
+        />
       ))}
-      {!canClaude && <Note>{MODEL_COPY.notYet}</Note>}
-      {isDreams && <Note>{MODEL_COPY.dreamsRead}</Note>}
-    </div>
+      {!canClaude && <MenuNote>{MODEL_COPY.notYet}</MenuNote>}
+      {isDreams && <MenuNote>{MODEL_COPY.dreamsRead}</MenuNote>}
+    </MenuGroup>
   );
 }
 
@@ -268,45 +224,42 @@ function ModelMenu({
   if (job !== null && job !== cameFrom) {
     setCameFrom(job);
   }
-  const { menu, back, onBlur } = useMenu({
-    opener,
-    onClose: () => {
-      store.picks.closeMenu();
-    },
-    page: job ?? "",
-    onUp:
-      job === null
-        ? null
-        : () => {
-            store.picks.openMenu(chatId);
-          },
-  });
-  const list = { store, chatId, isOff, back };
   return (
-    <div
-      ref={menu}
-      className="menu model-menu"
-      role="menu"
-      aria-label={MODEL_COPY.menu}
-      tabIndex={-1}
-      onBlur={onBlur}
+    <GroupedMenu
+      label={MODEL_COPY.menu}
+      className="model-menu"
+      page={job ?? ""}
+      opener={opener}
+      onClose={() => {
+        store.picks.closeMenu();
+      }}
+      onUp={
+        job === null
+          ? null
+          : () => {
+              store.picks.openMenu(chatId);
+            }
+      }
     >
-      {job === null || jobs === null ? (
-        <>
-          <ThisChat {...list} />
-          {jobs !== null && (
-            <AllOfSvapna
-              store={store}
-              chatId={chatId}
-              jobs={jobs}
-              cameFrom={cameFrom}
-            />
-          )}
-        </>
-      ) : (
-        <JobList {...list} jobs={jobs} job={job} />
-      )}
-    </div>
+      {(back) => {
+        const list = { store, chatId, isOff, back };
+        return job === null || jobs === null ? (
+          <>
+            <ThisChat {...list} />
+            {jobs !== null && (
+              <AllOfSvapna
+                store={store}
+                chatId={chatId}
+                jobs={jobs}
+                cameFrom={cameFrom}
+              />
+            )}
+          </>
+        ) : (
+          <JobList {...list} jobs={jobs} job={job} />
+        );
+      }}
+    </GroupedMenu>
   );
 }
 

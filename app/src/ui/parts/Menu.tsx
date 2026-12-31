@@ -35,7 +35,7 @@ interface MenuKeys {
 }
 
 // What every menu does with keys, focus and clicks; `page` names the list shown, and `onUp` leads out of an inner one.
-export function useMenu({
+function useMenu({
   opener,
   onClose,
   page = "",
@@ -129,6 +129,135 @@ export function useMenu({
     }
   };
   return { menu, back, onBlur };
+}
+
+// A menu of several groups, and of lists that open in its place; `children` gets what closes it and gives the focus back.
+export function GroupedMenu({
+  label,
+  className,
+  page,
+  opener,
+  onUp,
+  onClose,
+  children,
+}: {
+  label: string;
+  className: string;
+  page: string;
+  opener: () => HTMLElement | null;
+  onUp: (() => void) | null;
+  onClose: () => void;
+  children: (back: () => void) => ReactNode;
+}) {
+  const { menu, back, onBlur } = useMenu({ opener, onClose, page, onUp });
+  return (
+    <div
+      ref={menu}
+      className={`menu ${className}`}
+      role="menu"
+      aria-label={label}
+      tabIndex={-1}
+      onBlur={onBlur}
+    >
+      {children(back)}
+    </div>
+  );
+}
+
+export function MenuGroup({
+  head,
+  onBack,
+  backLabel,
+  children,
+}: {
+  head: string;
+  // With it the head is the way back to the menu this list opened from.
+  onBack?: () => void;
+  backLabel?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="menu-group" role="group" aria-label={head}>
+      {onBack === undefined ? (
+        <div className="menu-head">{head}</div>
+      ) : (
+        <button
+          type="button"
+          role="menuitem"
+          tabIndex={-1}
+          className="menu-line menu-back"
+          aria-label={backLabel}
+          onClick={onBack}
+        >
+          <Icon name="chevron-left" />
+          {head}
+        </button>
+      )}
+      {children}
+    </div>
+  );
+}
+
+export function MenuNote({ children }: { children: ReactNode }) {
+  return <p className="menu-note">{children}</p>;
+}
+
+export function MenuPick({
+  label,
+  hint,
+  isOn,
+  isOff,
+  onPick,
+}: {
+  label: ReactNode;
+  hint?: string | undefined;
+  isOn: boolean;
+  isOff: boolean;
+  onPick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="menuitemradio"
+      aria-checked={isOn}
+      tabIndex={-1}
+      className="menu-line"
+      disabled={isOff}
+      onClick={onPick}
+    >
+      {isOn && <Icon name="check" />}
+      {label}
+      {hint !== undefined && <span className="menu-hint">{hint}</span>}
+    </button>
+  );
+}
+
+// `isFrom`: the list just left opened from here, so the focus comes back to it.
+export function MenuOpens({
+  label,
+  hint,
+  isFrom,
+  onOpen,
+}: {
+  label: string;
+  hint: ReactNode;
+  isFrom: boolean;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      tabIndex={-1}
+      className="menu-line opens"
+      data-came-from={isFrom ? "" : undefined}
+      onClick={onOpen}
+    >
+      {label}
+      <Icon name="chevron-right" />
+      <span className="menu-hint">{hint}</span>
+    </button>
+  );
 }
 
 export function Menu({

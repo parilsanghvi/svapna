@@ -223,22 +223,6 @@ input[type="checkbox"] {
   grid-column: 1 / -1;
 }
 
-.key-which {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.key-which label {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.memory-dialog-body > .key-which {
-  margin: var(--space-3) 0;
-}
-
 .memory-dialog-body > .field-label {
   display: block;
   margin-top: var(--space-3);
@@ -2331,7 +2315,7 @@ hr.task-start {
   font-size: var(--text-xs);
 }
 
-.model-menu button {
+.model-menu .menu-line {
   position: relative;
   padding-left: calc(var(--menu-text) - 1px);
   overflow-wrap: anywhere;

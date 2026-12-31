@@ -9,6 +9,12 @@ import { Escaped } from "./AskCard";
 import { Card } from "./Cards";
 import { useOffline } from "./memory/Writes";
 import { Button } from "./parts/Button";
+import { Choice } from "./parts/Field";
+
+const WHICH = PROVIDERS.map((value) => ({
+  value,
+  label: KEYS_COPY.choice[value],
+}));
 
 const ERROR_COPY = {
   wrongProvider: KEYS_COPY.looksClaude,
@@ -16,6 +22,9 @@ const ERROR_COPY = {
   notAnApiKey: KEYS_COPY.notApi,
   notStored: KEYS_COPY.notStored,
 };
+
+const isWrongCard = (provider: ProviderId, key: string): boolean =>
+  provider === "gemini" && key.trim().startsWith("sk-ant-");
 
 function thenCopy(card: KeyCardState, isAgreed: boolean): string | null {
   const { pick, provider } = card;
@@ -69,37 +78,7 @@ function KeyLink({
   );
 }
 
-function WhichProvider({
-  store,
-  provider,
-}: {
-  store: AppStore;
-  provider: ProviderId;
-}) {
-  const name = useId();
-  return (
-    <>
-      <p>{KEYS_COPY.which}</p>
-      <div className="key-which" role="radiogroup" aria-label={KEYS_COPY.which}>
-        {PROVIDERS.map((id) => (
-          <label key={id}>
-            <input
-              type="radio"
-              name={name}
-              checked={id === provider}
-              onChange={() => {
-                store.picks.chooseProvider(id);
-              }}
-            />
-            {KEYS_COPY.choice[id]}
-          </label>
-        ))}
-      </div>
-    </>
-  );
-}
-
-// S8, N3: an uncontrolled password field, emptied once svapna has answered; only a key for the other provider stays, for its one button.
+// S8, N3: an uncontrolled password field, emptied at once as it goes to set_key; a Claude key in the Gemini card stays until its own button is pressed.
 function KeyForm({ store, card }: { store: AppStore; card: KeyCardState }) {
   const input = useRef<HTMLInputElement>(null);
   const ids = useId();
@@ -118,7 +97,10 @@ function KeyForm({ store, card }: { store: AppStore; card: KeyCardState }) {
   const isClaudes = card.error === "wrongProvider";
   // In a small window the field comes into view, and the title scrolls away instead.
   useEffect(() => {
-    input.current?.scrollIntoView({ block: "nearest" });
+    const form = input.current?.form;
+    if (form != null) {
+      form.scrollTop = form.scrollHeight;
+    }
   }, []);
   const save = (as?: ProviderId) => {
     const el = input.current;
@@ -131,9 +113,14 @@ function KeyForm({ store, card }: { store: AppStore; card: KeyCardState }) {
       return;
     }
     setEmpty(false);
-    void store.picks.save(el.value, as).then(() => {
-      if (store.picks.card()?.error !== "wrongProvider") {
-        el.value = "";
+    if (as === undefined && isWrongCard(card.provider, el.value)) {
+      store.picks.keyIsClaudes();
+      return;
+    }
+    const key = el.value;
+    el.value = "";
+    void store.picks.save(key, as).then((isStored) => {
+      if (!isStored) {
         el.focus();
       }
     });
@@ -157,7 +144,19 @@ function KeyForm({ store, card }: { store: AppStore; card: KeyCardState }) {
         }}
       >
         {card.isOpen && (
-          <WhichProvider store={store} provider={card.provider} />
+          <>
+            <p>{KEYS_COPY.which}</p>
+            <Choice
+              className="stacked"
+              label={KEYS_COPY.which}
+              hideLabel
+              options={WHICH}
+              value={card.provider}
+              onPick={(provider) => {
+                store.picks.chooseProvider(provider);
+              }}
+            />
+          </>
         )}
         {card.hasSavedClaude && <p>{KEYS_COPY.savedClaude}</p>}
         <p>

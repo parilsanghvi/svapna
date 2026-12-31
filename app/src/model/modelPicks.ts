@@ -529,6 +529,10 @@ export class ModelPicks {
     }
   }
 
+  keyIsClaudes(): void {
+    this.patchCard({ error: "wrongProvider" });
+  }
+
   // N3: the key goes straight on and is never kept here; true once it is stored.
   async save(key: string, as?: ProviderId): Promise<boolean> {
     const card = this.card();
