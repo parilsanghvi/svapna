@@ -59,7 +59,7 @@ In the code, `quotaExhausted { spendLimit }` and `{ balance }` are the error `cr
 | 413, or a 400 for a prompt over the context size | `chatTooLong` | no |
 | 429 with the code `enforced_spend_limit_reached` | `quotaExhausted { spendLimit }` | no |
 | other 429 | `rateLimited` | as P1.3 E2: at most 5 attempts |
-| 408, 409, 500, 502, 503, 504, 529, no connection | `transient` | as P1.3 E4 and [pol1](pol1-try-again.md) TA1: at most 5 attempts, or 4 when no answer began (TA1a) |
+| 408, 409, 500, 502, 503, 504, 529, no connection | `transient` | as P1.3 E4 and [pol1](pol1-try-again.md) TA1: at most 5 attempts; 4 when the connection stood and Claude then sent nothing at all (TA1a). Never one once anything of the answer has gone out (CN4) |
 | 400, not of the first row, whose message starts with `thinking.` and names `display` (step 0: `thinking.adaptive.display: Input should be 'summarized', 'omitted'`), or names the beta value svapna sent | `settingRefused` | by the run, once (C3 T2) |
 | other 400 | `invalidRequest` with Claude's message | no |
 | `error` event inside the stream | by its `type`: `overloaded_error` and `api_error` are `transient`, `rate_limit_error` is `rateLimited`, any other known type as the row of its HTTP status, an unknown type `transient` | as above, but only while nothing of the answer has gone out (CN4) |
