@@ -15,6 +15,7 @@ mod project;
 mod project_config;
 mod review;
 mod secret;
+mod tool_servers;
 mod version;
 mod workspace;
 
@@ -140,6 +141,16 @@ pub use review::{
     ReviewDiffResult, ReviewReason, ReviewRow, ReviewSection, ReviewSectionKind, TaskReview,
 };
 pub use secret::Secret;
+pub use tool_servers::{
+    NewToolServer, NewToolServerArg, NewToolServerEnv, NewToolServerSetup, TOOL_SERVERS_MISSING,
+    ToolServerArg, ToolServerChange, ToolServerChangeKind, ToolServerConnection, ToolServerEnv,
+    ToolServerFailure, ToolServerFaultKind, ToolServerKept, ToolServerKeyState, ToolServerProblem,
+    ToolServerSecret, ToolServerSetup, ToolServerView, ToolServersAddParams, ToolServersAddResult,
+    ToolServersDecideParams, ToolServersDone, ToolServersEditParams, ToolServersFault,
+    ToolServersListParams, ToolServersListRead, ToolServersListResult, ToolServersRefreshParams,
+    ToolServersRefreshResult, ToolServersRemoveParams, ToolServersSetOnParams, ToolServersState,
+    ToolServersStatus,
+};
 pub use version::{BuildVersion, DaemonAge, daemon_age};
 pub use workspace::{
     ChatDeleteParams, ChatDeleteResult, ChatDeletedParams, ChatWorkspaceParams, CopyReport,
@@ -232,6 +243,26 @@ pub mod method {
     pub const CHAT_RENAME: &str = "chat.rename";
     /// The notification of a project's rules state (P2.4 R7).
     pub const RULES_STATUS: &str = "rules.status";
+    /// Lists a project's outside tool servers (V2.6 MCP1).
+    pub const TOOL_SERVERS_LIST: &str = "toolServers.list";
+    /// Adds a tool server (V2.6 MCP1).
+    pub const TOOL_SERVERS_ADD: &str = "toolServers.add";
+    /// Replaces a tool server's settings (V2.6 MCP1).
+    pub const TOOL_SERVERS_EDIT: &str = "toolServers.edit";
+    /// Turns a tool server on or off (V2.6 MCP1).
+    pub const TOOL_SERVERS_SET_ON: &str = "toolServers.setOn";
+    /// Removes a tool server and its keys (V2.6 MCP1).
+    pub const TOOL_SERVERS_REMOVE: &str = "toolServers.remove";
+    /// Accepts a list changed outside the app (V2.6 MCP1 R3).
+    pub const TOOL_SERVERS_ACCEPT_CHANGE: &str = "toolServers.acceptChange";
+    /// Writes the last accepted list back (V2.6 MCP1 R7).
+    pub const TOOL_SERVERS_PUT_BACK: &str = "toolServers.putBack";
+    /// The notification that the list of tool servers, or its state, changed (V2.6 MCP1).
+    pub const TOOL_SERVERS_CHANGED: &str = "toolServers.changed";
+    /// Reads a service's tools now (V2.6 MCP2).
+    pub const TOOL_SERVERS_REFRESH: &str = "toolServers.refresh";
+    /// The notification that a tool server's tools were read, or couldn't be (V2.6 MCP2).
+    pub const TOOL_SERVERS_LIST_READ: &str = "toolServers.listRead";
     /// Closes a chat's open task as done (P2.5 X2).
     pub const TASK_MARK_DONE: &str = "task.markDone";
     /// Closes a chat's open task as abandoned, keeping its changes (P2.5 X3).
