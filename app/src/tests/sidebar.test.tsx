@@ -309,7 +309,7 @@ describe("sidebar upgrade (T1 to T5)", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((b) => b.textContent),
-    ).toEqual(["RenameF2", "New chat in this folder", "Delete chat"]);
+    ).toEqual(["Rename F2", "New chat in this folder", "Delete chat"]);
     fireEvent.keyDown(menu, { key: "Escape" });
     await settle();
     const wt = await openMenu("a2");

@@ -485,6 +485,8 @@ describe("RN2a, RN2b saving, and a field for each chat", () => {
     await push(s, [stateNote("B", "idle", 16, { title: "From elsewhere" })]);
     expect(titleOf("B")).toBe("From elsewhere");
     await push(s, [stateNote("B", "idle", 16)]);
+    expect(titleOf("B")).toBe("From elsewhere");
+    await push(s, [stateNote("B", "idle", 16, { title: "" })]);
     expect(titleOf("B")).toBe(folder);
   });
 });

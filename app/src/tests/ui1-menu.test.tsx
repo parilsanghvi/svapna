@@ -32,7 +32,7 @@ import {
 
 useA4Env();
 
-const RENAME = "RenameF2";
+const RENAME = "Rename F2";
 
 const ASKED: ChatEvent = {
   type: "userMessage",
