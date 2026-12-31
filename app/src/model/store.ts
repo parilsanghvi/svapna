@@ -539,6 +539,10 @@ export function sameFolder(a: string, b: string): boolean {
   return key(a) === key(b);
 }
 
+// pol6 RN3: what the daemon cleans to nothing.
+const NOTHING_TO_SEE =
+  /^[\s\p{Cc}\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]*$/u;
+
 const NONE: ReadonlySet<string> = new Set();
 const NO_DIFFS: DiffStates = new Map();
 const DIFFS_AT_ONCE = 4;
@@ -2911,6 +2915,7 @@ export class AppStore {
     return (
       this.state.connection === "connected" &&
       this.state.notice !== "olderDaemonBusy" &&
+      this.state.renames[chatId]?.phase !== "saving" &&
       this.state.sidebar[chatId]?.info.kind === "chat"
     );
   }
@@ -2960,7 +2965,7 @@ export class AppStore {
     }
     if (
       rename.text === rename.from ||
-      (rename.text.trim() === "" && !byEnter)
+      (!byEnter && NOTHING_TO_SEE.test(rename.text))
     ) {
       this.cancelRename(chatId);
       return;

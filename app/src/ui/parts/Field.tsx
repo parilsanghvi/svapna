@@ -172,6 +172,13 @@ export function TypedNumber({
   );
 }
 
+// pol6 RN2: a name typed in the place where it is shown.
+export function NameBox(props: Omit<ComponentProps<"input">, "type">) {
+  return (
+    <input type="text" className="name-box" spellCheck={false} {...props} />
+  );
+}
+
 // NaN stands for a blank or unfinished number, which S8's range check refuses.
 export function NumberField({
   label,

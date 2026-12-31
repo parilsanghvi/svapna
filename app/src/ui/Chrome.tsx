@@ -33,7 +33,7 @@ import {
 import { Escaped } from "./AskCard";
 import { fallbackFocus } from "./Cards";
 import { HeldConfigLine } from "./HeldConfig";
-import { RowOrName } from "./Rename";
+import { RowOrName, beginRename } from "./Rename";
 import { Button } from "./parts/Button";
 import { Icon } from "./parts/Icon";
 import { Menu } from "./parts/Menu";
@@ -102,7 +102,7 @@ function RowMenu({
                 hint: "F2",
                 disabled: !canRename,
                 onChoose: () => {
-                  store.startRename(chatId);
+                  beginRename(store, chatId);
                 },
               },
             ]),
@@ -389,11 +389,15 @@ const ChatGroup = memo(
                   onKeyDown={(e) => {
                     if (isRenameKey(e)) {
                       e.preventDefault();
-                      store.startRename(info.chatId);
+                      beginRename(store, info.chatId);
                     }
                   }}
                 >
-                  <RowOrName store={store} chatId={info.chatId}>
+                  <RowOrName
+                    store={store}
+                    chatId={info.chatId}
+                    placeholder={escapedText(folder, true)}
+                  >
                     <Button
                       className={isOpen ? "chat-row open" : "chat-row"}
                       title={rowTip(info)}

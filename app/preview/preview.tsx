@@ -2397,6 +2397,13 @@ if (scenario === "newest") {
     }, 200);
   });
 }
+if (scenario === "rename") {
+  soon(300, () => {
+    store.startRename("c1");
+    store.editRename("c1", "Backoff that honours Retry-After");
+    store.startRename("c3");
+  });
+}
 if (scenario === "keys") {
   soon(300, () => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "F1" }));

@@ -8,18 +8,36 @@ import {
 } from "react";
 import { SIDEBAR_COPY } from "../model/copy";
 import { type AppStore, type ChatRename, useAppState } from "../model/store";
+import { NameBox } from "./parts/Field";
 
 // RN2c: these would hide the field or move on in the middle of a name.
 const LEFT_OUT = new Set(["n", "j", "b"]);
+
+const placeOf = (chatId: string, inside: string) =>
+  document.querySelector<HTMLElement>(
+    `.chat-item[data-chat="${CSS.escape(chatId)}"] ${inside}`,
+  );
+
+// RN1: a field that is open already keeps its text and gets the focus.
+export function beginRename(store: AppStore, chatId: string): void {
+  if (store.canRename(chatId)) {
+    store.startRename(chatId);
+    queueMicrotask(() => {
+      placeOf(chatId, ".name-box")?.focus();
+    });
+  }
+}
 
 function NameField({
   store,
   chatId,
   rename,
+  placeholder,
 }: {
   store: AppStore;
   chatId: string;
   rename: ChatRename;
+  placeholder: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const hasPressedOutside = useRef(false);
@@ -33,11 +51,7 @@ function NameField({
       store.renameShown(chatId, false);
       if (document.activeElement === el) {
         queueMicrotask(() => {
-          document
-            .querySelector<HTMLElement>(
-              `.chat-item[data-chat="${CSS.escape(chatId)}"] .chat-row`,
-            )
-            ?.focus();
+          placeOf(chatId, ".chat-row")?.focus();
         });
       }
     };
@@ -54,15 +68,14 @@ function NameField({
   const hasFailed = rename.phase === "failed";
   return (
     <div className="chat-rename">
-      <input
+      <NameBox
         ref={input}
-        type="text"
         value={rename.text}
+        placeholder={placeholder}
         readOnly={rename.phase === "saving"}
         aria-label={SIDEBAR_COPY.nameOf}
         aria-invalid={hasFailed || undefined}
         aria-describedby={hasFailed ? errorId : undefined}
-        spellCheck={false}
         onChange={(e) => {
           store.editRename(chatId, e.target.value);
         }}
@@ -122,16 +135,23 @@ function NameField({
 export function RowOrName({
   store,
   chatId,
+  placeholder,
   children,
 }: {
   store: AppStore;
   chatId: string;
+  placeholder: string;
   children: ReactNode;
 }) {
   const rename = useAppState(store, (s) => s.renames[chatId]);
   return rename === undefined ? (
     children
   ) : (
-    <NameField store={store} chatId={chatId} rename={rename} />
+    <NameField
+      store={store}
+      chatId={chatId}
+      rename={rename}
+      placeholder={placeholder}
+    />
   );
 }
