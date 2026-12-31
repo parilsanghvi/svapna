@@ -557,6 +557,17 @@ async fn c8_t30_a_night_without_an_answer_is_no_real_night() {
     let refused: Vec<ModelCall> = refused.collect();
     let only = usual("c8t30f", &refused).await;
     assert_eq!(only, SHIPPED, "a usual night at $0.00");
+    let mut three: Vec<ModelCall> = (3..6)
+        .map(|n| row(SONNET, &format!("run-{n}"), "dream", Some(30_000)))
+        .collect();
+    let later = (6..14).map(|n| row(SONNET, &format!("run-{n}"), "dream", None));
+    three.extend(later);
+    let wanted = [[22, 45], [30, 30], [60, 60]];
+    assert_eq!(
+        usual("c8t30h", &three).await,
+        wanted,
+        "they push no real one out"
+    );
     let good = (3..5).map(|n| row(SONNET, &format!("run-{n}"), "dream", Some(30_000)));
     let all: Vec<ModelCall> = refused.into_iter().chain(good).collect();
     assert_eq!(

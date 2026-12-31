@@ -356,6 +356,13 @@ export const SET_ASK: DreamSettingsResult = {
   agreed: [],
 };
 export const SET_OFF: DreamSettingsResult = { ...SET_ON, enabled: false };
+// The model that learns has moved to a provider without a yes; in SET_OTHER only the arguing side has.
+export const SET_MOVED: DreamSettingsResult = {
+  ...SET_ON,
+  providers: ["other"],
+  models: { dream: "other-model", dreamSkeptic: "other-model" },
+  ask: true,
+};
 export const SET_OTHER: DreamSettingsResult = {
   ...SET_ON,
   providers: [PROVIDER, "other"],

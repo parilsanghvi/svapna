@@ -502,7 +502,14 @@ async fn c8_t01_a_whole_run_on_claude() {
     let world = on_claude(&place, stub.clone());
     let ended = live(&world, &stub).await;
     assert_eq!(ended.end, End::Passed, "{}", said(&ended));
-    assert_eq!(ended.report, own.ended.report);
+    // $9.00 a million out for 90,000,000 tokens; only Gemini has a cheaper tier.
+    let most = "at most 90,000,000 tokens, at most $810.00";
+    assert_eq!(ended.report[0], most);
+    assert_eq!(
+        own.ended.report[0],
+        format!("{most} (at most $405.00 on flex)")
+    );
+    assert_eq!(ended.report[1..], own.ended.report[1..]);
     let home = snapshot(&world.lab.join("main").join("home"));
     assert_eq!(
         home.keys().collect::<Vec<_>>(),
@@ -563,6 +570,41 @@ async fn c8_t01_a_whole_run_on_claude() {
     assert_eq!(on_gemini.end, End::Passed, "{}", said(&on_gemini));
     assert_eq!(nobody.tries(), 0, "a replay asked somebody");
     assert!(files(&place.golden()) == after, "a replay writes nothing");
+}
+
+/// A run with another model of Claude's has folders of its own, so the one that decides what is offered stays (G5).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn c8_t31_another_model_keeps_its_own_folders() {
+    const OPUS: &str = "claude-opus-5-6";
+    let own = passed().await;
+    let place = Place::new("c8t31-opus");
+    own.files.write(&place.golden());
+    for folder in ["recording-claude", "results-claude"] {
+        let folder = place.golden().join(folder);
+        fs::create_dir_all(&folder).expect("a folder");
+        fs::write(folder.join("recording.jsonl"), "Sonnet's").expect("a file");
+    }
+    let before = files(&place.golden());
+    let world = |inner: Arc<dyn Transport>| World {
+        of: format!("-{OPUS}"),
+        models: (OPUS.to_owned(), OPUS.to_owned()),
+        ..place.world(inner)
+    };
+    let stub = Arc::new(all_good());
+    let ended = live(&world(stub.clone()), &stub).await;
+    assert_eq!(ended.end, End::Passed, "{}", said(&ended));
+    let after = files(&place.golden());
+    for (name, bytes) in &before {
+        assert!(after.get(name) == Some(bytes), "{name} was Sonnet's");
+    }
+    let mut new: Vec<&String> = after.keys().collect();
+    new.retain(|name| !before.contains_key(*name));
+    assert_eq!(new.len(), 2, "{new:?}");
+    assert_eq!(new[0], "recording-claude-opus-5-6/recording.jsonl");
+    assert!(new[1].starts_with("results-claude-opus-5-6/"), "{new:?}");
+    let nobody = Arc::new(Nobody::default());
+    let again = replay(&world(nobody.clone())).await;
+    assert_eq!((again.end, nobody.tries()), (End::Passed, 0));
 }
 
 /// Whatever stops a live run on Claude leaves the last recordings of both as they were.

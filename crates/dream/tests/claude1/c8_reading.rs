@@ -164,6 +164,12 @@ async fn c8_t22_a_broken_format_gets_one_repeat() {
             ["F alpha"; 2],
             false,
         ),
+        (
+            "then declined",
+            vec![broken(), DECLINED],
+            ["F alpha"; 2],
+            false,
+        ),
     ] {
         let rig = rig("c8t22");
         rig.chat("alpha", 0, &lesson("alpha"));

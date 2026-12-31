@@ -13,8 +13,10 @@ import {
   hasButton,
   hides,
   main,
+  morning,
   openD,
   openDP,
+  rx,
   see,
   sent,
   settleCard,
@@ -22,6 +24,7 @@ import {
   tap,
   text,
   theCard,
+  theNote,
   useD10bEnv,
 } from "./d10b-fixtures";
 import { PRICES } from "./dream-prices";
@@ -172,6 +175,8 @@ describe("T-C8-29 the numbers on the card", () => {
     async (model) => {
       await atCard(on(model));
       shows(theCard(), NAME[model] ?? model);
+      const line = w("CS2.model", NAME[model] ?? model);
+      (model === FABLE ? shows : hides)(theCard(), line);
     },
   );
 
@@ -181,12 +186,15 @@ describe("T-C8-29 the numbers on the card", () => {
     [SONNET, OPUS],
   ])("the card names both models: %s and %s", async (dream, skeptic) => {
     await atCard(on(dream, skeptic));
-    shows(theCard(), NAME[dream] ?? dream, NAME[skeptic] ?? skeptic);
+    shows(
+      theCard(),
+      w("CS2.model.two", NAME[dream] ?? dream, NAME[skeptic] ?? skeptic),
+    );
   });
 
   test("a limit of 0 costs nothing on Claude either, and no night rate is spoken of", async () => {
     await atCard(on(SONNET, SONNET, { nightlyTokens: 0 }));
-    shows(theCard(), w("CS3.zero"), READS);
+    shows(theCard(), w("CS2.model", "Claude Sonnet 5.6"), w("CS3.zero"), READS);
     hides(theCard(), NO_NIGHT);
     expect(text(theCard())).not.toContain("$");
   });
@@ -254,6 +262,28 @@ describe("T-C8-30 a usual night never costs more than the most", () => {
     for (const usual of said) {
       expect(usual, text(theCard())).toBeLessThanOrEqual(most);
     }
+  });
+});
+
+describe("T-C8-20 the note says nothing of a cheaper rate on Claude", () => {
+  const cost = (model: string) => ({
+    model,
+    input: 1_200,
+    output: 30,
+    standard: 2,
+  });
+
+  test.each([SONNET, OPUS, FABLE])("a night on %s", async (model) => {
+    await openD(morning({ cost: [cost(model)] }));
+    shows(theNote(), rx("NT6.tokens", model, "1,200", "30"));
+    hides(theNote(), "standard price");
+  });
+
+  test("a night on both: only Gemini's calls are spoken of", async () => {
+    await openD(morning({ cost: [cost(HELIUM), cost(SONNET)] }));
+    const said = text(theNote());
+    expect(said.split("standard price")).toHaveLength(2);
+    expect(said.indexOf("standard price")).toBeLessThan(said.indexOf(SONNET));
   });
 });
 

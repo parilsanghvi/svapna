@@ -134,6 +134,15 @@ async fn c8_t25_a_declined_grouping_after_a_restart() {
     assert!(run.resumed());
     assert_eq!(out.asked(), "", "it is asked and paid for again");
     rig.end(run, out);
+    let waiting = rig.all();
+    let has_failed = |line: &String| line.ends_with(" failed 1");
+    assert!(
+        !waiting.is_empty() && waiting.iter().all(has_failed),
+        "{waiting:?}"
+    );
+    rig.sc.answer([A::Same, A::Same]);
+    let out = rig.night(1, &[]).await;
+    assert_eq!(out.asked(), "GG", "the next night asks about each alone");
 }
 
 /// Three in a row, a grouping among them, end the model steps; the candidates that weren't debated didn't fail.
