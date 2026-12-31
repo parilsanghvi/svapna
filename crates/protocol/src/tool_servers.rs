@@ -143,6 +143,107 @@ pub struct ToolServerView {
     pub created_at: String,
     /// What it is.
     pub setup: ToolServerSetup,
+    /// What came of the last reading of its tools; absent while nothing was read (V2.6 MCP2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub connection: Option<ToolServerConnection>,
+}
+
+/// What svapna knows of a server from the last time it asked (V2.6 MCP2 part 9).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ToolServerConnection {
+    /// When its list was read; absent when no reading worked yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub read_at: Option<String>,
+    /// How many of its tools can be used.
+    pub tools: u32,
+    /// How many can't.
+    pub left_out: u32,
+    /// Why the last reading failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub failure: Option<ToolServerFailure>,
+}
+
+/// A failure of a tool server (V2.6 MCP2 part 10).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ToolServerFailure {
+    /// What kind.
+    pub kind: ToolServerFaultKind,
+    /// What happened, in svapna's words.
+    pub text: String,
+    /// The server's own words, which are outside content.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub server_text: Option<String>,
+}
+
+/// What can go wrong with a tool server (V2.6 MCP2 part 10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ToolServerFaultKind {
+    /// The command names no program on this PC.
+    NotInstalled,
+    /// The program ended before it was ready, or couldn't be started.
+    StartFailed,
+    /// An argument can't be given to a batch file as it is.
+    UnsafeArgument,
+    /// It wasn't ready in time.
+    StartTimedOut,
+    /// A call took too long.
+    CallTimedOut,
+    /// The program ended by itself.
+    EndedByItself,
+    /// The chat has no copy of its own to run a program in.
+    NeedsOwnCopy,
+    /// It is off or gone.
+    OffOrGone,
+    /// It was changed while the question waited.
+    ChangedWhileWaiting,
+    /// The list of tool servers can't be read.
+    ListUnreadable,
+    /// The key store can't be read.
+    KeyUnavailable,
+    /// A saved value has to be entered again.
+    EnterKeyAgain,
+    /// The service refused the key.
+    WrongKey,
+    /// The service wants a login in the browser.
+    NeedsBrowserLogin,
+    /// The service sends svapna to another address.
+    MovedTo,
+    /// Nothing answers.
+    NotReached,
+    /// The certificate doesn't prove the address.
+    NotProved,
+    /// The service has too many requests.
+    Busy,
+    /// The service failed.
+    ServerError,
+    /// It doesn't answer like a tool server.
+    NotAToolServer,
+    /// No version of MCP in common.
+    TooOld,
+    /// A message was over the limit.
+    TooLarge,
+    /// Its list is over a limit or never ends.
+    ListTooLong,
+    /// It has no such tool.
+    UnknownTool,
+    /// It asked something in the middle of a call.
+    AsksInTheMiddle,
+    /// It answered with an error.
+    ServerSaid,
+    /// The user stopped it.
+    Stopped,
+    /// The user said no to its start.
+    NotAllowed,
 }
 
 /// What a change outside svapna did to a server.
@@ -357,6 +458,35 @@ pub struct ToolServersSetOnParams {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ToolServersRemoveParams {
+    /// The server.
+    pub server_id: String,
+}
+
+/// Params of `toolServers.refresh`: reads a service's tools now (V2.6 MCP2 part 9).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ToolServersRefreshParams {
+    /// The project whose page shows it.
+    pub project_id: String,
+    /// The server.
+    pub server_id: String,
+}
+
+/// Result of `toolServers.refresh`: what is known now, a failure included.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ToolServersRefreshResult {
+    /// What came of it.
+    pub connection: Option<ToolServerConnection>,
+}
+
+/// Params of the notification `toolServers.listRead`: this server's `connection` is new.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ToolServersListRead {
     /// The server.
     pub server_id: String,
 }

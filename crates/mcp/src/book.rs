@@ -95,6 +95,8 @@ pub struct ReadyServer {
     pub fingerprint: String,
     /// What to connect to or start.
     pub setup: ReadySetup,
+    /// Its kept values with the parts of them that are secret alone, to blank out of what it sends.
+    pub hidden: Vec<Secret>,
 }
 
 /// What to connect to or start.
@@ -315,6 +317,16 @@ fn changes(before: &[Server], after: &[Server]) -> Vec<ToolServerChange> {
 }
 
 impl Inner {
+    /// New after every change but the switch (R5).
+    fn fingerprint(&self, server: &Server) -> String {
+        let revision = self
+            .record
+            .as_ref()
+            .and_then(|r| r.revisions.get(&server.id))
+            .map_or("", String::as_str);
+        sha256_hex(format!("{revision}\n{}", server.hash()).as_bytes())
+    }
+
     fn record(&mut self) -> &mut Record {
         self.record.get_or_insert_with(Record::default)
     }
@@ -643,6 +655,52 @@ impl ToolServerBook {
             .collect()
     }
 
+    /// What an approval names of a server in use, or `None` when it is off, gone or not in the project.
+    #[must_use]
+    pub fn fingerprint(&self, project: &ProjectId, server_id: &str) -> Option<String> {
+        let mut inner = lock(&self.inner);
+        self.refresh(&mut inner, false);
+        if inner.state() == ToolServersState::Unreadable {
+            return None;
+        }
+        let server = inner
+            .accepted_servers()
+            .iter()
+            .find(|s| s.id == server_id && s.on && s.shows_in(project.as_str()))?;
+        Some(inner.fingerprint(server))
+    }
+
+    /// The ids of all accepted servers, those that are off too; `None` while the list can't be read.
+    #[must_use]
+    pub fn ids(&self) -> Option<Vec<String>> {
+        let mut inner = lock(&self.inner);
+        self.refresh(&mut inner, false);
+        (inner.state() != ToolServersState::Unreadable).then(|| {
+            inner
+                .accepted_servers()
+                .iter()
+                .map(|s| s.id.clone())
+                .collect()
+        })
+    }
+
+    /// The services in use, each with the project it was added in.
+    #[must_use]
+    pub fn services(&self) -> Vec<(ProjectId, String)> {
+        let mut inner = lock(&self.inner);
+        self.refresh(&mut inner, false);
+        if inner.state() == ToolServersState::Unreadable {
+            return Vec::new();
+        }
+        let services = inner
+            .accepted_servers()
+            .iter()
+            .filter(|s| s.on && matches!(s.setup, Setup::Service { .. }));
+        services
+            .filter_map(|s| Some((ProjectId::parse(&s.project).ok()?, s.id.clone())))
+            .collect()
+    }
+
     /// One server ready for use, the only way its values leave this crate (K7).
     /// # Errors
     /// [`ToolServerError::Unreadable`], [`ToolServerError::OffOrGone`], [`ToolServerError::KeyUnavailable`] or [`ToolServerError::EnterKeyAgain`].
@@ -661,24 +719,36 @@ impl ToolServerBook {
             .iter()
             .find(|s| s.id == server_id && s.on && s.shows_in(project.as_str()))
             .ok_or(ToolServerError::OffOrGone)?;
-        let revision = inner
-            .record
-            .as_ref()
-            .and_then(|r| r.revisions.get(server_id))
-            .map_or("", String::as_str);
+        let mut hidden = Vec::new();
+        let setup = self.ready(server, &mut hidden)?;
         Ok(ReadyServer {
             server_id: server.id.clone(),
             name: server.name.clone(),
-            fingerprint: sha256_hex(format!("{revision}\n{}", server.hash()).as_bytes()),
-            setup: self.ready(server)?,
+            fingerprint: inner.fingerprint(server),
+            setup,
+            hidden,
         })
     }
 
-    fn ready(&self, server: &Server) -> Result<ReadySetup, ToolServerError> {
-        let read = |value: &str, place: Place<'_>, field: &str| {
-            self.keys
+    fn ready(
+        &self,
+        server: &Server,
+        hidden: &mut Vec<Secret>,
+    ) -> Result<ReadySetup, ToolServerError> {
+        let mut read = |value: &str, place: Place<'_>, field: &str| {
+            let splits: &[char] = match place {
+                Place::Rest => &['/', '?', '&', '=', '#'],
+                Place::Argument => &['='],
+                _ => &[],
+            };
+            let kept = self
+                .keys
                 .read(&kept_id(server, value), &server.purpose(place))
-                .map_err(|e| no_value(e, field))
+                .map_err(|e| no_value(e, field))?;
+            let parts = kept.expose().split(splits);
+            hidden.extend(parts.map(|part| Secret::new(part.to_owned())));
+            hidden.push(kept.clone());
+            Ok::<_, ToolServerError>(kept)
         };
         match &server.setup {
             Setup::Service {

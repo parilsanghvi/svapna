@@ -171,6 +171,7 @@ impl Server {
             on: self.on,
             created_at: self.created_at.clone(),
             setup,
+            connection: None,
         }
     }
 }

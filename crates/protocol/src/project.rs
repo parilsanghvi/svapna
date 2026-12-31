@@ -257,6 +257,8 @@ pub enum InvalidParamsReason {
     KeyNotStored,
     /// `toolServers.edit`: the key store can't be read (V2.6 MCP1 K3).
     KeyUnavailable,
+    /// `toolServers.refresh`: it is a program, and only a chat starts one (V2.6 MCP2 part 9).
+    NotAService,
 }
 
 /// The `data` of a -32602 answer that carries a reason (S37).

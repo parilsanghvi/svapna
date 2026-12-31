@@ -142,11 +142,13 @@ pub use review::{
 pub use secret::Secret;
 pub use tool_servers::{
     NewToolServer, NewToolServerArg, NewToolServerEnv, NewToolServerSetup, TOOL_SERVERS_MISSING,
-    ToolServerArg, ToolServerChange, ToolServerChangeKind, ToolServerEnv, ToolServerKept,
-    ToolServerKeyState, ToolServerProblem, ToolServerSecret, ToolServerSetup, ToolServerView,
-    ToolServersAddParams, ToolServersAddResult, ToolServersDecideParams, ToolServersDone,
-    ToolServersEditParams, ToolServersFault, ToolServersListParams, ToolServersListResult,
-    ToolServersRemoveParams, ToolServersSetOnParams, ToolServersState, ToolServersStatus,
+    ToolServerArg, ToolServerChange, ToolServerChangeKind, ToolServerConnection, ToolServerEnv,
+    ToolServerFailure, ToolServerFaultKind, ToolServerKept, ToolServerKeyState, ToolServerProblem,
+    ToolServerSecret, ToolServerSetup, ToolServerView, ToolServersAddParams, ToolServersAddResult,
+    ToolServersDecideParams, ToolServersDone, ToolServersEditParams, ToolServersFault,
+    ToolServersListParams, ToolServersListRead, ToolServersListResult, ToolServersRefreshParams,
+    ToolServersRefreshResult, ToolServersRemoveParams, ToolServersSetOnParams, ToolServersState,
+    ToolServersStatus,
 };
 pub use version::{BuildVersion, DaemonAge, daemon_age};
 pub use workspace::{
@@ -254,6 +256,10 @@ pub mod method {
     pub const TOOL_SERVERS_PUT_BACK: &str = "toolServers.putBack";
     /// The notification that the list of tool servers, or its state, changed (V2.6 MCP1).
     pub const TOOL_SERVERS_CHANGED: &str = "toolServers.changed";
+    /// Reads a service's tools now (V2.6 MCP2).
+    pub const TOOL_SERVERS_REFRESH: &str = "toolServers.refresh";
+    /// The notification that a tool server's tools were read, or couldn't be (V2.6 MCP2).
+    pub const TOOL_SERVERS_LIST_READ: &str = "toolServers.listRead";
     /// Closes a chat's open task as done (P2.5 X2).
     pub const TASK_MARK_DONE: &str = "task.markDone";
     /// Closes a chat's open task as abandoned, keeping its changes (P2.5 X3).

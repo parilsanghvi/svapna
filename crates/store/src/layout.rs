@@ -286,6 +286,18 @@ pub fn tool_servers_record_path(root: &Path) -> PathBuf {
     root.join("tool-servers.state.json")
 }
 
+/// `tool-lists\`: what each tool server said it can do (V2.6 MCP2 L4).
+#[must_use]
+pub fn tool_lists_dir(root: &Path) -> PathBuf {
+    root.join("tool-lists")
+}
+
+/// `tool-lists\<server id>.json`.
+#[must_use]
+pub fn tool_list_path(root: &Path, server_id: &str) -> PathBuf {
+    tool_lists_dir(root).join(format!("{server_id}.json"))
+}
+
 /// `auto\`: each project's Auto notice acknowledgement (A3 M4).
 #[must_use]
 pub fn auto_dir(root: &Path) -> PathBuf {

@@ -429,6 +429,15 @@ fn make_shared(
     tool_servers.set_listener(Arc::new(move |status| {
         tool_servers::broadcast(&servers_hub, &servers_store, status);
     }));
+    let tool_connections = svapna_mcp::ToolConnections::new(
+        &bound_home,
+        Arc::clone(&tool_servers),
+        svapna_mcp::Limits::default(),
+    );
+    let lists_hub = Arc::clone(&chats);
+    tool_connections.set_listener(Arc::new(move |server_id| {
+        tool_servers::broadcast_list_read(&lists_hub, server_id);
+    }));
     let memory = memory::MemoryHub::open(
         &store,
         git,
@@ -462,6 +471,7 @@ fn make_shared(
         rules,
         project_configs,
         tool_servers,
+        tool_connections,
         shell: std::sync::Mutex::new(fixed_shell),
         auto,
         onboarding: onboarding::OnboardingHub::default(),

@@ -1,0 +1,91 @@
+# V2.6 MCP2: connecting to tool servers
+
+31 Dec 2026. Built from the plan approved on 26 Dec, its answers of 28 and 29 Dec, and package 0's checks. Cases: T-MCP2-01 to 30. A line marked **(new)** is an engineering default that no earlier list held; it is open to Paril's veto.
+
+Package 2 starts and ends programs, talks to services, reads tool lists and carries one call. It decides nothing about permission and shows no card: packages 3 and 4 do. No chat can reach it until package 3.
+
+## 1. Parts
+
+All in `crates/mcp`, beside the list of package 1:
+
+| Module | What it does |
+|---|---|
+| `fault` | what can go wrong, as one type, and its sentence for the chat |
+| `tools` | a tool as svapna keeps it; reads a server's list with its limits |
+| `lists` | the saved tool list of each server, a file each |
+| `program` | finds, starts and ends a program |
+| `service` | svapna's own HTTP client for the library |
+| `link` | one open connection: its list, its calls |
+| `live` | `ToolConnections`: which connection belongs to which chat and task, and when it ends |
+
+The MCP library is `rmcp` 3.17.0, features `client`, `transport-async-rw`, `transport-streamable-http-client-reqwest`. The crate doesn't depend on `svapna-agent`: the environment, the start folder and the agent job come from the caller in a `ProgramPlace`.
+
+## 2. Programs
+
+- **P1 Finding.** A bare name is looked up in the PATH of the program's own environment, never in the start folder; relative and empty PATH entries are skipped. For each folder the name is tried as typed if it ends in `.exe`, `.com`, `.cmd` or `.bat`, else with these endings in this order. A command with a slash is a path: a full one as it is, a relative one from the start folder. Not found: `NotInstalled`.
+- **P2 Starting.** By full path, windowless, with its three handles as pipes, inside the agent job and a job of its own from its first instruction. A `.cmd` or `.bat` goes through `System32\cmd.exe` with Rust's own quoting rules. An argument with a line break, or a script path with `"` or `%`, stops the start: `UnsafeArgument`.
+- **P3 Environment.** Exactly the environment of an agent command in that chat, then the server's own values, which win; names compare without case. **(new)** `NoDefaultCurrentDirectoryInExePath=1` is added, so that a `.cmd` such as `npx.cmd` can't pick up a `node.exe` that lies in the repo.
+- **P4 The place.** The caller says where: the start folder in the chat's own copy, the environment, the agent job. Without an own copy it gives none, and the use fails with `NeedsOwnCopy`. A copy that is still being made is the caller's to wait for.
+- **P5 A changed start file.** Before a start, the caller's gate is asked with the files that the command and the arguments name: a whole argument, or the part after its first `=`, that is a file inside the start folder's copy, and the command itself if it is one. Each comes with its path and SHA-256. The gate answers yes, or a fault. Package 3 builds the gate: only a file that differs from the chat's starting copy asks, the same content once per chat.
+- **P6 Error output** is always read, so nothing blocks on it. The last 4,000 characters are kept for a failed start, without control characters.
+- **P7 Ending.** svapna closes the program's input and waits up to 3 s for its job to be empty, so that a `docker run -i --rm` cleans up. Then it ends the job and waits up to 5 s for it to be empty. A program that is still starting, and one that broke a limit, gets no 3 s. The call itself comes back at once; only `end_chat` waits.
+- **P8 Idle.** 10 minutes after the end of the last call or lookup that used it.
+- **P9** svapna never starts a program again by itself. The next use does.
+
+## 3. Services
+
+- **S1** svapna's own HTTP client: no redirects by itself, no proxy for `localhost`, 127.x and `::1`, else the proxy that the environment names, which gets only a request to open a tunnel, no pooled idle connections. TLS checks can't be turned off.
+- **S2 Redirects.** A call is never sent again. Any other message follows a redirect to the same scheme, host and port, with its method and body, at most 3 times in a connection; the new path is kept for that connection. A redirect elsewhere fails with `MovedTo` and the other address, without its "?" part. Nothing is sent there.
+- **S3 The key** stands in the header the user chose, and only in requests to the entered scheme, host and port.
+- **S4 No repeats.** `reinit_on_expired_session(false)`, no reconnect after a broken answer, `call_tool_once`.
+- **S5** No other address in an answer is contacted: no login pages, icons, linked documents, schema references, nor the message address of the 2024 form.
+
+## 4. Versions
+
+svapna asks with 2026-07-28 and falls back to 2025-11-25. When a server refuses the new one and lists only older ones, svapna connects once more the old way. No version in common, or the 2024 two-address form: `TooOld`, with both sides' versions when known.
+
+## 5. Tool lists
+
+- **L1 When.** On every new connection, before anything else is sent. A service gets a new connection when it is added, at Refresh, and at the first use in each task. A program gets one per start.
+- **L2 Limits.** 1,000 tools, 4 MB, 100 pages, and the same page mark twice ends the reading: `ListTooLong`.
+- **L3 A bad tool** is left out and counted: no name, a name over 256 characters or with a control character, no input description or one that isn't an object, a header note the specification forbids. Two tools with one name: both are left out. A description is kept up to 16,000 characters, a title up to 256. **(new)** these three numbers.
+- **L4 Saved** in `tool-lists\<server id>.json` in svapna's folder: version, the entry's fingerprint, when it was read, the tools, how many were left out, and the last failure. A list whose fingerprint isn't the entry's counts as none. A failed reading keeps the older list and adds the failure. The file holds server text, so nothing takes it as svapna's words; it holds no key, since values of 8 characters or more that the entry keeps are blanked out before it is written. Removing a server deletes it. A damaged file counts as none.
+- **L5 "My list changed"** makes svapna read the list again before the next lookup or call on that connection, never at once.
+
+## 6. Times
+
+| | |
+|---|---|
+| first start of a program, no saved list | 3 minutes, list included |
+| later starts, and every service | 30 seconds, list included |
+| a call | 5 minutes |
+| one message from a server | 8 MB |
+
+A program that writes on without a line end is cut by the call's time. After `ResponseTooLarge` the program ends.
+
+## 7. Calls
+
+- **C1** `call` takes the chat, the task, the server, the fingerprint the card was shown for, the tool and the input. In this order: the entry is there, on and in the project, else `OffOrGone`; its fingerprint is the shown one, else `ChangedWhileWaiting`; the connection is open, or is opened; the tool is in the list, else `UnknownTool`. Then the call goes out once.
+- **C2 "The call may have run"** goes with every failure after the call was handed over, except a refused connection, 401, 403, 404, 429, and an error that the server answered with.
+- **C3 Questions in the middle.** svapna offers no such ability, and answers each with "not supported". A call that ends in a question, or starts a long-running job, fails with `AsksInTheMiddle`.
+- **C4 The result** is a list of parts: text, or what was left out and of which kind. Text inside an attached document counts as text. A linked document gives its address as text and isn't fetched.
+
+## 8. Ending
+
+- `end_chat`: all of the chat's programs and calls, at once. For Stop, Discard and deleting a chat; it returns when the processes are gone.
+- `end_task`: the services' connections of the task. Programs stay until they are idle.
+- `recheck`: after every change of the list. Every connection whose entry is gone, off or another one ends at once; a running call gets `OffOrGone` with "may have run".
+- Quitting svapna doesn't wait: the daemon's end closes the jobs, so Windows ends every program, also when the daemon is killed.
+
+## 9. For the app
+
+- `toolServers.refresh { projectId, serverId }` reads a service's list now and answers with its state. For a program it is refused: only a chat starts one.
+- After `toolServers.add` or `toolServers.edit` of a service that is on, svapna reads its list by itself. The add never waits for it.
+- `ToolServerView.connection`: when it was read, the number of tools, how many were left out, and the last failure as kind and sentence. Absent while nothing was read.
+- `toolServers.listRead { serverId }` tells every window to ask for the list again. An entry stays saved when its first connection fails.
+
+## 10. Faults
+
+One type with a fixed kind for the app and one plain sentence that names the server by the user's own name: `notInstalled`, `startFailed`, `unsafeArgument`, `startTimedOut`, `callTimedOut`, `endedByItself`, `needsOwnCopy`, `offOrGone`, `changedWhileWaiting`, `listUnreadable`, `keyUnavailable`, `enterKeyAgain`, `wrongKey`, `needsBrowserLogin`, `movedTo`, `notReached`, `notProved`, `busy`, `serverError`, `notAToolServer`, `tooOld`, `tooLarge`, `listTooLong`, `unknownTool`, `asksInTheMiddle`, `serverSaid`, `stopped`.
+
+Text of the server stands apart from svapna's sentence, at most 4,000 characters, so that package 3 can mark it as outside content. Every kept value of 8 characters or more is blanked out of it.

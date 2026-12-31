@@ -1,14 +1,15 @@
-//! `toolServers.*` (V2.6 MCP1): the saved list of outside tool servers and its keys. Nothing here connects or starts anything.
+//! `toolServers.*` (V2.6 MCP1): the saved list of outside tool servers and its keys, and what is known of their tools (V2.6 MCP2).
 
 use std::sync::Arc;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use svapna_mcp::{Refused, ToolServerBook, ToolServerError};
+use svapna_mcp::{Fault, Refused, ToolServerBook, ToolServerError};
 use svapna_protocol::{
     InvalidParamsData, InvalidParamsReason as Reason, ToolServersAddParams, ToolServersAddResult,
     ToolServersDecideParams, ToolServersDone, ToolServersEditParams, ToolServersListParams,
+    ToolServersListRead, ToolServersRefreshParams, ToolServersRefreshResult,
     ToolServersRemoveParams, ToolServersSetOnParams, ToolServersStatus, method,
 };
 use svapna_store::{ProjectId, Store};
@@ -105,6 +106,43 @@ pub fn broadcast(hub: &ChatHub, store: &Store, status: &ToolServersStatus) {
     );
 }
 
+/// `toolServers.listRead` to every connection: this server's `connection` is new.
+pub fn broadcast_list_read(hub: &ChatHub, server_id: &str) {
+    let read = ToolServersListRead {
+        server_id: server_id.to_owned(),
+    };
+    let line = notification_line(
+        method::TOOL_SERVERS_LIST_READ,
+        serde_json::to_value(read).ok(),
+    );
+    hub.broadcast(
+        &format!("{}:{server_id}", method::TOOL_SERVERS_LIST_READ),
+        method::TOOL_SERVERS_LIST_READ,
+        &line,
+    );
+}
+
+/// `toolServers.refresh`: a failed reading is an answer; only what isn't the server's fault is refused.
+async fn refresh(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, ChatError> {
+    let p: ToolServersRefreshParams = params_as(params)?;
+    let (at, id) = (Arc::clone(shared), p.project_id);
+    let project = blocking(move || known_project(&at, &id)).await??;
+    match shared
+        .tool_connections
+        .refresh(&project, &p.server_id)
+        .await
+    {
+        Err(Fault::OffOrGone) => return Err(refused(ToolServerError::OffOrGone)),
+        Err(Fault::ListUnreadable) => return Err(refused(ToolServerError::Unreadable)),
+        Err(Fault::KeyUnavailable) => return Err(refused(ToolServerError::KeyUnavailable)),
+        Err(Fault::NeedsOwnCopy) => return Err(ChatError::Reason(Reason::NotAService)),
+        _ => {}
+    }
+    let (at, id) = (Arc::clone(shared), p.server_id);
+    let connection = blocking(move || at.tool_connections.connection(&project, &id)).await?;
+    serde_json::to_value(ToolServersRefreshResult { connection }).map_err(|_| ChatError::Internal)
+}
+
 /// The status a new connection has to know, if there is one.
 pub fn greeting(book: &ToolServerBook, store: &Store) -> Option<ToolServersStatus> {
     let mut status = book.greeting()?;
@@ -124,6 +162,11 @@ pub async fn answer(
                 let project = known_project(shared, &p.project_id)?;
                 let mut result = shared.tool_servers.list(&project);
                 place_projects(&shared.store, &mut result.status);
+                for server in &mut result.servers {
+                    server.connection = shared
+                        .tool_connections
+                        .connection(&project, &server.server_id);
+                }
                 Ok(result)
             })
             .await
@@ -168,7 +211,16 @@ pub async fn answer(
             })
             .await
         }
+        method::TOOL_SERVERS_REFRESH => refresh(shared, params).await,
         _ => return None,
     };
+    let changes = !matches!(
+        name,
+        method::TOOL_SERVERS_LIST | method::TOOL_SERVERS_REFRESH
+    );
+    if changes && outcome.is_ok() {
+        let connections = Arc::clone(&shared.tool_connections);
+        tokio::spawn(async move { connections.list_changed().await });
+    }
     Some(outcome)
 }

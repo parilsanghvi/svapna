@@ -77,6 +77,8 @@ pub struct Shared {
     pub project_configs: Arc<svapna_agent::ProjectConfigBook>,
     /// The outside tool servers and their keys (V2.6 MCP1).
     pub tool_servers: Arc<svapna_mcp::ToolServerBook>,
+    /// The connections to them (V2.6 MCP2).
+    pub tool_connections: Arc<svapna_mcp::ToolConnections>,
     /// The shell commands run in, found once at start and again when a workspace becomes ready (P2.3 B3).
     pub shell: std::sync::Mutex<Option<Arc<svapna_agent::shell::Shell>>>,
     /// Auto's notices, degraded causes and judge (A3).
