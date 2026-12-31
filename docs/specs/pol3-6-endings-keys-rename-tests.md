@@ -122,6 +122,12 @@ Texts are typed in the tests, never imported. **LINE** = "Edits are in the priva
 - **T-POL3-82** A: `stopped-restart` (LINE, Resume), `newest` (JUMP), `keys` (the list), a cut path; each at the normal size and at 720x480 with double text, dark.
 - **T-POL3-83** B: the rename field, a named nested repository, the pill for `waitsFor`.
 
+## Added while the Rust tests of B were written
+
+- **T-POL3-84** [U] CE3, CE5, RN6 on the wire: each new field may be absent and is never null, the daemon refuses a `chat.rename` without a name, and the window's types have the fields as optional.
+- **T-POL3-85** [D] CE3: the records of a discarded task have no `nestedLeftOut`.
+- **T-POL3-86** [D] CE5: the last gate run counts, not the last `finish_task`: a later call with arguments that never reach the checks leaves `failedCheck`, also after a restart; a run the user stopped after its check failed has none.
+
 ## Readings
 
 - **Q1** "Succeeded" (CE1) is a call whose result isn't an error, whether or not the file's bytes changed.
