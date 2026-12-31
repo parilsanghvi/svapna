@@ -295,7 +295,7 @@ async fn t32_another_refusal_is_not_repeated() {
 #[tokio::test]
 async fn t30_reasoning_goes_nowhere_else() {
     let rig = Rig::new("c3t30", []);
-    let mut chat = rig.chat();
+    let chat = rig.chat();
     let secret = "CLTHINK I weigh whether to say this aloud";
     rig.push([
         answer(
@@ -305,7 +305,7 @@ async fn t30_reasoning_goes_nowhere_else() {
         cut(&[cl::redacted("CLSIG-2"), text("Half a")]),
     ]);
     let one = rig.run(&chat, Some("read it"), stop_at("textDelta")).await;
-    rig.switch(&mut chat, HELIUM);
+    rig.switch(&chat, HELIUM);
     rig.gm.push([gm::say("Gemini goes on.")]);
     let two = rig.say(&chat, "go on").await;
     rig.done();
