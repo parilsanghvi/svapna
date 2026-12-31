@@ -108,6 +108,8 @@ type RowBody =
       files: GateChange[];
       filesMore: number;
       flags: TaskFlag[];
+      nestedLeftOut: string[];
+      nestedLeftOutMore: number;
       taskId: string;
       bringBack: BringBackLine | null;
       kept: boolean;
@@ -641,6 +643,8 @@ function applyBody(
           files: event.files ?? [],
           filesMore: event.filesMore ?? 0,
           flags: event.flags,
+          nestedLeftOut: event.nestedLeftOut ?? [],
+          nestedLeftOutMore: event.nestedLeftOutMore ?? 0,
           taskId: event.taskId,
           bringBack:
             event.closedAs === "abandoned" && commit !== null

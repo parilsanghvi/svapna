@@ -3,6 +3,7 @@ import type { AutoDegraded } from "./AutoDegraded";
 import type { ChatKind } from "./ChatKind";
 import type { ChatMode } from "./ChatMode";
 import type { ChatState } from "./ChatState";
+import type { ChatWaitsFor } from "./ChatWaitsFor";
 import type { WorkspaceState } from "./WorkspaceState";
 
 /**
@@ -92,4 +93,8 @@ pendingReviewMode?: ChatMode | null,
 /**
  * The pending gate card's id, while one waits (UI-2 GC1).
  */
-pendingGateCardId?: string | null, };
+pendingGateCardId?: string | null, 
+/**
+ * What it waits for besides a card (pol3 CE5); absent for nothing.
+ */
+waitsFor?: ChatWaitsFor | null, };

@@ -13,6 +13,7 @@ import {
 import {
   type Row,
   firstWaiting,
+  isReplayed,
   isWorking,
   liveAsk,
   pendingReview,
@@ -523,6 +524,13 @@ function lineFor(row: Row): readonly [string, string] {
   }
 }
 
+function isHeldEnd(row: Row): boolean {
+  return (
+    row.kind === "taskEnd" &&
+    ["held", "clash", "otherBranch"].includes(row.bringBack?.state ?? "")
+  );
+}
+
 // pol5 KY4: the first line in view and how far it is scrolled past; a call in a group stands for its group's line.
 function firstLine(
   el: HTMLElement,
@@ -784,6 +792,35 @@ export function ChatRows({
       store.revealed();
     }
   }, [reveal, waitingCard, items, store, virtualizer]);
+  // pol3 CE5: a chat that waits without a card shows the task it couldn't bring back, else its end.
+  const waitsFor = useAppState(
+    store,
+    (s) => s.sidebar[chatId]?.info.waitsFor ?? null,
+  );
+  useEffect(() => {
+    const el = parent.current;
+    if (
+      !reveal ||
+      waitingCard !== null ||
+      waitsFor === null ||
+      el === null ||
+      !isReplayed(view)
+    ) {
+      return;
+    }
+    const at =
+      waitsFor === "bringBack"
+        ? items.findLastIndex((d) => d.kind === "row" && isHeldEnd(d.row))
+        : -1;
+    if (at >= 0) {
+      atBottom.current = at === items.length - 1;
+      virtualizer.scrollToIndex(at, { align: "center" });
+    } else {
+      atBottom.current = true;
+      latestStick.current(el);
+    }
+    store.revealed();
+  }, [reveal, waitingCard, waitsFor, view, items, store, virtualizer]);
   // M5 TL3: back from a memory, the link that opened it is in view with the focus, once the rows above it have their real heights.
   const place = useAppState(store, (s) =>
     s.chatPlace?.chatId === chatId ? s.chatPlace : null,

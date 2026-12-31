@@ -876,6 +876,35 @@ input[type="checkbox"] {
   background: var(--current);
 }
 
+.chat-rename {
+  grid-area: 1 / 1 / 2 / 3;
+  min-width: 0;
+  min-height: 4.57rem;
+  padding: var(--space-1);
+}
+
+.name-box {
+  display: block;
+  width: 100%;
+  padding: var(--space-1);
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  background: var(--surface-raised);
+}
+
+.chat-item:has(.chat-rename) .row-actions {
+  display: none;
+}
+
+.rename-error {
+  color: var(--danger);
+  font-size: var(--text-xs);
+  padding: var(--space-1);
+}
+
 .row-actions {
   grid-area: 1 / 2 / 2 / 3;
   align-self: start;

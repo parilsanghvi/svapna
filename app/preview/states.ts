@@ -17,6 +17,7 @@ export const STATES: Record<string, State> = {
   "stopped-outage": { show: [".composer textarea", "Send", "Try again"] },
   "stopped-restart": { show: [".composer textarea", "Send", "Resume"] },
   newest: { show: [".composer textarea", "Stop", "Jump to newest"] },
+  rename: { show: [".chat-rename input", ".composer textarea"] },
   keys: { show: ["Close"] },
   "stopped-rate": { show: [".composer textarea", "Send", "Try again"] },
   notices: { show: [".composer textarea", "Send"] },

@@ -52,6 +52,7 @@ export const KEY_LIST: readonly KeyGroup[] = [
       ["Ctrl+Shift+Tab", "Previous chat"],
       ["Ctrl+J", "Go to the chat that has waited longest for you"],
       ["Up, Down, Home, End", "Move between the chats in the sidebar"],
+      ["F2", "Rename the chat you are on in the sidebar"],
     ],
   },
   {
