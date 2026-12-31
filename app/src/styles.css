@@ -3965,6 +3965,7 @@ dialog.card h3 {
 }
 
 .palette {
+  container: palette / inline-size;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -4046,7 +4047,7 @@ dialog.card h3 {
   text-overflow: ellipsis;
 }
 
-@media (width < 45rem) {
+@container palette (width < 30rem) {
   .palette-row:has(.palette-folder) {
     flex-direction: column;
     gap: 0;
@@ -4157,6 +4158,7 @@ dialog.card h3 {
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-3);
   align-items: baseline;
+  min-height: var(--hit-min);
   margin: var(--space-2) 0;
 }
 
@@ -4260,6 +4262,7 @@ dialog.card h3 {
 
 .file-row[aria-selected="true"] {
   background: var(--selected);
+  box-shadow: inset 3px 0 0 var(--text);
 }
 
 .file-folder,
@@ -4276,7 +4279,7 @@ dialog.card h3 {
 
 .file-name {
   flex: 0 0 auto;
-  max-width: 100%;
+  max-width: calc(100% - 3rem);
 }
 
 @media (forced-colors: active) {
