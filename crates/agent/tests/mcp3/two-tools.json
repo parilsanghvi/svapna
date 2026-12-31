@@ -1,0 +1,49 @@
+[
+  {
+    "name": "find_tool",
+    "description": "Look up tools of the outside servers, or search and read the rest of a large result. For tools: give a query that says in a few words what the tool should do, or a tool's exact name; the answer has the best matches with their inputs. For a kept result: give its id as result, and either a query to search it or a position to read from.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "What the tool should do, or the words to look for in a kept result."
+        },
+        "result": {
+          "type": "string",
+          "description": "The id of a kept result."
+        },
+        "position": {
+          "type": "integer",
+          "description": "Read the kept result from this character on."
+        }
+      }
+    }
+  },
+  {
+    "name": "call_tool",
+    "description": "Call one tool of an outside server, with the inputs its description from find_tool asks for.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "server": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string",
+          "description": "The tool's exact name."
+        },
+        "input": {
+          "type": "object",
+          "description": "The tool's inputs, as its description says.",
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "server",
+        "tool",
+        "input"
+      ]
+    }
+  }
+]

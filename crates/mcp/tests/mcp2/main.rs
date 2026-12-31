@@ -17,6 +17,8 @@ mod env;
 )]
 #[path = "../../../agent/tests/p1_4/fixture.rs"]
 mod fixture;
+#[expect(dead_code, reason = "serves the mcp3 tests of the daemon too")]
+mod fp;
 mod fs;
 mod h;
 #[expect(

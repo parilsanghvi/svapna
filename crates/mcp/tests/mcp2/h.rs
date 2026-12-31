@@ -2,10 +2,10 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::{Duration, Instant, SystemTime};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use svapna_mcp::{
     Answer, CallFailure, Fault, Limits, NamedFile, Part, ProgramPlace, Shown, StartFiles,
     StartGate, ToolConnections, ToolResult, ToolServerBook, Who,
@@ -17,6 +17,7 @@ use svapna_store::{ProjectId, layout};
 use svapna_winsys::job::KillOnCloseJob;
 
 use crate::fixture::Root;
+pub use crate::fp::*;
 use crate::h1::{HOME, pa, program};
 use crate::ks::Ks;
 use crate::sweep::sweep;
@@ -168,7 +169,7 @@ impl World {
     /// A chat with a folder of its own, whose programs do what `plan` says.
     pub fn chat(&self, name: &str, plan: &Value) -> Chat {
         let folder = self.root.dir(&format!("{name}/copy"));
-        let reports = self.root.dir(&format!("{name}/reports"));
+        let reports = Reports::new(self.root.dir(&format!("{name}/reports")));
         let windows = std::env::var_os("SystemRoot").expect("SystemRoot");
         let env = vec![
             ("SystemRoot".into(), windows.clone()),
@@ -177,7 +178,7 @@ impl World {
                 Path::new(&windows).join("System32").into_os_string(),
             ),
             ("MY_VAR".into(), "hello".into()),
-            ("FP_DIR".into(), reports.clone().into_os_string()),
+            ("FP_DIR".into(), reports.as_os_str().to_owned()),
         ];
         let asked = Arc::default();
         let agent_job = Arc::clone(&self.job);
@@ -296,44 +297,8 @@ pub struct Chat {
     pub id: String,
     project: ProjectId,
     pub place: ProgramPlace,
-    pub reports: PathBuf,
+    pub reports: Reports,
     asked: Arc<Mutex<Vec<Vec<NamedFile>>>>,
-}
-
-/// What one process of FP was given.
-#[derive(Debug, Clone)]
-pub struct Run {
-    pub pid: u32,
-    pub args: Vec<String>,
-    pub cwd: PathBuf,
-    pub exe: PathBuf,
-    pub env: Map<String, Value>,
-    pub children: Vec<u32>,
-    at: u64,
-}
-
-impl Run {
-    fn read(path: &Path) -> Self {
-        let bytes = std::fs::read(path).expect("a report");
-        let seen: Value = serde_json::from_slice(&bytes).expect("the report's JSON");
-        let id = |value: &Value| u32::try_from(value.as_u64().expect("an id")).expect("an id");
-        let texts = seen["args"].as_array().expect("arguments").iter();
-        let text = |value: &Value| value.as_str().expect("a text").to_owned();
-        Self {
-            pid: id(&seen["pid"]),
-            args: texts.map(text).collect(),
-            cwd: text(&seen["cwd"]).into(),
-            exe: text(&seen["exe"]).into(),
-            env: seen["env"].as_object().expect("variables").clone(),
-            children: seen["children"]
-                .as_array()
-                .expect("children")
-                .iter()
-                .map(id)
-                .collect(),
-            at: seen["at"].as_u64().expect("a time"),
-        }
-    }
 }
 
 impl Chat {
@@ -356,11 +321,7 @@ impl Chat {
 
     /// What this chat's programs do from their next start on.
     pub fn plan(&self, plan: &Value) {
-        let mut plan = plan.clone();
-        if plan["tools"].is_null() {
-            plan["tools"] = three_tools();
-        }
-        std::fs::write(self.reports.join("plan.json"), plan.to_string()).expect("the plan");
+        self.reports.plan(plan);
     }
 
     pub fn put(&self, rel: &str, text: &str) -> PathBuf {
@@ -398,129 +359,40 @@ impl Chat {
         asked
     }
 
-    fn files(&self, ending: &str) -> Vec<PathBuf> {
-        let mut files: Vec<PathBuf> = std::fs::read_dir(&self.reports)
-            .expect("the reports")
-            .map(|e| e.expect("an entry").path())
-            .filter(|p| {
-                p.extension().is_some_and(|e| e == ending)
-                    && p.file_stem()
-                        .is_some_and(|name| name.to_string_lossy().starts_with("run-"))
-            })
-            .collect();
-        files.sort();
-        files
-    }
-
-    /// PIDS: every process of FP that ran in this chat, in the order of their starts.
     pub fn runs(&self) -> Vec<Run> {
-        let mut runs: Vec<Run> = self.files("json").iter().map(|p| Run::read(p)).collect();
-        runs.sort_by_key(|run| run.at);
-        runs
+        self.reports.runs()
     }
 
     #[track_caller]
     pub fn one_run(&self) -> Run {
-        let mut runs = self.runs();
-        assert_eq!(runs.len(), 1, "one start: {runs:?}");
-        runs.remove(0)
+        self.reports.one_run()
     }
 
-    /// Every message FP was sent.
     pub fn messages(&self) -> Vec<Value> {
-        self.files("log")
-            .iter()
-            .flat_map(|path| {
-                let text = std::fs::read_to_string(path).expect("a log");
-                text.lines()
-                    .filter_map(|line| serde_json::from_str(line).ok())
-                    .collect::<Vec<Value>>()
-            })
-            .collect()
+        self.reports.messages()
     }
 
-    /// How often FP was sent this method.
     pub fn heard(&self, method: &str) -> usize {
-        let messages = self.messages();
-        messages.iter().filter(|m| m["method"] == method).count()
+        self.reports.heard(method)
     }
 
-    /// SENT: the calls that reached FP.
     pub fn sent(&self) -> usize {
-        self.heard("tools/call")
+        self.reports.sent()
     }
 
-    /// The programs that tidied up after their input was closed.
     pub fn said_bye(&self) -> usize {
-        self.files("bye").len()
+        self.reports.said_bye()
     }
 
-    /// What svapna answered to FP's question.
     pub fn answer(&self) -> Value {
-        let files = self.files("answer");
-        let bytes = std::fs::read(files.first().expect("no answer reached FP")).expect("read");
-        serde_json::from_slice(&bytes).expect("the answer's JSON")
+        self.reports.answer()
     }
-}
-
-pub fn tool(name: &str) -> Value {
-    json!({
-        "name": name, "description": format!("The tool {name}."),
-        "inputSchema": { "type": "object", "properties": { "number": { "type": "integer" } } },
-    })
-}
-
-pub fn three_tools() -> Value {
-    json!([
-        tool("read_issue"),
-        tool("post_comment"),
-        tool("delete_repo")
-    ])
 }
 
 /// FP as a server, started by its full path.
 pub fn fp(name: &str) -> NewToolServer {
     let exe = fp_exe().display().to_string();
     program(name, &exe, Vec::new(), &[])
-}
-
-/// A `.cmd` that starts FP with its own arguments after `first`.
-pub fn starter(first: &str) -> String {
-    format!("@\"{}\" {first} %*\r\n", fp_exe().display())
-}
-
-/// The newest build of `tests/mcp2_program.rs`.
-pub fn fp_exe() -> &'static Path {
-    static EXE: OnceLock<PathBuf> = OnceLock::new();
-    EXE.get_or_init(|| {
-        let own = std::env::current_exe().expect("current exe");
-        own.ancestors()
-            .skip(1)
-            .take(4)
-            .find_map(|root| {
-                let mut found = Vec::new();
-                find_fp(root, 3, &mut found);
-                found.into_iter().max().map(|(_, path)| path)
-            })
-            .expect("the made-up tool program isn't built; build it with: cargo test -p svapna-mcp --test mcp2_program --no-run")
-    })
-}
-
-fn find_fp(dir: &Path, depth: u32, found: &mut Vec<(SystemTime, PathBuf)>) {
-    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let path = e.path();
-        let name = e.file_name().to_string_lossy().into_owned();
-        if path.is_dir() {
-            if depth > 0 {
-                find_fp(&path, depth - 1, found);
-            }
-        } else if name.starts_with("mcp2_program-")
-            && path.extension().is_some_and(|x| x == "exe")
-            && let Ok(at) = e.metadata().and_then(|m| m.modified())
-        {
-            found.push((at, path));
-        }
-    }
 }
 
 pub fn object(value: Value) -> Map<String, Value> {
