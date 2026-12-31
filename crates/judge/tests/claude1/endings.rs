@@ -73,28 +73,6 @@ async fn t13e_the_second_answer_of_the_strong_judge_counts_the_same() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn t13_the_first_check_by_words_reads_a_whole_answer_only() {
-    for (kind, want) in [
-        (FinishKind::Answered, LightAnswer::Allow),
-        (FinishKind::CutOff, LightAnswer::NotSure),
-        (FinishKind::Other, LightAnswer::NotSure),
-    ] {
-        let h = a2::Jh::light(CLAUDE);
-        h.push([
-            ended("ALLOW", "end_turn", kind),
-            ended("ASK publishing", "end_turn", FinishKind::Answered),
-        ]);
-        let outcome = h.run(&a2::ji1()).await;
-        h.done();
-        assert_eq!(outcome.light.answer, want, "{kind:?}");
-        assert!(
-            matches!(outcome.verdict, Verdict::Ask { .. }),
-            "{kind:?}: {outcome:?}"
-        );
-    }
-}
-
-#[tokio::test(start_paused = true)]
 async fn t13f_the_end_check_reads_a_whole_answer_only() {
     for word in ["end_turn", "STOP", "MAX_TOKENS"] {
         let h = o5::Ch::new();
@@ -141,7 +119,7 @@ async fn t02_a_claude_name_allows_nothing_while_there_is_no_client() {
             cause: FailureCause::from_error(&ProviderError::ModelNotFound)
         }
     );
-    assert_eq!(outcome.light.answer, LightAnswer::NotSure);
+    assert_eq!(outcome.light.answer, LightAnswer::NotRun, "Claude C6 J2");
 
     let (provider, end_transport) = gemini_only();
     let (judge, _) = CompletionJudge::from_config(Some(CLAUDE), provider, a2::clock());

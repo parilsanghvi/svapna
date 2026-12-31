@@ -141,6 +141,11 @@ pub fn end_check(t: &T, chat: &str) -> Value {
     check.expect("the end check").clone()
 }
 
+/// What Claude answers an end check, which is counted first.
+pub fn ends_on_claude(answer: cl::Reply) -> [cl::Reply; 2] {
+    [cl::counted(1_000), answer]
+}
+
 pub fn is_end_check(body: &Value) -> bool {
     body.to_string().contains("<completion_input>")
 }

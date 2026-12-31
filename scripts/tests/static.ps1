@@ -3475,6 +3475,7 @@ Test-Case 'T-P1.0-315/317 (unit)' 'the live tree maps with no unmappable target;
             @('crates/agent/tests/git_spy.rs', @('svapna-agent/git_spy', 'svapna-agent/p2_2', 'svapna-agent/p2_8', 'svapna-agent/perf_tools')),
             @('crates/agent/tests/shell_spy.rs', @('svapna-agent/shell_spy', 'svapna-agent/p2_3')),
             @('crates/mcp/tests/mcp2_program.rs', @('svapna-mcp/mcp2_program', 'svapna-mcp/mcp2')),
+            @('crates/provider/tests/ant_stand_in.rs', @('svapna-provider/ant_stand_in', 'svapna-provider/claude6')),
             @('crates/daemon/tests/stand_in.rs', @('svapna-daemon/stand_in', 'svapna-daemon/p1_1')),
             @('crates/daemon/tests/crash_stand_in.rs', @('svapna-daemon/crash_stand_in', 'svapna-daemon/look', 'svapna-daemon/o2', 'svapna-daemon/p1_5', 'svapna-daemon/perf_store')),
             @('crates/winsys/tests/p2_3_spy.rs', @('svapna-winsys/p2_3_spy', 'svapna-winsys/i280', 'svapna-winsys/p2_3_launch', 'svapna-winsys/perf_spawn')),
@@ -3518,7 +3519,7 @@ function Test-ScannerList($Scanners) {
 
 Test-Case 'T-P1.0-316/318/319/345 (static)' 'the helper and scanner lists match the spec and the live targets; every by-name binary lookup in a test names a listed helper; no ts-rs export outside crates/protocol/src/ (C24.18, C24.21, Q40, Q47)' {
     if ($selectionLoadError -or $stackLoadError) { "could not load ci.ps1's functions: $selectionLoadError $stackLoadError"; return }
-    $want = @{ 'svapna-daemon' = 'crash_stand_in,stand_in'; 'svapna-agent' = 'git_spy,shell_spy'; 'svapna-winsys' = 'p2_3_spy'; 'svapna-store' = 'm1_spy'; 'svapna-memory' = 'm1_cut,m1_read_spy'; 'svapna-mcp' = 'mcp2_program' }
+    $want = @{ 'svapna-daemon' = 'crash_stand_in,stand_in'; 'svapna-agent' = 'git_spy,shell_spy'; 'svapna-winsys' = 'p2_3_spy'; 'svapna-store' = 'm1_spy'; 'svapna-memory' = 'm1_cut,m1_read_spy'; 'svapna-mcp' = 'mcp2_program'; 'svapna-provider' = 'ant_stand_in' }
     $got = @(foreach ($c in @($liveHelpers.Keys | Sort-Object)) { "${c}:$((@($liveHelpers[$c]) | Sort-Object) -join ',')" })
     $exp = @(foreach ($c in @($want.Keys | Sort-Object)) { "${c}:$($want[$c])" })
     if (($got -join ' ') -cne ($exp -join ' ')) { "316: the helper list is '$($got -join ' ')', expected '$($exp -join ' ')'" }
@@ -4791,6 +4792,7 @@ Test-Case 'T-L-42' 'build-installer.ps1''s environment, commands, order and chec
         'dumpbin through vswhere (LC11)'              = 'vswhere\.exe[\s\S]*-find\s+[''"]VC\\Tools\\MSVC\\\*\*\\bin\\Hostx64\\x64\\dumpbin\.exe'
         'dumpbin /dependents'                         = '/dependents'
         'the test-seam string check (LC22)'           = 'test_drop_connection'
+        'the test sign-in''s texts, in the daemon (Claude C6 R8)' = '[''"]print-credentials[''"],\s*[''"]oauth-2025-04-20[''"]\)[\s\S]{0,80}Get-ExeText\s+\$sidecar'
         'the setup deleted on a failed check (LC10)'  = 'Remove-Item\s+-LiteralPath\s+\$tauriSetup'
     }
     foreach ($k in $rules.Keys) { if ($s -notmatch $rules[$k]) { "missing: $k" } }
@@ -4859,7 +4861,8 @@ Test-Case 'T-L-35' 'build-installer, update-app and dev-app never name the real 
         $t = Read-Text $f
         $allowed = if ($f -like '*dev-app.ps1') { @('.svapna-dev') } else { @() }
         foreach ($m in [regex]::Matches($t, '(?<![\w.])\.svapna[\w-]*')) { if ($allowed -notcontains $m.Value) { "${f} names $($m.Value)" } }
-        foreach ($m in [regex]::Matches($t, '(?i)cmdkey|CredRead|CredWrite|CredDelete|CredEnum|vaultcmd|keyring|Credential')) { "${f} mentions $($m.Value)" }
+        # Claude C6 R8: the text the build looks for in the daemon, which must not hold our own test sign-in.
+        foreach ($m in [regex]::Matches($t.Replace("'print-credentials'", "''"), '(?i)cmdkey|CredRead|CredWrite|CredDelete|CredEnum|vaultcmd|keyring|Credential')) { "${f} mentions $($m.Value)" }
         foreach ($m in [regex]::Matches($t, '(?im)^.*(\$env:USERPROFILE|\$HOME\b|\$PROFILE\b|GetFolderPath\(''UserProfile''\)|\$profileDir).*$')) {
             $line = $m.Value.Trim()
             $ok = $f -like '*dev-app.ps1' -and ($line -eq '$profileDir = [Environment]::GetFolderPath(''UserProfile'')' -or $line -match '\$profileDir\s+''\.svapna-dev''')
@@ -5769,10 +5772,12 @@ Test-Case 'T-P1.0-397 (unit)' 'any changed .rs file runs each of the eight stati
 Test-Case 'T-P1.0-400 (unit)' 'evals/judge/ runs the results check, every svapna-judge-eval target and the vite build, no fmt or clippy; the root .gitignore runs only the checks that always run (C24.26, Q69)' {
     if ($selectionLoadError -or $stackLoadError) { "could not load ci.ps1's functions: $selectionLoadError $stackLoadError"; return }
     $script:Mode = 'changed'
-    foreach ($k in @(@('a results.json', 'evals/judge/results.json', 'M'), @('b a new dev fixture', 'evals/judge/fixtures/dev/c1/new.json', 'A'), @('c heldout.json', 'evals/judge/heldout.json', 'M'))) {
+    foreach ($k in @(@('a results.json', 'evals/judge/results.json', 'M'), @('a2 results-claude.json', 'evals/judge/results-claude.json', 'A'), @('b a new dev fixture', 'evals/judge/fixtures/dev/c1/new.json', 'A'), @('c heldout.json', 'evals/judge/heldout.json', 'M'))) {
         $sel = Get-LiveSelection @(New-Rec $k[1] $k[2])
         $plan = Get-Plan $sel ''
-        if ((Get-SelText $sel) -cne 'whole=svapna-judge-eval unit= pairs=') { "400 ($($k[0])): $(Get-SelText $sel), expected every svapna-judge-eval target and nothing else" }
+        # Claude C6 M1: the judge's build reads the results files, so the judge and the daemon are tested with it.
+        $want = if ($k[1] -cmatch '/results') { 'svapna-daemon+svapna-judge+svapna-judge-eval' } else { 'svapna-judge-eval' }
+        if ((Get-SelText $sel) -cne "whole=$want unit= pairs=") { "400 ($($k[0])): $(Get-SelText $sel), expected every target of $want and nothing else" }
         foreach ($s in @('judge', 'tests', 'vite')) { if (-not $plan[$s].Run) { "400 ($($k[0])): $s does not run" } }
         foreach ($s in @('fmt', 'rust', 'app', 'types', 'frontend')) { if ($plan[$s].Run) { "400 ($($k[0])): $s runs (Q69: no fmt, no clippy)" } }
         if ($sel.StaticScans) { "400 ($($k[0])): the static scans run" }
@@ -5789,7 +5794,7 @@ Test-Case 'T-P1.0-400 (unit)' 'evals/judge/ runs the results check, every svapna
         if ($miss.Count) { "400 (g, h) ${k}: not everything runs; missing $($miss[0]) and $($miss.Count - 1) more" }
     }
     $sel = Get-LiveSelection @((New-Rec 'evals/judge/results.json'), (New-Rec '.gitignore'))
-    if ((Get-SelText $sel) -cne 'whole=svapna-judge-eval unit= pairs=') { "400 (i) results.json and .gitignore: $(Get-SelText $sel)" }
+    if ((Get-SelText $sel) -cne 'whole=svapna-daemon+svapna-judge+svapna-judge-eval unit= pairs=') { "400 (i) results.json and .gitignore: $(Get-SelText $sel)" }
 }
 
 Test-Case 'T-P1.0-401 (unit)' 'select-everything and fail-closed changes run every target of every member, daemon and agent included, and leave nothing out (C24.26, Q70)' {

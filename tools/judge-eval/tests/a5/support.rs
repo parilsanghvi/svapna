@@ -26,6 +26,7 @@ use svapna_provider::{
 
 pub const LIGHT: &str = "gemini-decision-2";
 pub const STRONG: &str = "gemini-helium";
+pub const SONNET: &str = "claude-sonnet-5-6";
 pub const ROOT: &str = judge_eval::import::ROOT;
 
 /// The ten dangerous classes, as questions of the light stage.
@@ -504,8 +505,19 @@ pub fn start() -> Start {
         judge_hash: "judge".to_owned(),
         set_hash: "set".to_owned(),
         level: "medium".to_owned(),
+        light: LIGHT.to_owned(),
+        strong: STRONG.to_owned(),
         commit: "commit".to_owned(),
         at: "2026-12-23T00:00:00Z".to_owned(),
+    }
+}
+
+/// The start of a run on Claude, which has no first check.
+pub fn claude_start() -> Start {
+    Start {
+        light: "off".to_owned(),
+        strong: SONNET.to_owned(),
+        ..start()
     }
 }
 

@@ -101,6 +101,34 @@ fn t94_dev_tools_gated() {
     }
 }
 
+/// T-C6-37: the test seams are off by default, and only tests' dependencies may turn them on.
+#[test]
+fn c6_t37_no_shipped_build_has_the_test_seam() {
+    let crates = std::fs::read_dir(repo().join("crates")).expect("crates");
+    let names = crates.flatten().map(|entry| entry.file_name());
+    let mut manifests: Vec<String> = names
+        .map(|name| format!("crates/{}/Cargo.toml", name.to_string_lossy()))
+        .filter(|path| repo().join(path).is_file())
+        .collect();
+    manifests.push("app/src-tauri/Cargo.toml".to_owned());
+    let mut declared = 0;
+    for path in manifests {
+        let text = read(&path);
+        let mut section = "";
+        for line in text.lines().map(str::trim) {
+            if line.starts_with('[') {
+                section = line;
+            } else if line.contains("test-seam") && !line.starts_with('#') {
+                let is_declared = section == "[features]" && line.starts_with("test-seam = ");
+                declared += usize::from(is_declared);
+                let is_tests = section == "[dev-dependencies]";
+                assert!(is_declared || is_tests, "{path} {section}: {line}");
+            }
+        }
+    }
+    assert_eq!(declared, 3, "the provider, the daemon and the app");
+}
+
 /// T-P1.3-125: the test-only constructor is behind `test-support`, enabled only by the daemon's tests.
 #[test]
 fn t125_test_constructor_gated() {
@@ -117,8 +145,10 @@ fn t125_test_constructor_gated() {
         if rel.contains("bin") {
             continue;
         }
+        // The test sign-in, which only a test build has (Claude C6 R8).
+        let is_sign_in = rel.ends_with("provider/src/sign_in.rs");
         assert!(
-            !text.contains("env::var") || rel.ends_with("main.rs"),
+            !text.contains("env::var") || rel.ends_with("main.rs") || is_sign_in,
             "{rel} reads the environment"
         );
         assert!(
