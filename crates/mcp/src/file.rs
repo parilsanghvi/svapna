@@ -254,7 +254,9 @@ fn arg_value(arg: &Arg) -> Toml {
 
 fn args_value(args: &[Arg]) -> Toml {
     let mut array = Array::new();
-    args.iter().for_each(|arg| array.push(arg_value(arg)));
+    for arg in args {
+        array.push(arg_value(arg));
+    }
     Toml::Array(array)
 }
 

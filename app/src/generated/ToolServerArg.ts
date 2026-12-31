@@ -2,6 +2,6 @@
 import type { ToolServerKept } from "./ToolServerKept";
 
 /**
- * One argument of a program, as shown.
+ * One argument or environment value of a program, as shown.
  */
 export type ToolServerArg = { "text": string } | { "kept": ToolServerKept };

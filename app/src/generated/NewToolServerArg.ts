@@ -2,6 +2,6 @@
 import type { ToolServerSecret } from "./ToolServerSecret";
 
 /**
- * One argument as sent.
+ * One argument or environment value as sent.
  */
 export type NewToolServerArg = { "text": string } | { "secret": ToolServerSecret };
