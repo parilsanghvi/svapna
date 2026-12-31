@@ -14,7 +14,8 @@ fn wire<T: Serialize>(value: &T) -> Value {
 }
 
 fn binding(name: &str) -> String {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("bindings/{name}.ts"));
+    let file =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../app/src/generated/{name}.ts"));
     std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
 }
 
@@ -128,7 +129,7 @@ fn t70_the_bindings() {
     let removed = ["modelCall", "Cap"].concat();
     for dir in [
         "protocol/src",
-        "protocol/bindings",
+        "../app/src/generated",
         "agent/src",
         "agent/src/run",
         "store/src",

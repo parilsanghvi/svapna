@@ -4,6 +4,10 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 . .githooks/lib.sh
 
+# i142 SR1: in a linked worktree git sets GIT_DIR for a hook, and every git call in another folder would follow it.
+unset GIT_DIR GIT_WORK_TREE
+[ -e .git ] || fail "this folder holds no .git, so the checks would run on another repository."
+
 require_tool cargo "Install Rust with rustup; rust-toolchain.toml selects the version."
 require_tool powershell.exe "The checks run under Windows PowerShell."
 require_frontend
