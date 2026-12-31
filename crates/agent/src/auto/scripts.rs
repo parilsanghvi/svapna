@@ -153,6 +153,8 @@ pub fn hold_file(path: &str, seams: &AutoSeams) -> FileState {
             };
         }
     };
+    #[cfg(feature = "test-support")]
+    crate::seams::held(Path::new(path));
     let info = opened.info;
     if info.is_directory() {
         return FileState::Unheld(Unheld::Folder);

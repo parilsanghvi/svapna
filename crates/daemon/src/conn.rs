@@ -93,6 +93,8 @@ pub struct Shared {
 
 /// The shell commands run in, found now if it was not yet (P2.3 B3). Blocking.
 pub fn shell_of(shared: &Shared) -> Arc<svapna_agent::shell::Shell> {
+    #[cfg(feature = "test-support")]
+    crate::test_support::before_shell_search(&shared.home);
     let (shell, found) = {
         let mut slot = shared
             .shell
@@ -102,6 +104,8 @@ pub fn shell_of(shared: &Shared) -> Arc<svapna_agent::shell::Shell> {
             (Arc::clone(shell), false)
         } else {
             let shell = Arc::new(svapna_agent::shell::Shell::detect());
+            #[cfg(feature = "test-support")]
+            let shell = crate::test_support::shell_found(&shared.home, shell);
             *slot = Some(Arc::clone(&shell));
             (shell, true)
         }

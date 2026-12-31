@@ -11,9 +11,9 @@ use svapna_store::ChatId;
 
 use crate::h::*;
 
-const ASKO: [&str; 3] = ["allowOnce", "alwaysAllow", "deny"];
+pub const ASKO: [&str; 3] = ["allowOnce", "alwaysAllow", "deny"];
 
-fn force_state(a: &A, chat: &str, state: WorkspaceState) {
+pub fn force_state(a: &A, chat: &str, state: WorkspaceState) {
     let store = a.daemon.store();
     let id = ChatId::parse(chat).expect("id");
     let mut r = store.read_workspace(&id).expect("read").expect("record");
