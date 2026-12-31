@@ -266,15 +266,18 @@ impl RulesBook {
 
     /// A rule's text with the server's name in place of its id (U2).
     pub(super) fn with_names(&self, texts: Vec<&mut String>) {
-        if !texts.iter().any(|text| text.contains(" outside ")) {
+        let mut texts = texts
+            .into_iter()
+            .filter(|text| text.contains(" outside "))
+            .peekable();
+        if texts.peek().is_none() {
             return;
         }
         let (servers, _) = self.server_names();
         for text in texts {
-            for (id, name) in &servers {
-                if text.contains(id.as_str()) {
-                    *text = text.replacen(id.as_str(), name, 1);
-                }
+            let own = servers.iter().find(|(id, _)| text.contains(id.as_str()));
+            if let Some((id, name)) = own {
+                *text = text.replacen(id.as_str(), name, 1);
             }
         }
     }
