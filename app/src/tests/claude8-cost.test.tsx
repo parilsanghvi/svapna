@@ -1,24 +1,30 @@
 // @vitest-environment jsdom
-// What dreams cost on each model, on the card and in the settings (claude8-dreams-tests.md T-C8-28 to 30), written by the test agent.
+// What dreams cost on each model, and a dream whose arguing side has no yes (claude8-dreams-tests.md T-C8-28 to 30), written by the test agent.
 import { describe, expect, test } from "vitest";
 import type { DreamSettingsResult } from "../generated/DreamSettingsResult";
 import { w } from "./d10b-copy";
 import {
-  PRICES,
   type SD,
   SET_ASK,
   SET_ON,
+  button,
   dch,
+  dst,
+  hasButton,
   hides,
+  main,
   openD,
   openDP,
   see,
+  sent,
   settleCard,
   shows,
+  tap,
   text,
   theCard,
   useD10bEnv,
 } from "./d10b-fixtures";
+import { PRICES } from "./dream-prices";
 
 useD10bEnv(["pick_folder"]);
 
@@ -248,5 +254,30 @@ describe("T-C8-30 a usual night never costs more than the most", () => {
     for (const usual of said) {
       expect(usual, text(theCard())).toBeLessThanOrEqual(most);
     }
+  });
+});
+
+// The yes to the model that reads is enough to dream (As built, X4).
+describe("T-C8-28 the arguing side has no yes yet", () => {
+  const half = on(SONNET, HELIUM, { enabled: true, agreed: ["claude"] });
+
+  test("the card still asks for the second provider", async () => {
+    await openD({ world: { settings: half } });
+    await openDP();
+    await settleCard();
+    shows(
+      theCard(),
+      w("CS2.otherProvider", FULL.gemini ?? "", FULL.claude ?? ""),
+    );
+  });
+
+  test("a dream that runs is shown, and can be stopped", async () => {
+    const s = await openD({ world: { settings: half } });
+    await openDP();
+    await dst(s, { state: "running", step: "read" });
+    shows(main(), w("DP4.step.reading"));
+    expect(hasButton(w("DP4.stop"), main())).toBe(true);
+    await tap(button(w("DP4.stop"), main()));
+    expect(sent(s, "dream.stop")).toEqual([{}]);
   });
 });

@@ -10,7 +10,6 @@ import type { DreamMarksResult } from "../generated/DreamMarksResult";
 import type { DreamMemoryResult } from "../generated/DreamMemoryResult";
 import type { DreamNeed } from "../generated/DreamNeed";
 import type { DreamNote } from "../generated/DreamNote";
-import type { DreamPrice } from "../generated/DreamPrice";
 import type { DreamReportResult } from "../generated/DreamReportResult";
 import type { DreamRunEntry } from "../generated/DreamRunEntry";
 import type { DreamSettingsResult } from "../generated/DreamSettingsResult";
@@ -26,6 +25,7 @@ import type { ProjectConfigGetResult } from "../generated/ProjectConfigGetResult
 import type { UserMessageSpan } from "../generated/UserMessageSpan";
 import type { AllowedMethod, BatchItem } from "../relay/types";
 import { WORDS, type WordId, w } from "./d10b-copy";
+import { PRICES } from "./dream-prices";
 import {
   type FakeRelay,
   RelayFailure,
@@ -337,31 +337,6 @@ export const E3 = (): DreamRunEntry =>
     seen: false,
     counts: { learned: 1, checking: 2, needsYou: 1, gone: 2 },
   });
-
-// The prices of 27 and 31 Dec 2026 (Claude C8 P5).
-export const PRICES: DreamPrice[] = [
-  {
-    model: MODEL,
-    usualLow: 22,
-    usualHigh: 45,
-    output: 750,
-    asOf: "27 Dec 2026",
-  },
-  {
-    model: "claude-sonnet-5-6",
-    usualLow: 80,
-    usualHigh: 80,
-    output: 1000,
-    asOf: "31 Dec 2026",
-  },
-  {
-    model: "claude-opus-5-6",
-    usualLow: 160,
-    usualHigh: 160,
-    output: 2000,
-    asOf: "31 Dec 2026",
-  },
-];
 
 export const SET_ON: DreamSettingsResult = {
   enabled: true,

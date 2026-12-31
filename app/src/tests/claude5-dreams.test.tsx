@@ -137,10 +137,12 @@ describe.each([TO_CLAUDE, TO_GEMINI])(
       expect(said).toContain(READS);
       const isClaude = way.provider === "claude";
       expect(said).toContain(
-        w(isClaude ? "CS3.cost.sonnet" : "CS3.cost", way.toName),
+        isClaude
+          ? w("CS3.cost", "$0.80", way.toName, "31 Dec 2026")
+          : w("CS3.cost", "$0.22 to $0.45", way.toName, "27 Dec 2026"),
       );
       expect(said).toContain(
-        w(isClaude ? "CS2.limit.standard.sonnet" : "CS2.limit.standard"),
+        w("CS2.limit.standard", "150,000", isClaude ? "$1.50" : "about $1.13"),
       );
       expect(said.includes(w("CS2.noNight"))).toBe(isClaude);
       expect(buttons(theCard()).map(text)).toEqual([way.yes, way.no]);
@@ -218,11 +220,12 @@ describe.each([TO_CLAUDE, TO_GEMINI])(
       expect(s.dae.jobs.dreams.picked).toBe(way.picked);
     });
 
-    test("another limit: no amount of money that isn't known", async () => {
+    test("another limit: the most is worked out from it", async () => {
       await asked(way, { nightlyTokens: 100_000 });
       const said = text(theCard());
-      expect(said).toContain(w("CS2.limit", "100,000"));
-      expect(said).not.toMatch(/\$1\.\d/);
+      const most = way.provider === "claude" ? "$1.00" : "$0.75";
+      expect(said).toContain(w("CS2.limit.standard", "100,000", most));
+      expect(said).not.toMatch(/\$1\.[1-9]/);
     });
   },
 );

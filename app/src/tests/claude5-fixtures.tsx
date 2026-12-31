@@ -31,6 +31,7 @@ import {
   stateChanged,
   type,
 } from "./harness";
+import { PRICES } from "./dream-prices";
 
 export const HELIUM = "gemini-helium";
 export const OPUS = "claude-opus-5-6";
@@ -113,6 +114,7 @@ export const dreamSettings = (
   models: { dream: HELIUM, dreamSkeptic: HELIUM },
   providers: ["gemini"],
   agreed: [],
+  prices: PRICES,
   ...patch,
 });
 
