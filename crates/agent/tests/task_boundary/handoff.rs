@@ -110,7 +110,7 @@ fn t19e_quoting() {
     );
 }
 
-/// T-CB-25 [S] (CH5, H5): `handoff` on the wire and in both generated TypeScript copies; protocol 8.
+/// T-CB-25 [S] (CH5, H5): `handoff` on the wire and in the generated TypeScript; protocol 8.
 #[test]
 fn t25_wire_name_and_protocol() {
     assert_eq!(
@@ -125,11 +125,7 @@ fn t25_wire_name_and_protocol() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..");
-    for rel in [
-        "crates/protocol/bindings/HarnessNoteKind.ts",
-        "app/src/generated/HarnessNoteKind.ts",
-    ] {
-        let text = std::fs::read_to_string(root.join(rel)).expect("bindings");
-        assert!(text.contains("\"handoff\""), "{rel}");
-    }
+    let text = std::fs::read_to_string(root.join("app/src/generated/HarnessNoteKind.ts"))
+        .expect("the generated type");
+    assert!(text.contains("\"handoff\""), "{text}");
 }
