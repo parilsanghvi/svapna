@@ -427,7 +427,7 @@ pub fn run_workspace(
     ws
 }
 
-/// The keys svapna holds, read from the keychain at each call (P2.3 E2).
+/// The keys svapna holds or held in this run, the stored one read from the keychain at each call (P2.3 E2, Claude C1 N5).
 pub fn held_keys(shared: &Shared) -> HeldKeysSource {
     let own = provider_keys(&shared.services.provider);
     let trial = shared.dreams.trial_key();
@@ -439,14 +439,14 @@ pub fn held_keys(shared: &Shared) -> HeldKeysSource {
 }
 
 /// As [`held_keys`], for a caller without the daemon's shared state.
-pub fn provider_keys(provider: &svapna_provider::GeminiProvider) -> HeldKeysSource {
-    let provider = provider.clone();
+pub fn provider_keys(providers: &svapna_provider::Providers) -> HeldKeysSource {
+    let provider = providers.gemini().clone();
     Arc::new(move || {
-        provider
-            .key_store()
-            .get(provider.key_entry())
-            .ok()
-            .map(|key| key.into_iter().collect())
+        let stored = provider.key_store().get(provider.key_entry()).ok()?;
+        if let Some(key) = stored {
+            provider.secrets().add(&key);
+        }
+        Some(provider.secrets().keys())
     })
 }
 
@@ -476,7 +476,6 @@ pub fn run_services(shared: &Arc<Shared>) -> Arc<RunServices> {
 fn auto_services(shared: &Arc<Shared>) -> svapna_agent::auto::AutoServices {
     svapna_agent::auto::AutoServices {
         judge: Arc::clone(&shared.auto.judge),
-        meter_provider: svapna_store::Provider::Gemini,
         seams: shared.auto.seams.clone(),
     }
 }

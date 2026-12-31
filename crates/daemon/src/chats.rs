@@ -39,9 +39,8 @@ use svapna_protocol::{
     TaskRunState, UserMessageSpan, method,
 };
 use svapna_store::{
-    Appended, ChatId, ChatMeta, ChatQueue, ChatState, ProjectId, Provider as MeterProvider, Purge,
-    QUEUE_ID_FIELD, QueueEntry, Store, StoreError, USER_MESSAGE_TYPE, WorkspaceRecord, rfc3339_utc,
-    user_message_from_wire,
+    Appended, ChatId, ChatMeta, ChatQueue, ChatState, ProjectId, Purge, QUEUE_ID_FIELD, QueueEntry,
+    Store, StoreError, USER_MESSAGE_TYPE, WorkspaceRecord, rfc3339_utc, user_message_from_wire,
 };
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 
@@ -2308,7 +2307,6 @@ fn run_settings(config: &svapna_store::Config) -> RunSettings {
         model: config.wake_model().to_owned(),
         layer1_retries: config.layer1_retries(),
         budgets: config.context_budgets(),
-        meter_provider: MeterProvider::Gemini,
     }
 }
 
@@ -2733,7 +2731,6 @@ fn repair_settings(shared: &Shared, prompt_version: u32) -> RepairSettings {
     RepairSettings {
         model: shared.config.wake_model().to_owned(),
         prompt_version,
-        meter_provider: MeterProvider::Gemini,
     }
 }
 
@@ -3916,7 +3913,6 @@ pub fn repair_all(
     let settings = RepairSettings {
         model: config.wake_model().to_owned(),
         prompt_version: prompt.version,
-        meter_provider: MeterProvider::Gemini,
     };
     let ids = match store.list_chats() {
         Ok(ids) => ids,

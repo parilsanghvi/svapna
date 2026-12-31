@@ -27,7 +27,7 @@ pub struct Message {
     pub parts: Vec<Part>,
 }
 
-/// One message part (I2); `provider` holds Gemini-only fields, stored and sent back unchanged (V11).
+/// One message part (I2); `provider` holds what only the provider that made it reads: Claude's under the key `claude`, any other value is Gemini's (V11, Claude C1 N6).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -193,20 +193,23 @@ pub enum RetryReason {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Usage {
-    /// `promptTokenCount` + `toolUsePromptTokenCount`; null if no `usageMetadata` arrived.
+    /// The whole input: fresh, written to and read from the cache; null if no usage arrived.
     pub input_tokens: Option<u64>,
-    /// `candidatesTokenCount` + `thoughtsTokenCount`; null if no `usageMetadata` arrived.
+    /// The whole output, thinking included; null if no usage arrived.
     pub output_tokens: Option<u64>,
-    /// `totalTokenCount`; null if no `usageMetadata` arrived.
+    /// Both together; null if no usage arrived.
     pub total_tokens: Option<u64>,
-    /// `cachedContentTokenCount` (P1.5 C1): 0 when `usageMetadata` lacks it, null if none arrived.
+    /// The part of the input read from the cache (P1.5 C1): 0 when the answer's usage lacks it, null if none arrived.
     #[serde(default)]
     pub cached_input_tokens: Option<u64>,
+    /// The part of the input written to the cache; `None` where the provider reports none (Claude C1 N12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_tokens: Option<u64>,
     /// HTTP requests sent for this call (V9), not counting `countTokens` (E3).
     pub attempts: u32,
-    /// The response's `modelVersion`, if one arrived.
+    /// The model that answered, as the answer names it.
     pub model_version: Option<String>,
-    /// False whenever Gemini's final chunk never arrived (V7).
+    /// False whenever the answer's end never arrived (V7).
     pub complete: bool,
     /// The tier that served the call (D6 C6); `None` when the answer didn't say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -226,10 +229,10 @@ pub struct AttemptFailure {
     pub http_status: Option<u16>,
     /// What failed when it was not an error response.
     pub error_kind: Option<AttemptErrorKind>,
-    /// Gemini's error `status`, when the body had one.
-    pub gemini_status: Option<String>,
-    /// Gemini's error `message`, when the body had one.
-    pub gemini_message: Option<String>,
+    /// The provider's name for the error, when the body had one (Claude C1 N14).
+    pub provider_status: Option<String>,
+    /// The provider's error message, when the body had one.
+    pub provider_message: Option<String>,
     /// The server's delay after a temporary failure, for a caller that does its own waiting (D6 C7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_after_ms: Option<u64>,
@@ -326,13 +329,42 @@ pub enum Event {
     },
     /// The call's usage, just before the final event.
     Usage(Usage),
-    /// The call ended normally. `reason` is Gemini's raw finish reason (V21).
+    /// The call ended normally.
     Finished {
-        /// The finish reason, as Gemini named it.
+        /// The provider's own word for how it ended (V21).
         reason: String,
+        /// What that word means; code decides by this alone (Claude C1 N9, N10).
+        kind: FinishKind,
     },
     /// The call failed.
     Error(ProviderError),
+}
+
+/// How an answer ended, the same for every provider (Claude C1 N9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FinishKind {
+    /// A whole answer.
+    Answered,
+    /// The model wants its tool calls run.
+    ToolCalls,
+    /// The output limit cut it off.
+    CutOff,
+    /// Anything else.
+    Other,
+}
+
+impl FinishKind {
+    /// The kind's name in a record.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Answered => "answered",
+            Self::ToolCalls => "toolCalls",
+            Self::CutOff => "cutOff",
+            Self::Other => "other",
+        }
+    }
 }
 
 /// Why the key was not accepted (E1).
@@ -456,6 +488,10 @@ pub struct ModelCapabilities {
     pub decide: bool,
     /// Whether the model answers chat calls (A2 C4).
     pub chat: bool,
+    /// Whether the provider sells the half-price tier for it (Claude C1 N3).
+    pub flex: bool,
+    /// The most tokens one answer may take, if known (Claude C1 N3).
+    pub max_output_tokens: Option<u32>,
     /// Its thinking levels, lowest first; empty when it has none (TH2).
     pub thinking_levels: &'static [&'static str],
     /// Its default thinking level (TH2).

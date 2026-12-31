@@ -178,7 +178,7 @@ pub(super) fn settings(call: &Call) -> DreamSettingsResult {
 }
 
 fn has_key(call: &Call) -> bool {
-    let provider = &call.shared.services.provider;
+    let provider = call.shared.services.provider.gemini();
     match provider.key_store().get(provider.key_entry()) {
         Ok(key) => key.is_some(),
         Err(error) => {

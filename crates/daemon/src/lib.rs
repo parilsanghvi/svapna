@@ -30,7 +30,7 @@ use svapna_ipc::home::{daemon_dir, home_hash_for, logs_dir, pipe_name_for_home};
 use svapna_ipc::server::PipeListener;
 use svapna_protocol::{BuildVersion, ConfigWarningParams, Secret};
 use svapna_provider::{
-    Clock, GeminiOptions, GeminiProvider, KeyEntry, TokioClock, WindowsKeyStore,
+    Clock, GeminiOptions, GeminiProvider, KeyEntry, Providers, TokioClock, WindowsKeyStore,
 };
 use svapna_store::{Config, ConfigWarning, GitLocatorInputs, ProjectResolver, Store, locate_git};
 use svapna_winsys::pipe::is_name_in_use;
@@ -62,8 +62,8 @@ const CLOSE_WAIT: Duration = Duration::from_millis(1500);
 /// What the daemon serves besides the pipe protocol.
 #[derive(Clone)]
 pub struct Services {
-    /// The Gemini provider; `provider.setKey` writes to its key store and entry (K1, K2).
-    pub provider: GeminiProvider,
+    /// The providers; `provider.setKey` writes to Gemini's key store and entry (K1, K2).
+    pub provider: Providers,
     /// The clock the agent loop's delta window runs on (P1.4 H30).
     pub clock: Arc<dyn Clock>,
     /// The global git excludes file the read tools honour (P1.4 H22).
@@ -143,7 +143,11 @@ impl Services {
         let entry = gemini_entry(home)?;
         let keys = WindowsKeyStore::new().map_err(io::Error::other)?;
         Ok(Self {
-            provider: GeminiProvider::production(Arc::new(keys), entry, GeminiOptions::default()),
+            provider: Providers::new(GeminiProvider::production(
+                Arc::new(keys),
+                entry,
+                GeminiOptions::default(),
+            )),
             clock: Arc::new(TokioClock::new()),
             global_excludes: svapna_agent::default_global_excludes(),
             resume_gate: None,
@@ -183,10 +187,12 @@ pub async fn run(home: &Path, services: Services) -> ExitCode {
         Err(failure) => return ExitCode::from(failure.code),
     };
     // P1.4 L4: the provider takes config's TPM overrides.
+    let gemini = services
+        .provider
+        .gemini()
+        .with_options(provider_options(&bound.config));
     let services = Services {
-        provider: services
-            .provider
-            .with_options(provider_options(&bound.config)),
+        provider: services.provider.clone().with_gemini(gemini),
         ..services
     };
     let (shutdown, _) = watch::channel(false);
@@ -423,7 +429,7 @@ fn make_shared(
     let tool_servers = Arc::new(svapna_mcp::ToolServerBook::new(
         &bound_home,
         home_hash,
-        Arc::clone(services.provider.key_store()),
+        Arc::clone(services.provider.gemini().key_store()),
     ));
     let (servers_hub, servers_store) = (Arc::clone(&chats), Arc::clone(&store));
     tool_servers.set_listener(Arc::new(move |status| {

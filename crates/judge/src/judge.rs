@@ -19,7 +19,7 @@ use crate::input::{JudgeInput, has_strong_evidence};
 use crate::meter::{MeterHandle, Metered};
 use crate::outcome::{
     CallResult, FailureCause, JudgeCall, JudgeOutcome, JudgeRole, LightAnswer, LightAnswers,
-    LightResult, Method, Stage, StrongReason, StrongResult, Verdict,
+    LightResult, Method, Stage, StrongReason, StrongResult, Verdict, whole,
 };
 use crate::render::{InputTooLarge, render};
 
@@ -389,8 +389,8 @@ impl Judge {
                 Event::ToolCall { .. } => {
                     ending = Some(Err(ProviderError::MalformedToolCall));
                 }
-                Event::Finished { .. } => {
-                    ending.get_or_insert(Ok(()));
+                Event::Finished { kind, .. } => {
+                    ending.get_or_insert(whole(kind));
                 }
                 Event::Error(error) => ending = Some(Err(error)),
                 Event::Retrying { .. } | Event::Usage(_) => {}

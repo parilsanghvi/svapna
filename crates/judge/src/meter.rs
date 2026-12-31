@@ -22,6 +22,8 @@ pub struct MeterRow {
     pub output_tokens: Option<u64>,
     /// Cached input tokens, or `None` when unknown.
     pub cached_input_tokens: Option<u64>,
+    /// Input tokens written to the cache, where the provider reports them.
+    pub cache_write_tokens: Option<u64>,
     /// False when the call ended before its final usage.
     pub tokens_complete: bool,
     /// The task id.
@@ -77,6 +79,7 @@ impl Drop for Metered<'_> {
             input_tokens: usage.input_tokens,
             output_tokens: usage.output_tokens,
             cached_input_tokens: usage.cached_input_tokens,
+            cache_write_tokens: usage.cache_write_tokens,
             tokens_complete: usage.complete,
             owner: self.handle.owner.clone(),
             chat_id: self.handle.chat_id.clone(),

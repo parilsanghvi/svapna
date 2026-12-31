@@ -10,7 +10,7 @@ use svapna_dream::view::Lens;
 use svapna_dream::{DreamError, DreamState};
 use svapna_protocol::Secret;
 use svapna_provider::keychain::validate_key;
-use svapna_provider::{GeminiProvider, KeyStore as _, KeyStoreError, MemoryKeyStore};
+use svapna_provider::{KeyStore as _, KeyStoreError, MemoryKeyStore, Providers};
 use svapna_store::{DreamSettings, ProjectId, RunId, load_config};
 
 use super::steps::{name_of, values};
@@ -169,14 +169,15 @@ impl Dreams {
         self.trial.as_ref().map(|trial| trial.key.clone())
     }
 
-    /// The provider that dreams ask: in a trial it never sees the app's own key.
-    pub(super) fn provider(&self, own: &GeminiProvider) -> Result<GeminiProvider, KeyStoreError> {
+    /// The providers that dreams ask: a trial has Gemini alone, which never sees the app's own key.
+    pub(super) fn provider(&self, own: &Providers) -> Result<Providers, KeyStoreError> {
         let Some(trial) = &self.trial else {
             return Ok(own.clone());
         };
         let keys = MemoryKeyStore::new();
-        keys.set(own.key_entry(), &trial.key)?;
-        Ok(own.with_key_store(Arc::new(keys)))
+        let gemini = own.gemini();
+        keys.set(gemini.key_entry(), &trial.key)?;
+        Ok(Providers::new(gemini.with_key_store(Arc::new(keys))))
     }
 
     /// The memory that dreams work on; `None` in a trial that has no copy yet, so that nothing falls back to the real one.

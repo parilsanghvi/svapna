@@ -21,8 +21,8 @@ use svapna_protocol::{
     TaskActionResult, TaskClosedAs, TaskClosedBy, TaskRunState, ToolResultOutcome,
 };
 use svapna_provider::{
-    AttemptErrorKind, AttemptFailure, CallRequest, Clock, Event, Provider, ProviderError,
-    RetryReason, ToolOutcome, Usage,
+    AttemptErrorKind, AttemptFailure, CallRequest, Clock, Event, FinishKind, Provider,
+    ProviderError, RetryReason, ToolOutcome, Usage, provider_of,
 };
 use svapna_store::{
     Appended, ChatId, ChatState, ContextBudgets, ModelCall, ProjectId, QUEUE_ID_FIELD, QueueEntry,
@@ -31,13 +31,15 @@ use svapna_store::{
 use tokio::sync::oneshot;
 
 use crate::cancel::CancelToken;
-use crate::context::{Slots, check_budgets, system_instruction};
+use crate::context::{ANSWER_RESERVE_TOKENS, Slots, check_budgets, system_instruction};
 use crate::copy;
 use crate::gate as gates;
 use crate::history::ChatHistory;
 use crate::memory::{self, FinishedMemory, RunMemory, RunView, StartMemory};
 use crate::project_config::{ProjectConfigBook, project_config_summary};
-use crate::records::{MODEL_COPY_FIELD, PROVIDER_FIELD, TEXT_FIELD, record_body};
+use crate::records::{
+    FINISH_KIND_FIELD, MODEL_COPY_FIELD, PROVIDER_FIELD, TEXT_FIELD, record_body,
+};
 use crate::rules::RulesBook;
 use crate::shell::{AgentJob, Shell};
 use crate::task::{self, CloseError, CloseKind};
@@ -54,6 +56,9 @@ pub use crate::tail::INTERRUPTED_BY_USER;
 
 /// While a run is going, `meta.json` is written at most this often, on the run's clock (P1.5 M3, W14).
 pub const META_WRITE_INTERVAL: Duration = Duration::from_secs(1);
+
+/// A request is counted once its estimate is over this share of the model's context size (Claude C1 N11).
+const COUNT_FROM_PERCENT: u128 = 85;
 
 /// A test-only hook the tools call at each file entry and each 64 KB read (P1.5 W15).
 pub type ToolHook = Arc<dyn Fn() + Send + Sync>;
@@ -297,8 +302,6 @@ pub struct RunSettings {
     pub layer1_retries: u32,
     /// `context.budget_tokens.*`.
     pub budgets: ContextBudgets,
-    /// The provider name meter rows carry.
-    pub meter_provider: svapna_store::Provider,
 }
 
 /// Which loop a run takes.
@@ -475,7 +478,7 @@ struct TurnCall {
 /// How a model call ended.
 #[derive(Debug, Clone)]
 enum Ending {
-    Finished(String),
+    Finished(String, FinishKind),
     Error(ProviderError),
     /// The user stopped the answer mid-call (P1.5 S2, S3).
     Cancelled,
@@ -490,9 +493,6 @@ struct Turn {
     ending: Ending,
     usage: Usage,
 }
-
-/// The finish reason of an answer that wasn't cut off (AO1).
-const ANSWERED_REASON: &str = "STOP";
 
 /// The text so far of each part of a model message.
 type TextParts = BTreeMap<usize, String>;
@@ -908,11 +908,11 @@ fn failure_json(f: &AttemptFailure) -> Value {
     if let Some(kind) = f.error_kind {
         out["errorKind"] = json!(kind.as_str());
     }
-    if let Some(status) = &f.gemini_status {
-        out["geminiStatus"] = json!(status);
+    if let Some(status) = &f.provider_status {
+        out["providerStatus"] = json!(status);
     }
-    if let Some(message) = &f.gemini_message {
-        out["geminiMessage"] = json!(message);
+    if let Some(message) = &f.provider_message {
+        out["providerMessage"] = json!(message);
     }
     out
 }
@@ -1161,7 +1161,7 @@ impl Loop {
                         .await?;
                 }
                 Event::Usage(u) => usage = Some(u),
-                Event::Finished { reason } => break Ending::Finished(reason),
+                Event::Finished { reason, kind } => break Ending::Finished(reason, kind),
                 Event::Error(e) => break Ending::Error(e),
             }
         };
@@ -1188,8 +1188,12 @@ impl Loop {
         let Some(id) = &turn.message_id else {
             return Ok(());
         };
+        let mut stored = Map::new();
         let finish_reason = match &turn.ending {
-            Ending::Finished(reason) => reason.clone(),
+            Ending::Finished(reason, kind) => {
+                stored.insert(FINISH_KIND_FIELD.to_owned(), json!(kind.as_str()));
+                reason.clone()
+            }
             Ending::Error(_) => "error".to_owned(),
             Ending::Cancelled => INTERRUPTED_BY_USER.to_owned(),
         };
@@ -1199,7 +1203,7 @@ impl Loop {
                     message_id: id.clone(),
                     finish_reason,
                 },
-                Map::new(),
+                stored,
             )
             .await
             .map(|_| ())
@@ -1209,18 +1213,19 @@ impl Loop {
     async fn account(&self, turn: &Turn, started_at: String) {
         let usage = &turn.usage;
         let ended_with = match &turn.ending {
-            Ending::Finished(reason) => reason.clone(),
+            Ending::Finished(reason, _) => reason.clone(),
             Ending::Error(e) => error_kind(e),
             Ending::Cancelled => INTERRUPTED_BY_USER.to_owned(),
         };
         if usage.attempts > 0 {
             let row = ModelCall {
-                provider: self.settings.meter_provider,
+                provider: provider_of(&self.settings.model).into(),
                 model: self.settings.model.clone(),
                 calls: 1,
                 attempts: u64::from(usage.attempts),
                 input_tokens: usage.input_tokens,
                 cached_input_tokens: usage.cached_input_tokens,
+                cache_write_tokens: usage.cache_write_tokens,
                 output_tokens: usage.output_tokens,
                 tokens_complete: usage.complete,
                 role: "wake".to_owned(),
@@ -1250,6 +1255,9 @@ impl Loop {
                 "endedWith": ended_with,
                 "startedAt": started_at,
         });
+        if let Some(written) = usage.cache_write_tokens {
+            record["usage"]["cacheWriteTokens"] = json!(written);
+        }
         if !usage.failures.is_empty() {
             record["failures"] = usage.failures.iter().map(failure_json).collect();
         }
@@ -1263,8 +1271,9 @@ impl Loop {
                 attempt = f.attempt,
                 http_status = %f.http_status.map_or_else(|| NETWORK.to_owned(), |s| s.to_string()),
                 error_kind = f.error_kind.map(AttemptErrorKind::as_str),
-                gemini_status = f.gemini_status.as_deref(),
-                gemini_message = f.gemini_message.as_deref(),
+                provider = provider_of(&self.settings.model).as_str(),
+                provider_status = f.provider_status.as_deref(),
+                provider_message = f.provider_message.as_deref(),
                 "provider attempt failed"
             );
         }
@@ -1821,6 +1830,38 @@ impl Loop {
         self.rec.stop(reason, message).await
     }
 
+    /// Ends the run at the context limit, or as the user's Stop when that came first.
+    async fn too_long(&mut self) -> Result<RunOutcome, Fault> {
+        if self.cancel.is_cancelled() {
+            return self.user_stop(&[]).await;
+        }
+        self.rec
+            .stop(StopReason::ContextLimit, copy::CONTEXT_LIMIT.to_owned())
+            .await
+    }
+
+    /// Whether the request fits the model's context size by its provider's measure (Claude C1 N11): the provider's estimate, and its count only when that is close; false also once the user stopped.
+    async fn fits(&self, request: &CallRequest, context_tokens: Option<u64>) -> bool {
+        let Some(size) = context_tokens else {
+            return true;
+        };
+        let room = size.saturating_sub(ANSWER_RESERVE_TOKENS);
+        let estimate = self.provider.estimate(request);
+        if u128::from(estimate) * 100 <= u128::from(size) * COUNT_FROM_PERCENT {
+            return true;
+        }
+        let counted = tokio::select! {
+            counted = self.provider.count(request.clone()) => counted,
+            () = self.cancel.cancelled() => return false,
+        };
+        match counted {
+            Ok(counted) => counted <= room,
+            // The call itself gives the same error, with its own text.
+            Err(ProviderError::AuthFailed { .. } | ProviderError::ModelNotFound) => true,
+            Err(_) => estimate <= room,
+        }
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "the loop's turn order (G3) reads best as one sequence"
@@ -1929,14 +1970,14 @@ impl Loop {
             if at_boundary && taken.is_none() {
                 taken = self.take_queued();
             }
+            if taken.is_none() && !self.fits(&request, context_tokens).await {
+                return self.too_long().await;
+            }
             if let Some(entries) = taken {
                 request.messages = self.messages_with(&entries);
-                if over(&request) {
+                if over(&request) || !self.fits(&request, context_tokens).await {
                     self.rec.sink.restore_queued(&self.rec.chat_id, entries);
-                    return self
-                        .rec
-                        .stop(StopReason::ContextLimit, copy::CONTEXT_LIMIT.to_owned())
-                        .await;
+                    return self.too_long().await;
                 }
                 self.deliver_queued(entries).await?;
                 request = self.request(&system, &declarations);
@@ -1956,7 +1997,7 @@ impl Loop {
                     Some((errors, results, Some(copy::MALFORMED_TOOL_CALL)))
                 }
                 Ending::Error(e) => return self.provider_stop(&turn.calls, e).await,
-                Ending::Finished(reason) if turn.calls.is_empty() => {
+                Ending::Finished(_, kind) if turn.calls.is_empty() => {
                     // P2.5 R1: one reminder per task, in the same run, before any `waiting`.
                     if !self.cancel.is_cancelled() && self.reminder_due().await {
                         self.rec
@@ -1972,7 +2013,7 @@ impl Loop {
                         at_boundary = true;
                         continue;
                     }
-                    if turn.said && reason == ANSWERED_REASON && self.close_answered().await? {
+                    if turn.said && *kind == FinishKind::Answered && self.close_answered().await? {
                         return Ok(RunOutcome::Finished);
                     }
                     if !self.rec.task_state(TaskRunState::Waiting, None).await? {
@@ -1981,7 +2022,7 @@ impl Loop {
                     }
                     return Ok(RunOutcome::Waiting);
                 }
-                Ending::Finished(_) => {
+                Ending::Finished(..) => {
                     let results: Vec<Option<String>> = turn
                         .calls
                         .iter()

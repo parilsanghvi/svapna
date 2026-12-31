@@ -687,7 +687,7 @@ impl Connection {
                 .await;
             return;
         }
-        let provider = self.shared.services.provider.clone();
+        let provider = self.shared.services.provider.gemini().clone();
         let read = tokio::task::spawn_blocking(move || {
             provider
                 .key_store()
@@ -1315,11 +1315,15 @@ impl Connection {
                 .await;
             return;
         };
-        let provider = &self.shared.services.provider;
+        let provider = self.shared.services.provider.gemini();
         let store = provider.key_store();
+        let before = store.get(provider.key_entry());
+        // A request under way may still hold the replaced key (Claude C1 N5).
+        for known in before.iter().flatten().chain([&key]) {
+            provider.secrets().add(known);
+        }
         // The card about dreams waits for the first key (V2.5 D10a CO1).
-        let is_first =
-            self.shared.dreams.may_ask() && matches!(store.get(provider.key_entry()), Ok(None));
+        let is_first = self.shared.dreams.may_ask() && matches!(before, Ok(None));
         let stored = store.set(provider.key_entry(), &key);
         drop(key);
         match stored {

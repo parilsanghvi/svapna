@@ -1,4 +1,4 @@
-//! Building Gemini requests (G2, G3, G5, I3, V19, V27); each part's `provider` value goes back as received.
+//! Building Gemini requests (G2, G3, G5, I3, V19, V27); each part's own `provider` value goes back as received, another provider's never (Claude C1 N7).
 
 use std::collections::HashMap;
 
@@ -93,7 +93,7 @@ pub fn function_response(result: &Part, gemini_id: Option<&Value>) -> Option<Val
     if let Some(id) = gemini_id {
         ids.insert(call_id.as_str(), id.clone());
     }
-    match part(result, &ids) {
+    match part(result, &ids)? {
         Value::Object(mut obj) => obj.remove("functionResponse"),
         _ => None,
     }
@@ -114,15 +114,16 @@ fn tools(tools: &[ToolDeclaration]) -> Value {
 }
 
 /// Gemini contents; consecutive `tool` messages merge into one `user` content (G3, V19).
-fn contents(messages: &[Message]) -> Vec<Value> {
-    let gemini_ids = gemini_call_ids(messages);
+pub(crate) fn contents(messages: &[Message]) -> Vec<Value> {
+    let gemini_ids = call_ids(messages);
     let mut out: Vec<Value> = Vec::new();
     let mut last_was_tool = false;
     for message in messages {
-        if message.parts.is_empty() {
+        let parts = message.parts.iter().filter_map(|p| part(p, &gemini_ids));
+        let parts: Vec<Value> = parts.collect();
+        if parts.is_empty() {
             continue;
         }
-        let parts: Vec<Value> = message.parts.iter().map(|p| part(p, &gemini_ids)).collect();
         let is_tool = message.role == Role::Tool;
         if is_tool
             && last_was_tool
@@ -144,17 +145,28 @@ fn contents(messages: &[Message]) -> Vec<Value> {
     out
 }
 
-/// svapna call id to Gemini's function-call id, from the tool calls' `provider` values (I3).
-fn gemini_call_ids(messages: &[Message]) -> HashMap<&str, Value> {
+/// The `provider` value's key for what Claude made (Claude C1 N6).
+const CLAUDE: &str = "claude";
+
+fn is_foreign(provider: Option<&Value>) -> bool {
+    provider.is_some_and(|value| value.get(CLAUDE).is_some())
+}
+
+/// svapna call id to the id Gemini gets: its own, from the tool calls' `provider` values (I3), or svapna's for a call another provider made (Claude C1 N8).
+pub(crate) fn call_ids(messages: &[Message]) -> HashMap<&str, Value> {
     let mut ids = HashMap::new();
     for part in messages.iter().flat_map(|m| &m.parts) {
-        if let Part::ToolCall {
+        let Part::ToolCall {
             call_id,
             provider: Some(provider),
             ..
         } = part
-            && let Some(id) = provider.get("functionCall").and_then(|fc| fc.get("id"))
-        {
+        else {
+            continue;
+        };
+        if is_foreign(Some(provider)) {
+            ids.insert(call_id.as_str(), Value::String(call_id.clone()));
+        } else if let Some(id) = provider.get("functionCall").and_then(|fc| fc.get("id")) {
             ids.insert(call_id.as_str(), id.clone());
         }
     }
@@ -163,29 +175,37 @@ fn gemini_call_ids(messages: &[Message]) -> HashMap<&str, Value> {
 
 fn provider_object(provider: Option<&Value>) -> Map<String, Value> {
     provider
+        .filter(|value| !is_foreign(Some(value)))
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default()
 }
 
-fn part(part: &Part, gemini_ids: &HashMap<&str, Value>) -> Value {
-    match part {
+/// The part as Gemini gets it; `None` for one that held nothing but another provider's data.
+fn part(part: &Part, gemini_ids: &HashMap<&str, Value>) -> Option<Value> {
+    Some(match part {
+        Part::Text { text, provider } if text.is_empty() && is_foreign(provider.as_ref()) => {
+            return None;
+        }
         Part::Text { text, provider } => {
             let mut obj = provider_object(provider.as_ref());
             obj.insert("text".to_owned(), Value::String(text.clone()));
             Value::Object(obj)
         }
         Part::ToolCall {
+            call_id,
             name,
             args,
             provider,
-            ..
         } => {
             let mut obj = provider_object(provider.as_ref());
             let mut call = match obj.remove("functionCall") {
                 Some(Value::Object(fc)) => fc,
                 _ => Map::new(),
             };
+            if is_foreign(provider.as_ref()) {
+                call.insert("id".to_owned(), Value::String(call_id.clone()));
+            }
             call.insert("name".to_owned(), Value::String(name.clone()));
             call.insert("args".to_owned(), Value::Object(args.clone()));
             obj.insert("functionCall".to_owned(), Value::Object(call));
@@ -214,5 +234,5 @@ fn part(part: &Part, gemini_ids: &HashMap<&str, Value>) -> Value {
             obj.insert("functionResponse".to_owned(), Value::Object(response));
             Value::Object(obj)
         }
-    }
+    })
 }

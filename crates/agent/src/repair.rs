@@ -42,8 +42,6 @@ pub struct RepairSettings {
     pub model: String,
     /// The system prompt's version, for a task record the repair must add.
     pub prompt_version: u32,
-    /// The provider meter rows carry.
-    pub meter_provider: svapna_store::Provider,
 }
 
 /// Where a repaired record goes besides the store.
@@ -632,13 +630,14 @@ fn cut_call_row(
         && !usage_logged(store, chat, &open.message_id)
     {
         let row = ModelCall {
-            provider: settings.meter_provider,
+            provider: svapna_provider::provider_of(&settings.model).into(),
             model: settings.model.clone(),
             calls: 1,
             attempts: 1 + u64::from(open.retries),
             input_tokens: None,
             output_tokens: None,
             cached_input_tokens: None,
+            cache_write_tokens: None,
             tokens_complete: false,
             role: "wake".to_owned(),
             owner: task_id.to_owned(),

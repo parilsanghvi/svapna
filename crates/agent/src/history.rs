@@ -5,8 +5,7 @@ use std::fmt::Write as _;
 
 use serde_json::{Map, Value};
 use svapna_protocol::TaskRunState;
-use svapna_provider::gemini::estimate_tokens;
-use svapna_provider::gemini::request::function_response;
+use svapna_provider::sizes::{ResultSizes, text_tokens};
 use svapna_provider::{Message, Part, Role, ToolOutcome};
 
 use crate::memory::{MemoryBook, holds_memory};
@@ -279,7 +278,7 @@ const SHORTENED_ARGS: [(&str, &str); 4] = [
 ];
 
 fn over_threshold(bytes: usize) -> bool {
-    estimate_tokens(bytes) > SHORTEN_OVER_TOKENS
+    text_tokens(bytes) > SHORTEN_OVER_TOKENS
 }
 
 fn value_bytes(value: &Value) -> usize {
@@ -360,7 +359,7 @@ impl ChatHistory {
             })
             .unwrap_or(0);
         let (earlier, current) = self.messages.split_at(boundary.min(self.messages.len()));
-        let gemini_ids = gemini_call_ids(earlier);
+        let sizes = ResultSizes::of(earlier);
         earlier
             .iter()
             .map(|message| Message {
@@ -368,7 +367,7 @@ impl ChatHistory {
                 parts: message
                     .parts
                     .iter()
-                    .map(|part| self.shortened(part, &gemini_ids))
+                    .map(|part| self.shortened(part, &sizes))
                     .collect(),
             })
             .chain(current.iter().cloned())
@@ -382,7 +381,7 @@ impl ChatHistory {
             .unwrap_or_else(|| name.to_owned())
     }
 
-    fn shortened(&self, part: &Part, gemini_ids: &HashMap<String, Value>) -> Part {
+    fn shortened(&self, part: &Part, sizes: &ResultSizes<'_>) -> Part {
         match part {
             Part::ToolCall {
                 call_id,
@@ -415,10 +414,7 @@ impl ChatHistory {
                 outcome,
                 provider,
             } if name != FINISH_TASK => {
-                let sent = function_response(part, gemini_ids.get(call_id))
-                    .and_then(|v| serde_json::to_vec(&v).ok())
-                    .map_or(0, |b| b.len());
-                if !over_threshold(sent) && !self.opened_memories.contains(call_id) {
+                if !over_threshold(sizes.bytes(part)) && !self.opened_memories.contains(call_id) {
                     return part.clone();
                 }
                 let stub = result_stub(&self.display_of(call_id, name));
@@ -599,21 +595,4 @@ impl ChatHistory {
             _ => {}
         }
     }
-}
-
-/// svapna call id to Gemini's function-call id, from the tool calls' `provider` values, as the request sends them (I3).
-fn gemini_call_ids(messages: &[Message]) -> HashMap<String, Value> {
-    let mut ids = HashMap::new();
-    for part in messages.iter().flat_map(|m| &m.parts) {
-        if let Part::ToolCall {
-            call_id,
-            provider: Some(provider),
-            ..
-        } = part
-            && let Some(id) = provider.get("functionCall").and_then(|fc| fc.get("id"))
-        {
-            ids.insert(call_id.clone(), id.clone());
-        }
-    }
-    ids
 }

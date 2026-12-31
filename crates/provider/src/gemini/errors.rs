@@ -2,7 +2,9 @@
 
 use serde_json::Value;
 
+use crate::retry::RetryClass;
 use crate::scrub;
+use crate::secrets::Hide;
 use crate::types::{AuthCause, ProviderError};
 
 /// The `@type` of a quota failure detail.
@@ -13,19 +15,6 @@ const RETRY_INFO: &str = "type.googleapis.com/google.rpc.RetryInfo";
 const ERROR_INFO: &str = "type.googleapis.com/google.rpc.ErrorInfo";
 /// The error-info reason for a bad key (E5).
 const API_KEY_INVALID: &str = "API_KEY_INVALID";
-
-/// What kind of back-off a failure gets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RetryClass {
-    /// A per-minute 429 (E2).
-    PerMinute,
-    /// A 429 that names no window (E2).
-    Unclear,
-    /// A 5xx or a network failure (E4).
-    Transient,
-    /// No first byte in time (pol1 `TA1a`).
-    Silent,
-}
 
 /// How one failed response is handled.
 #[derive(Debug, Clone, PartialEq)]
@@ -50,7 +39,12 @@ pub enum Classified {
 
 /// Classifies a non-2xx HTTP response (E2, E5, V5, V16); `key` is redacted from Gemini's text (V30).
 #[must_use]
-pub fn classify_http(status: u16, retry_after: Option<&str>, body: &[u8], key: &str) -> Classified {
+pub fn classify_http(
+    status: u16,
+    retry_after: Option<&str>,
+    body: &[u8],
+    key: &(impl Hide + ?Sized),
+) -> Classified {
     let error = parse_error_body(body);
     classify(status, error.as_ref(), retry_after, key)
 }
@@ -70,7 +64,7 @@ pub fn classify_decide_http(
     status: u16,
     retry_after: Option<&str>,
     body: &[u8],
-    key: &str,
+    key: &(impl Hide + ?Sized),
 ) -> Classified {
     let error = parse_error_body(body);
     if status == 400
@@ -93,13 +87,19 @@ const MAX_DETAIL_CHARS: usize = 1000;
 
 /// Gemini's error `status` and `message` from an error body, scrubbed (P1.6 F1, V23).
 #[must_use]
-pub fn http_error_detail(body: &[u8], key: &str) -> (Option<String>, Option<String>) {
+pub fn http_error_detail(
+    body: &[u8],
+    key: &(impl Hide + ?Sized),
+) -> (Option<String>, Option<String>) {
     error_detail(parse_error_body(body).as_ref(), key)
 }
 
 /// An error object's `status` and `message`, scrubbed (P1.6 F1, V23).
 #[must_use]
-pub fn error_detail(error: Option<&Value>, key: &str) -> (Option<String>, Option<String>) {
+pub fn error_detail(
+    error: Option<&Value>,
+    key: &(impl Hide + ?Sized),
+) -> (Option<String>, Option<String>) {
     let field = |name: &str| {
         error
             .and_then(|e| e.get(name))
@@ -118,7 +118,7 @@ pub fn error_detail(error: Option<&Value>, key: &str) -> (Option<String>, Option
 
 /// Classifies an in-stream error object (G4) by its `code`, else its `status` name.
 #[must_use]
-pub fn classify_stream_error(error: &Value, key: &str) -> Classified {
+pub fn classify_stream_error(error: &Value, key: &(impl Hide + ?Sized)) -> Classified {
     let status = error
         .get("code")
         .and_then(Value::as_u64)
@@ -161,7 +161,7 @@ fn classify(
     status: u16,
     error: Option<&Value>,
     retry_after: Option<&str>,
-    key: &str,
+    key: &(impl Hide + ?Sized),
 ) -> Classified {
     // A 3xx (no redirects are followed, V16) and any unlisted status are `invalidRequest`.
     match status {
@@ -199,7 +199,7 @@ fn unexpected_status(status: u16) -> ProviderError {
 
 /// Replaces the key, literally or with any of its bytes encoded, with `[redacted]` (V30).
 #[must_use]
-pub fn redact(text: &str, key: &str) -> String {
+pub fn redact(text: &str, key: &(impl Hide + ?Sized)) -> String {
     scrub::replace_key(text, key, "[redacted]")
 }
 

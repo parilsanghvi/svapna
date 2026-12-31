@@ -86,7 +86,6 @@ impl Loop {
                     chat_id: Some(self.rec.chat_id.as_str().to_owned()),
                     meter: Arc::new(StoreMeter {
                         store: Arc::clone(&self.rec.store),
-                        provider: self.services.auto.meter_provider,
                     }),
                 };
                 let mut calls = Logged {

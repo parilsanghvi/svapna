@@ -10,12 +10,14 @@ use svapna_protocol::Secret;
 use svapna_provider::fixture::{
     Fixture, FixtureRequest, FixtureResponse, allowed_headers, utf8_chunks,
 };
+use svapna_provider::gemini::ENDPOINT;
 use svapna_provider::gemini::model::{DEFAULT_WAKE_MODEL, is_valid_model_name};
 use svapna_provider::gemini::request::{DECISIONS_PATH, count_tokens_path, stream_path};
-use svapna_provider::gemini::{FIRST_BYTE_TIMEOUT, IDLE_TIMEOUT};
 use svapna_provider::keychain::{KeyEntry, KeyStore as _, WindowsKeyStore};
 use svapna_provider::scrub::{contains_key, scrub, scrub_chunks};
+use svapna_provider::secrets::Secrets;
 use svapna_provider::transport::{HttpRequest, ReqwestTransport, Transport as _};
+use svapna_provider::wire::{FIRST_BYTE_TIMEOUT, IDLE_TIMEOUT};
 
 /// The key sent with `--invalid-key`. Not a real key, not key-shaped.
 const INVALID_KEY: &str = "svapna-invalid-key-for-recording";
@@ -110,14 +112,17 @@ fn main() -> ExitCode {
     else {
         return fail(EXIT_FAILED, "the async runtime could not start");
     };
+    let secrets = Secrets::default();
+    secrets.add(&key);
     // A2 F1: a decide fixture keeps its request body, scrubbed like the response.
     let kept_body = args
         .decide
-        .then(|| scrub(&String::from_utf8_lossy(&body), key.expose()));
+        .then(|| scrub(&String::from_utf8_lossy(&body), &secrets));
     let request = HttpRequest {
         method: "POST".to_owned(),
         path: path.clone(),
-        api_key: key.clone(),
+        api_key: key,
+        headers: Vec::new(),
         body,
     };
     let recorded = match runtime.block_on(record(request)) {
@@ -127,27 +132,26 @@ fn main() -> ExitCode {
     let Ok(chunks) = utf8_chunks(&recorded.chunks) else {
         return fail(EXIT_FAILED, "the response is not UTF-8; not saved");
     };
-    let k = key.expose();
     let fixture = Fixture {
         request: FixtureRequest {
             method: "POST".to_owned(),
-            path: scrub(&path, k),
+            path: scrub(&path, &secrets),
             body: kept_body,
         },
         response: FixtureResponse {
             status: recorded.status,
             headers: allowed_headers(&recorded.headers)
                 .into_iter()
-                .map(|(name, value)| (name, scrub(&value, k)))
+                .map(|(name, value)| (name, scrub(&value, &secrets)))
                 .collect(),
-            chunks: scrub_chunks(&chunks, k),
+            chunks: scrub_chunks(&chunks, &secrets),
         },
     };
     let Ok(text) = fixture.to_json() else {
         return fail(EXIT_FAILED, "the fixture could not be encoded");
     };
     // F2: never save a file that still holds the key.
-    if contains_key(&text, k) {
+    if contains_key(&text, &secrets) {
         return fail(EXIT_FAILED, "the fixture still holds the key; not saved");
     }
     let written = std::fs::OpenOptions::new()
@@ -186,7 +190,7 @@ struct Recorded {
 
 /// Sends the request and keeps every body chunk as it arrived.
 async fn record(request: HttpRequest) -> Result<Recorded, &'static str> {
-    let transport = ReqwestTransport::new();
+    let transport = ReqwestTransport::new(ENDPOINT);
     let response = tokio::time::timeout(FIRST_BYTE_TIMEOUT, transport.send(request))
         .await
         .map_err(|_| "no response within the first-byte timeout")?

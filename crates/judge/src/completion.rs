@@ -8,9 +8,10 @@ use std::time::Duration;
 use serde_json::Value;
 use svapna_policy::Change;
 use svapna_provider::clock::BoxFuture;
-use svapna_provider::gemini::estimate_tokens;
+use svapna_provider::sizes::text_tokens;
 use svapna_provider::{
     CallRequest, Clock, Event, Message, Part, Provider, ProviderError, RetryPolicy, Role, Usage,
+    provider_of,
 };
 
 pub use crate::completion_input::{
@@ -22,7 +23,7 @@ pub use crate::completion_input::{
 use crate::completion_input;
 use crate::config::{ConfigWarning, DEFAULT_JUDGE_STRONG, role};
 use crate::meter::{MeterHandle, Metered};
-use crate::outcome::JudgeRole;
+use crate::outcome::{JudgeRole, whole};
 use crate::render::cut;
 
 /// The fixed prompt, the system instruction byte for byte (L3, K1).
@@ -31,8 +32,6 @@ pub const COMPLETION_PROMPT: &str = include_str!("../data/completion-prompt.txt"
 pub const COMPLETION_JUDGE_KEY: &str = "models.completionJudge";
 /// The thinking level (R6), sent whenever the model lists it.
 pub const COMPLETION_THINKING_LEVEL: &str = "medium";
-/// The provider whose quota the call counts against (K10).
-pub const COMPLETION_PROVIDER: &str = "gemini";
 /// The deadline per attempt (K2).
 pub const COMPLETION_DEADLINE: Duration = Duration::from_secs(60);
 /// The re-ask's note (K6).
@@ -433,7 +432,7 @@ impl CompletionJudge {
     }
 
     fn over_limit(&self, bytes: usize) -> bool {
-        estimate_tokens(bytes) > self.input_limit
+        text_tokens(bytes) > self.input_limit
     }
 
     /// The call and its one re-ask (K6), each checked for size and quota first (K9, K10).
@@ -450,13 +449,21 @@ impl CompletionJudge {
             if self.over_limit(bytes) {
                 return Err(CompletionCause::RequestTooLarge);
             }
-            match quota.check(COMPLETION_PROVIDER).await {
+            match quota.check(provider_of(&self.model).as_str()).await {
                 QuotaState::Open => {}
                 QuotaState::UsedUp => return Err(CompletionCause::QuotaExhausted),
                 QuotaState::Unreadable => return Err(CompletionCause::Transient),
             }
+            let request = self.request(messages.clone());
+            if self.provider.counts_judged(&self.model) {
+                let counted = self.provider.count(request.clone()).await;
+                let input = counted.map_err(|error| CompletionCause::from_error(&error))?;
+                if input > self.input_limit {
+                    return Err(CompletionCause::RequestTooLarge);
+                }
+            }
             let answer = self
-                .call(messages.clone(), re_ask, meter, calls)
+                .call(request, re_ask, meter, calls)
                 .await
                 .map_err(|error| CompletionCause::from_error(&error))?;
             if let Some(verdict) = parse(&answer.text) {
@@ -472,16 +479,8 @@ impl CompletionJudge {
         Err(CompletionCause::MalformedVerdict)
     }
 
-    /// One provider call, metered and listed (K1, K2, U1).
-    async fn call(
-        &self,
-        messages: Vec<Message>,
-        re_ask: bool,
-        meter: &MeterHandle,
-        calls: &mut dyn CompletionCalls,
-    ) -> Result<Answer, ProviderError> {
-        let start = self.clock.now();
-        let mut call = self.provider.call(CallRequest {
+    fn request(&self, messages: Vec<Message>) -> CallRequest {
+        CallRequest {
             model: self.model.clone(),
             system: COMPLETION_PROMPT.to_owned(),
             messages,
@@ -491,7 +490,19 @@ impl CompletionJudge {
             thinking_level: self.thinking_level.clone(),
             no_tool_calls: false,
             options: svapna_provider::CallOptions::default(),
-        });
+        }
+    }
+
+    /// One provider call, metered and listed (K1, K2, U1).
+    async fn call(
+        &self,
+        request: CallRequest,
+        re_ask: bool,
+        meter: &MeterHandle,
+        calls: &mut dyn CompletionCalls,
+    ) -> Result<Answer, ProviderError> {
+        let start = self.clock.now();
+        let mut call = self.provider.call(request);
         let metered = Metered {
             handle: meter,
             role: JudgeRole::CompletionJudge,
@@ -510,8 +521,8 @@ impl CompletionJudge {
                     provider,
                 } => parts.entry(part_index).or_default().1 = provider,
                 Event::ToolCall { .. } => ending = Some(Err(ProviderError::MalformedToolCall)),
-                Event::Finished { .. } => {
-                    ending.get_or_insert(Ok(()));
+                Event::Finished { kind, .. } => {
+                    ending.get_or_insert(whole(kind));
                 }
                 Event::Error(error) => ending = Some(Err(error)),
                 Event::Retrying { .. } | Event::Usage(_) => {}

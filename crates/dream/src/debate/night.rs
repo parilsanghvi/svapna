@@ -21,7 +21,6 @@ use crate::change::Left;
 use crate::grouping::{Candidate, Library, Night, Standing, Texts, hex, is_debatable};
 use crate::labels::day_of;
 use crate::numbers::{ANSWER_TOKENS, BYTES_A_TOKEN, MOST, NIGHTS};
-use crate::reading::WHOLE;
 use crate::run::Trace;
 use crate::state::{Days, State};
 use crate::told::Noticed;
@@ -447,8 +446,9 @@ impl Debate<'_> {
         let mut is_second = false;
         loop {
             let keep = |reply: &Reply| {
-                let is_whole = reply.finish == WHOLE;
-                is_whole.then(|| keep(speaker, &reply.text, given, case, values))?
+                reply
+                    .is_whole()
+                    .then(|| keep(speaker, &reply.text, given, case, values))?
             };
             match caller.ask(&ask, &keep).await? {
                 Asked::Good(kept) => return Ok(Ok(kept)),

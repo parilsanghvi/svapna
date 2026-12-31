@@ -73,8 +73,10 @@ pub struct RecordedRequest {
     pub method: String,
     /// The path and query.
     pub path: String,
-    /// The key that would have gone in the `x-goog-api-key` header.
+    /// The key that would have gone in the endpoint's key header.
     pub api_key: Secret,
+    /// The headers the request added.
+    pub headers: Vec<(String, String)>,
     /// The body.
     pub body: Vec<u8>,
 }
@@ -175,12 +177,16 @@ impl Transport for FakeTransport {
         &self,
         request: HttpRequest,
     ) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
+        if let Err(error) = request.check() {
+            return Box::pin(std::future::ready(Err(error)));
+        }
         let exchange = {
             let mut state = self.lock();
             state.requests.push(RecordedRequest {
                 method: request.method,
                 path: request.path,
                 api_key: request.api_key,
+                headers: request.headers,
                 body: request.body,
             });
             state.script.pop_front()

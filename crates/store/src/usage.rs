@@ -34,6 +34,8 @@ pub struct ModelCall {
     pub output_tokens: Option<u64>,
     /// Cached input tokens, or `None` when unknown (P1.5 C2).
     pub cached_input_tokens: Option<u64>,
+    /// Input tokens written to the cache, `None` where the provider reports none (Claude C1 N12).
+    pub cache_write_tokens: Option<u64>,
     /// False when the stream was dropped before final usage (S40).
     pub tokens_complete: bool,
     /// The role the model played, for example `wake`.
@@ -71,6 +73,9 @@ pub struct MeterRow {
     /// Null when unknown, including older rows (P1.5 C2).
     #[serde(default)]
     pub cached_input_tokens: Option<u64>,
+    /// Absent where the provider reports none (Claude C1 N12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_tokens: Option<u64>,
     /// False when the stream was dropped before final usage.
     pub tokens_complete: bool,
     /// The role.
@@ -278,8 +283,11 @@ impl Store {
                 }
             },
         };
+        let last = self.last_row_id(provider)?;
         match stored {
-            Some(totals) if totals.last_row_id == self.last_row_id(provider)? => Ok(totals),
+            Some(totals) if totals.last_row_id == last => Ok(totals),
+            // A provider never called has no file (Claude C1 NN3).
+            None if last.is_none() && !file.exists() => Ok(UsageTotals::empty()),
             _ => self.rebuild_totals(provider),
         }
     }
@@ -318,6 +326,7 @@ impl Store {
             input_tokens: call.input_tokens,
             output_tokens: call.output_tokens,
             cached_input_tokens: call.cached_input_tokens,
+            cache_write_tokens: call.cache_write_tokens,
             tokens_complete: call.tokens_complete,
             role: call.role.clone(),
             owner: call.owner.clone(),

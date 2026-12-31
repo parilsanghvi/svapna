@@ -283,6 +283,7 @@ async fn put(wire: &Wire, key: &Secret, two: &Two<'_>) -> Result<Option<bool>, E
         method: "POST".to_owned(),
         path: format!("/v1beta/models/{MODEL}:{what}"),
         api_key: key.clone(),
+        headers: Vec::new(),
         body: body.to_string().into_bytes(),
     };
     let halted = || {

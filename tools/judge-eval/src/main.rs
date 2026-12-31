@@ -16,6 +16,7 @@ use judge_eval::run::{self, Job, LIGHT_REPEATS, Plan, RunFile, Start};
 use judge_eval::validate::{self, Set};
 use judge_eval::{calibrate, check, report};
 use svapna_judge::{ClassTable, STRONG_THINKING_LEVEL};
+use svapna_provider::gemini::ENDPOINT;
 use svapna_provider::keychain::validate_key;
 use svapna_provider::{
     GeminiOptions, GeminiParts, GeminiProvider, KeyEntry, KeyStore as _, MemoryKeyStore,
@@ -313,9 +314,12 @@ fn provider(set: Set, flex: bool, off_flex: &Arc<AtomicBool>) -> Result<GeminiPr
     let keys = MemoryKeyStore::new();
     keys.set(&entry, &key).map_err(|e| e.to_string())?;
     let transport: Arc<dyn Transport> = if flex {
-        Arc::new(FlexTransport(ReqwestTransport::new(), Arc::clone(off_flex)))
+        Arc::new(FlexTransport(
+            ReqwestTransport::new(ENDPOINT),
+            Arc::clone(off_flex),
+        ))
     } else {
-        Arc::new(ReqwestTransport::new())
+        Arc::new(ReqwestTransport::new(ENDPOINT))
     };
     Ok(GeminiProvider::new(GeminiParts {
         transport,

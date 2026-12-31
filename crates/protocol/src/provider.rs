@@ -1,0 +1,32 @@
+//! The model providers svapna knows by name (Claude C1 N1).
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+/// A model provider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProviderId {
+    /// Google Gemini.
+    Gemini,
+    /// Anthropic Claude.
+    Claude,
+}
+
+impl ProviderId {
+    /// Its name in files and messages.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Gemini => "gemini",
+            Self::Claude => "claude",
+        }
+    }
+}
+
+impl fmt::Display for ProviderId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}

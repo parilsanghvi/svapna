@@ -6,10 +6,10 @@ use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use svapna_memory::Date;
-use svapna_provider::gemini::{MAX_SERVER_DELAY_SECONDS, backoff_window};
+use svapna_provider::retry::{MAX_SERVER_DELAY_SECONDS, backoff_window};
 use svapna_provider::{
-    AttemptErrorKind, AttemptFailure, CallOptions, CallRequest, Clock, Event, Jitter, Provider,
-    ProviderError, RetryPolicy, Tier, Usage,
+    AttemptErrorKind, AttemptFailure, CallOptions, CallRequest, Clock, Event, FinishKind, Jitter,
+    Provider, ProviderError, RetryPolicy, Tier, Usage, provider_of,
 };
 use svapna_store::{ChatId, ModelCall, RunId, Store};
 
@@ -140,6 +140,16 @@ pub struct Reply {
     pub text: String,
     /// The provider's own word for how it ended.
     pub finish: String,
+    /// What that word means.
+    pub kind: FinishKind,
+}
+
+impl Reply {
+    /// Whether the answer is whole, so that it may be read (Claude C1 N10).
+    #[must_use]
+    pub fn is_whole(&self) -> bool {
+        self.kind == FinishKind::Answered
+    }
 }
 
 /// One question.
@@ -169,10 +179,10 @@ pub struct Ask<'a> {
 
 impl Ask<'_> {
     /// What is set aside beside the counted input: the whole answer, and the schema, which is paid for but not counted (B3, D4 CA1).
-    fn beside_input(&self) -> u64 {
+    fn beside_input(&self, output_limit: u32) -> u64 {
         let schema = self.schema.map_or(0, |schema| schema.len().div_ceil(2));
         let schema = u64::try_from(schema).unwrap_or(u64::MAX);
-        schema.saturating_add(self.output_limit.into())
+        schema.saturating_add(output_limit.into())
     }
 }
 
@@ -238,8 +248,6 @@ pub struct Parts {
     pub store: Arc<Store>,
     /// The model provider.
     pub provider: Arc<dyn Provider>,
-    /// Its name in the meter.
-    pub meter: svapna_store::Provider,
     /// The clock of waits.
     pub clock: Arc<dyn Clock>,
     /// The source of random waits.
@@ -363,16 +371,21 @@ impl<'a> Caller<'a> {
                 Ok(model) => model,
                 Err(pause) => return Ok(Asked::Stop(Stop::Paused(pause))),
             };
-            if let Some(stop) = self.no_room(ask.phase, ask.beside_input().saturating_add(1))? {
+            let can = self.parts.provider.capabilities(&model);
+            let output_limit = can
+                .max_output_tokens
+                .map_or(ask.output_limit, |most| most.min(ask.output_limit));
+            let beside = ask.beside_input(output_limit);
+            if let Some(stop) = self.no_room(ask.phase, beside.saturating_add(1))? {
                 return Ok(Asked::Stop(stop));
             }
             let refused = no_flex.as_ref() == Some(&model);
-            let tier = if refused {
+            let tier = if refused || !can.flex {
                 Tier::Standard
             } else {
                 self.tier(&model)
             };
-            let mut request = request(ask, &model, tier);
+            let mut request = request(ask, &model, tier, output_limit);
             let sent = match self.parts.provider.count(request.clone()).await {
                 Err(error) => Sent::Error(error, None),
                 Ok(input) => {
@@ -384,7 +397,7 @@ impl<'a> Caller<'a> {
                         Ok(_) => continue,
                         Err(pause) => return Ok(Asked::Stop(Stop::Paused(pause))),
                     }
-                    let tokens = input.saturating_add(ask.beside_input());
+                    let tokens = input.saturating_add(beside);
                     if let Some(stop) = self.no_room(ask.phase, tokens)? {
                         return Ok(Asked::Stop(stop));
                     }
@@ -610,7 +623,7 @@ impl<'a> Caller<'a> {
         while let Some(event) = call.events.next().await {
             match event {
                 Event::TextDelta { text: more, .. } => text.push_str(&more),
-                Event::Finished { reason } => ending = Ok(reason),
+                Event::Finished { reason, kind } => ending = Ok((reason, kind)),
                 Event::Error(error) => ending = Err(error),
                 _ => {}
             }
@@ -636,7 +649,7 @@ impl<'a> Caller<'a> {
 
         let mut is_gone = false;
         let sent = match ending {
-            Ok(finish) => match keep(&Reply { text, finish }) {
+            Ok((finish, kind)) => match keep(&Reply { text, finish, kind }) {
                 Some(kept) => {
                     is_gone = !self.is_stored(ask, &kept)?;
                     Sent::Good(kept)
@@ -680,13 +693,14 @@ impl<'a> Caller<'a> {
             return;
         }
         let row = ModelCall {
-            provider: self.parts.meter,
+            provider: provider_of(model).into(),
             model: model.to_owned(),
             calls: 1,
             attempts: usage.attempts.into(),
             input_tokens: usage.input_tokens,
             output_tokens: usage.output_tokens,
             cached_input_tokens: usage.cached_input_tokens,
+            cache_write_tokens: usage.cache_write_tokens,
             tokens_complete: usage.complete,
             role: role.as_str().to_owned(),
             owner: self.run.id().as_str().to_owned(),
@@ -792,7 +806,7 @@ fn cost(usage: &Usage, reserved: u64) -> u64 {
     }
 }
 
-fn request(ask: &Ask<'_>, model: &str, tier: Tier) -> CallRequest {
+fn request(ask: &Ask<'_>, model: &str, tier: Tier, output_limit: u32) -> CallRequest {
     CallRequest {
         model: model.to_owned(),
         system: ask.system.to_owned(),
@@ -804,7 +818,7 @@ fn request(ask: &Ask<'_>, model: &str, tier: Tier) -> CallRequest {
         no_tool_calls: false,
         options: CallOptions {
             tier,
-            max_output_tokens: Some(ask.output_limit),
+            max_output_tokens: Some(output_limit),
             first_byte: (tier == Tier::Flex).then_some(FLEX_FIRST_BYTE),
             counted_input: None,
             answer_schema: ask.schema,

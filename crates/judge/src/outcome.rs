@@ -1,7 +1,7 @@
 //! What a judgement returns (A2 J1, L5, M2, X1, X2).
 
 use serde::{Deserialize, Serialize};
-use svapna_provider::{DecideAnswer, ProviderError, Usage};
+use svapna_provider::{DecideAnswer, FinishKind, ProviderError, Usage};
 
 /// Which stage gave an allow (J1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -59,6 +59,16 @@ impl FailureCause {
             ProviderError::ModelNotFound => Self::ModelNotFound,
             ProviderError::MalformedDecision => Self::MalformedDecision,
             ProviderError::Timeout => Self::Timeout,
+        }
+    }
+}
+
+/// Whether an answer that ended this way may be read; one that was cut off is as good as malformed (Claude C1 N10).
+pub(crate) const fn whole(kind: FinishKind) -> Result<(), ProviderError> {
+    match kind {
+        FinishKind::Answered => Ok(()),
+        FinishKind::ToolCalls | FinishKind::CutOff | FinishKind::Other => {
+            Err(ProviderError::MalformedToolCall)
         }
     }
 }

@@ -5,7 +5,6 @@ use serde_json::{Map, Value};
 use crate::DreamError;
 use crate::caller::{Ask, Asked, Caller, Reply, Stop};
 use crate::numbers::BYTES_A_TOKEN;
-use crate::reading::WHOLE;
 
 /// What came of a question.
 #[derive(Debug)]
@@ -39,7 +38,7 @@ pub(crate) async fn ask(
             return Ok(Got::NoRoom);
         }
     }
-    let whole = |reply: &Reply| (reply.finish == WHOLE).then(|| keep(&reply.text))?;
+    let whole = |reply: &Reply| reply.is_whole().then(|| keep(&reply.text))?;
     let mut is_second = false;
     loop {
         match caller.ask(ask, &whole).await? {

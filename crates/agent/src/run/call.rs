@@ -982,7 +982,6 @@ impl Loop {
                 chat_id: Some(chat.as_str().to_owned()),
                 meter: Arc::new(StoreMeter {
                     store: Arc::clone(&self.rec.store),
-                    provider: self.services.auto.meter_provider,
                 }),
             };
             let watch = self.rec.sink.mode_watch(&chat);

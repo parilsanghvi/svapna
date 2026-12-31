@@ -243,7 +243,6 @@ async fn dream(shared: &Arc<Shared>, state: &Arc<DreamState>, way: Way) {
         state: Arc::clone(state),
         store: Arc::clone(&board.store),
         provider: Arc::new(provider) as Arc<dyn Provider>,
-        meter: svapna_store::Provider::Gemini,
         clock: Arc::clone(&board.clock),
         jitter: Arc::new(RandomJitter),
         pause: Arc::new(Gate {

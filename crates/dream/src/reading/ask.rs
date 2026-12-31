@@ -26,9 +26,6 @@ use crate::told::Noticed;
 /// The most bytes of a stored answer; a trace line ends at 256 KiB and has a few fields of its own (CA3).
 const LINE: usize = 250 * 1024;
 
-/// The provider's word for an answer that ended by itself.
-pub(crate) const WHOLE: &str = "STOP";
-
 /// How the questions about a part or a task ended.
 pub(super) enum Ended<T> {
     /// An answer was kept.
@@ -126,7 +123,7 @@ pub(super) async fn part(
                 gone.store(true, Relaxed);
                 return None;
             }
-            if reply.finish != WHOLE {
+            if !reply.is_whole() {
                 return None;
             }
             let own = (checks.chat, checks.values);
@@ -212,8 +209,9 @@ pub(super) async fn blame(
             gone.store(true, Relaxed);
             return None;
         }
-        let is_whole = reply.finish == WHOLE;
-        let found = is_whole.then(|| check_blame(&reply.text, input, checks.chat, task, later));
+        let found = reply
+            .is_whole()
+            .then(|| check_blame(&reply.text, input, checks.chat, task, later));
         fields(&found.flatten().unwrap_or(UNCLEAR))
     };
     let chat = slice::from_ref(&checks.chat.id);

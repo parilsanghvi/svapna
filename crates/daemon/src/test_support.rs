@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use svapna_protocol::ChatEvent;
 use svapna_provider::{
-    Clock, GeminiOptions, GeminiParts, GeminiProvider, Jitter, KeyStore, Transport,
+    Clock, GeminiOptions, GeminiParts, GeminiProvider, Jitter, KeyStore, Providers, Transport,
 };
 use svapna_store::ChatId;
 use tokio::sync::watch;
@@ -208,7 +208,7 @@ impl TestDaemon {
         });
         let (shutdown, _) = watch::channel(false);
         let services = Services {
-            provider: provider.clone(),
+            provider: Providers::new(provider.clone()),
             clock: parts.clock,
             global_excludes,
             resume_gate: parts.resume_gate,

@@ -10,16 +10,18 @@ use tokio::sync::mpsc;
 use crate::call::{Call, Counted, EventStream, Provider, UsageHandle};
 use crate::clock::Clock;
 use crate::decide::{self, Decide, DecideAnswer, DecideRequest, DecideResponse};
-use crate::gemini::{estimate_tokens, model, request};
-use crate::types::{CallRequest, Event, ModelCapabilities, Part, ProviderError, Usage};
+use crate::gemini::{estimate_tokens, model, request, response};
+use crate::types::{CallRequest, Event, FinishKind, ModelCapabilities, Part, ProviderError, Usage};
 
 /// One scripted answer to one call (A2 F2).
 #[derive(Debug, Clone, PartialEq)]
 pub enum FakeStep {
     /// A `decide` answer: `(id, pYes, confidence)` per question; checked against the request as the real client checks it (C3).
     Decide(Vec<(String, f64, Option<f64>)>),
-    /// A chat answer.
+    /// A chat answer; its finish reason is read as Gemini's.
     Chat(FakeChat),
+    /// A chat answer that ended as this kind, whatever its finish reason says (Claude C1 N9).
+    ChatEnded(FakeChat, FinishKind),
     /// The call ends with this error after `attempts` attempts.
     Error {
         /// The error.
@@ -88,6 +90,7 @@ impl FakeChat {
                 output_tokens: Some(2),
                 total_tokens: Some(102),
                 cached_input_tokens: Some(0),
+                cache_write_tokens: None,
                 attempts: 1,
                 model_version: None,
                 complete: true,
@@ -303,9 +306,18 @@ impl Provider for FakeProvider {
         let handle = usage.clone();
         let driver = async move {
             sent(&handle);
-            let events = match settle(clock.as_ref(), step, deadline).await {
+            let settled = settle(clock.as_ref(), step, deadline).await;
+            let (settled, ended) = match settled {
+                Some(FakeStep::ChatEnded(chat, kind)) => (Some(FakeStep::Chat(chat)), Some(kind)),
+                other => (other, None),
+            };
+            let events = match settled {
                 None => vec![Event::Error(ProviderError::Timeout)],
                 Some(FakeStep::Chat(chat)) => {
+                    let called = chat
+                        .parts
+                        .iter()
+                        .any(|part| matches!(part, Part::ToolCall { .. }));
                     let mut events = Vec::new();
                     for (index, part) in chat.parts.into_iter().enumerate() {
                         match part {
@@ -341,6 +353,7 @@ impl Provider for FakeProvider {
                     handle.update(|u| *u = final_usage.clone());
                     events.push(Event::Usage(final_usage));
                     events.push(Event::Finished {
+                        kind: ended.unwrap_or_else(|| response::finish_kind(&chat.finish, called)),
                         reason: chat.finish,
                     });
                     events

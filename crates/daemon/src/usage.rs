@@ -12,9 +12,14 @@ use crate::chats::{ChatHub, USAGE_KEY, notification_line};
 /// The shortest gap between two pushes caused by changes.
 const MIN_GAP: Duration = Duration::from_secs(1);
 
-/// Today's totals for the providers the daemon meters.
+/// Today's totals: Gemini's always, another provider's once it has been called (Claude C1 N13).
 pub fn usage_params(store: &Store) -> Option<UsageTotalsParams> {
-    match store.usage_today(&[Provider::Gemini]) {
+    let called = store
+        .usage_totals(Provider::Claude)
+        .is_ok_and(|totals| totals.last_row_id.is_some());
+    let claude = called.then_some(Provider::Claude);
+    let metered: Vec<Provider> = [Provider::Gemini].into_iter().chain(claude).collect();
+    match store.usage_today(&metered) {
         Ok((day, totals)) => Some(UsageTotalsParams {
             day,
             providers: totals

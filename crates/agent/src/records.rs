@@ -9,6 +9,8 @@ pub const PROVIDER_FIELD: &str = "provider";
 pub const TEXT_FIELD: &str = "text";
 /// The stored-only field of a `toolResult` record: the result exactly as given to the model (G1).
 pub const MODEL_COPY_FIELD: &str = "modelCopy";
+/// The stored-only field of a `messageEnded` record: what its `finishReason` means (Claude C1 N9); a record without it is Gemini's.
+pub const FINISH_KIND_FIELD: &str = "finishKind";
 /// The stored-only field of a `userMessage` record (P1.2 R7).
 pub const AUTHOR_FIELD: &str = "author";
 /// The `type` of a `/remember`'s record; nothing that builds a context may read one (V2.5 D9 M1).
@@ -22,6 +24,7 @@ pub fn stored_only_fields(record_type: &str) -> &'static [&'static str] {
     match record_type {
         "partEnd" => &[PROVIDER_FIELD, TEXT_FIELD],
         "toolCall" => &[PROVIDER_FIELD],
+        "messageEnded" => &[FINISH_KIND_FIELD],
         "toolResult" => &[
             MODEL_COPY_FIELD,
             crate::auto::book::ACTION_FIELD,

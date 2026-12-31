@@ -28,8 +28,8 @@ use svapna_protocol::{
     DreamActivity, DreamChangedParams, DreamNowParams, DreamNowRefusal, DreamNowResult,
     DreamStatus, DreamStatusParams, DreamWhy, Secret, WindowOpenParams, WindowOpenResult, method,
 };
-use svapna_provider::Clock;
-use svapna_store::{Config, DreamSettings, Provider, Store, parse_rfc3339, rfc3339_utc};
+use svapna_provider::{Clock, provider_of};
+use svapna_store::{Config, DreamSettings, Store, parse_rfc3339, rfc3339_utc};
 use svapna_winsys::power::PowerNotice;
 use tokio::sync::{Notify, oneshot, watch};
 use tokio::time::Instant;
@@ -233,7 +233,7 @@ impl Dreams {
             awake: None,
             told: idle(settings.nightly_tokens),
         };
-        let only: ProviderOf = Arc::new(|_| Provider::Gemini.as_str().to_owned());
+        let only: ProviderOf = Arc::new(|model| provider_of(model).as_str().to_owned());
         let board = Arc::new(Board {
             clock,
             store: Arc::clone(store),

@@ -13,6 +13,7 @@ mod pending;
 mod permission;
 mod project;
 mod project_config;
+mod provider;
 mod review;
 mod secret;
 mod tool_servers;
@@ -135,6 +136,7 @@ pub use project_config::{
     ProjectConfigProposal, ProjectConfigSetParams, ProjectConfigSetResult, ProjectConfigState,
     ProjectConfigStatusParams, ProposedCheck, ReviewLevel,
 };
+pub use provider::ProviderId;
 pub use review::{
     AgentReview, ReviewAnswer, ReviewAnswerParams, ReviewCardTask, ReviewDetail, ReviewDiffParams,
     ReviewDiffResult, ReviewReason, ReviewRow, ReviewSection, ReviewSectionKind, TaskReview,

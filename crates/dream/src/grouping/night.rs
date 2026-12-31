@@ -25,7 +25,7 @@ use crate::change::{Change, Event, ItemStore, Left, Origin};
 use crate::labels::{day_of, end_of};
 use crate::numbers::{ANSWER_TOKENS, BATCH, BYTES_A_TOKEN, NIGHTS};
 use crate::pending::{Waiting, off_the_list, to_candidate, waiting};
-use crate::reading::{Citation, Excerpt, Kind, Observation, Read, WHOLE, item_id};
+use crate::reading::{Citation, Excerpt, Kind, Observation, Read, item_id};
 use crate::run::Trace;
 use crate::state::{Days, State};
 use crate::writer::{Taken, WAITING};
@@ -1033,7 +1033,7 @@ impl Question {
 
     /// The answer with real ids, which is what is stored.
     fn keep(&self, reply: &Reply) -> Option<Map<String, Value>> {
-        if reply.finish != WHOLE {
+        if !reply.is_whole() {
             return None;
         }
         let groups = answer::read(&reply.text, &self.call)?;

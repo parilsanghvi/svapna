@@ -19,6 +19,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use svapna_daemon_lib::provider::gemini::ENDPOINT;
 use svapna_daemon_lib::provider::{KeyEntry, KeyStore, KeyStoreError, ReqwestTransport};
 use svapna_protocol::Secret;
 
@@ -63,7 +64,7 @@ async fn main() -> ExitCode {
         golden: crate_folder.join("golden"),
         lab: lab.clone(),
         models: (MODEL.to_owned(), MODEL.to_owned()),
-        inner: Arc::new(wire::NoFlex(ReqwestTransport::new())),
+        inner: Arc::new(wire::NoFlex(ReqwestTransport::new(ENDPOINT))),
         key,
         keys: Arc::new(OneKey(Some(Secret::new(held)))),
         price,

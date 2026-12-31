@@ -3,7 +3,7 @@
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crate::types::{Event, ProviderError, Tier};
+use crate::types::{Event, FinishKind, ProviderError, Tier};
 
 /// How a call ends (the final event).
 #[derive(Debug, Clone, PartialEq)]
@@ -92,6 +92,17 @@ pub fn finish_class(reason: &str) -> FinishClass {
             },
             |(_, class)| *class,
         )
+}
+
+/// What a finish reason that ends an answer normally means (Claude C1 N9); `called` when the answer holds a tool call.
+#[must_use]
+pub fn finish_kind(reason: &str, called: bool) -> FinishKind {
+    match reason {
+        "STOP" if called => FinishKind::ToolCalls,
+        "STOP" => FinishKind::Answered,
+        "MAX_TOKENS" => FinishKind::CutOff,
+        _ => FinishKind::Other,
+    }
 }
 
 /// How a finish reason ends the call (E6, V21).
