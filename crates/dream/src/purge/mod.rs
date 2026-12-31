@@ -18,7 +18,7 @@ use crate::error::DreamError;
 use crate::pending::{off_the_list, said_in};
 use crate::writer::{Shelf, before_fresh};
 
-pub(crate) use items::{Cleaner, hashes};
+pub(crate) use items::{Cleaner, hashes, reopened};
 pub use rests::{Behind, Resting};
 pub(crate) use rests::{behind, evidence_from};
 pub(crate) use traces::count as lines_of;

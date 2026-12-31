@@ -14,7 +14,8 @@ use crate::say::*;
 
 const W1: &str = "w0000001";
 const OWN: &str = "t5v6w7y8";
-/// The night that drops what was held on NIGHT(0) and has no yes.
+/// The night whose note names its last week, and the one that drops what was held on NIGHT(0) and has no yes.
+const WARNED: usize = 24;
 const LAST: usize = 31;
 const ONE: &str = "TK1 d0 typed +rule";
 
@@ -78,6 +79,7 @@ async fn t86_a_b_a_yes_while_the_night_drops_it() {
         let row = format!("a yes: {has_yes}");
         let (mut eve, id) = asked_for("d10n86a").await;
         let before = eve.file("PA", "SHIP");
+        eve.quiet(WARNED, WARNED).await;
         let tonight = eve.ask(&at(LAST, "22:05"), LAST, &[]).await;
         if has_yes {
             eve.accept_at(&id, &at(LAST, "22:06"));
@@ -109,6 +111,7 @@ async fn t86_c_a_yes_for_another_one() {
     eve.night(20, &[heard(&LOGS, "TK2 d20 typed +rule")]).await;
     let other = eve.id("PA", "LOGS");
     assert_eq!(eve.record(other.as_str())["bench"]["held"], true);
+    eve.quiet(WARNED, WARNED).await;
     let tonight = eve.ask(&at(LAST, "22:05"), LAST, &[]).await;
     eve.accept_at(&other, &at(LAST, "22:06"));
     eve.end(tonight);
@@ -126,6 +129,7 @@ async fn t86_d_a_yes_and_another_act_of_the_users() {
     eve.mind.judges("SHIP", "accept", held_rules());
     eve.night(0, &[heard(&SHIP, ONE)]).await;
     let (id, before) = (eve.id("PA", "SHIP"), eve.file("PA", "SHIP"));
+    eve.quiet(WARNED, WARNED).await;
     let tonight = eve.ask(&at(LAST, "22:05"), LAST, &[]).await;
     eve.rig.at(&at(LAST, "22:06"));
     eve.user(Action::Pin, |files| {
@@ -141,6 +145,7 @@ async fn t86_d_a_yes_and_another_act_of_the_users() {
 #[tokio::test(start_paused = true)]
 async fn t86_e_its_title_is_taken() {
     let (mut eve, id) = asked_for("d10n86e").await;
+    eve.quiet(WARNED, WARNED).await;
     let tonight = eve.ask(&at(LAST, "22:05"), LAST, &[]).await;
     eve.rig.at(&at(LAST, "22:06"));
     eve.user(Action::Create, |files| {
@@ -171,6 +176,7 @@ async fn t86_f_the_user_had_said_otherwise() {
     eve.quiet(1, 1).await;
     let done = eve.night(2, &[heard(&NPM, "TK3 d2 typed")]).await;
     assert_eq!(done.asked(), "G");
+    eve.quiet(WARNED, WARNED).await;
     let tonight = eve.ask(&at(LAST, "22:05"), LAST, &[]).await;
     eve.accept_at(&id, &at(LAST, "22:06"));
     eve.end(tonight);
@@ -186,6 +192,7 @@ async fn t86_f_the_user_had_said_otherwise() {
 #[tokio::test(start_paused = true)]
 async fn t86_g_a_yes_after_the_commit() {
     let (mut eve, id) = asked_for("d10n86g").await;
+    eve.quiet(WARNED, WARNED).await;
     eve.quiet(LAST, LAST).await;
     eve.rig.at(&at(LAST, "22:30"));
     let params = DreamAcceptParams {
@@ -207,6 +214,7 @@ async fn t86_h_a_yes_and_a_title_that_stays_taken() {
         plant(files, &format!("PA/{OWN}"), same_title());
     });
     eve.quiet(DUE, DUE).await;
+    eve.quiet(DUE + WARNED, DUE + WARNED).await;
     eve.quiet(DUE + 30, DUE + 30).await;
     assert_eq!(whereis(&eve, &id), "bench");
     eve.quiet(DUE + 31, DUE + 31).await;
@@ -217,6 +225,7 @@ async fn t86_h_a_yes_and_a_title_that_stays_taken() {
 async fn refused(label: &str) -> (Eve, NodeId, NodeFile) {
     let (mut eve, id) = asked_for(label).await;
     let before = eve.file("PA", "SHIP");
+    eve.quiet(WARNED, WARNED).await;
     refuse_its_tombstone(&eve, &id);
     eve.quiet(LAST, LAST).await;
     assert_eq!(whereis(&eve, &id), "bench");

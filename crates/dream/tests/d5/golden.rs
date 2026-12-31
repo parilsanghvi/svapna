@@ -4,7 +4,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 use svapna_dream::Change;
-use svapna_dream::grouping::{GROUPING, GROUPING_SCHEMA};
+use svapna_dream::grouping::{GROUPING, GROUPING_SCHEMA, LOGIC};
 use svapna_dream::reading::Kind;
 
 use crate::lab::pb;
@@ -192,6 +192,15 @@ async fn t01_each_request_byte_for_byte() {
 #[test]
 fn t01_the_prompt_is_the_specs() {
     assert_eq!(GROUPING.trim_end(), from_the_spec("**Grouping**"));
+}
+
+/// Whoever changes a word or the form raises `LOGIC` and measures again (D11).
+#[test]
+fn t01_the_hash_beside_the_version() {
+    let texts = [GROUPING, GROUPING_SCHEMA].join("\0");
+    let hash = crate::nodes::sha256(texts.as_bytes()).to_string();
+    let wanted = "6b74ad0bf3b8b95479dddc22f4a73e772721035d8748477d307fb8edcc74b681";
+    assert_eq!((LOGIC, &*hash), ("2", wanted));
 }
 
 #[tokio::test(start_paused = true)]

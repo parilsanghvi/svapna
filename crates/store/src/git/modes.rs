@@ -108,6 +108,8 @@ pub enum GitError {
         check: GuardCheck,
         /// What check 3 found, when it could name it.
         found: Option<GuardFound>,
+        /// Whether it failed only because Windows refused to open a file for now.
+        is_unread: bool,
     },
     /// `memory.git`'s config is from a newer svapna and was left alone (G5 check 5).
     NewerFormat,
@@ -499,6 +501,7 @@ impl GuardedGit {
             return Err(GitError::Guard {
                 check: GuardCheck::Local,
                 found: None,
+                is_unread: false,
             });
         };
         let exe = self.binary(GitMode::Checkout { global_config })?;

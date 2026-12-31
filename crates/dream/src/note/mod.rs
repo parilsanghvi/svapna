@@ -12,7 +12,7 @@ use svapna_store::{Clock, parse_rfc3339};
 use crate::change::Left;
 use crate::night::{DAY_BEGINS, next_local, night_of};
 use crate::state::LedgerState;
-use crate::{DreamError, DreamState, RunEnd, RunSummary, text};
+use crate::{DreamError, DreamState, RunEnd, RunId, RunSummary, text};
 
 pub use tell::{Before, Telling};
 
@@ -29,6 +29,31 @@ impl LedgerState {
         self.committed.get(&run.run).unwrap_or(&run.ended_at)
     }
 
+    /// Whether the user has marked this run's note, or that of a later run, as seen (NO5).
+    #[must_use]
+    pub fn is_seen(&self, run: &RunId) -> bool {
+        let place = |run: &RunId| self.order.iter().position(|known| known == run);
+        let mut seen = self.seen.0.iter();
+        seen.any(|seen| match (place(run), place(seen)) {
+            (Some(own), Some(seen)) => own <= seen,
+            _ => run <= seen,
+        })
+    }
+
+    /// The runs as they came, the oldest first; one that wrote no line stays behind the one before it.
+    #[must_use]
+    pub fn in_order<'a>(&self, runs: &'a [RunSummary]) -> Vec<&'a RunSummary> {
+        let mut last = 0;
+        let placed = runs.iter().map(|run| {
+            let place = self.order.iter().position(|known| *known == run.run);
+            last = place.map_or(last, |place| place + 1);
+            (last, run)
+        });
+        let mut placed: Vec<_> = placed.collect();
+        placed.sort_by_key(|(place, _)| *place);
+        placed.into_iter().map(|(_, run)| run).collect()
+    }
+
     /// From when a run's note may be shown (NO7).
     #[must_use]
     pub fn shown_from(&self, clock: &dyn Clock, run: &RunSummary) -> Option<SystemTime> {
@@ -42,7 +67,9 @@ impl DreamState {
     /// `Unavailable` or `Io`.
     pub fn notes_before(&self, clock: &dyn Clock) -> Result<Vec<Before>, DreamError> {
         let runs = self.runs()?;
-        let applied = runs.iter().rev().filter(|run| run.end == RunEnd::Applied);
+        let ledger = &self.read()?.ledger;
+        let runs = ledger.in_order(&runs).into_iter();
+        let applied = runs.rev().filter(|run| run.end == RunEnd::Applied);
         let before = applied.filter_map(|run| {
             let note = Note::read(self.note(&run.run).ok()??)?;
             let began = run.started_at.as_ref().unwrap_or(&run.ended_at);

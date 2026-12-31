@@ -126,7 +126,8 @@ async fn t32_the_final_kind() {
             };
             verdict["standing_rule"] = json!(stated);
             eve.mind.verdicts.insert(fix.name, verdict);
-            eve.mind.texts.insert(fix.name, own);
+            let advocated = if is_rewrite { memory(&fix) } else { own };
+            eve.mind.texts.insert(fix.name, advocated);
             let last = list(sources).iter().map(|one| one.day).max().expect("one");
             let done = eve.night(last, &[heard(&fix, sources)]).await;
             assert_eq!(done.asked(), "GASV", "{row}");
@@ -168,7 +169,12 @@ async fn t33_the_scope() {
             verdict["standing_rule"] = json!(true);
             verdict["everywhere"] = json!(everywhere);
             eve.mind.verdicts.insert(fix.name, verdict);
-            eve.mind.texts.insert(fix.name, own.clone());
+            let advocated = if is_rewrite {
+                memory(&fix)
+            } else {
+                own.clone()
+            };
+            eve.mind.texts.insert(fix.name, advocated);
             let done = eve.night(0, &[heard(&fix, sources)]).await;
             assert_eq!(done.asked(), "GASV", "{row}");
             assert_eq!(

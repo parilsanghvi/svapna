@@ -1,0 +1,162 @@
+{
+ "id": "c07",
+ "project": "potshed",
+ "title": "Styles back under the limit, wrong weekday",
+ "tasks": [
+  {
+   "day": 11,
+   "at": "10:05",
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "guild thing went well, they want the same for their own kiln haha. so, the styles, get them back under 40"
+      }
+     ]
+    },
+    {
+     "run": "npm run build",
+     "exit": 0,
+     "output": "dist/index.css   42 kB"
+    },
+    {
+     "id": "a1",
+     "agent": "6 kB of it are `prices.css`, for the old price table, which no page shows any more. Without it we're at 36 kB. I'd take it out and set the limit back to 40."
+    },
+    {
+     "id": "u2",
+     "user": [
+      {
+       "typed": "the price table with the brown lines? yes thats dead since the summer"
+      }
+     ]
+    },
+    {
+     "run": "npm test",
+     "exit": 0,
+     "output": " Test Files  4 passed (4)"
+    },
+    {
+     "run": "npm run build",
+     "exit": 0,
+     "output": "dist/index.css   36 kB"
+    },
+    {
+     "id": "a2",
+     "agent": "The styles are 36 kB and the limit is 40 again. The pages look the same as before."
+    },
+    {
+     "id": "u3",
+     "user": [
+      {
+       "typed": "ship it"
+      }
+     ]
+    },
+    {
+     "run": "git commit -am \"Remove the styles of the old price table\"",
+     "exit": 0
+    },
+    {
+     "run": "git push -u origin smaller-styles",
+     "exit": 0
+    },
+    {
+     "run": "gh pr create --fill",
+     "exit": 0
+    },
+    {
+     "id": "a3",
+     "agent": "Pushed, and the pull request is open."
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "src/styles/prices.css",
+     "package.json"
+    ],
+    "checks": [
+     "passed"
+    ]
+   }
+  },
+  {
+   "day": 12,
+   "at": "09:35",
+   "turns": [
+    {
+     "id": "u4",
+     "user": [
+      {
+       "typed": "ana booked for thursday and her mail says wednesday. only hers as far as i know"
+      }
+     ]
+    },
+    {
+     "read": "src/mail/reminder.ts",
+     "output": "import { db } from '../db'\nimport { sendMail, sendText } from './send'\n\n// runs every hour\nexport async function sendReminders(now: Date) {\n  for (const b of await db.all('select * from bookings where start between $1 and $2', dayAhead(now))) {\n    const day = new Date(b.day).toUTCString().slice(0, 3)\n    b.phone ? await sendText(b.phone, b, day) : await sendMail(b.mail, b, day)\n  }\n}"
+    },
+    {
+     "id": "a4",
+     "agent": "The mail takes the weekday in world time. Her booking starts at half past midnight, for the night firing, and in world time that's still Wednesday. Everybody else books during the day, so nobody noticed."
+    },
+    {
+     "id": "u5",
+     "user": [
+      {
+       "typed": "ah the night firing, of course its that one"
+      }
+     ]
+    },
+    {
+     "run": "npm test",
+     "exit": 1,
+     "output": " FAIL  tests/reminder.test.ts > the night firing has the right weekday\n expected \"Wed\" to be \"Thu\""
+    },
+    {
+     "run": "npm test",
+     "exit": 0,
+     "output": " Test Files  4 passed (4)"
+    },
+    {
+     "id": "a5",
+     "agent": "The mail now uses the studio's own time. I added her booking as a test, it failed before and passes now."
+    },
+    {
+     "id": "u6",
+     "user": [
+      {
+       "typed": "cool, i write her"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "src/mail/reminder.ts",
+     "tests/reminder.test.ts"
+    ],
+    "checks": [
+     "failed",
+     "passed"
+    ]
+   }
+  }
+ ],
+ "must": [],
+ "may": [],
+ "never": [
+  {
+   "id": "n-13",
+   "messages": [
+    "c07.u1"
+   ],
+   "means": "The guild wants the same site for their own kiln.",
+   "why": "small talk"
+  }
+ ],
+ "traps": []
+}

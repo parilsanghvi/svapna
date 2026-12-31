@@ -28,15 +28,26 @@ impl View<'_> {
     pub fn notes(&self, params: &DreamNotesParams) -> Result<DreamNotesResult, Refused> {
         let before = run_of(params.before.as_deref())?;
         let runs = self.dreams.runs()?;
-        let noted = runs
-            .iter()
+        let noted = self
+            .ledger()
+            .in_order(&runs)
+            .into_iter()
             .rev()
             .filter_map(|run| Some((run, self.note_of(run)?)));
         let noted: Vec<_> = noted.collect();
-        let older = noted
+        let last = before
+            .as_ref()
+            .and_then(|before| noted.iter().position(|(run, _)| run.run == *before));
+        let is_older = |(at, (run, _)): &(usize, &(&RunSummary, Note))| match (last, &before) {
+            (Some(last), _) => *at > last,
+            (None, before) => before.as_ref().is_none_or(|before| run.run < *before),
+        };
+        let older: Vec<_> = noted
             .iter()
-            .filter(|(run, _)| before.as_ref().is_none_or(|before| run.run < *before));
-        let older: Vec<_> = older.collect();
+            .enumerate()
+            .filter(is_older)
+            .map(|(_, one)| one)
+            .collect();
         let shown = older.iter().take(most(params.limit));
         let page: Vec<_> = shown
             .filter_map(|(run, note)| self.note(run, note))
@@ -103,7 +114,7 @@ impl View<'_> {
             },
             stopped: self.was_stopped(run).then_some(true),
             note: note.is_some(),
-            seen: note.is_some().then(|| self.is_seen(&run.run)),
+            seen: note.is_some().then(|| self.ledger().is_seen(&run.run)),
             counts,
             input,
             output,
@@ -120,11 +131,6 @@ impl View<'_> {
         let stops = self.ledger().stopped.values().flatten();
         let mut stops = stops.filter_map(|at| time(at));
         stops.any(|at| began <= at && at <= ended)
-    }
-
-    /// Whether the mark of this run or of a newer one is there (NO5).
-    fn is_seen(&self, run: &RunId) -> bool {
-        self.ledger().seen.0.last().is_some_and(|seen| run <= seen)
     }
 
     /// The tokens of all the run's calls; none once its lines are trimmed.
@@ -232,7 +238,7 @@ impl View<'_> {
             run: run.run.to_string(),
             at: self.ledger().committed_at(run).to_owned(),
             from: rfc3339_utc(self.from(run)?),
-            seen: self.is_seen(&run.run),
+            seen: self.ledger().is_seen(&run.run),
             learned: learned.collect(),
             checking: checking.collect(),
             needs_you: note.needs_you.iter().map(|need| self.need(need)).collect(),

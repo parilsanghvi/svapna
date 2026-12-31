@@ -28,6 +28,7 @@
       ]
     },
     "memory": {
+      "description": "null unless verdict is accept_with_rewrite",
       "type": [
         "object",
         "null"

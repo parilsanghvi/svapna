@@ -513,7 +513,7 @@ fn t165_a_config_another_program_holds() {
     let began = Instant::now();
     let got = mem.write(&one("NODE-TEXT-A8"), Action::Create);
     assert!(began.elapsed() >= Duration::from_millis(150));
-    let reason = guard(GuardCheck::Config);
+    let reason = unread(GuardCheck::Config);
     assert_unavailable_error("a busy config", got, &reason);
     assert_eq!(spy.called().len(), 0);
     drop(held);

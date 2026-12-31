@@ -21,7 +21,7 @@ use crate::reading::parse;
 use crate::run::Trace;
 
 /// The version of the text, of what it shows and of the rules on its answer.
-pub const LOGIC: &str = "1";
+pub const LOGIC: &str = "2";
 
 const TEXT: &str = include_str!("../../prompts/check.md");
 const SCHEMA: &str = include_str!("../../prompts/check-schema.json");

@@ -18,6 +18,7 @@ use crate::budget::{Budget, Phase, Room};
 use crate::error::DreamError;
 use crate::night::{SPEND, end_key, night_of};
 use crate::run::{Run, Trace};
+use crate::told::Teller;
 
 /// How long a flex request waits for its first byte (C3).
 const FLEX_FIRST_BYTE: Duration = Duration::from_mins(15);
@@ -298,6 +299,11 @@ impl<'a> Caller<'a> {
             bad: None,
             over: None,
         }
+    }
+
+    /// Tells a test what code turns away of an answer (V2.5 D11 MT3).
+    pub(crate) fn teller(&self) -> Teller {
+        self.parts.state.teller()
     }
 
     /// Why the model steps are over, if they are.

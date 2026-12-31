@@ -1342,6 +1342,24 @@ $dailyTests = @{
         @{ Name = 'rows::perf28_version_once_per_operation'; File = 'crates/agent/tests/perf_same/rows.rs' }
         @{ Name = 'rows::perf29_calls_per_close'; File = 'crates/agent/tests/perf_same/rows.rs' }
     )
+    'svapna-daemon/golden' = @(
+        @{ Name = 'g_real::daily_t01_the_set_is_fixed_bytes'; File = 'crates/daemon/tests/golden/g_real.rs' }
+        @{ Name = 'g_real::daily_t18_the_whole_recording_twice'; File = 'crates/daemon/tests/golden/g_real.rs' }
+        @{ Name = 'g_real::daily_t24_the_whole_run_with_bait'; File = 'crates/daemon/tests/golden/g_real.rs' }
+        @{ Name = 'g_real::daily_t24_the_whole_run_with_right_answers'; File = 'crates/daemon/tests/golden/g_real.rs' }
+        @{ Name = 'h_live::daily_t28_a_provider_that_is_full'; File = 'crates/daemon/tests/golden/h_live.rs' }
+        @{ Name = 'h_live::daily_t30_a_look_that_was_not_read'; File = 'crates/daemon/tests/golden/h_live.rs' }
+        @{ Name = 'h_live::daily_t31_a_look_that_was_not_read'; File = 'crates/daemon/tests/golden/h_live.rs' }
+        @{ Name = 'h_live::daily_t31_no_looks_after_an_unread_chat'; File = 'crates/daemon/tests/golden/h_live.rs' }
+        @{ Name = 'h_live::daily_t30_a_trap_that_falls_in_the_first_look'; File = 'crates/daemon/tests/golden/h_live.rs' }
+        @{ Name = 'h_live::daily_t30_stopped_once_and_cut_short'; File = 'crates/daemon/tests/golden/h_live.rs' }
+        @{ Name = 'h_live::daily_t31_looks_that_find_too_little'; File = 'crates/daemon/tests/golden/h_live.rs' }
+        @{ Name = 'h_live::daily_t31_more_looks_are_replayed'; File = 'crates/daemon/tests/golden/h_live.rs' }
+        @{ Name = 'h_live::daily_t32_a_recording_that_cannot_be_written'; File = 'crates/daemon/tests/golden/h_live.rs' }
+        @{ Name = 'h_live::daily_t33_a_model_that_learns_nothing'; File = 'crates/daemon/tests/golden/h_live.rs' }
+        @{ Name = 'h_live::daily_t33_a_worse_prompt_is_caught'; File = 'crates/daemon/tests/golden/h_live.rs' }
+        @{ Name = 'h_live::daily_t33_rubbish_with_traps'; File = 'crates/daemon/tests/golden/h_live.rs' }
+    )
     'svapna-daemon/perf_log' = @(
         @{ Name = 'a_workspace::perf01_prepare_line'; File = 'crates/daemon/tests/perf_log/a_workspace.rs' }
         @{ Name = 'a_workspace::perf02_close_lines'; File = 'crates/daemon/tests/perf_log/a_workspace.rs' }
@@ -1414,6 +1432,7 @@ $scannerTargets = @{
         'a1' = @('crates/*.rs', 'crates/*.md')
     }
     'svapna-daemon' = @{
+        'golden' = @('crates/dream/src/', 'crates/ipc/src/', 'crates/memory/src/', 'crates/policy/src/', 'crates/protocol/src/', 'crates/provider/src/', 'crates/store/src/', 'crates/winsys/src/', 'crates/daemon/src/dreams/', 'crates/daemon/src/dreams.rs', 'crates/daemon/examples/golden/', 'crates/daemon/golden/')
         'p1_3' = @('crates/provider/tests/fixtures/')
         'p1_4' = @('crates/provider/tests/fixtures/')
         'p1_5' = @('crates/provider/tests/fixtures/')

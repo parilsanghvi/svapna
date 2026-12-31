@@ -381,6 +381,13 @@ pub struct OnBench {
     /// Since when it waits for something but time (BE7).
     #[serde(with = "text::or_null")]
     pub waits: Option<Date>,
+    /// The night whose note first named it as in its last week (BE7).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "text::or_null"
+    )]
+    pub warned: Option<Date>,
     /// What the user typed against it, the newest first (BE4).
     pub against: Vec<Against>,
     /// Which of that a debate or a check has looked at.
@@ -555,6 +562,7 @@ impl Candidate {
             },
             held,
             waits: None,
+            warned: None,
             against: Vec::new(),
             seen: BTreeSet::new(),
             unclear: None,

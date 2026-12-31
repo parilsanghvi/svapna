@@ -1,6 +1,7 @@
 //! Project memory in the daemon (M4): the one repo, its status, its tidying, and the methods that read and change it.
 
 pub mod actions;
+mod again;
 mod checkout;
 mod draft;
 pub mod dream;
@@ -19,7 +20,7 @@ mod writes;
 
 use std::collections::BTreeSet;
 use std::convert::Infallible;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -30,14 +31,17 @@ use svapna_agent::memory::{LentReader, ReadHook};
 use svapna_dream::DreamState;
 #[cfg(feature = "test-support")]
 use svapna_memory::CheckoutGit;
-use svapna_memory::{MemoryChecker, MemoryReader, MemoryRepo, MemoryStatus, Resolver, StateName};
+use svapna_memory::{
+    MemoryChecker, MemoryError, MemoryReader, MemoryRepo, MemoryStatus, Resolver, StateName,
+};
 use svapna_store::Store;
-use svapna_store::git::modes::GuardedGit;
+use svapna_store::git::modes::{GitMode, GuardedGit};
 use tokio::sync::oneshot;
 
 use crate::chats::ChatHub;
 use crate::outbox::Outbox;
 
+pub use again::check_again_loop;
 pub use outside::secret_values;
 pub use serve::{
     CHANGE_LIMIT, Call, Kind, MemoryCalls, Method, READ_LIMIT, Refusal, answer, start,
@@ -110,8 +114,9 @@ struct Memory {
     _in_use: Sender<Infallible>,
 }
 
-/// The daemon's one handle on memory (UP1, UP2). Nothing here is given to an agent but [`MemoryReader`].
+/// The daemon's one handle on memory (UP1, UP2), or on the copy that trial nights dream on (V2.5 D6 T2). Nothing here is given to an agent but [`MemoryReader`].
 pub struct MemoryHub {
+    home: PathBuf,
     memory: Mutex<Option<Memory>>,
     all_gone: Mutex<Option<Receiver<Infallible>>>,
     started: Arc<AtomicBool>,
@@ -132,8 +137,19 @@ impl MemoryHub {
         clock: Arc<dyn svapna_provider::Clock>,
         seams: MemorySeams,
     ) -> Self {
+        Self::open_in(store.root().to_owned(), store, git, (chats, clock), seams)
+    }
+
+    /// As [`MemoryHub::open`], with the memory in `home`.
+    pub fn open_in(
+        home: PathBuf,
+        store: &Arc<Store>,
+        git: Option<PathBuf>,
+        (chats, clock): (&Arc<ChatHub>, Arc<dyn svapna_provider::Clock>),
+        seams: MemorySeams,
+    ) -> Self {
         let git = seams.git.clone().unwrap_or(git);
-        let home = store.root().to_owned();
+        let own_home = home.clone();
         let times = store.shared_clock();
         let runner = Arc::new(GuardedGit::new(git, home.clone(), times.clone()));
         let resolver = Resolver::new(runner.clone());
@@ -166,6 +182,7 @@ impl MemoryHub {
         let loops = Arc::clone(&upkeep);
         chats.set_loop_hook(Arc::new(move || loops.loop_ended()));
         Self {
+            home: own_home,
             memory: Mutex::new(Some(Memory {
                 reader: repo.reader(),
                 repo,
@@ -207,13 +224,37 @@ impl MemoryHub {
     /// Dream state on this memory, and what keeps memory open until it is dropped; `None` once the daemon is stopping.
     pub fn dreams(&self, store: &Store) -> Option<(DreamState, Box<dyn Send + Sync>)> {
         let memory = self.memory()?;
-        let (home, clock) = (store.root().to_owned(), store.shared_clock());
+        let (home, clock) = (self.home.clone(), store.shared_clock());
         let repo = Arc::clone(&memory.repo);
         #[cfg(feature = "test-support")]
         let dreams = DreamState::open_with(home, clock, repo, self.seams.dreams.clone());
         #[cfg(not(feature = "test-support"))]
         let dreams = DreamState::open(home, clock, repo);
         Some((dreams, Box::new(memory)))
+    }
+
+    /// Copies memory as it is now into the home `to`; `None` once the daemon is stopping (V2.5 D6 T2). Blocking.
+    pub fn copy_to(&self, to: &Path) -> Option<Result<(), MemoryError>> {
+        Some(self.memory()?.repo.copy_to(to))
+    }
+
+    /// Opens the copy in `home` with the same git; `None` once the daemon is stopping (V2.5 D6 T2).
+    pub fn open_copy(
+        &self,
+        home: PathBuf,
+        store: &Arc<Store>,
+        clock: Arc<dyn svapna_provider::Clock>,
+    ) -> Option<Self> {
+        let git = self.memory()?.git.binary(GitMode::Clone).ok();
+        // Its status is for no window, and nothing tidies it.
+        let nobody = Arc::new(ChatHub::default());
+        Some(Self::open_in(
+            home,
+            store,
+            git,
+            (&nobody, clock),
+            self.seams.clone(),
+        ))
     }
 
     /// Calls `listener` at each later change of memory's state; waits for the start steps first (V2.5 D6 ST2). Blocking.

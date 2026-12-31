@@ -82,6 +82,13 @@ pub struct LedgerState {
     pub nodes: BTreeMap<NodeId, NodeState>,
     /// The fresh start this ledger began with, if any (SF3).
     pub fresh: Option<Fresh>,
+    /// The newest dream's commit when this ledger began beside a memory that had one, if it did; what lies before it is over as before a fresh start (SF3).
+    #[serde(
+        default,
+        with = "text::or_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub begun: Option<CommitId>,
     /// Ended tasks without a label yet, by id (D2 E2).
     pub tasks: BTreeMap<String, SeenTask>,
     /// The labels, by task id (D2 E2).
@@ -116,6 +123,9 @@ pub struct LedgerState {
     /// When each run was committed, by its first line, RFC 3339 in UTC (D10a NO7).
     #[serde(with = "text::keys")]
     pub committed: BTreeMap<RunId, String>,
+    /// The same runs in the order of those lines, which a wrong clock can't change.
+    #[serde(with = "text::list")]
+    pub order: Vec<RunId>,
     /// The runs whose note the user has marked as seen, with every older one (D10a NO5).
     pub seen: Runs,
     /// The runs that the user undid (D10a UD5).
@@ -387,8 +397,11 @@ impl LedgerState {
 
     /// Notes who wrote a line, before it is added.
     pub(crate) fn written(&mut self, by: &str, at: &str) {
-        if let Ok(run) = RunId::parse(by) {
-            self.committed.entry(run).or_insert_with(|| at.to_owned());
+        if let Ok(run) = RunId::parse(by)
+            && !self.committed.contains_key(&run)
+        {
+            self.committed.insert(run.clone(), at.to_owned());
+            self.order.push(run);
         }
     }
 
@@ -463,6 +476,11 @@ impl LedgerState {
             | Event::TaskMemory { .. }
             | Event::Dreamed { .. }
             | Event::UserChanged { .. } => {}
+            Event::PlacesRead { base } => {
+                if self.fresh.is_none() {
+                    self.begun = Some(base);
+                }
+            }
             Event::NoteSeen { run } => drop(self.seen.0.insert(run)),
             Event::Undone { run } => drop(self.undone.0.insert(run)),
             Event::Stopped { night, .. } => {

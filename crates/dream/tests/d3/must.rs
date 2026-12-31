@@ -314,6 +314,10 @@ fn the_ledger_fits(night: &Night, out: &Out, after: &Look) {
                 continue;
             };
             assert!(key.starts_with(&format!("{}:", event.kind())), "{key}");
+            // The mark of the first night after a fresh start is about no memory.
+            if matches!(event, Event::PlacesRead { .. }) {
+                continue;
+            }
             let id = event.node().expect("a memory").as_str();
             assert!(
                 is_in(&before, id) || is_in(after, id),

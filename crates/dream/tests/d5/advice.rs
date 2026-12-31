@@ -70,6 +70,29 @@ fn t34_a_command_nobody_typed() {
     }
 }
 
+/// The advocate's text is what is checked, also when it comes back without the backticks that give a command away.
+#[tokio::test(start_paused = true)]
+async fn t34_a_text_given_back_is_still_checked() {
+    let mut rig = Rig::new("d5t34");
+    for command in ["pnpm lint", "pnpm test --watch", "pnpm test --run --force"] {
+        let own = body(&format!("Run `{command}` first."));
+        let bare = body(&format!("Run {command} first."));
+        for verdict in ["accept", "accept_with_rewrite"] {
+            for given in [&bare, &own] {
+                let row = format!("{verdict}: {given}");
+                rig.clear();
+                rig.put([put(&tested())]);
+                let verdict = says(verdict, json!({ "memory": given }));
+                rig.sc.answer(three(&own, &verdict));
+                let out = rig.debates(5, &[]).await;
+                assert_eq!((&*out.asked(), &*ended(&out)), ("ASV", "failed"), "{row}");
+                let one = rig.one(&PNPM);
+                assert_eq!(stands(&one), "refused(failedCheck failedCheck)", "{row}");
+            }
+        }
+    }
+}
+
 /// A command that only words against the claim hold wasn't typed for it (R4).
 #[test]
 fn t34_a_command_of_the_other_side() {

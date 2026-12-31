@@ -1221,6 +1221,12 @@ This section is the one place that gives the exact bytes. IN9 makes it part of t
 
 - Runs: [U].
 
+**T-D4-77 A stored answer in another form**
+- Verifies: RD6, RD5, R4 (issue 347, fault 8).
+- Setup: CH1 of PA has two parts. The run read the first and stored its answer. Before it goes on, the stored line is changed as an update could: (a) a field is missing; (b) a field has another type; (c) the answer is no object.
+- Expect: the night goes on without an error, and asks nothing for that part again tonight. The watermark stays before the part, also when the second part could be read. `partFailed` is written for the part, with `from`, `to` and the night's day. PA is `unread`, and nothing of the chat counts as read. The next night asks for the part again: with a good answer the watermark moves past it and its claims are there. On three such nights it is skipped as any failed part. A stored answer that can be read is used without a call, as before.
+- Runs: [U].
+
 ---
 
 ## Coverage map (spec rule to cases)
@@ -1234,7 +1240,7 @@ MN1 to MN4 are the must nots in the spec's order. PROMPT is the section "The pro
 | RD3 | 03, 16, 70 |
 | RD4 | 04, 05, 15 |
 | RD5 | 05, 06, 09, 15, 50, 72, 76 |
-| RD6 | 07, 08, 09, 25, 64, 72, 73, 74, 76 |
+| RD6 | 07, 08, 09, 25, 64, 72, 73, 74, 76, 77 |
 | IN1 | 10, 21, 24, 56 |
 | IN2 | 10, 11, 15, 17, 18 |
 | IN3 | 10, 11, 17, 19, 61 |

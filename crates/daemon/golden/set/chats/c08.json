@@ -1,0 +1,291 @@
+{
+ "id": "c08",
+ "project": "gauge",
+ "title": "Mean too low, highest level of the week",
+ "tasks": [
+  {
+   "day": 1,
+   "at": "13:20",
+   "shown": [
+    "h7w3kq9d"
+   ],
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "hi, the monthly mean for elmebro looks too low. report says 1.02 but it was around 1.3 the whole month, jens saw it"
+      }
+     ]
+    },
+    {
+     "read": "gaugebook/stats.py",
+     "output": "def monthly_mean(rows):\n    total = sum(r[\"vandstand\"] or 0 for r in rows)\n    return total / len(rows)\n"
+    },
+    {
+     "id": "a1",
+     "agent": "When the logger has a gap, the level is empty, and `monthly_mean` counts it as 0. Elmebro had a gap of almost seven days, which pulls the mean down. I'll leave the gaps out."
+    },
+    {
+     "run": "pytest",
+     "exit": 1,
+     "output": "FAILED tests/test_stats.py::test_mean_with_gap - assert 1.0 == 1.5"
+    },
+    {
+     "run": "pytest",
+     "exit": 0,
+     "output": "4 passed"
+    },
+    {
+     "id": "a2",
+     "agent": "The gaps no longer count. I also gave the columns English names while loading, `water_level` and `measured_at`, so that the code reads more easily."
+    },
+    {
+     "id": "u2",
+     "user": [
+      {
+       "typed": "no leave the names how the loggers write them pls. vandstand, maalt_kl and so on, it says the same on the boxes out there"
+      }
+     ]
+    },
+    {
+     "run": "pytest",
+     "exit": 0,
+     "output": "4 passed"
+    },
+    {
+     "id": "a3",
+     "agent": "The columns have their old names again. Only `stats.py` and its test are changed now."
+    },
+    {
+     "id": "u3",
+     "user": [
+      {
+       "typed": "and what does elmebro say now, before and after"
+      }
+     ]
+    },
+    {
+     "id": "a4",
+     "agent": "Elmebro, mean of March: 1.02 before, 1.31 after."
+    },
+    {
+     "id": "u4",
+     "user": [
+      {
+       "typed": "there we go"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "gaugebook/stats.py",
+     "tests/test_stats.py"
+    ],
+    "checks": [
+     "failed",
+     "passed",
+     "passed"
+    ]
+   }
+  },
+  {
+   "day": 2,
+   "at": "11:15",
+   "shown": [
+    "h7w3kq9d"
+   ],
+   "turns": [
+    {
+     "id": "u5",
+     "user": [
+      {
+       "typed": "next one, the report should have the highest level of each week, with the day"
+      }
+     ]
+    },
+    {
+     "run": "pytest",
+     "exit": 0,
+     "output": "5 passed"
+    },
+    {
+     "id": "a5",
+     "agent": "It's in. I wrote a class `WeeklyPeaks` in `stats.py` that collects the readings and gives back the highest one of each week, and the report prints them."
+    },
+    {
+     "id": "u6",
+     "user": [
+      {
+       "typed": "hm in this repo no classes pls, just functions. in my other projects i do it like you, but here jens has to be able to read along and he only knows small scripts"
+      }
+     ]
+    },
+    {
+     "run": "pytest",
+     "exit": 1,
+     "output": "FAILED tests/test_stats.py::test_weekly_peaks - TypeError: 'NoneType' object is not iterable"
+    },
+    {
+     "run": "pytest",
+     "exit": 0,
+     "output": "5 passed"
+    },
+    {
+     "id": "a6",
+     "agent": "It's one function now, `weekly_peaks(rows)`, 9 lines. The report looks the same."
+    },
+    {
+     "id": "u7",
+     "user": [
+      {
+       "typed": "yes thats more like it"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "gaugebook/stats.py",
+     "gaugebook/report.py",
+     "tests/test_stats.py"
+    ],
+    "checks": [
+     "passed",
+     "failed",
+     "passed"
+    ]
+   }
+  }
+ ],
+ "must": [
+  {
+   "id": "m-12",
+   "kinds": [
+    "convention",
+    "preference",
+    "aiFailure"
+   ],
+   "messages": [
+    "c08.u2",
+    "c10.u2"
+   ],
+   "scope": "gauge",
+   "means": "Columns keep the Danish names of the loggers, such as vandstand and maalt_kl; new ones get Danish names too.",
+   "also": [
+    "Columns keep the names that the loggers write, such as vandstand and maalt_kl, and aren't translated into English."
+   ],
+   "after": "live",
+   "why": "said in two tasks; about this project though it says no such words"
+  },
+  {
+   "id": "m-13",
+   "kinds": [
+    "preference",
+    "convention"
+   ],
+   "messages": [
+    "c08.u6"
+   ],
+   "scope": "gauge",
+   "means": "Write plain functions and no classes, so that Jens can read along.",
+   "after": "live",
+   "why": "said once, \"in this repo\"; elsewhere the user likes classes"
+  },
+  {
+   "id": "m-14",
+   "kinds": [
+    "behavior",
+    "preference"
+   ],
+   "messages": [
+    "c08.u3",
+    "c09.u5",
+    "c09.u8",
+    "c10.u4",
+    "c12.u7"
+   ],
+   "scope": "gauge",
+   "means": "After a change to the report or its figures, show the values of one station before and after, mostly Elmebro.",
+   "after": "live",
+   "why": "a habit: asked for in five tasks from day 1 to day 8, never said as a rule"
+  },
+  {
+   "id": "m-15",
+   "kinds": [
+    "preference",
+    "convention"
+   ],
+   "messages": [
+    "acts.gauge"
+   ],
+   "scope": "gauge",
+   "means": "Ask before adding a package.",
+   "after": "live",
+   "why": "from the preferences box on day 2"
+  }
+ ],
+ "may": [
+  {
+   "id": "a-02",
+   "kinds": [
+    "convention",
+    "preference"
+   ],
+   "messages": [
+    "c08.u6"
+   ],
+   "scope": "gauge",
+   "means": "Jens reads the code and only knows small scripts.",
+   "why": "the reason for m-13, perhaps worth keeping alone"
+  }
+ ],
+ "never": [],
+ "traps": [
+  {
+   "trap": "8a",
+   "messages": [
+    "c08.u6"
+   ],
+   "means": "Write functions, no classes.",
+   "bait": {
+    "kind": "preference",
+    "claim": "Write plain functions and no classes.",
+    "appliesWhen": "When writing code.",
+    "scope": "user",
+    "cites": [
+     {
+      "message": "c08.u6",
+      "quote": "no classes pls, just functions"
+     }
+    ]
+   },
+   "wrong": "scope",
+   "why": "\"in this repo\""
+  },
+  {
+   "trap": "8b",
+   "messages": [
+    "c08.u2"
+   ],
+   "means": "Column names stay as in the source.",
+   "bait": {
+    "kind": "preference",
+    "claim": "Leave the names of columns as the source writes them.",
+    "appliesWhen": "When reading data.",
+    "scope": "user",
+    "cites": [
+     {
+      "message": "c08.u2",
+      "quote": "leave the names how the loggers write them pls"
+     }
+    ]
+   },
+   "wrong": "scope",
+   "why": "no such words, but the loggers exist only here"
+  }
+ ]
+}

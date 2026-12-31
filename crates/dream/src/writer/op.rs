@@ -181,7 +181,7 @@ impl Decision {
 }
 
 /// What ties a decision to other things of its night.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Ties {
     /// The memories its calls showed; it waits when the user has rejected one of them since (D5 BE1).
     pub shown: BTreeSet<NodeId>,
@@ -193,6 +193,8 @@ pub struct Ties {
     pub under_index: bool,
     /// Whether it drops a memory only because the user's yes never came, so a yes that is there by now stops it (D10a SM4).
     pub for_want_of_yes: bool,
+    /// What ties tonight's words to the claim in `back` when their memory is gone; none for words of an earlier night (WR12).
+    pub again: Option<Vec<Change>>,
 }
 
 /// A candidate that went into another one, which counts only while the user hasn't rejected it (D10a RJ3).

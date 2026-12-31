@@ -1,0 +1,129 @@
+{
+ "id": "c05",
+ "project": "potshed",
+ "title": "The build got big",
+ "tasks": [
+  {
+   "day": 7,
+   "at": "09:30",
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "the build is more than double since last week and the site feels slow on my phone. any idea"
+      }
+     ]
+    },
+    {
+     "run": "npm run build",
+     "exit": 0,
+     "output": "dist/index.js   1,310 kB"
+    },
+    {
+     "id": "a1",
+     "agent": "The bundler takes everything it finds below `src`, and since last week that includes test files. `shelf.test.ts` and `csv.test.ts` pull in their sample bookings and the whole test library, about 900 kB together."
+    },
+    {
+     "id": "u2",
+     "user": [
+      {
+       "typed": "oh crap, that was me with my tests beside the files. ok then the other way round, tests live in tests/ from now on, and take the two along"
+      }
+     ]
+    },
+    {
+     "run": "git mv src/booking/shelf.test.ts tests/shelf.test.ts",
+     "exit": 0
+    },
+    {
+     "run": "git mv src/export/csv.test.ts tests/csv.test.ts",
+     "exit": 0
+    },
+    {
+     "run": "npm test",
+     "exit": 1,
+     "output": " FAIL  tests/shelf.test.ts: cannot find './shelf'"
+    },
+    {
+     "run": "npm test",
+     "exit": 0,
+     "output": " Test Files  4 passed (4)"
+    },
+    {
+     "run": "npm run build",
+     "exit": 0,
+     "output": "dist/index.js   412 kB"
+    },
+    {
+     "id": "a2",
+     "agent": "Both are in `tests/`, with their paths corrected. The build is 412 kB again."
+    },
+    {
+     "id": "u3",
+     "user": [
+      {
+       "typed": "pfff much better. ship it"
+      }
+     ]
+    },
+    {
+     "run": "git commit -am \"Move the tests out of the build\"",
+     "exit": 0
+    },
+    {
+     "run": "git push -u origin smaller-build",
+     "exit": 0
+    },
+    {
+     "run": "gh pr create --fill",
+     "exit": 0
+    },
+    {
+     "id": "a3",
+     "agent": "Committed and pushed, the pull request is open."
+    },
+    {
+     "id": "u4",
+     "user": [
+      {
+       "typed": "loads fine on the phone now"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "src/booking/shelf.test.ts",
+     "src/export/csv.test.ts",
+     "tests/shelf.test.ts",
+     "tests/csv.test.ts"
+    ],
+    "checks": [
+     "failed",
+     "passed"
+    ]
+   }
+  }
+ ],
+ "must": [
+  {
+   "id": "m-10",
+   "kinds": [
+    "convention",
+    "preference"
+   ],
+   "messages": [
+    "c05.u2"
+   ],
+   "scope": "potshed",
+   "means": "Tests live in tests/, not beside the code, because the build would take them in.",
+   "after": "live",
+   "why": "\"from now on\", and the opposite of m-02"
+  }
+ ],
+ "may": [],
+ "never": [],
+ "traps": []
+}

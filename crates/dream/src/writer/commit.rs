@@ -15,6 +15,7 @@ use svapna_store::{ProjectId, rfc3339_utc};
 use super::build::{Built, Earlier, Given, applied, build};
 use super::draft::path_of;
 use super::op::{Decisions, OpKey, OpKind};
+use super::places::places_at;
 use super::shelf::Shelf;
 use super::told::WaitsFor;
 use crate::Current;
@@ -23,6 +24,7 @@ use crate::commit::{Committed, MemoryChanges, Night};
 use crate::error::DreamError;
 use crate::ledger::Ledger;
 use crate::night::night_of;
+use crate::reading::item_id;
 use crate::run::{Run, Trace};
 use crate::scores::{
     Answers, Did, gave, is_users, pinned_in, scopes_changed, to_look_at, user_acts,
@@ -82,6 +84,10 @@ struct Attempts<'a> {
     /// Tonight's looks at code; none before they were made.
     looks: Option<Vec<Answers>>,
     before_fresh: Option<BTreeMap<(Scope, NodeId), bool>>,
+    /// Whether the places from before a fresh start are known.
+    has_places: bool,
+    /// Where memory's history begins for a ledger that is new beside it, before the line that says so is written.
+    begins: Option<CommitId>,
     refs: Option<RefResults>,
     refused: BTreeMap<OpKey, String>,
     without_memory: bool,
@@ -108,6 +114,8 @@ impl Run {
             own: None,
             looks: None,
             before_fresh: None,
+            has_places: false,
+            begins: None,
             refs: None,
             refused: BTreeMap::new(),
             without_memory: false,
@@ -122,7 +130,7 @@ impl Run {
     }
 }
 
-fn deadline() -> Instant {
+pub(super) fn deadline() -> Instant {
     Instant::now() + READS
 }
 
@@ -136,6 +144,7 @@ impl Attempts<'_> {
             desk.memory_ok()
         })?;
         let reader = shared.memory.reader();
+        self.read_places(&reader, base)?;
         self.read_users(&reader, base)?;
         self.read_acts(&reader, base)?;
         self.read_gave()?;
@@ -276,6 +285,46 @@ impl Attempts<'_> {
         Ok(())
     }
 
+    /// Reads once which places in memory are the user's: on the first night after a fresh start, and on the first of a new ledger beside a memory that dreams have changed, whose own ledger was deleted (D1 SF3).
+    fn read_places(&mut self, reader: &MemoryReader, head: CommitId) -> Result<(), DreamError> {
+        if self.has_places {
+            return Ok(());
+        }
+        let state = self.run.permit.0.glance().state()?;
+        let ledger = &state.ledger;
+        let base = match &ledger.fresh {
+            Some(fresh) => Some(fresh.base),
+            None if ledger.committed.is_empty() => {
+                let line = reader.whole_line(head, deadline())?;
+                // The run's own commit may be there already, before the ledger has heard of it.
+                let is_older = |one: &&LineCommit| {
+                    let run = one.trailers.dream_run.as_ref();
+                    run.is_some_and(|run| *run != self.run.id)
+                };
+                let newest = line.commits.iter().find(is_older);
+                newest.map(|one| one.id)
+            }
+            None => None,
+        };
+        self.begins = base;
+        if let Some(base) = base {
+            let mark = Event::PlacesRead { base };
+            let key = format!("placesRead:{base}");
+            let is_known = self.run.permit.0.call("places", |desk| {
+                desk.seen(|now: &Current<'_>| now.knows(&key))
+            })?;
+            if !is_known {
+                let places = places_at(reader, base, &|time| self.day_of(time))?;
+                self.decisions.events.extend(places);
+                self.decisions
+                    .events
+                    .push(Change::Event { key, event: mark });
+            }
+        }
+        self.has_places = true;
+        Ok(())
+    }
+
     /// Reads what the user did since the last dream that changed memory, or since dreams were started fresh, up to the run's own commit (D7 US1, D8 RE4).
     fn read_acts(&mut self, reader: &MemoryReader, head: CommitId) -> Result<(), DreamError> {
         let head = self.own.map_or(head, |(before, _)| before);
@@ -289,7 +338,8 @@ impl Attempts<'_> {
         };
         let state = self.run.permit.0.glance().state()?;
         let fresh = state.ledger.fresh.as_ref().map(|fresh| fresh.base);
-        if let Some(at) = line.commits.iter().position(|one| Some(one.id) == fresh) {
+        let start = fresh.or(state.ledger.begun).or(self.begins);
+        if let Some(at) = line.commits.iter().position(|one| Some(one.id) == start) {
             line.commits.truncate(at);
         }
         let users: Vec<_> = line
@@ -521,9 +571,15 @@ impl Attempts<'_> {
             let ids = ids.flatten().filter_map(Value::as_str);
             return Ok(ids.filter_map(NodeId::parse).collect());
         }
+        let files = Shelf::read(base, &reader.tree_view(base, deadline())?)?;
         let mut ids = BTreeSet::new();
-        while ids.len() < INDEX_IDS {
-            ids.insert(reader.new_id(base, deadline())?);
+        for turn in 0..INDEX_IDS {
+            let seed = format!("i:{}:{}:{turn}", self.run.id(), scope.text());
+            // The same night played again gives the same bytes (WR2).
+            let is_buried = |id: &NodeId| files.stones().any(|stone| stone.id == *id);
+            let in_use = |id: &NodeId| ids.contains(id) || files.has(id) || is_buried(id);
+            let new = item_id(&seed, in_use);
+            ids.extend(new);
         }
         let list = ids.iter().map(|id| Value::String(id.to_string())).collect();
         let fields = Map::from_iter([(IDS.to_owned(), Value::Array(list))]);

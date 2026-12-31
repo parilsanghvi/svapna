@@ -350,6 +350,32 @@ impl Place {
         self.world = Some(self.home.open());
     }
 
+    /// svapna started again, and every run it begins has this id.
+    pub fn reopen_for(&mut self, run: &RunId) {
+        self.close();
+        let run = run.clone();
+        let draw = move |seams| svapna_dream::Seams {
+            run_id: Some(Arc::new(move |_| Ok(run.clone()))),
+            ..seams
+        };
+        let world = self.home.starting_with(|opening| opening, draw);
+        let _ = world.mem.status();
+        self.world = Some(world);
+    }
+
+    /// The ids for new indexes that the run has stored for a scope.
+    pub fn index_ids(&self, scope: &Scope) -> Vec<String> {
+        let key = match scope {
+            Scope::User => "indexIds:user".to_owned(),
+            Scope::Project(id) => format!("indexIds:{id}"),
+        };
+        let stored = self.run().stored(Trace::Debates, &key).expect("stored");
+        let stored = stored.expect("ids");
+        let ids = stored["ids"].as_array().expect("a list").iter();
+        ids.map(|id| id.as_str().expect("an id").to_owned())
+            .collect()
+    }
+
     pub fn open_no_git(&mut self) {
         self.world = Some(self.home.open_no_git());
     }

@@ -1,11 +1,12 @@
-//! What a check found, as it follows the disk, and as the log has it (T-M1-210, 211, 213).
+//! What a check found, as it follows the disk, and as the log has it (T-M1-210, 211, 213, 216).
 
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt as _;
+use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use svapna_memory::{LiveRef, MemoryStatus, StateName};
+use svapna_memory::{LiveRef, MemoryStatus, StateName, UnavailableReason};
 use svapna_store::git::{FoundKind, GuardCheck};
 
 use crate::h::*;
@@ -198,9 +199,50 @@ fn t213_a_file_that_stays_refused() {
         let refused = mem.repo.recheck(None);
         icacls(&["/remove:d", everyone]);
         assert_eq!(refused.state, StateName::Unavailable, "{name}");
-        assert_eq!(refused.reason, Some(guard(check)), "{name}");
-        mem.assert_unavailable(name, &guard(check));
+        assert_eq!(refused.reason, Some(unread(check)), "{name}");
+        mem.assert_unavailable(name, &unread(check));
         let _ = mem.repo.recheck(None);
         mem.assert_ok(name, lab.mem.commit);
     }
+}
+
+/// Whether memory says that it only couldn't look.
+fn is_unread(status: &MemoryStatus) -> bool {
+    let reason = status.reason.as_ref();
+    reason.is_some_and(UnavailableReason::is_unread)
+}
+
+#[test]
+fn t216_only_a_refusal_is_no_look() {
+    let path = || "config".to_owned();
+    for reason in [
+        UnavailableReason::GitMissing,
+        UnavailableReason::GitTooOld,
+        UnavailableReason::RepoMissing,
+        UnavailableReason::NewerFormat { path: path() },
+        guard(GuardCheck::Config),
+        guard(GuardCheck::ConfigChangedDuringCall),
+    ] {
+        assert!(!reason.is_unread(), "{reason:?}");
+    }
+    assert!(unread(GuardCheck::Contents).is_unread());
+
+    let lab = Lab::trusted("no-look");
+    let mem = lab.open();
+    mem.assert_ok("at first", lab.mem.commit);
+    assert!(!is_unread(&mem.repo.status()));
+    let config = lab.repo().join("config");
+    let mut options = std::fs::OpenOptions::new();
+    let held = options.read(true).share_mode(0).open(&config);
+    let held = held.expect("the config");
+    assert!(is_unread(&mem.repo.recheck(None)));
+    assert!(is_unread(&mem.repo.status()));
+    put(&lab.repo().join("commondir"), "x");
+    drop(held);
+    let found_it = mem.repo.recheck(None);
+    assert_eq!(found_it.state, StateName::Unavailable);
+    assert!(!is_unread(&found_it), "{found_it:?}");
+    std::fs::remove_file(lab.repo().join("commondir")).expect("remove");
+    assert!(!is_unread(&mem.repo.recheck(None)));
+    mem.assert_ok("free again", lab.mem.commit);
 }

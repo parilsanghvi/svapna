@@ -370,8 +370,9 @@ pub(crate) fn on_the_list_now(state: &State, change: Change) -> Option<Change> {
         return Some(change);
     };
     let mut item = state.pending.get(&scope)?.get(&id)?.clone();
-    if let Some(candidate) = then.get("candidate") {
-        item.insert("candidate".to_owned(), candidate.clone());
+    match then.get("candidate") {
+        Some(candidate) => drop(item.insert("candidate".to_owned(), candidate.clone())),
+        None => drop(item.remove("candidate")),
     }
     // The user's yes to its memory frees it for good (D10a AC1).
     let is_freed = item

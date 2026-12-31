@@ -171,7 +171,7 @@ fn without_record(state: &State, tree: &dyn TreeView) -> Result<Vec<Change>, Mem
 }
 
 /// The word with which its waiting item leaves; none for a memory that is gone for another reason.
-fn left_by(stone: &Tombstone) -> Option<Left> {
+pub(crate) fn left_by(stone: &Tombstone) -> Option<Left> {
     stone.reason.iter().find_map(|reason| match reason {
         DeleteReason::UserRejected => Some(Left::UserRejected),
         DeleteReason::Undone => Some(Left::Undone),

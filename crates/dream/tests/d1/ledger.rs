@@ -1,4 +1,4 @@
-//! The ledger's events, keys, bad lines and torn ends, and what is refused before it is written (T-D1-20 to 24, 28).
+//! The ledger's events, keys, bad lines and torn ends, and what is refused before it is written (T-D1-20 to 24, 28, 90).
 
 use std::collections::BTreeSet;
 
@@ -159,6 +159,72 @@ fn t85_an_approved_text_and_a_place() {
     assert_eq!(line["key"], format!("placedByUser:{K3}:2026-12-23"));
     assert_eq!(line["event"]["node"], K3);
     assert_eq!(line["event"]["day"], "2026-12-23");
+}
+
+/// T-D1-90: the mark that the places from before a fresh start were read.
+#[test]
+fn t90_the_places_were_read() {
+    let home = Home::bare("places-read");
+    let w = home.open_no_git();
+    let base = svapna_memory::CommitId::parse(&"0a".repeat(32)).expect("a commit");
+    let key = format!("placesRead:{base}");
+    let read = |key: &str| event(key.to_owned(), Event::PlacesRead { base });
+    let lines = || home.text("ledger.jsonl").lines().count();
+    for bad in ["placesRead", "placesRead:x", "fresh:x"] {
+        assert!(w.change(By::User, |_| vec![read(bad)]).is_err(), "{bad}");
+    }
+    let before = w.read().expect("read").ledger.clone();
+    let after = LedgerState {
+        begun: Some(base),
+        ..before
+    };
+    assert_step(&home, &w, read(&key), "once", |ledger| {
+        assert_eq!(*ledger, after, "it changes nothing else");
+    });
+    let count = lines();
+    assert_step(&home, &w, read(&key), "twice", |_| {});
+    drop(w);
+    let w = home.open_no_git();
+    w.change(By::User, |_| vec![read(&key)]).expect("a restart");
+    assert_eq!(lines(), count, "one line");
+    let text = home.text("ledger.jsonl");
+    let line: serde_json::Value =
+        serde_json::from_str(text.lines().last().expect("a line")).expect("JSON");
+    assert_eq!(line["key"], key);
+    let want = json!({ "kind": "placesRead", "base": base.to_string() });
+    assert_eq!(line["event"], want);
+}
+
+/// T-D1-90: a snapshot that svapna wrote before it kept where a ledger began anew.
+#[test]
+fn t90_a_snapshot_without_where_it_began() {
+    let home = Home::bare("places-snapshot");
+    let w = home.open_no_git();
+    let base = svapna_memory::CommitId::parse(&"0a".repeat(32)).expect("a commit");
+    w.change(By::User, |_| vec![score_set("seed", K3, 50_000)])
+        .expect("a score");
+    let known = w.read().expect("read").ledger.clone();
+    assert_eq!(known.begun, None);
+    drop(w);
+    let old = home.text("ledger.snapshot.json");
+    assert!(!old.contains("begun"), "nothing to keep: {old}");
+    let w = home.open_no_git();
+    assert_eq!(w.read().expect("an old snapshot").ledger, known);
+    let mark = event(format!("placesRead:{base}"), Event::PlacesRead { base });
+    w.change(By::User, |_| vec![mark]).expect("the mark");
+    let after = w.read().expect("read").ledger.clone();
+    assert_eq!(after.begun, Some(base));
+    drop(w);
+
+    let snapshot = home.text("ledger.snapshot.json");
+    let from_snapshot = home.open_no_git().read().expect("read").ledger.clone();
+    assert_eq!(from_snapshot, after, "from {snapshot}");
+    home.write("ledger.snapshot.json", &old);
+    let from_both = home.open_no_git().read().expect("read").ledger.clone();
+    assert_eq!(from_both, after, "an old snapshot and the lines after it");
+    std::fs::remove_file(home.file("ledger.snapshot.json")).expect("the snapshot");
+    let from_ledger = home.open_no_git().read().expect("read").ledger.clone();
+    assert_eq!(from_ledger, after, "from the whole ledger");
 }
 
 #[test]

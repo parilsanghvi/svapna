@@ -59,8 +59,8 @@ fn t56_the_hash_beside_the_version() {
     assert_eq!(
         (LOGIC, &*hash),
         (
-            "1",
-            "5517e5f803bfb915cab8bbba8fbf2cace5c4addc0de8b510c07b259aeecb93f7"
+            "2",
+            "3a3826039fb60d5fc01efc6706346a53fb75f774984fbec147bac21ed6fb4628"
         )
     );
     assert_eq!(LOGIC, talk::LOGIC);

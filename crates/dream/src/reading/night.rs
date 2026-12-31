@@ -359,7 +359,12 @@ impl<'n> Work<'n, '_> {
                 match ask::part(caller, [&whole, &typed], &checks).await? {
                     Ended::Good(kept) => {
                         self.got_answer = true;
-                        self.take(&chat, kept).unwrap_or(to)
+                        let Some(end) = self.take(&chat, kept) else {
+                            // An answer another svapna stored in another form says nothing, so another night reads the part.
+                            self.fail(caller, &chat.id, (from, to), &key)?;
+                            return Ok(None);
+                        };
+                        end
                     }
                     ended @ (Ended::Failed | Ended::Refused) => {
                         if let Some(stop) = self.is_part(caller, &ended).await? {

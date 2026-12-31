@@ -742,3 +742,30 @@ fn t27_b_c_what_is_read_of_a_long_ledger() {
     assert_eq!(reads(&w), Vec::<u64>::new(), "the second reads none");
     assert_eq!(home.text("ledger.jsonl").lines().count(), 10_002);
 }
+
+/// T-D1-90: a snapshot from before the order of the runs was kept is made again from the ledger, and nothing is lost.
+#[test]
+fn t90_a_snapshot_without_the_order() {
+    let home = Home::begun("older-snapshot");
+    let w = home.open();
+    let (run, done) = w.commit_night(false);
+    done.expect("commit");
+    let first = run.id().clone();
+    drop(run);
+    let run = w.begin(Trigger::Now).expect("begin");
+    let second = run.id().clone();
+    let base = w.at();
+    let done = run.commit(base, |_| Ok(only(vec![watermark(CH2, 3)])));
+    done.expect("the second commit");
+    drop(run);
+    let state = w.read().expect("read");
+    assert_eq!(state.ledger.order, [first, second]);
+    drop(w);
+    let mut old: Value = serde_json::from_str(&home.text(SNAPSHOT)).expect("JSON");
+    let ledger = old.pointer_mut("/state").or(None).expect("the state");
+    let fields = ledger.as_object_mut().expect("an object");
+    fields.remove("order").expect("the order");
+    home.write(SNAPSHOT, old.to_string());
+    let w = home.open();
+    assert_eq!(w.read().expect("read"), state);
+}

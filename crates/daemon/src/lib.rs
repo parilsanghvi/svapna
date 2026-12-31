@@ -82,7 +82,7 @@ pub struct Services {
     pub gate: svapna_agent::gate::GateSeams,
     /// Test-only hooks for memory (M4); empty in the product.
     pub memory: MemorySeams,
-    /// Test-only parts of dreams (V2.5 D6); empty in the product.
+    /// The trial that `main` read of, and test-only parts of dreams (V2.5 D6).
     pub dreams: DreamSeams,
 }
 
@@ -596,6 +596,10 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
         Arc::clone(&shared),
         shared.shutdown.subscribe(),
     ));
+    tokio::spawn(memory::check_again_loop(
+        Arc::clone(&shared),
+        shared.shutdown.subscribe(),
+    ));
     let mut connections = accept_until_stop(&mut listener, &shared, &mut stopping).await;
 
     shared.dreams.stop();
@@ -619,6 +623,7 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
         // V2.6 MCP2 part 8: what is left after this ends with the daemon's jobs.
         tokio::time::timeout(close_wait, shared.tool_connections.end_all()),
         shared.memory.close(close_wait),
+        shared.dreams.close_copy(close_wait),
     );
     connections.abort_all();
     tracing::info!("daemon stopped");

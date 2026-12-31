@@ -231,12 +231,7 @@ fn read(state: &State) -> (Vec<(Decision, String)>, usize) {
                     item,
                 };
                 for stored in waiting {
-                    let stored = serde_json::from_value::<Stored>(stored).ok();
-                    let decision = stored.and_then(|stored| {
-                        let why = stored.why.clone();
-                        Some((stored.read(keep.clone())?, why))
-                    });
-                    match decision {
+                    match read_one(&keep, stored) {
                         Some(decision) => all.push(decision),
                         None => bad += 1,
                     }
@@ -245,6 +240,64 @@ fn read(state: &State) -> (Vec<(Decision, String)>, usize) {
         }
     }
     (all, bad)
+}
+
+fn read_one(keep: &Keep, stored: Value) -> Option<(Decision, String)> {
+    let stored: Stored = serde_json::from_value(stored).ok()?;
+    let why = stored.why.clone();
+    Some((stored.read(keep.clone())?, why))
+}
+
+/// What waits in a stored item and can't be read, as another svapna may have written it.
+pub(crate) fn unread(state: &State, store: ItemStore, scope: &Scope, id: &NodeId) -> Vec<Value> {
+    let items = state.items(store).get(scope);
+    let Some(item) = items.and_then(|items| items.get(id)) else {
+        return Vec::new();
+    };
+    let keep = Keep {
+        store,
+        scope: scope.clone(),
+        id: id.clone(),
+        item: bare(id),
+    };
+    match item.get(WAITING) {
+        None => Vec::new(),
+        Some(Value::Array(all)) => {
+            let odd = all
+                .iter()
+                .filter(|one| read_one(&keep, (*one).clone()).is_none());
+            odd.cloned().collect()
+        }
+        Some(odd) => vec![odd.clone()],
+    }
+}
+
+/// The change with what waits there and can't be read, so that a svapna that can still finds it (WR12).
+pub(super) fn with_unread(state: &State, mut change: Change) -> Change {
+    let Change::Put {
+        store,
+        scope,
+        id,
+        item,
+    } = &mut change
+    else {
+        return change;
+    };
+    keep_unread(item, unread(state, *store, scope, id));
+    change
+}
+
+fn keep_unread(item: &mut Item, odd: Vec<Value>) {
+    if odd.is_empty() {
+        return;
+    }
+    let mut all = match item.remove(WAITING) {
+        Some(Value::Array(all)) => all,
+        _ => Vec::new(),
+    };
+    let new: Vec<_> = odd.into_iter().filter(|one| !all.contains(one)).collect();
+    all.extend(new);
+    item.insert(WAITING.to_owned(), Value::Array(all));
 }
 
 impl Stored {
@@ -330,6 +383,10 @@ pub(super) fn join(first: &mut Decision, second: &Decision) -> bool {
     }
     first.own.extend(second.own.iter().cloned());
     first.back.extend(second.back.iter().cloned());
+    if let Some(more) = &second.ties.again {
+        let own = first.ties.again.get_or_insert_default();
+        own.extend(more.iter().cloned());
+    }
     first.refusals = first.refusals.max(second.refusals);
     match (&mut first.keep, &second.keep) {
         (Some(keep), Some(more)) => add_chats(&mut keep.item, &more.item),
@@ -405,6 +462,7 @@ pub(super) fn settle(
         if !items.contains_key(&place) && last(&place).is_none() {
             let mut item = stored.clone();
             item.remove(WAITING);
+            keep_unread(&mut item, unread(state, place.0, &place.1, &place.2));
             changes.push(change(place, item));
         }
     }

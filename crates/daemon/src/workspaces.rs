@@ -429,7 +429,13 @@ pub fn run_workspace(
 
 /// The keys svapna holds, read from the keychain at each call (P2.3 E2).
 pub fn held_keys(shared: &Shared) -> HeldKeysSource {
-    provider_keys(&shared.services.provider)
+    let own = provider_keys(&shared.services.provider);
+    let trial = shared.dreams.trial_key();
+    Arc::new(move || {
+        let mut held = own()?;
+        held.extend(trial.clone());
+        Some(held)
+    })
 }
 
 /// As [`held_keys`], for a caller without the daemon's shared state.

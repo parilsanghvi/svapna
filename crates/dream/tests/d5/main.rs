@@ -49,6 +49,7 @@ mod split;
 mod statics;
 mod stored;
 mod there;
+mod trial;
 mod tries;
 mod verdicts;
 mod waits;

@@ -717,7 +717,8 @@ PR2 brings `start_fresh`. T-D1-80 to T-D1-83 also need D3, D6, D7, D9, D10a or D
 
   | The act | From before | From after |
   |---|---|---|
-  | the user moves or rewords a memory | no event | D7 US2's event |
+  | the user moves a memory | `placedByUser`, and nothing else (Paril, 29 Dec 2026: T-D7-64) | D7 US2's event |
+  | the user rewords a memory | no event | D7 US2's event |
   | the user rejects a memory, or undoes a night | not worked through again: no event, no change of a candidate or an item | worked through (D10a SM5) |
   | typed words contradict a live memory | no points | -25 |
   | a task is blamed on a memory | no strike | a strike |
@@ -730,6 +731,11 @@ PR2 brings `start_fresh`. T-D1-80 to T-D1-83 also need D3, D6, D7, D9, D10a or D
 
 - Expect: the commit `base` itself belongs to "before". What the user rejected from memory keeps its tombstone in both columns. One more restart and one more night add nothing for the first column. D8 has no window from before.
 - Runs: [I].
+
+**T-D1-90 The line `placesRead`**
+- Verifies: SF3, L2, L6 (issue 347, fault 4).
+- Expect: its key and its field `base` are L2's. It is written once for one `base`; the same key a second time does nothing; a line with another key, a missing field or a `base` that is no commit id is refused. It is in the state after a restart, from the snapshot and from the whole ledger alike. A snapshot of before the change is read, and says that nothing was read back. Without a fresh start the state keeps the `base` as the place where the ledger began anew; with one it keeps none. That is the same from the snapshot and from the whole ledger, and a snapshot without that field is read, with none.
+- Runs: [U].
 
 **T-D1-81 The night counts as used up**
 - Verifies: SF4, D1-S2, D1-A12.
@@ -922,7 +928,7 @@ PR2, 24 Dec: one target, `crates/dream/tests/d1`, which borrows the same helpers
 | 09 | `quiet.rs` |
 | 10, 11, 13, 14 (one process), 16, 19 | `runs.rs` |
 | 17, 18, 84 | `trim.rs` |
-| 20 to 24, 28 | `ledger.rs` |
+| 20 to 24, 28, 90 | `ledger.rs`; 90's snapshot without the order of the runs is in `snapshot.rs` |
 | 25 to 27, 87, 88 (a to g), 89 | `snapshot.rs`; 88 (h) is T-D1-46's |
 | 29 to 31 | `items.rs` |
 | 32 to 37, 39 to 41, 43, 73 (a, b, d) | `commit.rs` |
@@ -986,7 +992,7 @@ The target takes about 2 minutes on 4 CPUs without the heavy tests. 24 Dec: 41 f
 | X7 | 85 |
 | SF1 | 75, 76, 79, 85, 86, 87, 89 |
 | SF2 | 75, 77, 78, 79 |
-| SF3 | 75, 78, 79, 80 |
+| SF3 | 75, 78, 79, 80, 90 |
 | SF4 | 81 |
 | SF5 | 82 |
 | SF6 | 83, 84 |

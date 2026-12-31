@@ -613,15 +613,37 @@ pub fn begin(git: &GuardedGit) -> Operation {
     git.begin().expect("checks 1 and 3 pass")
 }
 
-/// Fails unless `result` is the guard failure `check`, which names nothing it found.
+/// Fails unless `result` is the guard failure `check`, which names nothing it found and is a real look.
 pub fn assert_guard<T: std::fmt::Debug>(
     what: &str,
     result: Result<T, GitError>,
     check: GuardCheck,
 ) {
+    assert_check(what, result, (check, false));
+}
+
+/// The same for one that Windows refused to let look.
+pub fn assert_unread<T: std::fmt::Debug>(
+    what: &str,
+    result: Result<T, GitError>,
+    check: GuardCheck,
+) {
+    assert_check(what, result, (check, true));
+}
+
+fn assert_check<T: std::fmt::Debug>(
+    what: &str,
+    result: Result<T, GitError>,
+    (check, unread): (GuardCheck, bool),
+) {
     match result {
-        Err(GitError::Guard { check: got, found }) => {
+        Err(GitError::Guard {
+            check: got,
+            found,
+            is_unread,
+        }) => {
             assert_eq!((got, found), (check, None), "{what}");
+            assert_eq!(is_unread, unread, "{what}: whether it was unread");
         }
         other => panic!("{what}: expected check {check} to fail, got {other:?}"),
     }
@@ -634,9 +656,15 @@ pub fn assert_found<T: std::fmt::Debug>(
     lab: &Lab,
     any: &[Entry],
 ) {
-    let Err(GitError::Guard { check, found }) = result else {
+    let Err(GitError::Guard {
+        check,
+        found,
+        is_unread,
+    }) = result
+    else {
         panic!("{what}: expected check 3 to fail, got {result:?}");
     };
+    assert!(!is_unread, "{what}: it was looked at");
     assert_eq!(check, GuardCheck::Contents, "{what}");
     let found = found.unwrap_or_else(|| panic!("{what}: nothing is named"));
     let want = any.iter().map(|(inside, kind)| GuardFound {
