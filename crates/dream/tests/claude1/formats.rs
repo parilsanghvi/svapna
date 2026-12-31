@@ -77,7 +77,7 @@ fn c2_t21_only_one_format_loses_rules() {
 }
 
 /// Something two projects know of the user.
-fn known(n: usize) -> Trait {
+pub fn known(n: usize) -> Trait {
     Trait {
         id: node_id(&n.to_string().repeat(8)),
         project: prj(&row_project(n)),

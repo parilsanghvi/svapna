@@ -82,8 +82,16 @@ async fn read(label: &str, declines: bool) -> (Vec<String>, Vec<String>, String)
 async fn t40_a_part_that_is_declined_counts_as_one_that_is_blocked() {
     let blocked = read("c3d40a", false).await;
     let declined = read("c3d40b", true).await;
-    assert_eq!(declined, blocked);
+    assert_eq!((&declined.1, &declined.2), (&blocked.1, &blocked.2));
     assert_eq!(declined.1, [PNPM], "the other chat is read");
+    let of = |asked: &[String]| asked.iter().filter(|one| one.contains("alpha")).count();
+    assert_eq!(of(&blocked.0), 2, "the short form too: {:?}", blocked.0);
+    assert_eq!(
+        of(&declined.0),
+        1,
+        "never in another form: {:?}",
+        declined.0
+    );
 }
 
 #[tokio::test(start_paused = true)]
