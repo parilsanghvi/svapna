@@ -90,14 +90,27 @@ fn base() -> &'static Path {
             .join("svapna-lab")
             .join("m1-read");
         std::fs::create_dir_all(&base).expect("lab folder");
-        let mut init = Command::new(real_git());
-        fixture_env(&mut init);
-        let made = init
-            .args(["init", "-q", "--template="])
-            .arg(&base)
-            .output()
-            .expect("git init");
-        assert!(made.status.success(), "{made:?}");
+        // Some tests run again in a process of their own, and two `git init` in one folder fail.
+        let turn = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(base.with_extension("lock"))
+            .expect("the lab's lock");
+        turn.lock().expect("the lab's turn");
+        let made = ["HEAD", "config", "objects"]
+            .iter()
+            .all(|part| base.join(".git").join(part).exists());
+        if !made {
+            let mut init = Command::new(real_git());
+            fixture_env(&mut init);
+            let out = init
+                .args(["init", "-q", "--template="])
+                .arg(&base)
+                .output()
+                .expect("git init");
+            assert!(out.status.success(), "{out:?}");
+        }
         base
     })
 }
