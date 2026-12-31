@@ -696,4 +696,134 @@ if (Select-Case 'T-P1.0-441') {
     }
 }
 
+# --- a push from a linked worktree (docs/specs/i142-small-repairs.md SR1) ---
+if (@(@('T-SR-01', 'T-SR-02', 'T-SR-03', 'T-SR-04') | Where-Object { Select-Case $_ }).Count) {
+    $savedPath = $env:PATH
+    Install-BuildShims $WorkRoot
+    $linked = Join-Path $WorkRoot 'hooks-linked'
+    $changeFile = Join-Path $c 'scripts/harness-note.txt'
+
+    # Pushes HEAD from $Dir; $GitArgs go before the word push.
+    function Push-From([string]$Dir, [string[]]$GitArgs = @(), [hashtable]$Env = @{}) {
+        $script:pushCount++
+        $ref = "refs/heads/sr$($script:pushCount)-$([guid]::NewGuid().ToString('N').Substring(0,6))"
+        $r = Invoke-Git $Dir ($GitArgs + @('push', 'testremote', "HEAD:$ref")) $Env
+        $sha = ((Invoke-Git $c @('ls-remote', 'testremote', $ref)).Text.Trim() -split '\s+')[0]
+        [pscustomobject]@{ Code = $r.Code; Text = $r.Text; Pushed = ($sha -ne ''); Sha = $sha }
+    }
+    # The config, refs, HEAD and index of the repository a folder belongs to; remote refs move with every fetch and push.
+    function Get-RepoState([string]$Dir) {
+        $common = (Invoke-Git $Dir @('rev-parse', '--path-format=absolute', '--git-common-dir')).Text.Trim()
+        $refs = (Invoke-Git $Dir @('for-each-ref', '--format=%(objectname) %(refname)')).Text -split "`n"
+        [ordered]@{
+            config = [System.IO.File]::ReadAllText((Join-Path $common 'config'))
+            refs   = @($refs | Where-Object { $_ -notmatch ' refs/remotes/' }) -join "`n"
+            HEAD   = (Invoke-Git $Dir @('rev-parse', 'HEAD', '--abbrev-ref', 'HEAD')).Text
+            index  = (Invoke-Git $Dir @('ls-files', '--stage')).Text
+        }
+    }
+    function Compare-RepoState($Before, $After) {
+        foreach ($k in $Before.Keys) { if ($Before[$k] -cne $After[$k]) { "the real repository's $k changed" } }
+    }
+    # The clone and the linked worktree on one new commit: $Seed changes files in the clone.
+    function Set-BothOn([scriptblock]$Seed) {
+        Reset-Clone $c $base
+        & $Seed
+        Save-NoVerify 'harness: linked worktree'
+        Reset-Clone $linked (Get-Head $c)
+    }
+
+    try {
+        if (Test-Path -LiteralPath $linked) { Remove-Item -LiteralPath $linked -Recurse -Force }
+        Reset-Clone $c $base
+        $r = Invoke-Git $c @('worktree', 'add', '--quiet', '--detach', $linked, $base)
+        if ($r.Code -ne 0) { throw "git worktree add failed: $($r.Text)" }
+        $r = Invoke-Cmd pnpm @('--dir', 'app', 'install', '--frozen-lockfile') -WorkDir $linked
+        if ($r.Code -ne 0) { throw "pnpm install failed in the linked worktree: $(Get-Tail $r.Text)" }
+
+        if (Select-Case 'T-SR-01') {
+            Test-Case 'T-SR-01' 'the same commit passes from a normal clone and from a linked worktree (SR1)' -NoShimNeeded {
+                Set-BothOn { Write-Utf8 $changeFile "harness`n" }
+                $sha = Get-Head $c
+                foreach ($k in @(@('clone', $c), @('linked worktree', $linked))) {
+                    $r = Use-OriginPrelive $base { Push-From $k[1] }
+                    foreach ($x in (Assert-Passed $r)) { "($($k[0])) $x" }
+                    if ($r.Sha -cne $sha) { "($($k[0])) the remote has '$($r.Sha)', expected $sha" }
+                    if ($r.Text -notmatch '(?m)^==> test agent static checks' -or $r.Text -notmatch '(?m)^PASS T-P1\.0-') { "($($k[0])) the static checks did not run" }
+                }
+            }
+        }
+        if (Select-Case 'T-SR-02') {
+            Test-Case 'T-SR-02' 'a push with git folder and work tree given apart is refused before any check, also inside another repository (SR1)' -NoShimNeeded {
+                Set-BothOn { Write-Utf8 $changeFile "harness`n" }
+                foreach ($k in @('plain', 'nested')) {
+                    $outer = Join-Path $WorkRoot "hooks-apart-$k"
+                    if (Test-Path -LiteralPath $outer) { Remove-Item -LiteralPath $outer -Recurse -Force }
+                    $tree = Join-Path $outer 'tree'
+                    # An empty node_modules, so a hook that goes on reaches ci.ps1 instead of stopping at the missing folder.
+                    New-Item -ItemType Directory -Force -Path (Join-Path $tree 'app/node_modules') | Out-Null
+                    $r = Invoke-Git $c @('checkout-index', '--all', "--prefix=$($tree.Replace('\', '/'))/")
+                    if ($r.Code -ne 0) { "($k) could not write the work tree: $($r.Text)"; continue }
+                    $before = $null
+                    if ($k -eq 'nested') {
+                        Write-Utf8 (Join-Path $outer 'outer.txt') "outer`n"
+                        foreach ($a in @(@('init', '--quiet'), @('add', 'outer.txt'), @('-c', 'user.name=outer', '-c', 'user.email=outer@invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '--no-verify', '-m', 'outer'))) {
+                            $r = Invoke-Git $outer $a
+                            if ($r.Code -ne 0) { throw "git $($a -join ' ') failed: $($r.Text)" }
+                        }
+                        $before = Get-RepoState $outer
+                    }
+                    $lines = Get-ShimLineCount
+                    $r = Use-OriginPrelive $base { Push-From $tree @("--git-dir=$(Join-Path $c '.git')", "--work-tree=$tree") }
+                    foreach ($x in (Assert-Blocked $r @('(?m)^svapna hook: .*\.git\b'))) { "($k) $x" }
+                    if ($r.Text -match '(?m)^(==> |PASS |FAIL |ci\.ps1: )' -or (Get-ShimLineCount) -ne $lines) { "($k) a check ran: $(Get-Tail $r.Text 10)" }
+                    if ($before) { foreach ($x in (Compare-RepoState $before (Get-RepoState $outer))) { "($k) outer: $x" } }
+                }
+            }
+        }
+        if (Select-Case 'T-SR-03') {
+            Test-Case 'T-SR-03' 'a commit with a misformatted Rust file is refused from the clone and from the linked worktree (SR1)' -NoShimNeeded {
+                Set-BothOn { Add-Utf8 $protoLib "`nfn   x( ){}`n" }
+                foreach ($k in @(@('clone', $c), @('linked worktree', $linked))) {
+                    $r = Use-OriginPrelive $base { Push-From $k[1] }
+                    foreach ($x in (Assert-Blocked $r @('(?m)^==> cargo fmt', 'Diff in'))) { "($($k[0])) $x" }
+                }
+            }
+        }
+        if (Select-Case 'T-SR-04') {
+            Test-Case 'T-SR-04' 'T-SR-04/05: git in a check''s temporary repository leaves the real one alone, and a setting given to the push arrives (SR1)' -NoShimNeeded {
+                $lab = Join-Path $WorkRoot 'hooks-probe'
+                if (Test-Path -LiteralPath $lab) { Remove-Item -LiteralPath $lab -Recurse -Force }
+                New-Item -ItemType Directory -Force -Path $lab | Out-Null
+                $probe = @'
+Set-Location -LiteralPath $env:SR_PROBE_LAB
+git init --quiet .
+git config sr.probe written
+[System.IO.File]::WriteAllText("$env:SR_PROBE_LAB\a.txt", "a`n")
+git add a.txt
+git -c user.name=probe -c user.email=probe@invalid -c commit.gpgsign=false commit --quiet --no-verify -m probe
+[System.IO.File]::WriteAllText("$env:SR_PROBE_LAB\seen.txt", "$(git config svapna.probe)")
+exit 0
+'@
+                Set-BothOn { Write-Utf8 (Join-Path $c 'scripts/tests/static.ps1') $probe }
+                $before = Get-RepoState $linked
+                $r = Use-OriginPrelive $base { Push-From $linked @('-c', 'svapna.probe=yes') @{ SR_PROBE_LAB = $lab } }
+                $after = Get-RepoState $linked
+                foreach ($x in (Compare-RepoState $before $after)) { $x }
+                foreach ($x in (Assert-Passed $r)) { $x }
+                $own = @("--git-dir=$(Join-Path $lab '.git')")
+                if ((Invoke-Git $lab ($own + @('log', '--format=%s'))).Text.Trim() -cne 'probe') { 'the temporary repository does not hold exactly the probe''s commit' }
+                if ((Invoke-Git $lab ($own + @('config', '--local', 'sr.probe'))).Text.Trim() -cne 'written') { 'the temporary repository does not hold the probe''s setting' }
+                $seenFile = Join-Path $lab 'seen.txt'
+                $seen = if (Test-Path -LiteralPath $seenFile) { [System.IO.File]::ReadAllText($seenFile) } else { '<the probe did not run>' }
+                if ($seen -cne 'yes') { "05: a setting given to the push reached the check as '$seen', expected 'yes'" }
+            }
+        }
+    }
+    finally {
+        $env:PATH = $savedPath
+        $script:shimLog = $null
+    }
+}
+
 Write-Summary 'hook-harness'

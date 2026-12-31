@@ -581,7 +581,7 @@ async fn t64_nothing_from_a_proposal() {
     scan::nwr(&w.marks).expect("nothing ran later either");
     assert!(!w.configs.get(&w.project).status.exists);
 
-    let bindings = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../protocol/bindings");
+    let bindings = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/src/generated");
     let mut params = 0;
     for e in std::fs::read_dir(bindings).expect("bindings").flatten() {
         let name = e.file_name().to_string_lossy().into_owned();

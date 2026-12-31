@@ -565,7 +565,25 @@ const E4: [(&str, &str); 4] = [
     ("SSH_ASKPASS_REQUIRE", "never"),
 ];
 
-/// T-P2.3-42 (a to f): E4's four variables are set exactly once with svapna's values whatever the user set, and git fails fast instead of prompting, with or without Git Credential Manager (E4, N5; Paril's call A on Q31).
+/// The global git settings of whoever runs the test, read only: each file git may use, with its bytes.
+fn user_git_settings() -> Vec<(std::path::PathBuf, Option<Vec<u8>>)> {
+    let var = |n: &str| std::env::var_os(n).map(std::path::PathBuf::from);
+    let mut files: Vec<_> = var("GIT_CONFIG_GLOBAL").into_iter().collect();
+    files.extend(var("XDG_CONFIG_HOME").map(|d| d.join("git").join("config")));
+    for home in ["HOME", "USERPROFILE"].into_iter().filter_map(var) {
+        files.push(home.join(".gitconfig"));
+        files.push(home.join(".config").join("git").join("config"));
+    }
+    files
+        .into_iter()
+        .map(|f| {
+            let bytes = std::fs::read(&f).ok();
+            (f, bytes)
+        })
+        .collect()
+}
+
+/// T-P2.3-42 (a to f), T-SR-07, T-SR-08: E4's four variables are set exactly once with svapna's values whatever the user set, and git fails fast instead of prompting, with or without Git Credential Manager (E4, N5; Paril's call A on Q31).
 #[test]
 fn t42_prompts_fail_fast() {
     if h::is_child() {
@@ -577,6 +595,13 @@ fn t42_prompts_fail_fast() {
                 .collect();
             assert_eq!(all, [(name.to_owned(), value.to_owned())], "{name}");
         }
+        let own = std::env::var("GIT_CONFIG_GLOBAL").expect("this run's own git settings");
+        let seen: Vec<String> = h::spy_env(&rep)
+            .into_iter()
+            .filter(|(k, _)| k.eq_ignore_ascii_case("GIT_CONFIG_GLOBAL"))
+            .map(|(_, v)| v)
+            .collect();
+        assert_eq!(seen, [own], "GIT_CONFIG_GLOBAL");
         if let Some(b) = h::bash() {
             let port = http_401_server();
             let lab = Lab::new("t42g");
@@ -611,9 +636,16 @@ fn t42_prompts_fail_fast() {
         }
         return;
     }
+    let lab = Lab::new("t42p");
+    let own = |name: &str| {
+        let file = lab.root.join(name);
+        std::fs::write(&file, "").expect("an empty git settings file");
+        (OsString::from("GIT_CONFIG_GLOBAL"), file.into_os_string())
+    };
+    let before = user_git_settings();
     h::in_child(
         "c_env::t42_prompts_fail_fast",
-        &[],
+        &[own("first.gitconfig")],
         &[
             "GIT_TERMINAL_PROMPT",
             "GCM_INTERACTIVE",
@@ -621,15 +653,17 @@ fn t42_prompts_fail_fast() {
             "SSH_ASKPASS_REQUIRE",
         ],
     );
-    h::in_child(
-        "c_env::t42_prompts_fail_fast",
-        &h::vars(&[
-            ("git_terminal_prompt", "1"),
-            ("gcm_interactive", "always"),
-            ("GIT_ASKPASS", "x.exe"),
-            ("SSH_ASKPASS_REQUIRE", "force"),
-        ]),
-        &[],
+    let mut set = h::vars(&[
+        ("git_terminal_prompt", "1"),
+        ("gcm_interactive", "always"),
+        ("GIT_ASKPASS", "x.exe"),
+        ("SSH_ASKPASS_REQUIRE", "force"),
+    ]);
+    set.push(own("second.gitconfig"));
+    h::in_child("c_env::t42_prompts_fail_fast", &set, &[]);
+    assert!(
+        user_git_settings() == before,
+        "the user's own git settings changed"
     );
 }
 
