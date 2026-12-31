@@ -1431,7 +1431,6 @@ $scannerTargets = @{
     'svapna-provider' = @{
         'p1_3' = @('crates/provider/tests/', 'crates/daemon/tests/', 'crates/ipc/tests/', 'Cargo.lock', 'crates/*/Cargo.toml', 'app/src-tauri/Cargo.toml')
         'a2' = @('crates/provider/tests/a2/', 'crates/provider/tests/a2_devtools.rs', 'crates/judge/tests/', 'crates/*/Cargo.toml', 'app/src-tauri/Cargo.toml')
-        'claude1' = @('crates/*.rs')
     }
     'svapna-policy' = @{
         'a1' = @('crates/*.rs', 'crates/*.md')
