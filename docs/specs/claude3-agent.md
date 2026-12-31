@@ -82,6 +82,6 @@ A chat can run on Claude from its first message to its last. Two keys can be sto
 - A chat's first model stands in `meta.json` as `model`; it is absent in a chat from before and `null` while there is none. The one name for old chats and the agreed dream models stand in `models.state.json` in svapna home.
 - `messageStarted` records carry the model that was called, stored only.
 - The wire names of K6 and D5: the `error` event's `auth { cause, provider }`, with a third cause `keyUnreadable` for a store that can't be read, and `chat.resume`'s refusal `declined`.
-- J5 and J6 "says once why": the stored event `autoCheckOff { cause, model }`, once until the chat's model changes. The prompt's own cause is `notReady`, `notMeasured` or, for D7, `messageDeclined`.
+- J5 and J6 "says once why": the stored event `autoCheckOff { cause, model }`, once until the chat's model changes. It isn't stored when the first check merely failed this time, since that says nothing about the next command. The prompt's own cause is `notReady`, `notMeasured` or, for D7, `messageDeclined`.
 - J5 for the two other jobs: the end check's cause `notReady`, and `dream.status`' and `dream.now`'s `notReady`.
 - J6's list is a constant with Gemini's strong model until C6 M1 builds it from the results files; CI already fails a build whose Gemini file is failed or old.
