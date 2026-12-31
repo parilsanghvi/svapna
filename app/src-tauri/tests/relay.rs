@@ -2532,7 +2532,10 @@ fn t_b1_32_one_folder_passes() {
     }
     // A share counts as the dialog counts it: when it can be opened. A PC without the share has nothing to compare.
     let share = PathBuf::from(r"\\localhost\C$\Windows");
-    assert_eq!(dropped_folder(&[share.clone()]).is_some(), share.is_dir());
+    assert_eq!(
+        dropped_folder(std::slice::from_ref(&share)).is_some(),
+        share.is_dir()
+    );
 }
 
 /// T-B1-33 (B1 DR2, DR5, N2): anything but one folder gives no path.
