@@ -1,4 +1,4 @@
-//! What a window sends and is answered: T-MCP1-01, 08, 27 and 46, and the wire's names.
+//! What a window sends and is answered: T-MCP1-01, 08, 27, 46, 51 and 53, and the wire's names.
 
 use serde_json::{Value, json};
 
@@ -158,6 +158,60 @@ async fn t46_changes_of_all_projects() {
         }
     }
     t.swept(&[&a, &b], &[KEY, KEY2]);
+}
+
+/// T-MCP1-51, 53: a value without the tick is shown in plain and a ticked one by its id, also in a held change; neither is logged, and a wrong form is refused.
+#[tokio::test]
+async fn t51_values_with_and_without_the_tick() {
+    let (t, mut a, mut b) = T::new("t51").await;
+    let (first, second) = ("MARK-51-QaWsEdRfTg", "MARK-51-ZxCvBnMkLp");
+    let level = json!({ "name": "LEVEL", "value": { "text": first } });
+    let mut server = program("Tickets", "npx", &json!([]), ("TOKEN", KEY));
+    let token = server["setup"]["env"][0].clone();
+    server["setup"]["env"] = json!([level, token]);
+    let id = a.add(&t.pa, &server).await;
+    let shown = b.view(&t.pa, &id).await["setup"]["env"].clone();
+    let kept = shown[1]["value"]["kept"]["valueId"].clone();
+    let saved = json!({ "valueId": kept, "state": "saved" });
+    let want = json!([level, { "name": "TOKEN", "value": { "kept": saved } }]);
+    assert_eq!(shown, want);
+    assert_eq!(t.kept().len(), 2, "KEY and its part 0");
+
+    let before = t.disk();
+    for wrong in [
+        json!({ "name": "TOKEN", "value": KEY }),
+        json!({ "name": "TOKEN", "value": { "text": first, "secret": { "value": KEY } } }),
+        json!({ "name": "TOKEN", "value": {} }),
+        json!({ "name": "TOKEN", "value": { "secret": KEY } }),
+        json!({ "name": "TOKEN", "secret": { "value": KEY } }),
+    ] {
+        let mut server = program("New", "npx", &json!([]), ("TOKEN", KEY));
+        server["setup"]["env"] = json!([wrong]);
+        let params = json!({ "projectId": t.pa, "server": server });
+        let r = a.call("toolServers.add", params).await;
+        assert_eq!(code(&r), Some(-32602), "{r}");
+        assert!(!r.to_string().contains(first), "{r}");
+    }
+    assert_eq!(t.disk(), before);
+
+    let ticked = format!("{{ secret = {kept} }}");
+    let text = t.text();
+    assert_eq!(text.matches(&ticked).count(), 1, "{text}");
+    t.put(&text.replace(&ticked, &format!("\"{second}\"")));
+    let status = b.list(&t.pa).await["status"].clone();
+    let change = &status["changes"][0];
+    let old = json!([level, { "name": "TOKEN", "value": { "kept": { "valueId": kept } } }]);
+    assert_eq!(change["before"]["setup"]["env"], old);
+    let new = json!([level, { "name": "TOKEN", "value": { "text": second } }]);
+    assert_eq!(change["after"]["setup"]["env"], new);
+    assert_eq!(change["deletesKeys"], true, "{change}");
+    let hash = json!({ "hash": status["hash"] });
+    let _ = b.done("toolServers.acceptChange", hash).await;
+    assert_eq!(t.kept(), Vec::<String>::new());
+    assert!(!logged(&id).is_empty(), "the log is on");
+    let log = log_text();
+    assert!(!log.contains(first) && !log.contains(second), "logged");
+    t.swept(&[&a, &b], &[KEY]);
 }
 
 /// The relay's list, the reasons and the generated types.

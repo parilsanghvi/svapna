@@ -231,9 +231,19 @@ fn put_optional(table: &mut Table, key: &str, id: Option<&String>) {
     }
 }
 
+/// Text on one line: a line break inside it is written as an escape, so the file's own line ends never change it.
+fn text_value(text: &str) -> Toml {
+    let one_line = text.contains(['\n', '\r']).then(|| {
+        // JSON's escapes are TOML's; only DEL stays bare in JSON.
+        let escaped = serde_json::Value::from(text).to_string();
+        escaped.replace('\u{7f}', "\\u007f").parse().ok()
+    });
+    one_line.flatten().unwrap_or_else(|| text.into())
+}
+
 fn arg_value(arg: &Arg) -> Toml {
     match arg {
-        Arg::Text(text) => text.as_str().into(),
+        Arg::Text(text) => text_value(text),
         Arg::Kept(id) => {
             let mut kept = InlineTable::new();
             kept.insert("secret", id.as_str().into());

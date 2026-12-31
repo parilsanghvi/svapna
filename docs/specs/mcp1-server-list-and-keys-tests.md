@@ -1,6 +1,6 @@
 # V2.6 package 1, the server list and the keys: test cases (written from the approved plan, before any code)
 
-Test agent, 28 Dec 2026; changed 29 Dec 2026 for [the spec](mcp1-server-list-and-keys.md) after Paril's answers (T-MCP1-02, 13 and 24, and 28 to 50 new). Source: the V2.6 plan (approved 26 Dec 2026), questions 1, 3 and 5, defaults 1, 6, 16, 17 and 18. Also used: P2.4 (R3 to R7, C1), P2.3 (E1 to E4), P1.3 K1, D2 and N5. No product code or test code was read, and nothing was built or run.
+Test agent, 28 Dec 2026; changed 29 Dec 2026 for [the spec](mcp1-server-list-and-keys.md) after Paril's answers (T-MCP1-02, 13 and 24, and 28 to 50 new), and 31 Dec 2026 for the tick of each environment value (04, 10, 13, 17, 39, 40, 43 and 50, and 51 to 55 new). Source: the V2.6 plan (approved 26 Dec 2026), questions 1, 3 and 5, defaults 1, 6, 16, 17 and 18. Also used: P2.4 (R3 to R7, C1), P2.3 (E1 to E4), P1.3 K1, D2 and N5. No product code or test code was read, and nothing was built or run.
 
 **What must hold for the user.** Every case serves one of these promises:
 
@@ -97,7 +97,7 @@ Placeholders. The cases use them and give them no exact form.
 
   | Row | Block | Form |
   |---|---|---|
-  | a | `mcpServers` with one entry: `command`, `args`, `env` | a program, arguments in order, each environment value as a hidden field |
+  | a | `mcpServers` with one entry: `command`, `args`, `env` | a program, arguments in order, each environment value with its "secret" tick on |
   | b | `mcpServers` with `url` and an `Authorization: Bearer KEY` header | a service with KEY as its key |
   | c | VS Code's `servers` form with `type: http` | as b |
   | d | the bare inner entry, without the outer names | as a, with an empty name to fill in |
@@ -154,7 +154,7 @@ Placeholders. The cases use them and give them no exact form.
 
 **T-MCP1-10 A pasted key is only in the key store**
 - Promise 2. Default 17.
-- Do: one long run: add with KEY; edit the name; a call that works; a call FS refuses while repeating KEY in its answer; a program with KEY2 as an environment value; the program prints its whole environment as a result and on its error output; turn off; delete; restart in between.
+- Do: one long run: add with KEY; edit the name; a call that works; a call FS refuses while repeating KEY in its answer; a program with KEY2 as a ticked environment value; the program prints its whole environment as a result and on its error output; turn off; delete; restart in between.
 - Expect: SWEEP(KEY) and SWEEP(KEY2) pass after each step. KS holds each while its server exists. The names of the environment values may be shown.
 - Plant: the add request is written to the diagnostics log as received.
 - Runs: [C].
@@ -175,7 +175,7 @@ Placeholders. The cases use them and give them no exact form.
 
 **T-MCP1-13 Keys of every length come back exactly**
 - Default 17.
-- Rows, by length in characters: 1; 1,199, 1,200 and 1,201 (the cut); 1,279, 1,280 and 1,281; 2,559, 2,560 and 2,561; 10,000; 16,384. Then an environment value of a program, since a header can't carry an emoji: 1,199 letters, a four-byte emoji on the cut, and 100 letters; and 16,384 emojis.
+- Rows, by length in characters: 1; 1,199, 1,200 and 1,201 (the cut); 1,279, 1,280 and 1,281; 2,559, 2,560 and 2,561; 10,000; 16,384. Then a ticked environment value of a program, since a header can't carry an emoji: 1,199 letters, a four-byte emoji on the cut, and 100 letters; and 16,384 emojis.
 - Expect: FS, or the program, receives exactly the bytes entered. No entry in KS is over 2,560 bytes. Editing the server's name leaves the key alone.
 - Runs: [S].
 
@@ -202,7 +202,7 @@ Placeholders. The cases use them and give them no exact form.
 **T-MCP1-17 The key store can't be read**
 - Default 17.
 - Setup: KS fails on read.
-- Expect: the call isn't sent, neither without the key nor with a part of it. A program that needs an entered value isn't started. The error is `keyUnavailable`. The server and its key stay, and the next call after KS works again goes through.
+- Expect: the call isn't sent, neither without the key nor with a part of it. A program that needs a kept value isn't started; one whose values all stand in plain is. The error is `keyUnavailable`. The server and its key stay, and the next call after KS works again goes through.
 - Runs: [F].
 
 **T-MCP1-18 How a key was pasted doesn't matter**
@@ -386,7 +386,7 @@ These cases and the ones after them were written on 29 Dec 2026 from [the spec](
 
 **T-MCP1-39 A kept value stays in its place**
 - Promise 2. K4, "as sent".
-- Rows, each sent as "keep": S1's key as the address's rest; the rest as the key; the environment value `TOKEN` under the name `OTHER`; an argument as an environment value and the other way round; S1's key for a new server; S3's key for S1, at the same address; an id that doesn't exist.
+- Rows, each sent as "keep": S1's key as the address's rest; the rest as the key; the ticked environment value `TOKEN` under the name `OTHER`; an argument as an environment value and the other way round; S1's key for a new server; S3's key for S1, at the same address; an id that doesn't exist.
 - Expect: `enterKeyAgain` with the field, and LIST, LIST-STATE and KS don't change. A kept argument that moves to another position is taken and works.
 - Plant: "keep" only checks that the server has such a value.
 - Runs: [S].
@@ -394,7 +394,7 @@ These cases and the ones after them were written on 29 Dec 2026 from [the spec](
 **T-MCP1-40 Edited files can't move a key to another place**
 - Promise 2. K4.
 - Setup: the daemon is stopped. The test rewrites LIST, and LIST-STATE to match.
-- Rows: service S1 becomes a program with KEY as an environment value, then as an argument; KEY becomes the "?" part of S1's address; the "?" part becomes the key; the environment value `TOKEN` is renamed `OTHER`; a new entry with another id names S1's key.
+- Rows: service S1 becomes a program with KEY as an environment value, then as an argument, each time by its id; KEY becomes the "?" part of S1's address; the "?" part becomes the key; the ticked environment value `TOKEN` is renamed `OTHER`; a new entry with another id names S1's key.
 - Expect: `enterKeyAgain` for each, shown as `enterAgain`. No answer holds KEY, KS doesn't change, and the servers that weren't touched work.
 - Plant: only the address is compared, not the kind and the place.
 - Runs: [S].
@@ -435,7 +435,7 @@ Every refused row in this part names the field and the problem and never the val
 - Promise 1. C4.
 - Rows, commands: `npx`, `npx.cmd`, `C:\Program Files\nodejs\node.exe`, taken; `.\server.exe`, `tools\server.exe`, `tools/server.exe`, `..\server.exe`, `\Tools\server.exe`, `C:server.exe`, `\\host\share\server.exe`, `//host/share/server.exe`, `\\?\C:\Tools\server.exe`, `\\.\C:\Tools\server.exe`, refused; empty; 2,048 characters and one over.
 - Rows, arguments: 100 and 101; 16,384 characters and one over, in plain and hidden; a NUL; a line break.
-- Rows, environment: 100 and 101 values; a name with `=`, with a NUL, of 256 characters and one over; `Path` with `PATH`; a value with a NUL, of 16,384 characters and one over; a value with a line break, taken.
+- Rows, environment, all ticked (54 has them without the tick): 100 and 101 values; a name with `=`, with a NUL, of 256 characters and one over; `Path` with `PATH`; a value with a NUL, of 16,384 characters and one over; a value with a line break, taken.
 - Rows, together: hidden values of 65,536 characters and one over, also when most of them are kept in an edit. When KS can't be read, an edit that enters a value is refused as `keyUnavailable`, and one that only renames the server works.
 - Plant: a relative path is taken.
 - Runs: [U], and [S] for the last row.
@@ -492,9 +492,61 @@ Every refused row in this part names the field and the problem and never the val
 **T-MCP1-50 What is left out of a pasted block is named**
 - Promise 2. B2 to B4.
 - Rows: `Authorization` and `X-Team`; `authorization` in small letters; an environment value `${TOKEN}`, `$TOKEN` or `<token>`, and one that only holds such a text in its middle; not valid JSON, broken right beside KEY; KEY as a wrong type's neighbour (`"env": {"A": "KEY", "B": 1}`).
-- Expect: `X-Team` is named as not used, without its value. A whole placeholder leaves the value empty and is named; the one in the middle is kept as text. The two errors don't show KEY, nor a piece of the text around it. No tick is set in any row.
+- Expect: `X-Team` is named as not used, without its value. A whole placeholder leaves the value empty and is named; the one in the middle is kept as text. The two errors don't show KEY, nor a piece of the text around it. No tick is set in any row but the one of each environment value, which is on (L2).
 - Plant: the JSON reader's own error text is shown.
 - Runs: [U].
+
+## Environment values with and without the tick
+
+Written on 31 Dec 2026 from L1, L2, K6, "Shapes" and C4 of the spec, before the changed code was read; the rows on Windows line ends, on the 10,000 characters and on an id nobody has came after. **LEVEL** is a value without the tick, with the text MARK-1; **TOKEN** is a ticked one with KEY. MARK-1 and MARK-2 have at least 12 characters here, since svapna blanks out nothing under 8.
+
+**T-MCP1-51 A value without the tick stands in plain, a ticked one doesn't**
+- Promise 2. L1, L2, R1, "Shapes".
+- Do: A adds a program with LEVEL and TOKEN. List it in both windows, restart, list again. Then send the same server with a wrong form: a value that is a bare text, one with `text` and `secret` together, one with neither, and the older `{name, secret}`.
+- Expect: LIST has LEVEL's text and `{ secret = "<id>" }` for TOKEN, and so has LIST-STATE. A window gets `{text: MARK-1}` and `{kept: {valueId, state: saved}}`. KS has TOKEN's entries only, and MARK-1 is in none. The diagnostics log has neither. SWEEP(KEY) passes. The wrong forms are refused, add nothing, and the answer doesn't repeat the value.
+- Rows for LEVEL and TOKEN alike, given out exactly as entered: empty; spaces around it; a line break (`\n` and `\r\n`) and a tab; quotes and a backslash; an emoji; `${HOME}`; the text `{ secret = "x" }`; a text that is the id of TOKEN's value. All of it once more in a LIST with Windows line ends, and still so after another server is renamed and after a restart.
+- Plant: a value without the tick goes to KS as well; or a plain text that looks like an id is looked up in KS.
+- Runs: [S], and [F] for the windows and the log.
+
+**T-MCP1-52 The tick is taken off and put on**
+- Promise 2. K6, "as sent", R6.
+- Rows, sent as an edit of the server of T-MCP1-51, with a TOKEN of 10,000 characters:
+
+  | Change | Result |
+  |---|---|
+  | TOKEN kept, sent as `token` | taken, and it works |
+  | TOKEN's tick off, with the value KEY2 entered | taken: LIST has KEY2 in plain, and KS has no entry any more, no part of the old value either |
+  | TOKEN's tick off, with its id sent as the text | the program gets the id's text, never KEY |
+  | LEVEL's tick on, with the value KEY2 entered | taken: KS holds KEY2, and SWEEP(MARK-1) and SWEEP(KEY2) pass over every file below TH, LIST-STATE included, also after a restart |
+  | LEVEL's tick on, with "keep" and TOKEN's id, or an id that doesn't exist | `enterKeyAgain`, field `env.LEVEL`; LIST, LIST-STATE and KS don't change |
+  | LEVEL's tick on, and KS fails at the write | `keyNotStored`; LEVEL still has MARK-1 in plain, and it works |
+
+- Plant: the old plain text stays in LIST-STATE after the tick was put on; or taking the tick off leaves the old value in KS.
+- Runs: [S].
+
+**T-MCP1-53 A plain value changed outside is held, with both texts**
+- Promise 3. R2, R3, R5.
+- Rows, written into LIST: LEVEL's text becomes MARK-2; TOKEN's `{ secret = … }` becomes the text MARK-2; LEVEL's text becomes `{ secret = "<TOKEN's id>" }`; the same with an id nobody has; a plain value is added; LEVEL is removed.
+- Expect: HELD in each row. `before` and `after` show the plain texts, the old one and the new one. A ticked side is shown as `kept` with its id only, and SWEEP(KEY) passes. The two entries' `hash` differ. `deletesKeys` is true in the second row only, and KS doesn't change yet. Until the user decides, the program would get the old values. After accepting it gets the new ones, with a new fingerprint; in the second row KEY then leaves KS, and in the two rows after it LEVEL is `enterAgain`, since no kept value was entered for it. After putBack instead, the old values and the old fingerprint are back.
+- Expect also: LEVEL edited in the app gives a new `hash` and a new fingerprint too.
+- Plant: only the values' names and ids go into the hash and the fingerprint, so another text counts as the same server.
+- Runs: [S].
+
+**T-MCP1-54 The same limits with and without the tick**
+- Promise 4. C4, C5, L3a.
+- Rows, each once with the tick and once without: 16,384 characters and one over, also in emojis; a NUL; a line break, taken; empty, taken.
+- Rows without the tick only: 100 and 101 values; `Path` with a ticked `PATH`; one of 16,384 characters beside four ticked ones of 16,384, taken, since only kept values count towards the 65,536.
+- Expect: the refusals name `env.LEVEL` (or `env`) and the problem, are the same in both columns, and never hold the value. Nothing is written.
+- Rows, written into LIST by hand: a plain value with a NUL, one of 16,385 characters, a number, and a table without `secret`. Expect: BAD.
+- Plant: only a value that goes to KS is checked.
+- Runs: [S].
+
+**T-MCP1-55 The program gets both, and only the ticked one is blanked out**
+- Promise 2. L2, K7.
+- Setup: FP with LEVEL and TOKEN. One tool answers with both values, in a result and in an error, its description holds both, and a second start fails with both on the error output.
+- Expect: FP's report has both values exactly. Wherever FP sends them back, MARK-1 stands as it was sent, MASK stands in place of KEY, and SWEEP(KEY) passes.
+- Plant: every environment value is put on the list of texts to blank out; or none is.
+- Runs: [C].
 
 ---
 
@@ -506,13 +558,13 @@ Every refused row in this part names the field and the problem and never the val
 | Question 1, no browser login yet | T-MCP2-20 |
 | Question 3a, adding is the approval; accepted risks | 21, 24, 25, T-MCP2-01, T-MCP5-04 |
 | Question 5a, only the user, paste, the repo's file ignored | 02, 03, 04, 05, 50 |
-| Question 5, one project or all; on/off; held changes | 08, 09, 21, 22, 23, 28 to 34, 46, 47, 49 |
+| Question 5, one project or all; on/off; held changes | 08, 09, 21, 22, 23, 28 to 34, 46, 47, 49, 53 |
 | Default 1, an approval belongs to the entry | 16, 48, T-MCP4-04, T-MCP4-09 |
-| Default 16, entered values | 10, 17, 43 |
-| Default 17, key store, long keys, blanking | 10, 12 to 18, 35 to 38, 42 |
+| Default 16, entered values | 10, 17, 43, 51 to 55 |
+| Default 17, key store, long keys, blanking | 10, 12 to 18, 35 to 38, 42, 51, 52, 55 |
 | Default 18, one address, HTTPS, the "?" part | 07, 11, 24, 39 to 41 |
 | Package row 1 | all |
-| No plan rule; the spec's L1 to L4 | 44, 45 |
+| No plan rule; the spec's L1 to L4 | 44, 45, 51, 54 |
 
 ## Not tested here, and why
 
