@@ -51,10 +51,10 @@ impl ChatChecks {
         self.models.for_check(job, provider)
     }
 
-    /// The first check, when this build allows it and it is one that counts.
+    /// The first check, when it is a decision model; any other could never change the answer (Claude C6 J2).
     fn first(&self) -> Option<String> {
         self.model(CheckJob::First)
-            .filter(|model| self.models.may_check(model))
+            .filter(|model| self.provider.capabilities(model).decide)
     }
 
     fn strong(&self) -> String {
@@ -70,8 +70,7 @@ impl ChatChecks {
         }
         let light = self.first();
         let needs_light = !self.models.is_measured(&strong);
-        let decides = |model: &String| self.provider.capabilities(model).decide;
-        if needs_light && !light.as_ref().is_some_and(decides) {
+        if needs_light && light.is_none() {
             return Err(FailureCause::NotMeasured);
         }
         Ok(JudgePair {

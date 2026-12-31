@@ -22,6 +22,9 @@ path = "src/main.rs"
 # shipped build. It turns on the agent's, dreams', memory's and the store's test-only accessors too.
 test-support = ["svapna-agent/test-support", "svapna-dream/test-support", "svapna-memory/test-support", "svapna-store/test-support"]
 
+# Our own paid tests reach Claude through a browser sign-in, not a key (Claude C6 R8). Never in a shipped build.
+test-seam = ["svapna-provider/test-seam"]
+
 [dependencies]
 getrandom = "0.4.4"
 serde = { version = "1.0.230", features = ["derive"] }

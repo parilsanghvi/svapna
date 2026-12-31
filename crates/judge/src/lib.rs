@@ -6,6 +6,7 @@ mod completion_input;
 pub mod config;
 pub mod input;
 pub mod judge;
+pub mod measured;
 pub mod meter;
 pub mod outcome;
 pub mod render;

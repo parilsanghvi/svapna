@@ -17,13 +17,13 @@ pub const JUDGE_STRONG_KEY: &str = "models.judgeStrong";
 /// The value of `models.judgeLight` that runs no light stage (Claude C3 J4).
 pub const LIGHT_OFF: &str = "off";
 
-/// The strong models that passed the bar with this class table and prompt; CI fails a build in which `evals/judge/results.json` no longer says so (A5 K, Claude C3 J6).
-const MEASURED: [&str; 1] = [DEFAULT_JUDGE_STRONG];
+/// Claude's strong models that passed the bar with this class table and prompt, as `build.rs` reads it from `evals/judge/results-claude.json` (Claude C6 M1).
+const MEASURED_ON_CLAUDE: &[&str] = include!(concat!(env!("OUT_DIR"), "/claude_measured.rs"));
 
-/// Whether `model` was measured as the strong stage (Claude C3 J6).
+/// Whether `model` was measured as the strong stage (Claude C3 J6); Gemini's always is, or CI fails (A5 K).
 #[must_use]
 pub fn is_measured(model: &str) -> bool {
-    MEASURED.contains(&model)
+    model == DEFAULT_JUDGE_STRONG || MEASURED_ON_CLAUDE.contains(&model)
 }
 
 /// The two roles as set in config; `None` when unset, and never `models.wake`'s fallback (R1).
@@ -48,6 +48,11 @@ pub enum ConfigWarning {
         /// The dotted key.
         key: String,
     },
+    /// The first check names a chat model, which can never change the answer, so it is off (Claude C6 J2).
+    NotADecisionModel {
+        /// The dotted key.
+        key: String,
+    },
     /// The role names a model that can't chat (R3, O5 R3).
     NotAChatModel {
         /// The dotted key.
@@ -60,7 +65,9 @@ impl ConfigWarning {
     #[must_use]
     pub fn key(&self) -> &str {
         match self {
-            Self::InvalidValue { key } | Self::NotAChatModel { key } => key,
+            Self::InvalidValue { key }
+            | Self::NotADecisionModel { key }
+            | Self::NotAChatModel { key } => key,
         }
     }
 }
@@ -69,6 +76,10 @@ impl fmt::Display for ConfigWarning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidValue { key } => write!(f, "{key} is not a valid model name"),
+            Self::NotADecisionModel { key } => write!(
+                f,
+                "{key} names a model that doesn't answer yes-or-no questions, so there is no first check"
+            ),
             Self::NotAChatModel { key } => write!(f, "{key} names a model that can't chat"),
         }
     }

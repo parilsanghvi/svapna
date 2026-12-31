@@ -16,6 +16,8 @@ pub mod providers;
 pub mod retry;
 pub mod scrub;
 pub mod secrets;
+#[cfg(feature = "test-seam")]
+pub mod sign_in;
 pub mod sizes;
 pub mod sse;
 mod timing;

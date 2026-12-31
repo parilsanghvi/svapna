@@ -12,6 +12,8 @@ doctest = false
 # Off by default, so they are never built for, or bundled with, the app;
 # scripts/ci.ps1 lints them with this feature on.
 devtools = ["dep:svapna-ipc", "dep:svapna-winsys", "tokio/net", "tokio/rt"]
+# Our own paid tests sign in with Anthropic's `ant` instead of a key (Claude C6 R8). Never in a shipped build.
+test-seam = ["dep:svapna-winsys", "tokio/rt"]
 # Test-only (A2 F2): the trait-level FakeProvider; enabled only from [dev-dependencies].
 fake-provider = []
 
@@ -38,7 +40,7 @@ serde_json = "1.0.157"
 svapna-ipc = { path = "../ipc", optional = true }
 # The redacting `Secret` type of P1.1 for the key.
 svapna-protocol = { path = "../protocol" }
-# devtools only: reading the key from the console with no echo (K5).
+# devtools: reading the key from the console with no echo (K5); test-seam: starting `ant`.
 svapna-winsys = { path = "../winsys", optional = true }
 tokio = { version = "1.54.1", features = ["sync", "time"] }
 tracing = "0.1.44"

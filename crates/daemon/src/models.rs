@@ -20,16 +20,13 @@ use crate::chats::{ChatError, ChatHub, blocking, params_as};
 use crate::conn::Shared;
 use crate::dreams::DreamChoice;
 
-/// Whether Claude's models may do the two checks; the package that measures them makes it true (J5).
-const CHECKS_ON_CLAUDE: bool = false;
-
 /// Whether they may do dreams; the package that judges their dreams makes it true (J5).
 const DREAMS_ON_CLAUDE: bool = false;
 
 /// Test-only stand-ins for what this build lets Claude's models do.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ModelSeams {
-    /// The two checks.
+    /// The two checks; Auto's needs a measured model besides.
     pub checks_on_claude: Option<bool>,
     /// Dreams.
     pub dreams_on_claude: Option<bool>,
@@ -163,13 +160,13 @@ impl ModelBook {
 
     /// The model each job uses now, dreams under a yes to these providers (Claude C4 J5).
     pub fn jobs(&self, agreed: &[String]) -> JobModels {
-        let check = |job, picked| {
+        let check = |job, picked: Option<String>| {
             let on = |provider| self.for_check(job, provider).unwrap_or_default();
             JobModel {
                 picked,
                 on_gemini: on(ProviderId::Gemini),
                 on_claude: on(ProviderId::Claude),
-                offered: offered(default_check, |model| self.may_check(model)),
+                offered: offered(default_check, |model| self.may_pick(job, model)),
             }
         };
         let named = self.named().clone();
@@ -270,8 +267,13 @@ impl ModelBook {
 
     /// Whether this build lets `model` do a check (J5).
     pub fn may_check(&self, model: &str) -> bool {
-        let on_claude = self.seams.checks_on_claude.unwrap_or(CHECKS_ON_CLAUDE);
+        let on_claude = self.seams.checks_on_claude.unwrap_or(true);
         on_claude || provider_of(model) != ProviderId::Claude
+    }
+
+    /// Whether the menu offers `model` for a check: for Auto's only a measured one (Claude C6 M3).
+    pub fn may_pick(&self, job: CheckJob, model: &str) -> bool {
+        self.may_check(model) && (job == CheckJob::End || self.is_measured(model))
     }
 
     /// Whether `model` was measured as Auto's strong check (J6).
@@ -426,7 +428,8 @@ pub async fn set(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, 
     }
     let may = |model: &str| match job {
         ModelJob::Dreams => models.may_dream(model),
-        ModelJob::AutoChecks | ModelJob::EndCheck => models.may_check(model),
+        ModelJob::AutoChecks => models.may_pick(CheckJob::Strong, model),
+        ModelJob::EndCheck => models.may_pick(CheckJob::End, model),
     };
     if !model.as_deref().is_none_or(may) {
         return Err(ChatError::Reason(InvalidParamsReason::NotReleased));

@@ -33,7 +33,7 @@ use svapna_ipc::server::PipeListener;
 use svapna_judge::{CompletionJudge, Judge};
 use svapna_protocol::{BuildVersion, ConfigWarningParams, Secret};
 use svapna_provider::{
-    ClaudeProvider, Clock, GeminiOptions, GeminiProvider, KeyEntry, KeyStore, Providers,
+    ClaudeProvider, Clock, GeminiOptions, GeminiProvider, KeyEntry, KeyStore, Providers, Secrets,
     TokioClock, WindowsKeyStore,
 };
 use svapna_store::{Config, ConfigWarning, GitLocatorInputs, ProjectResolver, Store, locate_git};
@@ -153,7 +153,7 @@ impl Services {
         let entry = KeyEntry::gemini(&home_hash);
         let gemini = GeminiProvider::production(Arc::clone(&keys), entry, GeminiOptions::default());
         let entry = KeyEntry::claude(&home_hash);
-        let claude = ClaudeProvider::production(keys, entry, gemini.secrets().clone());
+        let claude = claude_client(keys, entry, gemini.secrets().clone());
         Ok(Self {
             provider: Providers::new(gemini).with_claude_client(claude),
             clock: Arc::new(TokioClock::new()),
@@ -169,6 +169,22 @@ impl Services {
             dreams: DreamSeams::default(),
             models: ModelSeams::default(),
         })
+    }
+}
+
+/// Claude's client on the user's key.
+#[cfg(not(feature = "test-seam"))]
+fn claude_client(keys: Arc<dyn KeyStore>, entry: KeyEntry, secrets: Secrets) -> ClaudeProvider {
+    ClaudeProvider::production(keys, entry, secrets)
+}
+
+/// The same, or on our own test sign-in when the environment names one (Claude C6 R8).
+#[cfg(feature = "test-seam")]
+fn claude_client(keys: Arc<dyn KeyStore>, entry: KeyEntry, secrets: Secrets) -> ClaudeProvider {
+    use svapna_provider::sign_in::{SignIn, SignInParts};
+    match SignInParts::from_environment(Arc::new(TokioClock::new())) {
+        Some(parts) => SignIn::new(parts, secrets).client(keys, entry),
+        None => ClaudeProvider::production(keys, entry, secrets),
     }
 }
 

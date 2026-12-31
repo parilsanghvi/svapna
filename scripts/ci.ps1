@@ -1110,6 +1110,8 @@ function Get-Selection($Records, $Crates, $Map = $null, $Deps = $null, [string[]
                 & $want 'Judge' "judge evaluation data change: $p"
                 if ($null -eq $Crates) { & $want 'TestAll' 'cargo metadata failed, so every crate is tested' }
                 else { $whole += 'svapna-judge-eval' }
+                # Claude C6 M1: the build reads the results files for the list of measured models.
+                if ($null -ne $Crates -and $p -cmatch '^evals/judge/results') { $whole += @('svapna-judge', 'svapna-daemon') }
             }
             'gitignore' { }
             # C24.19: cargo deny and the lint and purity checks always; tests only for the members the change reaches.
