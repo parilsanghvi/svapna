@@ -1,6 +1,6 @@
 # Clearer endings, newest message, keys, rename: test cases (written from the spec, before any code was read)
 
-Test agent, 31 Dec 2026. Source: [pol3-6-endings-keys-rename.md](pol3-6-endings-keys-rename.md) v3. Also used: [pol1](pol1-try-again.md) TB1 to TB9, [end-look](end-look.md) and its cases. "(Qn)" points to a reading at the end.
+Test agent, 31 Dec 2026. Source: [pol3-6-endings-keys-rename.md](pol3-6-endings-keys-rename.md) v3; the B cases were brought in line with v4 before B's code was read. Also used: [pol1](pol1-try-again.md) TB1 to TB9, [end-look](end-look.md) and its cases. "(Qn)" points to a reading at the end.
 
 **A** is the first pull request (window only), **B** the second (daemon and window). Where a case runs: **[C]** app, vitest in jsdom on the fake relay; **[B]** browser, the preview page; **[D]** daemon over the pipe with the stand-in model; **[U]** a unit test; **[R]** real app, the end-of-task look.
 
@@ -93,7 +93,7 @@ Texts are typed in the tests, never imported. **LINE** = "Edits are in the priva
 - **T-POL3-59** [C] KY5: Ctrl+/ and F1 open the dialog "Keys"; Esc, Close, Ctrl+/ and F1 close it, and the focus goes back.
 - **T-POL3-60** [C] KY5: it has the groups and every older key the spec names, and no F2 in A. The list is compared with the keys the code takes, both ways.
 - **T-POL3-61** [B] KY5: at 720x480 with double text it scrolls, by the arrow keys too, and Close stays in view under it.
-- **T-POL3-62** [C] KY6: with a dialog, the API key card, a menu, a confirmation or the slid-over sidebar open, no key of the table does anything and each one's default is prevented. (Rename: B.)
+- **T-POL3-62** [C] KY6: with a dialog, the API key card, a menu, a confirmation or the slid-over sidebar open, no key of the table does anything and each one's default is prevented. (B) The same while a chat's name field has the focus; with the field open and the focus elsewhere they work.
 - **T-POL3-63** [C] KY6: a held Ctrl+L, Ctrl+O, Ctrl+comma, Ctrl+/ and F1 does nothing more, default prevented; a held Ctrl+Tab goes on.
 - **T-POL3-64** [C] KY6: IME input is left alone, default not prevented; also Alt or the Windows key with each; Ctrl+Shift+L, O and comma; F1 with Ctrl or Shift. Ctrl+Shift+/ opens the list.
 - **T-POL3-65** [C] KY7: unsaved text on a page is there again after Ctrl+Tab, Ctrl+L and back.
@@ -102,8 +102,8 @@ Texts are typed in the tests, never imported. **LINE** = "Edits are in the priva
 
 ## RN Rename (B)
 
-- **T-POL3-68** [C] RN1: "Rename" is the menu's first item; F2 on the row and on its More button; not for a setup chat, while disconnected, or with an older daemon.
-- **T-POL3-69** [C] RN2: the name is selected; empty for no title; Enter, Tab and a click elsewhere save; Esc cancels and does nothing else; the same text and leaving an empty field send nothing; Enter in an empty field sends an empty name; a click on another chat saves and opens it, also in the slid-over sidebar.
+- **T-POL3-68** [C] RN1: "Rename" is the menu's first item; F2 on the row and on its More button; not for a setup chat, while disconnected, or with an older daemon. On a chat whose field is open it puts the focus there and changes nothing in it; while it saves, nothing.
+- **T-POL3-69** [C] RN2: the name is selected; empty for no title; Enter, Tab and a click elsewhere save; Esc cancels and does nothing else; the same text, and leaving a field with nothing to see in it (empty, spaces, hidden characters only), send nothing and close it; Enter there takes the name away; a click on another chat saves and opens it, also in the slid-over sidebar.
 - **T-POL3-70** [C] RN2: the window losing the focus and the list sorted while typing: the text and the focus stay.
 - **T-POL3-71** [C] RN2a: no input and no second request while it saves; the focus goes to the row, unless it left before.
 - **T-POL3-72** [C] RN2b: two chats, two fields; news about the chat leaves the text; the field goes with the chat.
@@ -113,7 +113,7 @@ Texts are typed in the tests, never imported. **LINE** = "Edits are in the priva
 - **T-POL3-76** [D] RN6: the answer's `title`, or none; works while the chat runs; no record, no activity, no move; `chat.stateChanged` to two windows; a setup, an unknown and a deleting chat are refused; two quick renames: the second one stays.
 - **T-POL3-77** [D] RN7: a named chat without a message isn't removed by the sweep or on leaving; a rename after the delete holds the chat is refused.
 - **T-POL3-78** [C] RN7: a new chat renamed and left at once, with a slow and a failing daemon, isn't removed; New chat in this folder doesn't reuse it.
-- **T-POL3-79** [C] RN8: the error's words; leaving sends and drops nothing; Enter tries again, Esc gives up; a chat that is gone closes the field; a dropped connection is the same; out of sight, the problem line names the chat.
+- **T-POL3-79** [C] RN8: the error's words; leaving sends and drops nothing; Enter tries again, Esc gives up; a chat that is gone closes the field; a dropped connection is such a failure, and the field stays with its text; out of sight, the problem line names the chat.
 - **T-POL3-80** [D] RN9: no log line and no model request has the name.
 - **T-POL3-81** [B] The field at 720x480 with double text, light and dark; a name of 80 wide characters, right-to-left text, one unbroken word.
 
