@@ -11,7 +11,7 @@ import { Button } from "./parts/Button";
 export function keysStandDown(): boolean {
   return (
     document.querySelector(
-      'dialog[open], [role="menu"], [role="alertdialog"], .sidebar.over, .chat-rename',
+      'dialog[open], [role="menu"], [role="alertdialog"], .sidebar.over, .chat-rename:focus-within',
     ) !== null
   );
 }

@@ -18,6 +18,7 @@ import type { ChatInfo } from "../generated/ChatInfo";
 import type { ChatListResult } from "../generated/ChatListResult";
 import type { ChatQueueChangedParams } from "../generated/ChatQueueChangedParams";
 import type { ChatState } from "../generated/ChatState";
+import type { ChatRenameResult } from "../generated/ChatRenameResult";
 import type { ChatStateChangedParams } from "../generated/ChatStateChangedParams";
 import type { ChatSubscribeResult } from "../generated/ChatSubscribeResult";
 import type { ChatToolResultResult } from "../generated/ChatToolResultResult";
@@ -95,9 +96,11 @@ import {
   requestErrorCopy,
   reviewDiffErrorCopy,
   reviewErrorCopy,
+  SIDEBAR_COPY,
   settingsErrorCopy,
   taskErrorCopy,
 } from "./copy";
+import { escapedText } from "./escape";
 import { NO_PICKS, type Picks, choicesOf, pick } from "./clash";
 import { Draft } from "./draft";
 import {
@@ -301,6 +304,13 @@ export type ScriptText =
 export type AutoAvailability = "off" | "dev" | "on";
 
 // What a request in a chat was for; sending and queueing are one kind (pol2 WE2).
+// pol6 RN2: a chat's name field, kept while it is open, saving or failed.
+export interface ChatRename {
+  from: string;
+  text: string;
+  phase: "open" | "saving" | "failed";
+}
+
 export type RequestKind = "send" | "resume" | "mode";
 
 export interface ComposerError {
@@ -369,6 +379,7 @@ export interface AppState {
   rulesAck: Record<string, RulesAck>;
   toolGroups: Record<string, Record<string, true>>;
   toolLines: Record<string, Record<string, true>>;
+  renames: Record<string, ChatRename>;
   autoAvailability: AutoAvailability;
   noticeAcks: Record<string, number | null>;
   degraded: Record<string, readonly string[]>;
@@ -452,6 +463,7 @@ const initial: AppState = {
   rulesAck: {},
   toolGroups: {},
   toolLines: {},
+  renames: {},
   autoAvailability: "off",
   noticeAcks: {},
   degraded: {},
@@ -557,6 +569,7 @@ export class AppStore {
   private readonly runningNow = new Set<string>();
   private readonly deleting = new Set<string>();
   private readonly deletedIds = new Set<string>();
+  private readonly shownRenames = new Set<string>();
   private readonly seenAskIds = new Set<string>();
   private listedSinceConnect = false;
   private isListed = false;
@@ -1240,6 +1253,7 @@ export class AppStore {
       pendingReviewId: p.pendingReviewId ?? null,
       pendingReviewMode: p.pendingReviewMode ?? null,
       pendingGateCardId: p.pendingGateCardId ?? null,
+      waitsFor: p.waitsFor ?? null,
       openTask: known.info.openTask && !closedByDraft,
     };
     this.noteWaiting(p.chatId, isWaiting(info));
@@ -1519,6 +1533,7 @@ export class AppStore {
     return (
       info?.kind === "chat" &&
       info.title == null &&
+      this.state.renames[chatId] === undefined &&
       info.state !== "running" &&
       info.state !== "interrupted" &&
       (view === undefined ||
@@ -2750,8 +2765,12 @@ export class AppStore {
   }
 
   // P2.6 P7, O9 V9: Ctrl+J opens the chat waiting longest and brings its card into view; nothing when none waits.
+  // pol3 CE5: from a chat that waits, on to the next one.
   openLongestWaiting(): void {
-    this.revealFirst(this.waitingChats());
+    const waiting = this.waitingChats();
+    const shown = this.shownChat();
+    const at = shown === null ? -1 : waiting.indexOf(shown);
+    this.revealFirst([...waiting.slice(at + 1), ...waiting.slice(0, at + 1)]);
   }
 
   private shownChat(): string | null {
@@ -2885,6 +2904,100 @@ export class AppStore {
       toolGroups: { ...toolGroups, [chatId]: Object.fromEntries(groups) },
       toolLines: { ...toolLines, [chatId]: {} },
     });
+  }
+
+  // pol6 RN1: not for a setup chat, and not with an older daemon.
+  canRename(chatId: string): boolean {
+    return (
+      this.state.connection === "connected" &&
+      this.state.notice !== "olderDaemonBusy" &&
+      this.state.sidebar[chatId]?.info.kind === "chat"
+    );
+  }
+
+  startRename(chatId: string): void {
+    if (!this.canRename(chatId) || this.state.renames[chatId] !== undefined) {
+      return;
+    }
+    const from = this.state.sidebar[chatId]?.info.title ?? "";
+    this.setRename(chatId, { from, text: from, phase: "open" });
+  }
+
+  editRename(chatId: string, text: string): void {
+    const rename = this.state.renames[chatId];
+    if (rename !== undefined && rename.phase !== "saving") {
+      this.setRename(chatId, { ...rename, text });
+    }
+  }
+
+  cancelRename(chatId: string): void {
+    if (this.state.renames[chatId]?.phase !== "saving") {
+      this.set({ renames: without(this.state.renames, chatId) });
+    }
+  }
+
+  renameShown(chatId: string, isShown: boolean): void {
+    if (isShown) {
+      this.shownRenames.add(chatId);
+    } else {
+      this.shownRenames.delete(chatId);
+    }
+  }
+
+  private setRename(chatId: string, rename: ChatRename): void {
+    this.set({ renames: { ...this.state.renames, [chatId]: rename } });
+  }
+
+  // pol6 RN2, RN2a, RN8: Enter or leaving the field; after a failure only Enter tries again.
+  async saveRename(chatId: string, byEnter: boolean): Promise<void> {
+    const rename = this.state.renames[chatId];
+    if (
+      rename === undefined ||
+      rename.phase === "saving" ||
+      (rename.phase === "failed" && !byEnter)
+    ) {
+      return;
+    }
+    if (
+      rename.text === rename.from ||
+      (rename.text.trim() === "" && !byEnter)
+    ) {
+      this.cancelRename(chatId);
+      return;
+    }
+    this.setRename(chatId, { ...rename, phase: "saving" });
+    try {
+      const { title } = await this.req<ChatRenameResult>("chat.rename", {
+        chatId,
+        name: rename.text,
+      });
+      const entry = this.state.sidebar[chatId];
+      this.set({
+        renames: without(this.state.renames, chatId),
+        ...(entry !== undefined && {
+          sidebar: {
+            ...this.state.sidebar,
+            [chatId]: {
+              ...entry,
+              info: { ...entry.info, title: title ?? null },
+            },
+          },
+        }),
+      });
+    } catch (e) {
+      const info = this.state.sidebar[chatId]?.info;
+      if (info === undefined || reasonOf(e) === "unknownChat") {
+        this.set({ renames: without(this.state.renames, chatId) });
+        return;
+      }
+      this.setRename(chatId, { ...rename, phase: "failed" });
+      if (!this.shownRenames.has(chatId)) {
+        const title = info.title ?? info.folder;
+        this.set({
+          banner: SIDEBAR_COPY.renameFailedAt(escapedText(title, true)),
+        });
+      }
+    }
   }
 
   modeOf(chatId: string): ChatMode | null {
@@ -3486,6 +3599,7 @@ export class AppStore {
       composerErrors: without(this.state.composerErrors, chatId),
       unsent: without(this.state.unsent, chatId),
       tryingAgain: without(this.state.tryingAgain, chatId),
+      renames: without(this.state.renames, chatId),
     };
     if (this.state.openChatId === chatId) {
       if (own) {

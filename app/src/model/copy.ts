@@ -712,6 +712,19 @@ export function flagsCopy(flags: TaskFlag[]): string {
     .join("; ");
 }
 
+// pol3 CE3: the words before and after the names of left-out nested repositories.
+export function nestedCopy(n: number): readonly [string, string] {
+  return n === 1
+    ? [
+        "svapna didn't bring back ",
+        ", because it is a git repository of its own. It's still in the private copy.",
+      ]
+    : [
+        "svapna didn't bring back ",
+        ", because they are git repositories of their own. They're still in the private copy.",
+      ];
+}
+
 export const TASK_COPY = {
   inCopy: "Edits are in the private copy, not yet in your folder.",
   noChecks: "No checks ran",
@@ -1416,6 +1429,10 @@ export const SIDEBAR_COPY = {
     n === 1 ? "1 chat waiting on you" : `${String(n)} chats waiting on you`,
   needs: (n: number) =>
     n === 1 ? "1 chat needs you" : `${String(n)} chats need you`,
+  rename: "Rename",
+  nameOf: "Name of this chat",
+  renameFailed: "Couldn't save the name. Press Enter to try again.",
+  renameFailedAt: (title: string) => `Couldn't save the new name of ${title}.`,
   newHere: "New chat in this folder",
   more: (title: string) => `More for ${title}`,
   finished: "finished",

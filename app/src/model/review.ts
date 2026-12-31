@@ -204,6 +204,9 @@ export function isWaiting(info: ChatInfo): boolean {
   return (
     info.pendingAsk ||
     ((info.pendingReviewId != null || info.pendingGateCardId != null) &&
-      info.state !== "running")
+      info.state !== "running") ||
+    (info.waitsFor != null &&
+      info.state !== "running" &&
+      info.state !== "interrupted")
   );
 }

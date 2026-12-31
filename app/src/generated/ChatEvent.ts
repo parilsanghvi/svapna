@@ -453,6 +453,14 @@ gate?: TaskGate | null,
  */
 flags: Array<TaskFlag>, 
 /**
+ * The nested repositories the commit left out, at most 5; absent for none (pol3 CE3).
+ */
+nestedLeftOut?: Array<string> | null, 
+/**
+ * How many more there were; absent for none.
+ */
+nestedLeftOutMore?: number | null, 
+/**
  * The task's model usage, agent and judge apart (A3 U2).
  */
 usage?: TaskUsage | null, 

@@ -1,5 +1,6 @@
 // Task dividers and the open task's Mark done, Close task and Discard, with Discard's confirmation (P2.6 T1 to T5).
 import {
+  Fragment,
   type RefObject,
   useEffect,
   useLayoutEffect,
@@ -28,6 +29,7 @@ import {
   heldReasonCopy,
   manualHidden,
   moreFilesCopy,
+  nestedCopy,
   pathConflictCopy,
   pathStatusCopy,
   refusedCopy,
@@ -287,6 +289,10 @@ function FullEnd({
   const [filesOpen, setFilesOpen] = useState(false);
   const listed = row.files.length > 0;
   const apart = listed && row.checks === "ran";
+  // pol3 CE3: said with their names instead.
+  const flags = row.flags.filter(
+    (f) => f !== "nestedRepoSkipped" || row.nestedLeftOut.length === 0,
+  );
   const checks =
     row.checks === "ran" ? (
       <GateStrip gate={row.gate} open={open} setOpen={setOpen} />
@@ -335,8 +341,9 @@ function FullEnd({
       {editedInApp(row) && (
         <div className="task-flags">{GATE_COPY.userEdit}</div>
       )}
-      {row.flags.length > 0 && (
-        <div className="task-flags">{flagsCopy(row.flags)}</div>
+      {flags.length > 0 && <div className="task-flags">{flagsCopy(flags)}</div>}
+      {row.nestedLeftOut.length > 0 && (
+        <NestedLeftOut paths={row.nestedLeftOut} more={row.nestedLeftOutMore} />
       )}
       {covered && (
         <div className="task-bring-back held">{REVIEW_COPY.covered}</div>
@@ -541,6 +548,26 @@ function BringBack({
           <p>{BRING_BACK_COPY.manual}</p>
         )}
       {error !== undefined && <div className="task-error">{error}</div>}
+    </div>
+  );
+}
+
+function NestedLeftOut({ paths, more }: { paths: string[]; more: number }) {
+  const [before, after] = nestedCopy(paths.length + more);
+  const last = more === 0 ? paths.length - 1 : -1;
+  return (
+    <div className="task-flags">
+      {before}
+      {paths.map((path, i) => (
+        <Fragment key={path}>
+          {i > 0 && (i === last ? " and " : ", ")}
+          <code>
+            <Escaped text={path} />
+          </code>
+        </Fragment>
+      ))}
+      {more > 0 && ` ${moreFilesCopy(more)}`}
+      {after}
     </div>
   );
 }

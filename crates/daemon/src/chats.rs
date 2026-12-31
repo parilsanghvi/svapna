@@ -27,12 +27,13 @@ use svapna_memory::NodeId;
 use svapna_protocol::{
     AutoDegraded, BranchAt, BringBackChoice, BringBackHeldReason, ChatCancelResult,
     ChatDeleteParams, ChatDeleteResult, ChatDeletedParams, ChatEvent, ChatGetResult, ChatInfo,
-    ChatKind, ChatListResult, ChatMode, ChatQueueChangedParams, ChatQueueResult, ChatResumeResult,
-    ChatSendResult, ChatSetModeParams, ChatSetModeResult, ChatStateChangedParams,
-    ChatSubscribeResult, ChatToolResultResult, ChatUnqueueResult, ChatUnsubscribeResult,
-    GateAnswerParams, GateAnswerResult, GateCardAnswer, InvalidParamsData, InvalidParamsReason,
-    JsonRpcVersion, Notification, PermissionAnswerParams, QueueNotice, QueuedMessage, ResumeCause,
-    ReviewAnswer, ReviewAnswerParams, ReviewDiffParams, ReviewDiffResult, RulesAcknowledgeParams,
+    ChatKind, ChatListResult, ChatMode, ChatQueueChangedParams, ChatQueueResult, ChatRenameParams,
+    ChatRenameResult, ChatResumeResult, ChatSendResult, ChatSetModeParams, ChatSetModeResult,
+    ChatStateChangedParams, ChatSubscribeResult, ChatToolResultResult, ChatUnqueueResult,
+    ChatUnsubscribeResult, ChatWaitsFor, GateAnswerParams, GateAnswerResult, GateCardAnswer,
+    GateResult, InvalidParamsData, InvalidParamsReason, JsonRpcVersion, Notification,
+    PermissionAnswerParams, QueueNotice, QueuedMessage, ResumeCause, ReviewAnswer,
+    ReviewAnswerParams, ReviewDiffParams, ReviewDiffResult, RulesAcknowledgeParams,
     RulesAcknowledgeResult, RulesRemoveParams, RulesRemoveResult, RulesStatusParams, ShellName,
     StopReason, StoredChatEvent, SubscriptionEndedParams, SubscriptionEndedReason,
     TaskActionResult, TaskBringBackParams, TaskBringBackResult, TaskClosedAs, TaskClosedBy,
@@ -134,6 +135,8 @@ struct ChatRt {
     review_card: Option<(String, ChatMode)>,
     /// The pending gate card's id (UI-2 GC1).
     gate_card: Option<String>,
+    /// What the chat waits for besides a card (pol3 CE5).
+    rest: Rest,
     /// The connection that made the chat, which has it open until it subscribes, unsubscribes or drops (UI-2 UC3).
     maker: Option<u64>,
     /// Whether the run lock is held by the delete of an unused chat, which a message or subscribe waits for (UI-2 UC3).
@@ -148,6 +151,45 @@ struct ChatRt {
     launch: Option<Arc<CancelToken>>,
     /// Where the chat and its folder are, as last read (catch-up A6).
     places: workspaces::Places,
+}
+
+/// What a chat's records say it waits for besides a card (pol3 CE5).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Rest {
+    /// The last brought-back or held event is a held one.
+    is_held: bool,
+    /// The last gate run of the last run failed.
+    has_failed_gate: bool,
+    /// The last run ended `waiting`.
+    has_ended_waiting: bool,
+}
+
+impl Rest {
+    fn waits_for(self) -> Option<ChatWaitsFor> {
+        if self.is_held {
+            Some(ChatWaitsFor::BringBack)
+        } else {
+            (self.has_failed_gate && self.has_ended_waiting).then_some(ChatWaitsFor::FailedCheck)
+        }
+    }
+
+    fn follow(&mut self, event: &ChatEvent) {
+        match event {
+            ChatEvent::TaskBroughtBack { .. } => self.is_held = false,
+            ChatEvent::TaskBringBackHeld { reason, .. } => {
+                self.is_held |= *reason != BringBackHeldReason::EarlierNotBroughtBack;
+            }
+            ChatEvent::GateStarted { .. } => self.has_failed_gate = false,
+            ChatEvent::GateFinished { result, .. } => {
+                self.has_failed_gate = *result == GateResult::Failed;
+            }
+            ChatEvent::TaskState { state, .. } => {
+                self.has_ended_waiting = *state == TaskRunState::Waiting;
+                self.has_failed_gate &= self.has_ended_waiting;
+            }
+            _ => {}
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -883,6 +925,7 @@ impl ChatHub {
             pending_review_id,
             pending_review_mode,
             pending_gate_card_id: self.pending_gate(chat),
+            waits_for: self.waits_for(chat),
         };
         let line = notification_line(
             method::CHAT_STATE_CHANGED,
@@ -930,6 +973,17 @@ impl ChatHub {
             .chats
             .get(chat)
             .and_then(|rt| rt.gate_card.clone())
+    }
+
+    fn waits_for(&self, chat: &ChatId) -> Option<ChatWaitsFor> {
+        self.lock()
+            .chats
+            .get(chat)
+            .and_then(|rt| rt.rest.waits_for())
+    }
+
+    fn set_rest(&self, chat: &ChatId, rest: Rest) {
+        self.lock().chats.entry(chat.clone()).or_default().rest = rest;
     }
 
     fn set_pending_gate(&self, chat: &ChatId, card: Option<String>) {
@@ -1689,6 +1743,12 @@ impl ChatHub {
         let line = event_line(chat_id, stored, payload);
         let mut state = self.lock();
         follow_gate(&mut state, chat_id, event);
+        state
+            .chats
+            .entry(chat_id.clone())
+            .or_default()
+            .rest
+            .follow(event);
         if let ChatEvent::TaskState { state: task, .. } = event {
             state.chats.entry(chat_id.clone()).or_default().open_task = Some(matches!(
                 task,
@@ -1963,7 +2023,8 @@ fn append_records(
 ) -> Result<(), StoreError> {
     let lock = hub.write_lock(chat);
     let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut review_moved = None;
+    let mut moved = None;
+    let waited_for = hub.waits_for(chat);
     for (event, stored_only) in events {
         let body = records::record_body(&event, stored_only);
         let stored = if activity {
@@ -1971,18 +2032,19 @@ fn append_records(
         } else {
             store.append_repair_quiet(chat, &body)?
         };
-        if hub.follow_review(chat, &event) {
-            review_moved = Some(stored.seq);
-        }
+        let is_card = hub.follow_review(chat, &event);
         hub.publish_event(chat, &stored, &event);
+        if is_card || hub.waits_for(chat) != waited_for {
+            moved = Some(stored.seq);
+        }
     }
-    if let Some(seq) = review_moved {
+    if let Some(seq) = moved {
         match store.chat_meta(chat) {
             Ok(meta) => {
                 hub.broadcast_state(chat, meta.state, seq, store.sidebar_fields(chat));
             }
             Err(e) => {
-                tracing::warn!(chat = %chat, error = %e, "the chat's state could not be sent for its review card");
+                tracing::warn!(chat = %chat, error = %e, "the chat's state could not be sent for what it waits for");
             }
         }
     }
@@ -2138,7 +2200,7 @@ pub fn chat_info(meta: &ChatMeta, hub: &ChatHub) -> ChatInfo {
         mode: hub.mode(&meta.chat_id),
         pending_ask: hub.pending_ask(&meta.chat_id),
         open_task: hub.open_task_known(&meta.chat_id).unwrap_or(false),
-        title: meta.title.clone(),
+        title: meta.shown_title().map(str::to_owned),
         last_activity_at: meta.last_activity_at.clone(),
         project_path: None,
         auto_notice_version: None,
@@ -2148,6 +2210,7 @@ pub fn chat_info(meta: &ChatMeta, hub: &ChatHub) -> ChatInfo {
         pending_review_id,
         pending_review_mode,
         pending_gate_card_id: hub.pending_gate(&meta.chat_id),
+        waits_for: hub.waits_for(&meta.chat_id),
     }
 }
 
@@ -3820,6 +3883,7 @@ struct Repaired {
     mode: ChatMode,
     review_card: Option<(String, ChatMode)>,
     gate_card: Option<String>,
+    rest: Rest,
 }
 
 /// Repairs one chat at start (R2, M3, W14; P1.6 Q2, Q3, Q8), and gives `found` its `/remember`s: records streamed once, the repair stored, `meta.json` written when needed, the queue reconciled, and pending entries returned unless the task resumes by itself.
@@ -3841,8 +3905,17 @@ fn repair_at_start(
     let mut recorded = HashSet::new();
     let mut tail = Tail::new();
     let mut reviews = ReviewBook::default();
+    let mut is_held = false;
     store.scan_messages(chat, |record| {
         reviews.apply(&record);
+        match record.get("type").and_then(Value::as_str) {
+            Some("taskBroughtBack") => is_held = false,
+            Some("taskBringBackHeld") => {
+                is_held |=
+                    record.get("reason").and_then(Value::as_str) != Some("earlierNotBroughtBack");
+            }
+            _ => {}
+        }
         if !onboarding
             && record.get("type").and_then(Value::as_str) == Some(records::REMEMBERED_TYPE)
         {
@@ -3896,6 +3969,11 @@ fn repair_at_start(
         mode: tail.mode,
         review_card: reviews.pending().map(|c| (c.card_id.clone(), c.mode)),
         gate_card: tail.gate().pending_card().map(|(_, card)| card.to_owned()),
+        rest: Rest {
+            is_held,
+            has_failed_gate: tail.gate_failed(),
+            has_ended_waiting: matches!(tail.terminal, Some((TaskRunState::Waiting, _))),
+        },
     })
 }
 
@@ -3949,6 +4027,7 @@ pub fn repair_all(
                 hub.set_mode(&chat, repaired.mode);
                 hub.set_pending_review(&chat, repaired.review_card);
                 hub.set_pending_gate(&chat, repaired.gate_card);
+                hub.set_rest(&chat, repaired.rest);
                 if let Some((q, unreadable)) = repaired.queue {
                     hub.install_queue(&chat, q, unreadable);
                 }
@@ -4288,7 +4367,7 @@ fn unused_meta(store: &Store, chat: &ChatId) -> Result<Option<ChatMeta>, StoreEr
     }
     let queue = store.read_queue(chat)?.unwrap_or_default();
     let meta = store.load_chat(chat)?.meta;
-    let empty = queue.pending.is_empty() && queue.returned.is_empty();
+    let empty = queue.pending.is_empty() && queue.returned.is_empty() && meta.name.is_none();
     Ok((empty && meta.kind == ChatKind::Chat).then_some(meta))
 }
 
@@ -5419,6 +5498,33 @@ pub async fn set_mode(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Va
     })
     .await??;
     serde_json::to_value(ChatSetModeResult {}).map_err(|_| ChatError::Internal)
+}
+
+/// `chat.rename` (pol6 RN6): the user's own name for a chat, in any state of it, with no record in its transcript.
+pub async fn rename(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, ChatError> {
+    let p: ChatRenameParams = params_as(params)?;
+    let id = ChatId::parse(&p.chat_id).map_err(|_| ChatError::InvalidParams)?;
+    known_plain(shared, &id).await?;
+    let store = Arc::clone(&shared.store);
+    let hub = Arc::clone(&shared.chats);
+    let title = blocking(move || -> Result<Option<String>, ChatError> {
+        if store.is_being_deleted(&id) {
+            return Err(ChatError::Reason(InvalidParamsReason::UnknownChat));
+        }
+        let title = store.rename_chat(&id, &p.name)?;
+        // A run may begin or end meanwhile, and only the last state sent is kept for a slow client.
+        let mut meta = store.chat_meta(&id)?;
+        loop {
+            hub.broadcast_state(&id, meta.state, meta.last_seq, store.sidebar_fields(&id));
+            let now = store.chat_meta(&id)?;
+            if now.state == meta.state {
+                return Ok(title);
+            }
+            meta = now;
+        }
+    })
+    .await??;
+    serde_json::to_value(ChatRenameResult { title }).map_err(|_| ChatError::Internal)
 }
 
 /// A refusal outside the rules list, where an unreadable file has no such rule (P2.4 AU3).

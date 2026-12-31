@@ -128,7 +128,9 @@ export function useSidebarFrame(view: string): SidebarFrame {
       if (
         e.key !== "Escape" ||
         e.isComposing ||
-        document.querySelector('dialog[open], [role="menu"]') !== null
+        document.querySelector(
+          'dialog[open], [role="menu"], .chat-rename:focus-within',
+        ) !== null
       ) {
         return;
       }
