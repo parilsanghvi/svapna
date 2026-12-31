@@ -106,10 +106,10 @@ async fn t12_what_is_shown_is_sent() {
     let want = json!({
         "kind": "call", "server": "Git \"Hub\"", "place": fs.url(), "isProgram": false,
         "tool": "post_comment", "description": "The tool post_comment.", "input": input,
-        "paths": [],
+        "paths": [], "mayHaveRun": false,
     });
     assert_eq!(card["outside"], want);
-    assert_eq!(card["offers"], json!(["allowOnce", "deny"]));
+    assert_eq!(card["offers"], json!(["allowOnce", "alwaysAllow", "deny"]));
     assert!(!card.to_string().contains("TEAM-7f3a91c2"), "{card}");
     s.answer(&card, "allowOnce").await;
     let _ = s.end().await;
@@ -123,7 +123,7 @@ async fn t12_what_is_shown_is_sent() {
     fs.assert_well_asked();
 }
 
-/// T-MCP3-13: every call asks in every mode, whatever the server claims, and no answer allows more than one call.
+/// T-MCP3-13: every call asks in every mode, whatever the server claims, "allow once" allows one call, and in Auto there is no "allow and remember" (T-MCP4-11).
 #[tokio::test]
 async fn t13_every_call_asks() {
     let mut s = S::new("t13").await;
@@ -141,9 +141,14 @@ async fn t13_every_call_asks() {
         let events = s.run([same(), same(), say("ok")], "allowOnce").await;
         let cards = cards(&events);
         assert_eq!(cards.len(), 2, "{mode}");
+        let offers = if mode == "auto" {
+            json!(["allowOnce", "deny"])
+        } else {
+            json!(["allowOnce", "alwaysAllow", "deny"])
+        };
         for card in &cards {
             assert_eq!(card["outside"]["onlyReads"], true);
-            assert_eq!(card["offers"], json!(["allowOnce", "deny"]), "{mode}");
+            assert_eq!(card["offers"], offers, "{mode}");
         }
         assert_eq!(fs.sent(), 2 * (times + 1));
     }

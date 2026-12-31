@@ -345,7 +345,7 @@ fn quote(word: &str) -> String {
 pub fn plain_name(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     for c in name.chars() {
-        if c.is_ascii_graphic() {
+        if c.is_ascii_graphic() && c != '\\' {
             out.push(c);
         } else {
             out.extend(c.escape_unicode());

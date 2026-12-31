@@ -474,12 +474,14 @@ fn changes(before: &[(String, String)], after: &[(String, String)]) -> Vec<RuleC
                 rule_id: id.clone(),
                 rule: rule.clone(),
                 previous: None,
+                rests: None,
             }),
             Some((_, old)) if old != rule => out.push(RuleChange {
                 change: RuleChangeKind::Changed,
                 rule_id: id.clone(),
                 rule: rule.clone(),
                 previous: Some(old.clone()),
+                rests: None,
             }),
             Some(_) => {}
         }
@@ -491,6 +493,7 @@ fn changes(before: &[(String, String)], after: &[(String, String)]) -> Vec<RuleC
                 rule_id: id.clone(),
                 rule: rule.clone(),
                 previous: None,
+                rests: None,
             });
         }
     }
@@ -684,6 +687,13 @@ impl RulesBook {
                 .iter_mut()
                 .flat_map(|change| std::iter::once(&mut change.rule).chain(&mut change.previous));
             self.with_names(texts.collect());
+            if let Some(Content::Rules { rules, .. }) = snapshot.map(|s| &s.content) {
+                for change in &mut changes {
+                    let rule = rules.iter().find(|rule| rule.id == change.rule_id);
+                    let rests = rule.is_some_and(|rule| self.has_no_record(project, rule));
+                    change.rests = rests.then_some(true);
+                }
+            }
             changes
         });
         RulesStatusParams {
@@ -882,6 +892,7 @@ impl RulesBook {
         let rule = draft.clone().into_rule(uuid::Uuid::now_v7().to_string());
         let out = with_rule(bytes.as_deref(), &rule)?;
         self.commit(project, &mut p, &out, was_recorded)?;
+        self.sweep(project, &p);
         Ok(rule.id)
     }
 
@@ -897,7 +908,7 @@ impl RulesBook {
         let (out, _) = without_rule(&bytes, rule_id, |v| v == Decision::Allow)
             .ok_or(RulesError::UnknownRule)?;
         self.commit(project, &mut p, &out, was_recorded)?;
-        self.forget_approved(project, &p);
+        self.sweep(project, &p);
         Ok(())
     }
 
@@ -990,6 +1001,7 @@ impl RulesBook {
         }
         let out = with_rule(bytes.as_deref(), &rule)?;
         let hash = self.commit_listed(project, &mut p, &out)?;
+        self.sweep(project, &p);
         Ok((rule.id, hash))
     }
 
@@ -1009,7 +1021,7 @@ impl RulesBook {
             .and_then(|bytes| without_rule(&bytes, rule_id, |_| true))
             .ok_or(RulesError::UnknownRule)?;
         let hash = self.commit_listed(project, &mut p, &out)?;
-        self.forget_approved(project, &p);
+        self.sweep(project, &p);
         Ok((verdict, hash))
     }
 

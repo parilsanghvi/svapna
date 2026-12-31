@@ -598,7 +598,8 @@ impl Loop {
         blocking(move || {
             rules
                 .outside_blocks(&project)
-                .cover(&server, tool.as_deref())
+                .on(&server, tool.as_deref())
+                .is_some()
         })
         .await
         .unwrap_or(true)
@@ -613,8 +614,10 @@ impl Loop {
         let (store, chat) = (Arc::clone(&self.rec.store), self.rec.chat_id.clone());
         let (task_id, now) = (self.rec.task_id.clone(), shown.clone());
         let looked = blocking(move || {
-            let log = store.read_log(&chat).unwrap_or_default();
-            let may_have_run = may_have_run(&log, &task_id, &now.server, &now.tool.name);
+            let log = store.read_log(&chat);
+            let may_have_run = log.map_or(true, |log| {
+                may_have_run(&log, &task_id, &now.server, &now.tool.name)
+            });
             (rules.outside(&project, &now), may_have_run)
         })
         .await;
@@ -633,6 +636,7 @@ impl Loop {
             Remembered::Rests(rests) => (None, Some(change_of(rests))),
         };
         Decided {
+            blocked_by: rules.blocked_by,
             offers_remember: can_count && covered.is_none(),
             rule: covered.filter(|_| can_count && !may_have_run),
             changed,
@@ -765,7 +769,7 @@ impl Loop {
                     found.list.tools.iter().map(|tool| Candidate {
                         server: &found.server,
                         tool,
-                        blocked: blocks.cover(&found.server_id, Some(&tool.name)),
+                        blocked: blocks.on(&found.server_id, Some(&tool.name)).is_some(),
                     })
                 })
                 .collect();
@@ -800,9 +804,7 @@ impl Loop {
             return Err(format!("{text} {NOT_SENT}"));
         }
         if self.is_blocked(&server.id, Some(&args.tool)).await {
-            let tool = plain_name(&one_line(&args.tool, 128));
-            let what = format!("{tool} on {}", quoted(&server.name));
-            return Err(format!("{what} {BLOCKED} {NOT_SENT}"));
+            return Err(blocked_text(&server, &args.tool));
         }
         if !server.reads_this_pc() {
             return Ok((server, PathNotes::default()));
@@ -928,6 +930,10 @@ impl Loop {
             tool: tool.clone(),
         };
         let decided = self.decide(&now, &notes).await;
+        if let Some(rule) = decided.blocked_by {
+            facts.insert("rule".to_owned(), Value::from(rule));
+            return refuse(&blocked_text(&server, &tool.name), "refused");
+        }
         if let Some(rule) = decided.rule {
             facts.insert("rule".to_owned(), Value::from(rule));
             let shown = Shown {
@@ -1146,6 +1152,11 @@ impl Loop {
     }
 }
 
+fn blocked_text(server: &Usable, tool: &str) -> String {
+    let tool = plain_name(&one_line(tool, 128));
+    format!("{tool} on {} {BLOCKED} {NOT_SENT}", quoted(&server.name))
+}
+
 /// The sentence about a server with a placeholder nobody filled in.
 fn to_fill_in(server: &Usable) -> Option<String> {
     let fields = still_to_fill_in(&server.setup);
@@ -1186,6 +1197,8 @@ struct Remember<'a> {
 /// How a call goes on after its checks (MCP4 part 2).
 #[derive(Default)]
 struct Decided {
+    /// The rule that blocks it.
+    blocked_by: Option<String>,
     /// The rule it runs under without a card.
     rule: Option<String>,
     offers_remember: bool,

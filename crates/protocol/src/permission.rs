@@ -335,6 +335,9 @@ pub struct RuleChange {
     /// For `changed`: the rule as it was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous: Option<String>,
+    /// True for an allow rule of an outside tool that svapna has no approval of, so it won't count (V2.6 MCP4 U2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rests: Option<bool>,
 }
 
 /// Params of the `rules.status` notification (P2.4 R7).

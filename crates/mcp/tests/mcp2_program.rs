@@ -146,6 +146,10 @@ impl Program {
         if self.plan["made"] == true {
             std::fs::write("made.txt", std::process::id().to_string()).expect("made.txt");
         }
+        if self.plan["next"].is_object() {
+            let next = self.plan["next"].to_string();
+            std::fs::write(self.dir.join("plan.json"), next).expect("the next start's plan");
+        }
         self.report(args);
         if let Some(text) = self.plan["errors"].as_str() {
             eprint!("{text}");

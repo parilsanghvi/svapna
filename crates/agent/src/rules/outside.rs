@@ -60,6 +60,8 @@ pub enum Remembered {
 pub struct OutsideRules {
     /// The project's rules state.
     pub state: RulesState,
+    /// The rule that blocks the tool.
+    pub blocked_by: Option<String>,
     /// Whether a rule always asks.
     pub always_asks: bool,
     /// Whether the user remembered the tool.
@@ -71,10 +73,12 @@ pub struct OutsideRules {
 pub struct OutsideBlocks(Vec<Rule>);
 
 impl OutsideBlocks {
-    /// Whether one of them covers a tool, or with `None` the whole server.
+    /// The id of the first that covers a tool, or with `None` the whole server.
     #[must_use]
-    pub fn cover(&self, server: &str, tool: Option<&str>) -> bool {
-        self.0.iter().any(|rule| names(rule, server, tool))
+    pub fn on(&self, server: &str, tool: Option<&str>) -> Option<&str> {
+        let mut rules = self.0.iter();
+        let own = rules.find(|rule| names(rule, server, tool));
+        own.map(|rule| rule.id.as_str())
     }
 }
 
@@ -128,6 +132,9 @@ impl RulesBook {
         }
         OutsideRules {
             state: view.state,
+            blocked_by: own()
+                .find(|rule| rule.verdict == Decision::Deny)
+                .map(|rule| rule.id.clone()),
             always_asks: own().any(|rule| rule.verdict == Decision::Ask),
             remembered,
         }
@@ -218,19 +225,25 @@ impl RulesBook {
             let _ = remove_whole_file(&path);
             return Err(e);
         }
+        for id in &gone {
+            let _ = remove_whole_file(&self.approved_path(project, id));
+        }
         self.sweep(project, &p);
         Ok(rule.id)
     }
 
-    /// Takes away the record of a rule that went.
-    pub(super) fn forget_approved(&self, project: &ProjectId, p: &Project) {
-        if super::state_of(p) == RulesState::Ok {
-            self.sweep(project, p);
-        }
+    /// Whether an allow rule for an outside tool has no record of an approval on a card.
+    pub(super) fn has_no_record(&self, project: &ProjectId, rule: &Rule) -> bool {
+        rule.class == ToolClass::Outside
+            && rule.verdict == Decision::Allow
+            && self.approved(project, rule).is_none()
     }
 
-    /// Deletes the records that no allow rule names; one that stays is tried again next time.
-    fn sweep(&self, project: &ProjectId, p: &Project) {
+    /// Deletes the records that no allow rule names, while nothing that waits for the user could still name them (A4); one that stays is tried again next time.
+    pub(super) fn sweep(&self, project: &ProjectId, p: &Project) {
+        if super::state_of(p) != RulesState::Ok || !self.server_names().1 {
+            return;
+        }
         let Ok(entries) = std::fs::read_dir(layout::approved_tools_dir(&self.home, project)) else {
             return;
         };
