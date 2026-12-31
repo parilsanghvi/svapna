@@ -20,7 +20,7 @@ use crate::chats::{ChatError, ChatHub, blocking, params_as};
 use crate::conn::Shared;
 use crate::dreams::DreamChoice;
 
-/// The Claude model whose dreams passed the golden set and the logic it passed with, as `build.rs` reads them from the recording; empty while none did (Claude C8 G5).
+/// The Claude model whose dreams passed the measuring run and the logic it passed with, as `build.rs` reads them from the recording; empty while none did (Claude C8 G5).
 const DREAMED_ON_CLAUDE: &str = env!("SVAPNA_DREAMED_ON_CLAUDE");
 
 /// Whether this svapna still dreams as it did when Claude passed.
