@@ -555,7 +555,7 @@ function NestedLeftOut({ paths, more }: { paths: string[]; more: number }) {
         <Fragment key={path}>
           {i > 0 && (i === last ? " and " : ", ")}
           <code>
-            <Escaped text={path} />
+            <Escaped text={path} oneLine />
           </code>
         </Fragment>
       ))}

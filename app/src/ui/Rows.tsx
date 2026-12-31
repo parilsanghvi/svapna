@@ -196,6 +196,13 @@ function ToolLine({
       : null;
   });
   const verdict = row.verdict;
+  const { resultSeq } = row;
+  const isBlocked = verdict?.outcome === "blocked";
+  useEffect(() => {
+    if (open && !isBlocked && resultSeq !== null) {
+      void store.fetchToolResult(chatId, resultSeq);
+    }
+  }, [store, chatId, open, isBlocked, resultSeq]);
   if (verdict?.outcome === "blocked") {
     return (
       <BlockedLine
@@ -207,19 +214,13 @@ function ToolLine({
       />
     );
   }
-  const toggle = () => {
-    toggleOpen();
-    if (!open && row.resultSeq !== null) {
-      void store.fetchToolResult(chatId, row.resultSeq);
-    }
-  };
   const label =
     refused ?? row.display ?? row.label ?? pendingToolLabel(row.name);
   return (
     <div className={`row tool ${row.outcome ?? "pending"}`}>
       <Fold
         open={open}
-        onToggle={toggle}
+        onToggle={toggleOpen}
         line={
           <>
             <Escaped text={label} oneLine />
@@ -468,6 +469,16 @@ function distanceToEnd(el: HTMLElement): number {
   return el.scrollHeight - el.scrollTop - el.clientHeight;
 }
 
+// pol4 JN1: changes when a row is added or the newest text, call or row goes on, not when an older one is answered or undone.
+function endOf(rows: readonly Row[]): readonly unknown[] {
+  return [
+    rows.length,
+    rows.at(-1),
+    rows.findLast((r) => r.kind === "text"),
+    rows.findLast((r) => r.kind === "tool"),
+  ];
+}
+
 const NO_OPEN_GROUPS: Readonly<Record<string, true>> = {};
 const NO_ROWS: Row[] = [];
 
@@ -694,10 +705,11 @@ export function ChatRows({
     running ? null : review,
   ].filter((r) => r !== null);
   const [hiddenId, setHiddenId] = useState<string | null>(null);
-  // pol4 JN1: the rows as they were when the reader was last at the end.
-  const seenRows = useRef<{ chatId: string; rows: Row[] | undefined } | null>(
-    null,
-  );
+  // pol4 JN1: what stood at the end when the reader was last there.
+  const seenEnd = useRef<{
+    chatId: string;
+    end: readonly unknown[];
+  } | null>(null);
   const [hasNewer, setHasNewer] = useState(false);
   const waitingLine = useRef<HTMLButtonElement>(null);
   const focusCard = useRef<string | null>(null);
@@ -710,10 +722,12 @@ export function ChatRows({
     const scroller = parent.current;
     if (scroller !== null) {
       const isAtEnd = atBottom.current || distanceToEnd(scroller) < NEAR_END;
-      if (isAtEnd || seenRows.current?.chatId !== chatId) {
-        seenRows.current = { chatId, rows };
+      const end = endOf(rows ?? []);
+      if (isAtEnd || seenEnd.current?.chatId !== chatId) {
+        seenEnd.current = { chatId, end };
       }
-      setHasNewer(!isAtEnd && seenRows.current.rows !== rows);
+      const seen = seenEnd.current.end;
+      setHasNewer(!isAtEnd && end.some((part, i) => part !== seen[i]));
     }
     const out = cards.find((c) => !inView(cardEl(c.id), parent.current));
     // AC3: the line stays while it has the focus, so that never falls to nothing.
@@ -975,7 +989,7 @@ export function ChatRows({
     <div className="rows-pane">
       <div
         ref={parent}
-        className={cards.length > 0 ? "rows with-card" : "rows"}
+        className={cards.length > 0 || hasNewer ? "rows with-card" : "rows"}
         onScroll={(e) => {
           const el = e.currentTarget;
           // A scroll the resize itself caused can arrive before the observer; only the observer may answer it.

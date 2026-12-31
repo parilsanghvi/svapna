@@ -2530,7 +2530,7 @@ if (scenario === "newest") {
   soon(600, () => {
     const rows = document.querySelector(".rows");
     if (rows !== null) {
-      rows.scrollTop = rows.scrollHeight / 2;
+      rows.scrollTop = rows.scrollHeight - 4 * rows.clientHeight;
     }
     window.setTimeout(() => {
       relay.add([

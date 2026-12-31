@@ -224,7 +224,7 @@ export function chatOrder(
 
 // UI-3 NL2a: the page under a slid-over sidebar is off, so Tab goes round inside it.
 function wrapTab(e: React.KeyboardEvent<HTMLElement>): void {
-  if (e.key !== "Tab") {
+  if (e.key !== "Tab" || e.ctrlKey) {
     return;
   }
   const stops = [

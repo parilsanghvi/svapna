@@ -772,27 +772,27 @@ describe("W: workspace header", () => {
     const rows: [Record<string, unknown>, string][] = [
       [
         {},
-        "Working on a private copy from main at a1b2c3d · 3 changed files copied in, 1.1 MB",
+        "Working on a private copy from main at a1b2c3d · 3 changed files of yours copied in, 1.1 MB",
       ],
       [
         { sourceBranch: null },
-        "Working on a private copy at a1b2c3d · 3 changed files copied in, 1.1 MB",
+        "Working on a private copy at a1b2c3d · 3 changed files of yours copied in, 1.1 MB",
       ],
       [
         { report: { copied: 0, deleted: 0, bytes: 0, skipped: [] } },
-        "Working on a private copy from main at a1b2c3d · nothing to copy in",
+        "Working on a private copy from main at a1b2c3d · no changed files of yours to copy in",
       ],
       [
         { report: { copied: 2, deleted: 1, bytes: 2048, skipped: [] } },
-        "Working on a private copy from main at a1b2c3d · 3 changed files copied in, 2.0 KB",
+        "Working on a private copy from main at a1b2c3d · 3 changed files of yours copied in, 2.0 KB",
       ],
       [
         { report: { copied: 1, deleted: 0, bytes: 10, skipped: [] } },
-        "Working on a private copy from main at a1b2c3d · 1 changed file copied in, 0.0 KB",
+        "Working on a private copy from main at a1b2c3d · 1 changed file of yours copied in, 0.0 KB",
       ],
       [
         { sourceBranch: "ma\u202ein" },
-        "Working on a private copy from ma<U+202E>in at a1b2c3d · 3 changed files copied in, 1.1 MB",
+        "Working on a private copy from ma<U+202E>in at a1b2c3d · 3 changed files of yours copied in, 1.1 MB",
       ],
     ];
     for (const [patch, line] of rows) {

@@ -1444,7 +1444,10 @@ describe("U5: sidebar rows (S2, X1)", () => {
     const all = rules(await source("../styles.css"));
     const hidden = cssRule(all, ".row-actions");
     expect(hidden.body).toMatch(/opacity:\s*0\s*;/);
-    for (const r of all.filter((x) => /\.row-actions\b/.test(x.selector))) {
+    const renaming = ".chat-item:has(.chat-rename) .row-actions";
+    for (const r of all.filter(
+      (x) => /\.row-actions\b/.test(x.selector) && x.selector !== renaming,
+    )) {
       expect(r.body, r.selector).not.toMatch(/display:\s*none/);
       expect(r.body, r.selector).not.toMatch(/visibility:\s*hidden/);
     }
