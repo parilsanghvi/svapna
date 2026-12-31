@@ -1,4 +1,4 @@
-//! Writes the list of Claude's measured models from the committed results files (Claude C6 M1).
+//! Tells the crate which of Claude's models is measured, from the committed results files (Claude C6 M1).
 
 use std::path::Path;
 
@@ -16,12 +16,7 @@ fn main() {
     };
     let gemini = read("results.json").unwrap_or_default();
     let claude = read("results-claude.json");
-    let list = match measured::measured_on_claude(&gemini, claude.as_deref()) {
-        Ok(model) => format!("&[{model:?}]"),
-        Err(_) => "&[]".to_owned(),
-    };
+    let model = measured::measured_on_claude(&gemini, claude.as_deref()).unwrap_or_default();
     println!("cargo:rerun-if-changed=src/measured.rs");
-    let out = std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR");
-    std::fs::write(Path::new(&out).join("claude_measured.rs"), list)
-        .expect("the list can be written");
+    println!("cargo:rustc-env=SVAPNA_MEASURED_ON_CLAUDE={model}");
 }

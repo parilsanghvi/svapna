@@ -17,13 +17,13 @@ pub const JUDGE_STRONG_KEY: &str = "models.judgeStrong";
 /// The value of `models.judgeLight` that runs no light stage (Claude C3 J4).
 pub const LIGHT_OFF: &str = "off";
 
-/// Claude's strong models that passed the bar with this class table and prompt, as `build.rs` reads it from `evals/judge/results-claude.json` (Claude C6 M1).
-const MEASURED_ON_CLAUDE: &[&str] = include!(concat!(env!("OUT_DIR"), "/claude_measured.rs"));
+/// Claude's strong model that passed the bar with this class table and prompt, as `build.rs` reads it from `evals/judge/results-claude.json`; empty while none did (Claude C6 M1).
+const MEASURED_ON_CLAUDE: &str = env!("SVAPNA_MEASURED_ON_CLAUDE");
 
 /// Whether `model` was measured as the strong stage (Claude C3 J6); Gemini's always is, or CI fails (A5 K).
 #[must_use]
 pub fn is_measured(model: &str) -> bool {
-    model == DEFAULT_JUDGE_STRONG || MEASURED_ON_CLAUDE.contains(&model)
+    !model.is_empty() && [DEFAULT_JUDGE_STRONG, MEASURED_ON_CLAUDE].contains(&model)
 }
 
 /// The two roles as set in config; `None` when unset, and never `models.wake`'s fallback (R1).
