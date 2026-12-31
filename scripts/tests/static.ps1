@@ -7430,8 +7430,9 @@ Test-Case -ScriptCase 'T-P1.0-451 (unit)' 'the script cases run on a class ci ch
     finally { $script:Mode = $savedMode; $script:AppBuild = $savedApp }
 }
 
-# Runs one top-level statement of ci.ps1 whose text starts with $Start, then those up to $Count, with ci.ps1's own step functions; powershell.exe and node only log their arguments and exit with $Code.
-function Invoke-CiStatements([string]$Start, [int]$Count, [hashtable]$PlanTable, [int]$Code = 0, [string]$BaseCommit = '', $Decision = $null) {
+# Runs one top-level statement of ci.ps1 whose text starts with $Start, then those up to $Count, with ci.ps1's own step functions; powershell.exe and node only log their arguments and exit with $Code, node after printing $Prints; with $NodeFile the real node runs that file instead of the last argument.
+function Invoke-CiStatements([string]$Start, [int]$Count, [hashtable]$PlanTable, [int]$Code = 0, [string]$BaseCommit = '', $Decision = $null, [string[]]$Prints = @("$([char]0x2714) U4-56 planted (1.5ms)", "$([char]0x2139) pass 1"), [string]$NodeFile = '') {
+    $nodeExe = if ($NodeFile) { @(Get-Command node -CommandType Application)[0].Source }
     $all = @($ciAst.EndBlock.Statements)
     $at = @(for ($i = 0; $i -lt $all.Count; $i++) { if ($all[$i].Extent.Text.StartsWith($Start, [System.StringComparison]::Ordinal)) { $i } })
     if ($at.Count -ne 1) { throw "ci.ps1 has $($at.Count) top-level statements that start with $Start" }
@@ -7443,11 +7444,13 @@ function Invoke-CiStatements([string]$Start, [int]$Count, [hashtable]$PlanTable,
     $stopped = ''
     try {
         & {
+            Set-StrictMode -Version Latest
             $plan = $PlanTable
             $Base = $BaseCommit
             function Write-Host { $said.Add("$args") }
             function powershell.exe { $calls.Add("powershell $($args -join ' ')"); $global:LASTEXITCODE = $Code }
-            function node { $calls.Add("node $($args -join ' ')"); $global:LASTEXITCODE = $Code }
+            function Out-Host { foreach ($l in $input) { $said.Add("$l") } }
+            function node { $calls.Add("node $($args -join ' ')"); if ($NodeFile) { & $nodeExe $args[0..($args.Count - 2)] $NodeFile } else { $Prints; $global:LASTEXITCODE = $Code } }
             function Stop-Ci([string]$Message) { throw "STOP-CI: $Message" }
             if ($null -ne $Decision) { function Get-CheckerTestsPlan([string]$BaseCommit) { $said.Add("base='$BaseCommit'"); $Decision } }
             . ([scriptblock]::Create($text))
@@ -7705,30 +7708,93 @@ Test-Case -ScriptCase 'T-P1.0-455 (static)' 'nothing under .github/, .githooks/ 
     if (@(Test-FullRunBase $ciYml.Replace($line, ($line -replace ' -Base \S+', ''))).Count) { '455: a full run with no base, which runs the tests, is refused' }
 }
 
-Test-Case -ScriptCase 'T-P1.0-456 (unit)' 'the checker files are the listed ones, each alone or among others, and every file the checker''s tests load under scripts/ is one (C24.35)' {
-    if ($cutsLoadError) { "could not load ci.ps1's functions: $cutsLoadError"; return }
-    $yes = @('scripts/tests/ui-checks.mjs', 'scripts/tests/ui-access.mjs', 'scripts/tests/ui-checks.test.mjs', 'scripts/tests/ui-colours.json', 'scripts/tests/ui-new.json', 'scripts/tests/ui-checks-pages/a.html', 'scripts/tests/ui-checks-pages/preview/deep/a.tsx', 'scripts/package.json', 'scripts/pnpm-lock.yaml')
-    $no = @('scripts/ci.ps1', 'scripts/tests/static.ps1', 'scripts/tests/ui-shots.ps1', 'app/src/main.ts', 'app/package.json', 'app/pnpm-lock.yaml', 'scripts/tests/sub/ui-x.mjs', 'scripts/package.json.bak', 'x/scripts/package.json', 'scripts/tests/ui-checks-pagesx/a.html', 'docs/ci.md')
-    foreach ($p in $yes) { if ((Test-CheckerChange @($p)) -ne $true) { "$p alone does not run the tests" }; if ((Test-CheckerChange @($no + $p)) -ne $true) { "$p among others does not run the tests" } }
-    foreach ($p in $no) { if ((Test-CheckerChange @($p)) -ne $false) { "$p alone runs the tests" } }
-    if ((Test-CheckerChange $no) -ne $false -or (Test-CheckerChange @()) -ne $false) { 'other files, or no change, run the tests' }
+# The code of a .mjs file: its comments cut out, a // inside a string or a template kept.
+function Remove-JsComments([string]$Text) { [regex]::Replace($Text, '("(?:\\.|[^"\\\n])*"|''(?:\\.|[^''\\\n])*''|`(?:\\.|[^`\\])*`)|//[^\n]*|/\*[\s\S]*?\*/', '$1') }
+
+# C24.35: the files under scripts/ that the checker's tests load, path -> text (.mjs files only); $Text stands in for the files it names.
+function Get-CheckerLoads([hashtable]$Text = @{}) {
     $todo = New-Object System.Collections.Generic.Queue[string]
     $todo.Enqueue('scripts/tests/ui-checks.test.mjs')
     $seen = @{}
     while ($todo.Count) {
         $p = $todo.Dequeue()
         if ($seen.ContainsKey($p)) { continue }
-        $seen[$p] = $true
-        if (-not (Test-CheckerChange @($p))) { "the checker's tests load $p, whose change does not run them"; continue }
+        $seen[$p] = ''
         if ($p -notmatch '\.mjs$') { continue }
-        $t = Read-Text $p
+        $t = if ($Text.ContainsKey($p)) { $Text[$p] } else { Read-Text $p }
+        $seen[$p] = $t
         foreach ($m in [regex]::Matches($t, '(?:from|import)\s*\(?\s*"\./([^"]+)"')) { $todo.Enqueue("scripts/tests/$($m.Groups[1].Value)") }
         foreach ($m in [regex]::Matches($t, '"(scripts/[\w./-]+\.\w+)"')) { $todo.Enqueue($m.Groups[1].Value) }
     }
-    if ($seen.Count -lt 6) { "self-test: only $($seen.Count) files of the checker were found: $(@($seen.Keys | Sort-Object) -join ', ')" }
+    $seen
 }
 
-Test-Case -ScriptCase 'T-P1.0-457 (unit)' 'a full run runs the checker''s own tests unless its base is a readable commit since which no checker file changed; the base decides that step alone (C24.35)' {
+# C24.35: why running only the tests $Pattern picks is not enough when ui-shots.mjs alone changed; $Text as above.
+function Test-ShotsPattern([string]$Pattern, [hashtable]$Text = @{}) {
+    $tests = 'scripts/tests/ui-checks.test.mjs'
+    $loads = Get-CheckerLoads $Text
+    $code = Remove-JsComments $loads[$tests]
+    $found = @([regex]::Matches($code, '(?ms)^test\(\s*"((?:\\.|[^"\\\n])*)",.*?^(?:\}\)|\));'))
+    $all = [regex]::Matches($code, '(?m)^\s*(?:test|it|describe|suite)(?:\.\w+)?\(').Count
+    if ($found.Count -ne $all -or $all -lt 50) { "read $($found.Count) of the $all tests in $tests" }
+    $picked = @($found | Where-Object { $_.Groups[1].Value -cmatch $Pattern } | ForEach-Object { $_.Groups[1].Value })
+    $using = @($found | Where-Object { $_.Value -cmatch 'ui-shots' } | ForEach-Object { $_.Groups[1].Value })
+    if ($picked.Count -ne 1) { "the pattern $Pattern picks $($picked.Count) tests, not one: $($picked -join ' / ')" }
+    foreach ($n in $using) { if ($picked -cnotcontains $n) { "the test '$n' uses ui-shots.mjs and is not picked" } }
+    foreach ($n in $picked) { if ($using -cnotcontains $n) { "the picked test '$n' does not use ui-shots.mjs" } }
+    foreach ($m in $found) { $code = $code.Replace($m.Value, '') }
+    if ($code -cmatch 'ui-shots') { "$tests uses ui-shots.mjs outside its tests" }
+    foreach ($p in @($loads.Keys | Where-Object { $_ -cnotin @($tests, 'scripts/tests/ui-shots.mjs') } | Sort-Object)) {
+        if ((Remove-JsComments $loads[$p]) -cmatch 'ui-shots') { "$p, which the checker's tests load, uses ui-shots.mjs" }
+    }
+}
+
+$checkerTestsStart = '$plan[''checkerTests''] = '
+# C24.35: the name pattern in the command ci.ps1 runs when ui-shots.mjs alone changed.
+function Get-ShotsPattern {
+    $p = & { function Invoke-NativeUtf8 { @{ Code = 0; Out = 'abc' } }; function Get-GitRecords { 'scripts/tests/ui-shots.mjs' }; Get-CheckerTestsPlan 'abc' }
+    $calls = @((Invoke-CiStatements $checkerTestsStart 2 @{ ui = @{ Run = $true; Why = 'WHY' } } 0 'abc' $p).Calls) -join '|'
+    $m = [regex]::Match($calls, '^node --test --test-name-pattern=(\S+) scripts/tests/ui-checks\.test\.mjs$')
+    if (-not $m.Success) { throw "with ui-shots.mjs alone changed ci.ps1 calls '$calls', which has no name pattern" }
+    $m.Groups[1].Value
+}
+
+Test-Case -ScriptCase 'T-P1.0-456 (unit)' 'the checker files are the listed ones, each alone or among others, and every file the checker''s tests load under scripts/ is one; only the test ci.ps1 picks when ui-shots.mjs alone changed uses that file (C24.35)' {
+    if ($cutsLoadError) { "could not load ci.ps1's functions: $cutsLoadError"; return }
+    $yes = @('scripts/tests/ui-checks.mjs', 'scripts/tests/ui-access.mjs', 'scripts/tests/ui-checks.test.mjs', 'scripts/tests/ui-colours.json', 'scripts/tests/ui-new.json', 'scripts/tests/ui-checks-pages/a.html', 'scripts/tests/ui-checks-pages/preview/deep/a.tsx', 'scripts/package.json', 'scripts/pnpm-lock.yaml')
+    $no = @('scripts/ci.ps1', 'scripts/tests/static.ps1', 'scripts/tests/ui-shots.ps1', 'app/src/main.ts', 'app/package.json', 'app/pnpm-lock.yaml', 'scripts/tests/sub/ui-x.mjs', 'scripts/package.json.bak', 'x/scripts/package.json', 'scripts/tests/ui-checks-pagesx/a.html', 'docs/ci.md')
+    foreach ($p in $yes) { if ((Test-CheckerChange @($p)) -ne $true) { "$p alone does not run the tests" }; if ((Test-CheckerChange @($no + $p)) -ne $true) { "$p among others does not run the tests" } }
+    foreach ($p in $no) { if ((Test-CheckerChange @($p)) -ne $false) { "$p alone runs the tests" } }
+    if ((Test-CheckerChange $no) -ne $false -or (Test-CheckerChange @()) -ne $false) { 'other files, or no change, run the tests' }
+    $seen = Get-CheckerLoads
+    foreach ($p in @($seen.Keys | Sort-Object)) { if (-not (Test-CheckerChange @($p))) { "the checker's tests load $p, whose change does not run them" } }
+    if ($seen.Count -lt 6) { "self-test: only $($seen.Count) files of the checker were found: $(@($seen.Keys | Sort-Object) -join ', ')" }
+    $pattern = Get-ShotsPattern
+    Test-ShotsPattern $pattern
+    $tests = 'scripts/tests/ui-checks.test.mjs'; $module = 'scripts/tests/ui-keyboard.mjs'
+    $texts = @{ $tests = $seen[$tests]; $module = $seen[$module] }
+    $plant = { param([string]$Name, [string]$Line) "`ntest(`"$Name`", async () => {`n  $Line`n});`n" }
+    foreach ($k in @(
+            @('h a second test', $tests, ($texts[$tests] + (& $plant 'U4-999 planted' 'go("scripts/tests/ui-shots.mjs");')), 'U4-999 planted'),
+            @('h a second test over several lines', $tests, ($texts[$tests] + "`ntest(`n  `"U4-999 planted`",`n  { timeout: 1 },`n  async () => import(`"./ui-shots.mjs`"),`n);`n"), 'U4-999 planted'),
+            @('h a use after a // in a string', $tests, ($texts[$tests] + (& $plant 'U4-999 planted' 'go("http://a", "ui-shots.mjs");')), 'U4-999 planted'),
+            @('i a shared constant', $tests, ($texts[$tests] + "`nconst PLANTED = `"scripts/tests/ui-shots.mjs`";`n"), 'outside its tests'),
+            @('j a loaded module', $module, ($texts[$module] + "`nexport * from `"./ui-shots.mjs`";`n"), 'ui-keyboard\.mjs, which'),
+            @('k U4-56 renamed', $tests, $texts[$tests].Replace('test("U4-56 ', 'test("U4-560 '), 'picks 0 tests'),
+            @('l a second name that matches', $tests, ($texts[$tests] + (& $plant 'U4-56 planted' 'go();')), 'picks 2 tests'),
+            @('o a longer name with the same start', $tests, ($texts[$tests] + (& $plant 'U4-56-2 planted' 'go();') + (& $plant 'U4-560 planted' 'go();')), ''),
+            @('m U4-56 without ui-shots.mjs', $tests, $texts[$tests].Replace('ui-shots.mjs', 'ui-parts.mjs'), 'does not use ui-shots'),
+            @('a test whose name can not be read', $tests, ($texts[$tests] + "`ntest(NAME, async () => {`n  go();`n});`n"), '^read \d+ of'),
+            @('n comments in a test', $tests, ($texts[$tests] + (& $plant 'U4-999 planted' "// ui-shots.mjs`n  go(); /* ui-shots.mjs */ // `"ui-shots.mjs`"")), ''),
+            @('n a comment in a loaded module', $module, ($texts[$module] + "`n// what ui-shots.mjs shares`n"), ''))) {
+        if ($k[2] -ceq $texts[$k[1]]) { "456 self-test: the sample '$($k[0])' changed nothing"; continue }
+        $said = @(Test-ShotsPattern $pattern @{ $k[1] = $k[2] })
+        if (-not $k[3] -and $said.Count) { "456 self-test: $($k[0]) counts as a use: $($said -join '; ')" }
+        if ($k[3] -and -not @($said | Where-Object { $_ -cmatch $k[3] }).Count) { "456 self-test: the check misses $($k[0]): '$($said -join '; ')'" }
+    }
+}
+
+Test-Case -ScriptCase 'T-P1.0-457 (unit)' 'a full run runs the checker''s own tests unless its base is a readable commit since which no checker file changed, and only U4-56 when ui-shots.mjs alone did; the base decides that step alone (C24.35)' {
     if ($cutsLoadError) { "could not load ci.ps1's functions: $cutsLoadError"; return }
     $repo = New-TempDir 'checker-base'
     try {
@@ -7763,9 +7829,55 @@ Test-Case -ScriptCase 'T-P1.0-457 (unit)' 'a full run runs the checker''s own te
         & $git @('rm', '-q', 'scripts/tests/ui-checks.mjs') | Out-Null
         & $git @('commit', '-q', '-m', 'gone') | Out-Null
         if (-not (& $ask $page).Run) { '457: a deleted checker file does not run the tests' }
+        $shots = 'scripts/tests/ui-shots.mjs'
+        $shotsPattern = Get-ShotsPattern
+        if ('U4-56 a' -cnotmatch $shotsPattern -or 'U4-560 a' -cmatch $shotsPattern -or 'U4-56-2 a' -cmatch $shotsPattern -or 'x U4-56 a' -cmatch $shotsPattern) { "457: the pattern $shotsPattern is not for U4-56 alone" }
+        # Runs ci.ps1's own step on the decision $P, which must run 'all', 'U4-56' or 'none'.
+        $step = {
+            param([string]$Id, $P, [string]$Want)
+            $cmd = @{ all = 'node --test scripts/tests/ui-checks.test.mjs'; 'U4-56' = "node --test --test-name-pattern=$shotsPattern scripts/tests/ui-checks.test.mjs"; none = '' }[$Want]
+            $r = Invoke-CiStatements $checkerTestsStart 2 @{ ui = @{ Run = $true; Why = 'WHY' } } 0 'BASE' $P
+            if ((@($r.Calls) -join '|') -cne $cmd) { "457${Id}: called '$(@($r.Calls) -join ' | ')', expected '$cmd' ($($P.Why))" }
+            $status = if ($Want -eq 'none') { 'skipped' } else { 'ran' }
+            if (@($r.Logs | Where-Object { $_.EndsWith("| $status | $($P.Why)", [System.StringComparison]::Ordinal) }).Count -ne 1) { "457${Id}: the summary does not say $status with the reason: $(@($r.Logs) -join ' / ')" }
+            if (@($r.Said | Where-Object { $_.Contains($P.Why) }).Count -ne 1) { "457${Id}: the log does not give the reason: $(@($r.Said) -join ' / ')" }
+            if ($Want -eq 'U4-56' -and ($P.Why -cnotmatch 'ui-shots\.mjs' -or $P.Why -cnotmatch 'U4-56\b')) { "457${Id}: the reason does not name ui-shots.mjs and U4-56: $($P.Why)" }
+        }
+        # Commits each change on top of $From, a text of $null deletes the file, and asks for the decision since $From.
+        $after = {
+            param([string]$From, [object[]]$Commits)
+            & $git @('checkout', '-q', '-f', '--detach', $From) | Out-Null
+            foreach ($c in $Commits) {
+                foreach ($f in $c.Keys) { $full = Join-Path $repo $f; if ($null -eq $c[$f]) { [System.IO.File]::Delete($full) } else { [void](New-Item -ItemType Directory -Force -Path (Split-Path $full)); [System.IO.File]::WriteAllText($full, $c[$f]) } }
+                & $git @('add', '-A') | Out-Null
+                & $git @('commit', '-q', '-m', 'x') | Out-Null
+            }
+            & $ask $From
+        }
+        $others = @('scripts/tests/ui-checks.mjs', 'scripts/tests/ui-checks.test.mjs', 'scripts/tests/ui-access.mjs', 'scripts/tests/ui-colours.json', 'scripts/tests/ui-checks-pages/a.html', 'scripts/package.json', 'scripts/pnpm-lock.yaml')
+        $all = @{ $shots = 'one' }
+        foreach ($f in $others) { $all[$f] = 'one' }
+        [void](& $after $page @($all))
+        $base = "$(& $git @('rev-parse', 'HEAD'))".Trim()
+        & $step 'k edited' (& $after $base @(@{ $shots = 'two' })) 'U4-56'
+        & $step 'l deleted' (& $after $base @(@{ $shots = $null })) 'U4-56'
+        & $step 'm beside other files' (& $after $base @(@{ $shots = 'two'; 'app/src/x.ts' = 'b'; 'scripts/ci.ps1' = 'b'; 'scripts/tests/ui-shots.ps1' = 'b'; 'docs/ci.md' = 'b' })) 'U4-56'
+        foreach ($f in $others + @('scripts/tests/ui-new.mjs', 'scripts/tests/ui-checks-pages/deep/b.html')) {
+            & $step "h $f alone" (& $after $base @(@{ $f = 'two' })) 'all'
+            & $step "n $f too" (& $after $base @(@{ $shots = 'two'; $f = 'two' })) 'all'
+        }
+        & $step 'n another one deleted' (& $after $base @(@{ $shots = 'two'; 'scripts/tests/ui-access.mjs' = $null })) 'all'
+        & $step 'n both deleted' (& $after $base @(@{ $shots = $null; 'scripts/tests/ui-access.mjs' = $null })) 'all'
+        & $step 'o renamed' (& $after $base @(@{ $shots = $null; 'scripts/tests/ui-shots2.mjs' = 'one' })) 'all'
+        & $step 'p changed back' (& $after $base @(@{ $shots = 'two' }, @{ $shots = 'one' })) 'none'
+        & $step 'q changed back, another one not' (& $after $base @(@{ $shots = 'two' }, @{ $shots = 'one'; 'scripts/tests/ui-checks.mjs' = 'two' })) 'all'
+        [void](& $after $base @(@{ $shots = 'two' }))
+        foreach ($b in @('', 'none', 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef', 'not a commit', $tree)) { & $step "a to e, base '$b'" (& $ask $b) 'all' }
+        & $step 'f a diff that fails' (& { function Get-GitRecords { throw 'no diff' }; & $ask $base }) 'all'
+        if ((Invoke-CiStatements $checkerTestsStart 2 @{ ui = @{ Run = $true; Why = 'WHY' } } 1 'BASE' (& $ask $base)).Stopped -notmatch 'STOP-CI') { '457: a failing U4-56 does not stop the run' }
     }
     finally { Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction SilentlyContinue }
-    $start = '$plan[''checkerTests''] = '
+    $start = $checkerTestsStart
     $on = @{ Run = $true; Why = 'WHY' }; $off = @{ Run = $false; Why = 'WHY' }
     foreach ($k in @(@('runs', @{ ui = $on }, $on, 1), @('skipped', @{ ui = $on }, $off, 0), @('no browser checks', @{ ui = $off }, $on, 0))) {
         $r = Invoke-CiStatements $start 2 $k[1] 0 'BASE' $k[2]
@@ -7782,6 +7894,42 @@ Test-Case -ScriptCase 'T-P1.0-457 (unit)' 'a full run runs the checker''s own te
     if ($full.Count -ne 1 -or (@($full[0].Clauses[0].Item2.Statements | ForEach-Object { $_.Extent.Text }) -join "`n") -cnotmatch "^\`$fullWhy = 'full mode'\nif \(\`$Base\) \{ Write-Host [^\r\n]* \}$") { '457: full mode does more with -Base than say what it decides' }
     $uses = @($ciPs1.Substring($ciPs1.IndexOf('# 7. Rust')) -split "`r?`n" | Where-Object { $_ -cmatch '\$Base\b' })
     if ($uses.Count -ne 1 -or -not $uses[0].StartsWith($start)) { "457: after the Rust steps -Base is read by: $($uses -join ' | ')" }
+}
+
+Test-Case 'T-P1.0-460 (unit)' 'with only U4-56 picked the step fails unless exactly one test ran and passed, on real node output; a run of all the tests is judged by node alone (C24.35)' {
+    if ($cutsLoadError) { "could not load ci.ps1's functions: $cutsLoadError"; return }
+    $dir = New-TempDir 'short-run'
+    $short = @{ Run = $true; Only = 'U4-56'; Why = 'WHY' }; $whole = @{ Run = $true; Why = 'WHY' }
+    $good = 'test("U4-56 a", () => {});'; $bad = 'test("U4-57 b", () => { throw new Error("no"); });'
+    try {
+        foreach ($k in @(
+                @('a one pass', $short, $good, $true),
+                @('a one pass, the tests it leaves out would fail', $short, "$good $bad test(`"U4-56-2 c`", () => { throw 1; }); test(`"U4-560 d`", () => { throw 1; });", $true),
+                @('b no match', $short, 'test("U4-57 a", () => {});', $false),
+                @('b only a longer name', $short, 'test("U4-56-2 a", () => {}); test("U4-560 b", () => {});', $false),
+                @('b no test at all', $short, '', $false),
+                @('c skipped', $short, 'test("U4-56 a", { skip: true }, () => {});', $false),
+                @('c skipped with a reason', $short, 'test("U4-56 a", { skip: "no Edge" }, () => {});', $false),
+                @('c skipped from inside', $short, 'test("U4-56 a", (t) => t.skip("no Edge"));', $false),
+                @('c a todo that fails', $short, 'test("U4-56 a", { todo: true }, () => { throw new Error("no"); });', $false),
+                @('d two passes', $short, "$good test(`"U4-56 b`", () => {});", $false),
+                @('d one pass and one skipped', $short, "$good test(`"U4-56 b`", { skip: true }, () => {});", $false),
+                @('e a failure', $short, 'test("U4-56 a", () => { throw new Error("no"); });', $false),
+                @('f all, without U4-56', $whole, 'test("U4-57 a", () => {}); test("U4-58 b", () => {});', $true),
+                @('f all, one skipped', $whole, "$good test(`"U4-57 b`", { skip: true }, () => {});", $true),
+                @('f all, a failure', $whole, "$good $bad", $false))) {
+            $file = Join-Path $dir 'planted.test.mjs'
+            [System.IO.File]::WriteAllText($file, "import { test } from `"node:test`";`n$($k[2])`n")
+            $r = Invoke-CiStatements $checkerTestsStart 2 @{ ui = $whole } 0 'BASE' $k[1] -NodeFile $file
+            $passed = -not $r.Stopped
+            if ($passed -ne $k[3]) { "460$($k[0]): passed=$passed, expected $($k[3]): $(@($r.Said) -join ' / ')" }
+            $status = if ($k[3]) { 'ran' } else { 'failed' }
+            if (@($r.Logs).Count -ne 1 -or $r.Logs[0] -cnotmatch "\| $status \| WHY$") { "460$($k[0]): the summary does not say ${status}: $(@($r.Logs) -join ' / ')" }
+            if (@($r.Said | Where-Object { $_ -cmatch '\bpass \d+$' }).Count -ne 1) { "460$($k[0]): node's output is not in the log: $(@($r.Said) -join ' / ')" }
+            if ([bool]@($r.Said | Where-Object { $_ -cmatch 'not exactly one test' }).Count -ne ($k[0] -cmatch '^[bcd] ')) { "460$($k[0]): the log says wrongly whether one test ran: $(@($r.Said) -join ' / ')" }
+        }
+    }
+    finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 $checkerBase = @($ciSteps | Where-Object { $_.Name -match 'checker baseline' })
