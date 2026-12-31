@@ -178,7 +178,7 @@ async fn t35_a_declined_tool_result() {
 async fn t36_the_declined_message_was_the_chats_first() {
     for before in [false, true] {
         let rig = Rig::new("c3t36", []);
-        let mut chat = rig.chat();
+        let chat = rig.chat();
         if before {
             rig.push([says("Hello.")]);
             rig.say(&chat, "an accepted task").await;
@@ -186,7 +186,7 @@ async fn t36_the_declined_message_was_the_chats_first() {
         rig.push([refusal(&[], None)]);
         rig.say(&chat, "do MARK-1").await;
         let from = rig.bodies().len();
-        rig.switch(&mut chat, HELIUM);
+        rig.switch(&chat, HELIUM);
         rig.gm.push([
             gm::calls([gm::rf("a.txt"), gm::rf("b.txt")]),
             gm::say("Gemini did it."),
@@ -194,7 +194,7 @@ async fn t36_the_declined_message_was_the_chats_first() {
         let ran = rig.resume(&chat).await;
         assert_eq!(ran.outcome, RunOutcome::Finished);
         assert!(rig.gm.requests()[0].to_string().contains("do MARK-1"));
-        rig.switch(&mut chat, SONNET);
+        rig.switch(&chat, SONNET);
         rig.push([says("Done.")]);
         rig.say(&chat, "thank you").await;
         rig.done();
@@ -322,7 +322,7 @@ async fn t37_the_note_of_an_automatic_resume() {
 #[tokio::test]
 async fn t38_declined_twice_and_on_both_claude_models() {
     let rig = Rig::new("c3t38", []);
-    let mut chat = rig.chat_on(OPUS);
+    let chat = rig.chat_on(OPUS);
     declined_results(&rig, &chat).await;
     for mark in ["do MARK-1", "do MARK-2"] {
         rig.push([refusal(&[], None)]);
@@ -331,7 +331,7 @@ async fn t38_declined_twice_and_on_both_claude_models() {
     let from = rig.bodies().len();
     rig.push([says("Done.")]);
     rig.say(&chat, "then FINALLY").await;
-    rig.switch(&mut chat, SONNET);
+    rig.switch(&chat, SONNET);
     rig.push([says("Hello.")]);
     rig.say(&chat, "on the other one").await;
     for mark in ["MARK-1", "MARK-2", "MARK-3"] {
@@ -341,7 +341,7 @@ async fn t38_declined_twice_and_on_both_claude_models() {
     assert!(!bodies[from - 1].to_string().contains("MARK-1"));
     assert_eq!(rig.last_body()["model"], SONNET);
 
-    rig.switch(&mut chat, HELIUM);
+    rig.switch(&chat, HELIUM);
     rig.gm.push([gm::say("Gemini here.")]);
     rig.say(&chat, "and you?").await;
     rig.done();
@@ -377,8 +377,8 @@ fn left_out(body: &Value) -> usize {
 async fn t47_declined_right_after_a_switch_from_gemini() {
     for older_cause in [false, true] {
         let rig = Rig::new("c3t47", []);
-        let mut chat = past(&rig).await;
-        rig.switch(&mut chat, SONNET);
+        let chat = past(&rig).await;
+        rig.switch(&chat, SONNET);
         rig.push([refusal(&[], None)]);
         let first = rig.say(&chat, "do MARK-1").await;
         let mut declined = 1;
@@ -400,7 +400,7 @@ async fn t47_declined_right_after_a_switch_from_gemini() {
         assert_eq!((whole("user task "), whole("Gemini's answer ")), (10, 10));
         assert_eq!(whole("alpha"), 10, "the results of the ten tasks");
 
-        rig.switch(&mut chat, HELIUM);
+        rig.switch(&chat, HELIUM);
         rig.gm.push([gm::say("Back again.")]);
         rig.say(&chat, "and now?").await;
         rig.done();
@@ -414,7 +414,7 @@ async fn t47_declined_right_after_a_switch_from_gemini() {
 #[tokio::test]
 async fn t47_a_switch_between_a_result_and_the_next_request() {
     let rig = Rig::new("c3t47b", []);
-    let mut chat = past(&rig).await;
+    let chat = past(&rig).await;
     rig.root.write("work/marked.txt", "MARK-3 in a file\n");
     rig.gm.push([
         gm::one(gm::rf("marked.txt")),
@@ -422,7 +422,7 @@ async fn t47_a_switch_between_a_result_and_the_next_request() {
     ]);
     let stopped = rig.say(&chat, "one more").await;
     assert_eq!(stopped.stop().0, "invalidRequest");
-    rig.switch(&mut chat, SONNET);
+    rig.switch(&chat, SONNET);
     rig.push([refusal(&[], None)]);
     assert_eq!(rig.resume(&chat).await.outcome, DECLINED);
     assert_eq!(may_go_on(&rig, &chat), [false, true, true]);
@@ -432,7 +432,7 @@ async fn t47_a_switch_between_a_result_and_the_next_request() {
     assert_eq!(left_out(&body), 1);
     assert!(users(&body).contains(&"one more".to_owned()));
     no_mark(&rig, 1, "MARK-3");
-    rig.switch(&mut chat, HELIUM);
+    rig.switch(&chat, HELIUM);
     rig.gm.push([gm::say("Back again.")]);
     rig.say(&chat, "and now?").await;
     rig.done();
@@ -465,7 +465,7 @@ async fn t48_which_models_may_go_on() {
     ];
     for (row, want, offer) in rows {
         let mut rig = Rig::new("c3t48", []);
-        let mut chat = rig.chat();
+        let chat = rig.chat();
         let ran = match row {
             "message" => {
                 rig.push([refusal(&[], None)]);
@@ -486,12 +486,12 @@ async fn t48_which_models_may_go_on() {
         };
         let ran = match row {
             "results, then on the other model" => {
-                rig.switch(&mut chat, OPUS);
+                rig.switch(&chat, OPUS);
                 rig.push([refusal(&[], None)]);
                 rig.resume(&chat).await
             }
             "results, answered, newer results" => {
-                rig.switch(&mut chat, OPUS);
+                rig.switch(&chat, OPUS);
                 rig.push([reads("sig-5", "toolu_5", "b.txt"), refusal(&[], None)]);
                 rig.resume(&chat).await
             }
@@ -506,7 +506,7 @@ async fn t48_which_models_may_go_on() {
         rig.restart(&chat);
         assert_eq!(may_go_on(&rig, &chat), want, "{row}");
         for model in [SONNET, OPUS] {
-            rig.switch(&mut chat, model);
+            rig.switch(&chat, model);
             rig.push([says("Done.")]);
             let next = rig.say(&chat, "a new message").await;
             assert_eq!(next.outcome, RunOutcome::Finished, "{row} {model}");

@@ -156,7 +156,7 @@ fn t41_a_declined_request_offers_what_fits() {
 #[tokio::test]
 async fn t41_a_run_names_who_it_called() {
     let rig = Rig::new("c3t41", [cl::overloaded(), says("Hello.")]);
-    let mut chat = rig.chat();
+    let chat = rig.chat();
     let ran = rig.say(&chat, "hello").await;
     let retries = ran.of("retrying");
     assert_eq!(retries.len(), 1);
@@ -169,11 +169,11 @@ async fn t41_a_run_names_who_it_called() {
     assert!(failed[0].contains("claude") && failed[0].contains(SONNET));
     assert!(!failed[0].to_lowercase().contains("gemini"), "{failed:?}");
 
-    rig.switch(&mut chat, "claude-gone-1");
+    rig.switch(&chat, "claude-gone-1");
     let ran = rig.say(&chat, "and you?").await;
     let want = "Claude doesn't know the model claude-gone-1. Pick another model.";
     assert_eq!(ran.stop(), ("modelNotFound".to_owned(), want.to_owned()));
-    rig.switch(&mut chat, HELIUM);
+    rig.switch(&chat, HELIUM);
     let stopped = rig.stored(&chat, "error").pop().expect("the stop");
     assert_eq!(stopped["message"], want, "whatever the chat runs on now");
 
