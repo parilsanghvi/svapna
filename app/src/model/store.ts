@@ -541,7 +541,7 @@ export function sameFolder(a: string, b: string): boolean {
 
 // pol6 RN3: what the daemon cleans to nothing.
 const NOTHING_TO_SEE =
-  /^[\s\p{Cc}\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]*$/u;
+  /^[\s\p{Cc}\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u034f\u2060-\u206f\ufeff]*$/u;
 
 const NONE: ReadonlySet<string> = new Set();
 const NO_DIFFS: DiffStates = new Map();
@@ -574,6 +574,7 @@ export class AppStore {
   private readonly deleting = new Set<string>();
   private readonly deletedIds = new Set<string>();
   private readonly shownRenames = new Set<string>();
+  private readonly fetching = new Set<string>();
   private readonly seenAskIds = new Set<string>();
   private listedSinceConnect = false;
   private isListed = false;
@@ -4356,9 +4357,10 @@ export class AppStore {
 
   async fetchToolResult(chatId: string, seq: number): Promise<void> {
     const key = `${chatId}:${String(seq)}`;
-    if (this.state.toolResults[key] !== undefined) {
+    if (this.state.toolResults[key] !== undefined || this.fetching.has(key)) {
       return;
     }
+    this.fetching.add(key);
     let text: string;
     try {
       const r = await this.req<ChatToolResultResult>("chat.toolResult", {
@@ -4378,6 +4380,8 @@ export class AppStore {
       }
     } catch (e) {
       text = requestErrorCopy(e);
+    } finally {
+      this.fetching.delete(key);
     }
     this.set({ toolResults: { ...this.state.toolResults, [key]: text } });
   }
