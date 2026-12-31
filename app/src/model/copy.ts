@@ -713,7 +713,7 @@ export function flagsCopy(flags: TaskFlag[]): string {
 }
 
 export const TASK_COPY = {
-  inCopy: "The edits are in the private copy, not in your folder.",
+  inCopy: "Edits are in the private copy, not yet in your folder.",
   noChecks: "No checks ran",
   commit: "Commit",
   markDone: "Mark done",
@@ -1335,7 +1335,7 @@ export function reportCopy(
 ): string {
   const n = copied + deleted;
   if (n === 0) {
-    return copiedIn ? "no new edits of yours to take in" : "nothing";
+    return copiedIn ? "no changed files of yours to copy in" : "nothing";
   }
   return `${String(n)} changed ${n === 1 ? "file" : "files"}${copiedIn ? " of yours copied in" : ""}, ${sizeCopy(bytes)}`;
 }

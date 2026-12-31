@@ -68,7 +68,7 @@ export const KEY_LIST: readonly KeyGroup[] = [
     title: "In a chat",
     keys: [
       ["Esc", "Stop svapna"],
-      ["Ctrl+O", "Open or close all tool details"],
+      ["Ctrl+O", "Open or close the groups of tool calls"],
       ["Y", "Allow once"],
       ["T", "Allow for this task"],
       ["A", "Allow and remember"],

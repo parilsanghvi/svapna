@@ -39,16 +39,19 @@ const GIT_WARNING: Record<string, string> = {
     "This project's git data leads somewhere svapna doesn't follow, so svapna treats it as a plain folder.",
 };
 
-// pol3 CE6: a path too long for its place loses its middle, never the folder's name.
+// pol3 CE6: a path too long for its place loses its middle, never its drive or the folder's name.
 function ChatPath({ path }: { path: string }) {
   const at = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"), 0);
+  const first = Math.min(Math.max(path.search(/[\\/]/), 0), at);
   return (
     <span className="mono chat-path" title={escapedText(path)}>
-      <span
-        className="path-start"
-        style={{ minWidth: `${String(Math.min(at, 6))}ch` }}
-      >
-        <Escaped text={path.slice(0, at)} oneLine />
+      <span className="path-drive">
+        <Escaped text={path.slice(0, first)} oneLine />
+      </span>
+      <span className="path-middle">
+        <bdi dir="ltr">
+          <Escaped text={path.slice(first, at)} oneLine />
+        </bdi>
       </span>
       <span className="path-end">
         <Escaped text={path.slice(at)} oneLine />

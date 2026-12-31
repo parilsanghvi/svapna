@@ -1044,7 +1044,11 @@ input[type="checkbox"] {
   white-space: nowrap;
 }
 
-.path-start,
+.path-drive {
+  flex: none;
+}
+
+.path-middle,
 .path-end {
   min-width: 0;
   overflow: hidden;
@@ -1052,8 +1056,10 @@ input[type="checkbox"] {
   white-space: pre;
 }
 
-.path-start {
+/* Right to left, so the cut is at the start of the middle part. */
+.path-middle {
   flex: 0 100000 auto;
+  direction: rtl;
 }
 
 .path-end {

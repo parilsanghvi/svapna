@@ -36,7 +36,13 @@ function step(
     document
       .querySelector(".sidebar .chat-row.open")
       ?.scrollIntoView({ block: "nearest" });
+    focusMessageBox();
   }
+}
+
+// KY1, KY2: also while a card waits, so a letter typed on never answers it.
+function focusMessageBox(): void {
+  document.querySelector<HTMLElement>(".composer textarea")?.focus();
 }
 
 function toMessageBox(store: AppStore): void {
@@ -45,7 +51,7 @@ function toMessageBox(store: AppStore): void {
     flushSync(() => {
       store.openChat(openChatId);
     });
-    document.querySelector<HTMLElement>(".composer textarea")?.focus();
+    focusMessageBox();
   }
 }
 
@@ -71,7 +77,7 @@ export function useAppKeys(
         const { openChatId, sidebar } = store.getSnapshot();
         const info =
           openChatId === null ? undefined : sidebar[openChatId]?.info;
-        if (info !== undefined) {
+        if (info?.kind === "chat") {
           store.openSettings(info.projectId);
         }
       },
@@ -99,6 +105,22 @@ export function useAppKeys(
 }
 
 export function KeysCard({ onClose }: { onClose: () => void }) {
+  // KY5: the key that opens the list closes it.
+  const latest = useRef(onClose);
+  latest.current = onClose;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (appKeyOf(e) === "list" && !e.repeat) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        latest.current();
+      }
+    };
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () => {
+      window.removeEventListener("keydown", onKey, { capture: true });
+    };
+  }, []);
   return (
     <Card title={KEYS_COPY.title} onClose={onClose}>
       <div className="memory-dialog-body key-groups">
