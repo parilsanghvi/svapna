@@ -50,6 +50,7 @@ import {
 import {
   composer,
   conn,
+  ev,
   openChat,
   push,
   settle,
@@ -357,6 +358,18 @@ describe("T-C5-05 a pick made in another window (W6, C4 J5)", () => {
     held.resolve({});
     await settle();
     expect(await jobHintOf(END)).toBe(G);
+  });
+
+  test("old changes that come again with an old chat don't move the name", async () => {
+    const s = await win({ model: OPUS, info: { lastSeq: 3 } });
+    for (const event of [
+      changed(SONNET, HELIUM),
+      changed(HELIUM, SONNET),
+      changed(OPUS, HELIUM),
+    ]) {
+      await push(s, [ev("c1", s.dae.next("c1"), event)]);
+      expect(modelShown()).toBe("Opus 5.6");
+    }
   });
 
   test("a chat moved elsewhere while it isn't open shows its model when it is", async () => {

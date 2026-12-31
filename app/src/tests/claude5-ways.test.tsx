@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // Declined requests and the ways on after every kind of stop (claude5-window-tests.md T-C5-21, 22), written by the test agent.
+import { act } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ProviderId } from "../generated/ProviderId";
@@ -216,7 +217,10 @@ describe("T-C5-22 after a switch the way on is there (C3, C4 S5)", () => {
       GO,
     ]);
     const held = s.fr.hold("chat.resume");
-    await click(way(GO));
+    act(() => {
+      way(GO).click();
+      way(GO).click();
+    });
     await click(way(GO));
     expect(s.fr.requests("chat.resume")).toEqual([{ chatId: "c1" }]);
     held.resolve({ taskId: "t1" });
