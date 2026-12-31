@@ -206,6 +206,8 @@ async fn t09_an_answer_that_cant_be_stored() {
     dd.to("23 12:00").await;
     assert_eq!(dd.tf.all().len(), 0, "e");
 
+    // A PC in use, or a night could begin before the no.
+    dd.pc.types("23 12:00", "23 21:00");
     say_yes(&mut dd, &["gemini"]).await;
     let stored = file(&dd);
     let locked = lock(&dd.off().config_file());
