@@ -62,10 +62,8 @@ fn whole(label: &str) -> Whole {
             tool_hook: None,
         },
         TestOptions {
-            global_excludes: None,
             clones_root: Some(base.join("svwt")),
-            shell: None,
-            auto: None,
+            ..TestOptions::default()
         },
     )
     .expect("start the daemon");

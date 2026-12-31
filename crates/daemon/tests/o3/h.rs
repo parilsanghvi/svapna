@@ -318,10 +318,10 @@ fn boot(
             tool_hook: None,
         },
         TestOptions {
-            global_excludes: None,
             clones_root: Some(w.svwt.clone()),
             shell: opts.shell.clone(),
             auto: Some(auto.setup()),
+            ..TestOptions::default()
         },
         seams.gate(),
     )
