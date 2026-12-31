@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value};
 use svapna_protocol::{
-    ChatEvent, GateCardAnswer, GateResult, StopReason, TaskClosedBy, TaskRunState,
+    ChatEvent, GateCardAnswer, GateResult, OutsideLine, StopReason, TaskClosedBy, TaskRunState,
     ToolResultOutcome,
 };
 use svapna_provider::ToolOutcome;
@@ -17,6 +17,7 @@ use crate::tail::{
     INTERRUPTED_BY_USER, INTERRUPTED_TEXT, OpenMessage, PendingClose, RunStart, Tail,
 };
 use crate::tools::finish_task::NOT_RUN_FINISHING;
+use crate::tools::outside_line::line_of_cut;
 
 mod onboarding;
 
@@ -162,7 +163,7 @@ impl Repairer<'_> {
         what: &str,
     ) -> Result<(), StoreError> {
         let display = format!("{}: {what}", crate::tools::text::one_line(&name, 40));
-        self.shown_result(call_id, name, text, outcome, display, Map::new())
+        self.shown_result(call_id, name, text, outcome, (display, None), Map::new())
     }
 
     fn shown_result(
@@ -171,7 +172,7 @@ impl Repairer<'_> {
         name: String,
         text: &str,
         outcome: ToolResultOutcome,
-        display: String,
+        (display, outside): (String, Option<OutsideLine>),
         mut stored: Map<String, Value>,
     ) -> Result<(), StoreError> {
         stored.insert(
@@ -187,6 +188,7 @@ impl Repairer<'_> {
                 name,
                 outcome,
                 display,
+                outside,
             },
             stored,
         )
@@ -225,6 +227,7 @@ fn answer_gate(
                 name,
                 outcome: ToolResultOutcome::Ok,
                 display: gate::CANCELLED_DISPLAY.to_owned(),
+                outside: None,
             },
             cancelled_fields(),
         )?;
@@ -239,7 +242,7 @@ fn answer_gate(
             name,
             &text,
             ToolResultOutcome::Error,
-            display,
+            (display, None),
             stored,
         )?;
         return Ok(true);
@@ -308,8 +311,8 @@ enum Began {
     /// An edit or write, with its temporary file's name and folder.
     File(String, String),
     Command,
-    /// An outside tool's call (V2.6 MCP3 R1).
-    Outside,
+    /// An outside tool's call, with what the note says (V2.6 MCP3 R1).
+    Outside(Map<String, Value>),
 }
 
 /// The calls that began, by call id.
@@ -330,7 +333,7 @@ fn started_calls(store: &Store, chat: &ChatId) -> Started {
         let text = |field: &str| r.get(field).and_then(Value::as_str).map(str::to_owned);
         let began = match text("tempName") {
             Some(temp) => Began::File(temp, text("folder").unwrap_or_default()),
-            None if r.contains_key(OUTSIDE_FIELD) => Began::Outside,
+            None if r.contains_key(OUTSIDE_FIELD) => Began::Outside(r.clone()),
             None => Began::Command,
         };
         out.insert(call.to_owned(), began);
@@ -414,6 +417,7 @@ fn repair_close(
                         name,
                         outcome: ToolResultOutcome::Ok,
                         display: crate::tools::finish_task::display(files),
+                        outside: None,
                     },
                     stored,
                 )?;
@@ -585,7 +589,20 @@ fn repair(
                     FILE_INTERRUPTED
                 }
                 Some(Began::Command) => SHELL_INTERRUPTED,
-                Some(Began::Outside) => OUTSIDE_INTERRUPTED,
+                Some(Began::Outside(began)) => {
+                    let line = line_of_cut(began, user_stop);
+                    let display =
+                        format!("{}: interrupted", crate::tools::text::one_line(&name, 40));
+                    r.shown_result(
+                        call_id,
+                        name,
+                        OUTSIDE_INTERRUPTED,
+                        ToolResultOutcome::Error,
+                        (display, Some(line)),
+                        Map::new(),
+                    )?;
+                    continue;
+                }
                 None => {
                     r.not_run(call_id, name, text)?;
                     continue;

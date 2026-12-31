@@ -685,6 +685,20 @@ impl ToolServerBook {
         })
     }
 
+    /// The accepted servers a project has, by id and name, each with whether it is on; `None` while the list can't be read.
+    #[must_use]
+    pub fn of_project(&self, project: &ProjectId) -> Option<Vec<(String, String, bool)>> {
+        let mut inner = lock(&self.inner);
+        self.refresh(&mut inner, false);
+        (inner.state() != ToolServersState::Unreadable).then(|| {
+            let servers = inner.accepted_servers().iter();
+            servers
+                .filter(|s| s.shows_in(project.as_str()))
+                .map(|s| (s.id.clone(), s.name.clone(), s.on))
+                .collect()
+        })
+    }
+
     /// The ids and names of all accepted servers, and whether the list is as the user left it: it can be read and holds no change that waits.
     #[must_use]
     pub fn names(&self) -> (Vec<(String, String)>, bool) {

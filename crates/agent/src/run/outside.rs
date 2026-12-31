@@ -16,8 +16,9 @@ use svapna_mcp::{
 };
 use svapna_policy::plain_name;
 use svapna_protocol::{
-    ChatEvent, ChatMode, OutsideAsk, OutsideBefore, OutsideChange, PermissionAnswer, PromptStop,
-    RulesState, Secret, ToolServerArg, ToolServerSetup,
+    ChatEvent, ChatMode, DiffAgainst, OutsideAsk, OutsideBefore, OutsideChange, OutsideCut,
+    OutsideHow, OutsideStage, OutsideWhy, PermissionAnswer, PromptStop, RulesState, ScriptView,
+    Secret, ToolServerArg, ToolServerSetup,
 };
 use svapna_store::{ChatId, ProjectId, Store};
 use svapna_winsys::fsinfo;
@@ -25,7 +26,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::call::{Done, failure};
 use super::{Fault, Loop, RunServices, TurnCall, Writable, blocking};
-use crate::auto::scripts::Hasher as _;
+use crate::auto::scripts::{self, Hasher as _};
 use crate::permit::USER_DENIED;
 use crate::records::OUTSIDE_FIELD;
 use crate::rules::{OutsideTool, Remembered, Rests};
@@ -33,9 +34,11 @@ use crate::shell;
 use crate::tools::input_check::{InputFault, check_input};
 use crate::tools::input_paths::{self, PathNotes};
 use crate::tools::outside::{marked, word_for};
+use crate::tools::outside_line::{Facts, ended, how_of, line_of, missing, told};
 use crate::tools::outside_tools::{
     CallArgs, FIND_TOOL, Find, call_args, find_args, still_to_fill_in,
 };
+use crate::tools::paths::is_secret_path;
 use crate::tools::{ToolRun, text::one_line};
 use crate::workspace::scripts::ScriptGit;
 
@@ -241,31 +244,43 @@ fn prompt_block(names: &[String]) -> String {
     text
 }
 
-/// svapna's sentence about a fault, with the server's own words marked as outside text.
-fn fault_text(fault: &ToolFault, server: &str, end: &str) -> String {
+/// svapna's sentence about a fault, and the server's own words.
+fn words_of<'a>(fault: &'a ToolFault, server: &str, end: &str) -> (String, Option<&'a str>) {
     let mut text = fault.sentence(server);
     if !end.is_empty() {
         text.push(' ');
         text.push_str(end);
     }
-    if let Some(theirs) = fault.server_text() {
-        text.push('\n');
-        text.push_str(&marked(theirs, &word_for(theirs), None));
+    (text, fault.server_text())
+}
+
+/// Both for the agent, the server's words marked as outside text.
+fn for_the_agent((text, theirs): (&str, Option<&str>)) -> String {
+    match theirs {
+        Some(theirs) => format!("{text}\n{}", marked(theirs, &word_for(theirs), None)),
+        None => text.to_owned(),
     }
-    text
 }
 
-/// Marks the call's log record with what is known of it, and its stored result as outside content (R3, O3).
-fn with_outside(mut done: Done, facts: Map<String, Value>) -> Done {
-    done.log
-        .insert(OUTSIDE_FIELD.to_owned(), Value::Object(facts));
-    done.stored
-        .insert(OUTSIDE_FIELD.to_owned(), Value::Bool(true));
-    done
+/// A use that ended here: its words go to the agent, and apart from each other into the facts.
+fn unsent(
+    call: &TurnCall,
+    facts: &mut Facts,
+    words: (&str, Option<&str>),
+    how: OutsideHow,
+) -> Done {
+    ended(facts, how);
+    told(facts, words.0, words.1);
+    let what = match how {
+        OutsideHow::Denied => "denied",
+        OutsideHow::Blocked => "refused",
+        _ => "not run",
+    };
+    failure(&call.name, &for_the_agent(words), what)
 }
 
-/// The logged input, the line in the chat and an error with the kept values blanked out; each may repeat what the agent wrote.
-fn without_secrets(mut done: Done, call: &TurnCall, hidden: &[Secret]) -> Done {
+/// The result with what the log and the chat's line keep of it (R3, O3); kept values are blanked out of all that may repeat what the agent wrote.
+fn finished(mut done: Done, call: &TurnCall, facts: Facts, hidden: &[Secret]) -> Done {
     let mut args = Value::Object(call.args.clone());
     svapna_mcp::blank_out(hidden, &mut args);
     done.log.insert("args".to_owned(), args);
@@ -279,11 +294,11 @@ fn without_secrets(mut done: Done, call: &TurnCall, hidden: &[Secret]) -> Done {
         svapna_mcp::blank_out(hidden, &mut blanked);
         blanked.as_str().unwrap_or_default().clone_into(text);
     }
+    let mut facts = Value::Object(facts);
+    svapna_mcp::blank_out(hidden, &mut facts);
+    done.line = facts.as_object().map(line_of);
+    done.log.insert(OUTSIDE_FIELD.to_owned(), facts);
     done
-}
-
-fn lookup() -> Map<String, Value> {
-    Map::from_iter([("lookup".to_owned(), Value::Bool(true))])
 }
 
 /// The servers a task began with, by id and name, from its record.
@@ -297,17 +312,6 @@ fn servers_of_task(tasks: &[Map<String, Value>], task_id: &str) -> Option<Vec<(S
     servers
         .map(|server| Some((text(server, "id")?, text(server, "name")?)))
         .collect()
-}
-
-/// How many outside calls of a task were sent, whatever came of them; for the Discard card (R4).
-#[must_use]
-pub fn sent_calls(log: &[Map<String, Value>], task_id: &str) -> usize {
-    let is_own = |record: &&Map<String, Value>| {
-        record.get("type").and_then(Value::as_str) == Some("started")
-            && record.get(OUTSIDE_FIELD) == Some(&Value::Bool(true))
-            && record.get("taskId").and_then(Value::as_str) == Some(task_id)
-    };
-    log.iter().filter(is_own).count()
 }
 
 impl Loop {
@@ -478,10 +482,7 @@ impl Loop {
             files: changed,
             reply,
         } = ask;
-        let shown = changed
-            .iter()
-            .map(|file| self.shown_path(&file.path))
-            .collect();
+        let shown = self.start_views(&changed).await;
         let card = OutsideAsk::Start {
             server: server.name.clone(),
             command: server.place(),
@@ -514,11 +515,79 @@ impl Loop {
         Ok(())
     }
 
-    fn shown_path(&self, path: &std::path::Path) -> String {
-        path.strip_prefix(&self.workspace.root)
-            .unwrap_or(path)
-            .to_string_lossy()
-            .replace('\\', "/")
+    /// The changed files as the card shows them; one that may hold secrets, or can't be read, by its path only (MCP5 D3).
+    async fn start_views(&self, files: &[NamedFile]) -> Vec<ScriptView> {
+        let hidden = match self.services.outside.clone() {
+            Some(tools) => self.secrets(&tools).await.map(|secrets| secrets.hidden),
+            None => None,
+        };
+        let (services, store) = (Arc::clone(&self.services), Arc::clone(&self.rec.store));
+        let (chat, root) = (self.rec.chat_id.clone(), self.workspace.root.clone());
+        let paths: Vec<PathBuf> = files.iter().map(|file| file.path.clone()).collect();
+        let bare = files
+            .iter()
+            .map(|file| only_path(&root, &file.path))
+            .collect();
+        let shown = blocking(move || {
+            let hidden = hidden?;
+            let git = ScriptGit::open(&services.workspace_env, &store, &chat, None);
+            let views = paths.iter().map(|path| {
+                let view = start_view(git.as_ref(), &root, path);
+                without_kept(view, &hidden).unwrap_or_else(|| only_path(&root, path))
+            });
+            Some(views.collect())
+        });
+        shown.await.flatten().unwrap_or(bare)
+    }
+
+    /// Tells the window that a program has to start for a call, before it does; the first start may be a download (MCP5 D4a).
+    async fn tell_start(
+        &mut self,
+        call: &TurnCall,
+        tools: &OutsideTools,
+        server: &Usable,
+        facts: &mut Facts,
+    ) -> Result<(), Fault> {
+        let Some(is_first) = self.has_to_start(tools, server).await else {
+            return Ok(());
+        };
+        facts.insert("started".to_owned(), Value::Bool(true));
+        let stage = if is_first {
+            OutsideStage::StartingFirst
+        } else {
+            OutsideStage::Starting
+        };
+        self.tell_stage(call, stage, &server.name).await
+    }
+
+    /// Whether a use of the server has to start its program, and then whether svapna never read its tools.
+    async fn has_to_start(&self, tools: &OutsideTools, server: &Usable) -> Option<bool> {
+        if !server.is_program() || !self.runs_programs() {
+            return None;
+        }
+        let connections = Arc::clone(&tools.connections);
+        let (project, chat) = (
+            self.workspace.project_id.clone(),
+            self.rec.chat_id.to_string(),
+        );
+        let id = server.id.clone();
+        blocking(move || connections.has_to_start(&project, &chat, &id))
+            .await
+            .flatten()
+    }
+
+    async fn tell_stage(
+        &mut self,
+        call: &TurnCall,
+        stage: OutsideStage,
+        server: &str,
+    ) -> Result<(), Fault> {
+        let event = ChatEvent::ToolProgress {
+            call_id: call.call_id.clone(),
+            stage,
+            server: server.to_owned(),
+        };
+        self.rec.put(event, Map::new()).await.map(|_| ())
     }
 
     /// Shows a card and waits for the answer; "allow and remember" is on it only with `remember`.
@@ -535,7 +604,6 @@ impl Loop {
         if remember.is_some() {
             offers.insert(1, PermissionAnswer::AlwaysAllow);
         }
-        let always_allow = remember.as_ref().map(|_| summary.clone());
         let event = ChatEvent::PermissionAsked {
             ask_id: ask_id.clone(),
             call_id: call.call_id.clone(),
@@ -543,7 +611,7 @@ impl Loop {
             summary,
             reasons: Vec::new(),
             description: None,
-            always_allow,
+            always_allow: None,
             offers: offers.clone(),
             stop: (mode == ChatMode::Auto).then_some(PromptStop::McpNoEvidence {}),
             scripts: None,
@@ -656,19 +724,38 @@ impl Loop {
         let Some((rules, may_have_run)) = looked else {
             return Decided::default();
         };
-        let can_count = rules.state == RulesState::Ok
-            && !rules.always_asks
-            && matches!(mode, ChatMode::Ask | ChatMode::AcceptEdits)
-            && self.workspace.writable == Writable::Yes
-            && notes.named.is_empty();
+        let holds = [
+            (
+                self.workspace.writable != Writable::Yes,
+                OutsideWhy::ReadOnly,
+            ),
+            (
+                !matches!(mode, ChatMode::Ask | ChatMode::AcceptEdits),
+                OutsideWhy::Auto,
+            ),
+            (
+                rules.state == RulesState::Unreadable,
+                OutsideWhy::RulesUnreadable,
+            ),
+            (
+                rules.state == RulesState::ChangedOutside,
+                OutsideWhy::RulesHeld,
+            ),
+            (rules.always_asks, OutsideWhy::AlwaysAsk),
+        ];
+        let holds = holds.into_iter().filter(|(holds, _)| *holds);
+        let why: Vec<OutsideWhy> = holds.map(|(_, why)| why).collect();
+        let can_count = why.is_empty() && notes.named.is_empty();
         let (covered, changed) = match rules.remembered {
             Remembered::No => (None, None),
             Remembered::Covered(id) => (Some(id), None),
-            Remembered::Rests(rests) => (None, Some(change_of(rests))),
+            Remembered::Rests(rests) => (None, Some(change_of(rests, shown))),
         };
         Decided {
             blocked_by: rules.blocked_by,
             offers_remember: can_count && covered.is_none(),
+            why,
+            is_allowed: covered.is_some(),
             rule: covered.filter(|_| can_count && !may_have_run),
             changed,
             may_have_run,
@@ -681,16 +768,30 @@ impl Loop {
             Some(tools) => self.secrets(&tools).await.map(|secrets| secrets.hidden),
             None => None,
         };
-        let done = self.find(call).await?;
-        Ok(done.map(|done| without_secrets(done, call, &hidden.unwrap_or_default())))
+        let mut facts = Facts::new();
+        let done = self.find(call, &mut facts).await?;
+        Ok(done.map(|done| finished(done, call, facts, &hidden.unwrap_or_default())))
     }
 
     /// A lookup, or a kept result.
-    async fn find(&mut self, call: &TurnCall) -> Result<Option<Done>, Fault> {
+    async fn find(&mut self, call: &TurnCall, facts: &mut Facts) -> Result<Option<Done>, Fault> {
+        ended(facts, OutsideHow::Lookup);
         let find = match find_args(&call.args) {
             Ok(find) => find,
-            Err(text) => return Ok(Some(failure(&call.name, &text, "invalid call"))),
+            Err(text) => {
+                told(facts, &text, None);
+                return Ok(Some(failure(&call.name, &text, "invalid call")));
+            }
         };
+        let how = match &find {
+            Find::Tools(_) => OutsideHow::Lookup,
+            Find::Search { .. } => OutsideHow::Search,
+            Find::Read { .. } => OutsideHow::Read,
+        };
+        ended(facts, how);
+        if let Find::Tools(query) | Find::Search { query, .. } = &find {
+            facts.insert("query".to_owned(), Value::from(query.clone()));
+        }
         match find {
             Find::Tools(query) => self.look_up(call, &query).await,
             Find::Search { result, query } => {
@@ -736,7 +837,7 @@ impl Loop {
         .await
         .flatten();
         let display = format!("{FIND_TOOL}: result {}", one_line(id, 20));
-        let done = match found {
+        match found {
             Some(Ok((piece, note))) => {
                 let text = marked(&piece, &word_for(&piece), note.as_deref());
                 Done::of(ToolRun::ok(text.clone(), text, display))
@@ -746,8 +847,7 @@ impl Loop {
                 "There is no kept result with this id in this chat.".to_owned(),
                 display,
             )),
-        };
-        with_outside(done, lookup())
+        }
     }
 
     async fn look_up(&mut self, call: &TurnCall, query: &str) -> Result<Option<Done>, Fault> {
@@ -762,7 +862,7 @@ impl Loop {
             return Ok(Some(failure(&call.name, text, "no server")));
         };
         let Some(secrets) = self.secrets(&tools).await else {
-            return Ok(Some(keys_unreadable(call)));
+            return Ok(Some(failure(&call.name, &keys_unreadable(), "not run")));
         };
         let mut faults = Vec::new();
         let (sender, asks) = mpsc::unbounded_channel();
@@ -775,6 +875,10 @@ impl Loop {
             if self.blocked_by(&server.id, None).await.is_some() {
                 faults.push(format!("{} {BLOCKED}", quoted(&server.name)));
                 continue;
+            }
+            if self.has_to_start(&tools, server).await == Some(true) {
+                self.tell_stage(call, OutsideStage::StartingFirst, &server.name)
+                    .await?;
             }
             uses.push((
                 server.clone(),
@@ -794,7 +898,10 @@ impl Loop {
         for (name, found) in read {
             match found {
                 Ok(found) => lists.push(found),
-                Err(fault) => faults.push(fault_text(&fault, &name, "")),
+                Err(fault) => {
+                    let (text, theirs) = words_of(&fault, &name, "");
+                    faults.push(for_the_agent((&text, theirs)));
+                }
             }
         }
         let wanted = query.to_owned();
@@ -827,8 +934,7 @@ impl Loop {
             text.push_str(fault);
         }
         let display = format!("{FIND_TOOL}: {}", one_line(query, 60));
-        let done = Done::of(ToolRun::ok(text.clone(), text, display));
-        Ok(Some(with_outside(done, lookup())))
+        Ok(Some(Done::of(ToolRun::ok(text.clone(), text, display))))
     }
 
     /// Steps 1 to 3 of the checks, which need no connection.
@@ -889,13 +995,25 @@ impl Loop {
             )));
         };
         let Some(secrets) = self.secrets(&tools).await else {
-            return Ok(Some(keys_unreadable(call)));
+            let mut facts = Facts::new();
+            let done = unsent(
+                call,
+                &mut facts,
+                (&keys_unreadable(), None),
+                OutsideHow::Failed,
+            );
+            // Without the keys nothing can be blanked out, so nothing of the call is kept.
+            let bare = TurnCall {
+                args: Map::new(),
+                ..call.clone()
+            };
+            return Ok(Some(finished(done, &bare, facts, &[])));
         };
-        let mut facts = Map::new();
+        let mut facts = Facts::new();
         let done = self
             .checked_call(call, &tools, &secrets, &mut facts)
             .await?;
-        Ok(done.map(|done| with_outside(without_secrets(done, call, &secrets.hidden), facts)))
+        Ok(done.map(|done| finished(done, call, facts, &secrets.hidden)))
     }
 
     /// The checks, the card, then the call, sent once.
@@ -906,18 +1024,24 @@ impl Loop {
         secrets: &Secrets,
         facts: &mut Map<String, Value>,
     ) -> Result<Option<Done>, Fault> {
-        let refuse = |text: &str, what: &str| Ok(Some(failure(&call.name, text, what)));
+        let refuse = |facts: &mut Facts, words: (&str, Option<&str>), how: OutsideHow| {
+            Ok(Some(unsent(call, facts, words, how)))
+        };
         let args = match call_args(&call.args) {
             Ok(args) => args,
-            Err(text) => return refuse(&text, "invalid call"),
+            Err(text) => return refuse(facts, (&text, None), OutsideHow::Failed),
         };
         let (server, notes) = match self.first_checks(&args, facts).await {
             Ok(checked) => checked,
-            Err(text) => return refuse(&text, "refused"),
+            Err(text) => {
+                let how = how_refused(facts, OutsideHow::Failed);
+                return refuse(facts, (&text, None), how);
+            }
         };
         let (sender, asks) = mpsc::unbounded_channel();
         let used = self.use_of(tools, secrets, &server, &sender);
         drop(sender);
+        self.tell_start(call, tools, &server, facts).await?;
         let id = server.id.clone();
         let reading = {
             let used = used.clone();
@@ -929,7 +1053,8 @@ impl Loop {
         let found = match found {
             Ok(found) => found,
             Err(fault) => {
-                return refuse(&fault_text(&fault, &server.name, NOT_SENT), "not run");
+                let (text, theirs) = words_of(&fault, &server.name, NOT_SENT);
+                return refuse(facts, (&text, theirs), how_of(fault.kind()));
             }
         };
         let Some(tool) = found.list.find(&args.tool).cloned() else {
@@ -938,7 +1063,7 @@ impl Loop {
                 quoted(&server.name),
                 quoted(&one_line(&args.tool, 128))
             );
-            return refuse(&text, "not run");
+            return refuse(facts, (&text, None), OutsideHow::Failed);
         };
         let (schema, input) = (tool.input.clone(), args.input.clone());
         let checked = blocking(move || check_input(&schema, &input)).await;
@@ -946,17 +1071,14 @@ impl Loop {
             Ok(()) => {}
             Err(InputFault::DoesNotFit(faults)) => {
                 // The faults quote the server's description, so they are outside text.
-                let text = format!(
-                    "The input doesn't fit the tool's description. {NOT_SENT}\n{}",
-                    marked(&faults, &word_for(&faults), None)
-                );
-                return refuse(&text, "invalid call");
+                let text = format!("The input doesn't fit the tool's description. {NOT_SENT}");
+                return refuse(facts, (&text, Some(&faults)), OutsideHow::Failed);
             }
             Err(InputFault::CannotBeChecked) => {
                 let text = format!(
                     "The input can't be checked against the tool's description, so svapna doesn't send it. {NOT_SENT}"
                 );
-                return refuse(&text, "not run");
+                return refuse(facts, (&text, None), OutsideHow::Failed);
             }
         }
         let now = OutsideTool {
@@ -969,7 +1091,8 @@ impl Loop {
         let decided = self.decide(&now, &notes, mode).await;
         if let Some(rule) = decided.blocked_by {
             facts.insert("rule".to_owned(), Value::from(rule));
-            return refuse(&blocked_text(&server, &tool.name), "refused");
+            let text = blocked_text(&server, &tool.name);
+            return refuse(facts, (&text, None), OutsideHow::Blocked);
         }
         if let Some(rule) = decided.rule {
             facts.insert("rule".to_owned(), Value::from(rule));
@@ -999,6 +1122,8 @@ impl Loop {
             paths: notes.named.clone(),
             changed: decided.changed,
             may_have_run: decided.may_have_run,
+            why: decided.why,
+            is_allowed: decided.is_allowed,
         };
         let remember = decided.offers_remember.then_some(Remember {
             args: &args,
@@ -1020,20 +1145,24 @@ impl Loop {
             Card::Remembered(Some(rule)) => {
                 facts.insert("rule".to_owned(), Value::from(rule));
             }
-            Card::Denied => return refuse(USER_DENIED, "denied"),
+            Card::Denied => return refuse(facts, (USER_DENIED, None), OutsideHow::Denied),
             Card::Stopped => return Ok(None),
             Card::NoOne => {
-                return refuse("no one can answer permission prompts here", "not answered");
+                let text = "no one can answer permission prompts here";
+                return refuse(facts, (text, None), OutsideHow::Failed);
             }
         }
         // C3: what needs no connection is checked again before a program may start again.
         match self.first_checks(&args, facts).await {
             Ok((now, again)) if now.id == server.id && again == notes => {}
             Ok(_) => {
-                let text = ToolFault::ChangedWhileWaiting.sentence(&server.name);
-                return refuse(&format!("{text} {NOT_SENT}"), "not run");
+                let (text, _) = words_of(&ToolFault::ChangedWhileWaiting, &server.name, NOT_SENT);
+                return refuse(facts, (&text, None), OutsideHow::NotSent);
             }
-            Err(text) => return refuse(&text, "refused"),
+            Err(text) => {
+                let how = how_refused(facts, OutsideHow::NotSent);
+                return refuse(facts, (&text, None), how);
+            }
         }
         let shown = Shown {
             fingerprint: found.fingerprint,
@@ -1068,12 +1197,17 @@ impl Loop {
         };
         match prepared {
             Ok(prepared) => {
-                self.send_outside(call, server, prepared, input, facts)
+                if facts.remove("started").is_some() {
+                    self.tell_stage(call, OutsideStage::Calling, &server.name)
+                        .await?;
+                }
+                self.send_outside(call, (server, secrets), prepared, input, facts)
                     .await
             }
             Err(fault) => {
-                let text = fault_text(&fault, &server.name, NOT_SENT);
-                Ok(Some(failure(&call.name, &text, "not run")))
+                let (text, theirs) = words_of(&fault, &server.name, NOT_SENT);
+                let how = how_of(fault.kind());
+                Ok(Some(unsent(call, facts, (&text, theirs), how)))
             }
         }
     }
@@ -1082,7 +1216,7 @@ impl Loop {
     async fn send_outside(
         &self,
         call: &TurnCall,
-        server: &Usable,
+        (server, secrets): (&Usable, &Secrets),
         prepared: Prepared,
         input: Map<String, Value>,
         facts: &mut Map<String, Value>,
@@ -1091,6 +1225,8 @@ impl Loop {
             return Ok(None);
         }
         let (store, chat) = (Arc::clone(&self.rec.store), self.rec.chat_id.clone());
+        let mut shown_input = Value::Object(input.clone());
+        svapna_mcp::blank_out(&secrets.hidden, &mut shown_input);
         let begins = Map::from_iter([
             ("type".to_owned(), Value::from("started")),
             ("callId".to_owned(), Value::from(call.call_id.clone())),
@@ -1102,11 +1238,12 @@ impl Loop {
                 "tool".to_owned(),
                 facts.get("tool").cloned().unwrap_or_default(),
             ),
+            ("input".to_owned(), shown_input),
         ]);
         let noted = blocking(move || store.append_log_flushed(&chat, &begins).is_ok()).await;
         if noted != Some(true) {
             let text = format!("svapna could not record that the call begins. {NOT_SENT}");
-            return Ok(Some(failure(&call.name, &text, "not run")));
+            return Ok(Some(unsent(call, facts, (&text, None), OutsideHow::Failed)));
         }
         let connections = self.rec.connections.clone();
         let cancel = Arc::clone(&self.cancel);
@@ -1147,23 +1284,35 @@ impl Loop {
         let result = match result {
             Ok(result) => result,
             Err(failed) => {
-                let end = if failed.may_have_run {
-                    MAY_HAVE_RUN
-                } else {
-                    ""
+                let (end, how) = match (failed.may_have_run, self.cancel.is_cancelled()) {
+                    (true, true) => (MAY_HAVE_RUN, OutsideHow::Stopped),
+                    (true, false) => (MAY_HAVE_RUN, OutsideHow::BrokeOff),
+                    (false, _) => ("", OutsideHow::Failed),
                 };
-                return ToolRun::error(fault_text(&failed.fault, &server.name, end), display);
+                let (text, theirs) = words_of(&failed.fault, &server.name, end);
+                ended(facts, how);
+                told(facts, &text, theirs);
+                return ToolRun::error(for_the_agent((&text, theirs)), display);
             }
         };
         let text = kept_result::text_of(&result);
         if result.is_error {
             let text: String = text.chars().take(MAX_ERROR_CHARS).collect();
+            ended(facts, OutsideHow::Failed);
+            facts.insert("serverText".to_owned(), Value::from(text.clone()));
             let note = "[svapna: the tool says that it failed.]";
             return ToolRun::error(marked(&text, &word_for(&text), Some(note)), display);
         }
         let (kept, is_cut) = kept_result::kept(&text);
         let id = self.next_result_id().await;
         let (piece, note) = kept_result::first_piece(kept, &id);
+        let cut = match (is_cut, note.is_some()) {
+            (true, _) => Some(OutsideCut::Lost),
+            (false, true) => Some(OutsideCut::Shortened),
+            (false, false) => None,
+        };
+        ended(facts, OutsideHow::Done);
+        missing(facts, &result.parts, cut, text == kept_result::NO_OUTPUT);
         let note = note.map(|note| {
             facts.insert("result".to_owned(), Value::from(id));
             if is_cut {
@@ -1212,11 +1361,19 @@ fn to_fill_in(server: &Usable) -> Option<String> {
     })
 }
 
-fn keys_unreadable(call: &TurnCall) -> Done {
-    let text = format!(
+fn keys_unreadable() -> String {
+    format!(
         "svapna can't read the keys it holds from Windows Credential Manager now, so it doesn't use outside tools. {NOT_SENT}"
-    );
-    failure(&call.name, &text, "not run")
+    )
+}
+
+/// A refusal of the first checks: blocked when they found the rule.
+fn how_refused(facts: &Facts, else_how: OutsideHow) -> OutsideHow {
+    if facts.contains_key("rule") {
+        OutsideHow::Blocked
+    } else {
+        else_how
+    }
 }
 
 /// How a card ended.
@@ -1247,19 +1404,27 @@ struct Decided {
     offers_remember: bool,
     changed: Option<OutsideChange>,
     may_have_run: bool,
+    /// What makes svapna ask besides a change (MCP5 D2).
+    why: Vec<OutsideWhy>,
+    is_allowed: bool,
 }
 
-fn change_of(rests: Rests) -> OutsideChange {
+/// What changed; both descriptions only when the tool itself did (MCP5 D2a).
+fn change_of(rests: Rests, now: &OutsideTool) -> OutsideChange {
     OutsideChange {
         server: rests.server,
         tool: rests.tool,
         record: rests.record,
-        before: rests.before.map(|tool| OutsideBefore {
-            title: tool.title,
-            description: tool.description,
-            only_reads: tool.only_reads,
-            input: Value::Object(tool.input),
-        }),
+        now: rests.tool.then(|| Value::Object(now.tool.input.clone())),
+        before: rests
+            .before
+            .filter(|_| rests.tool)
+            .map(|tool| OutsideBefore {
+                title: tool.title,
+                description: tool.description,
+                only_reads: tool.only_reads,
+                input: Value::Object(tool.input),
+            }),
     }
 }
 
@@ -1293,6 +1458,57 @@ fn may_have_run(log: &[Map<String, Value>], task_id: &str, server: &str, tool: &
         unknown |= facts.get("mayHaveRun") == Some(&Value::Bool(true));
     }
     unknown || !open.is_empty()
+}
+
+fn only_path(root: &std::path::Path, path: &std::path::Path) -> ScriptView {
+    let shown = path.strip_prefix(root).unwrap_or(path).to_string_lossy();
+    ScriptView {
+        path: shown.replace('\\', "/"),
+        ..ScriptView::default()
+    }
+}
+
+/// A file a start names, as the card shows it: its difference from the chat's starting copy, or its text when it is new there.
+fn start_view(
+    git: Option<&ScriptGit>,
+    root: &std::path::Path,
+    path: &std::path::Path,
+) -> ScriptView {
+    let mut view = only_path(root, path);
+    let Ok(bytes) = std::fs::read(path) else {
+        return view;
+    };
+    if is_secret_path(path) {
+        return view;
+    }
+    view.size = u64::try_from(bytes.len()).ok();
+    view.truncated = Some(false);
+    view.binary = Some(scripts::is_binary(&bytes));
+    if view.binary == Some(true) {
+        return view;
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    view.lines = u64::try_from(text.lines().count()).ok();
+    let start = git.and_then(|git| git.blob_text(&git.baseline(&view.path)?));
+    if let Some(start) = start {
+        let start = String::from_utf8_lossy(&start);
+        let (entries, is_cut) = scripts::cut_diff(scripts::diff_entries(&start, &text));
+        view.diff = Some(entries);
+        view.diff_against = Some(DiffAgainst::Baseline);
+        view.truncated = Some(is_cut);
+    } else {
+        let (content, is_cut) = scripts::cut_content(&text);
+        view.content = Some(content);
+        view.truncated = Some(is_cut);
+    }
+    view
+}
+
+/// The view with the values svapna keeps blanked out; `None` when it can't be done.
+fn without_kept(view: ScriptView, hidden: &[Secret]) -> Option<ScriptView> {
+    let mut value = serde_json::to_value(view).ok()?;
+    svapna_mcp::blank_out(hidden, &mut value);
+    serde_json::from_value(value).ok()
 }
 
 /// Whether a stored record holds all of `want`; the store adds fields of its own.

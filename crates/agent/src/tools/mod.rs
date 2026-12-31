@@ -13,6 +13,7 @@ pub mod list;
 pub mod memory_applied;
 pub mod memory_open;
 pub mod outside;
+pub mod outside_line;
 pub mod outside_tools;
 pub mod paths;
 pub mod propose;

@@ -17,7 +17,7 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 use svapna_policy::Engine;
 use svapna_protocol::{
-    AutoDegraded, ChatEvent, ChatMode, HarnessNoteKind, MessageRole, PermissionAnswer,
+    AutoDegraded, ChatEvent, ChatMode, HarnessNoteKind, MessageRole, OutsideLine, PermissionAnswer,
     PermissionAnswerResult, ReadOnlyReason, ResumeCause, RetryingReason, Secret, StopReason,
     TaskActionResult, TaskClosedAs, TaskClosedBy, TaskRunState, ToolResultOutcome,
 };
@@ -47,7 +47,7 @@ use crate::workspace::{TakenTree, WorkspaceEnv, WorkspaceError};
 
 use escalate::Escalated;
 use gate::{Begun, Gated};
-pub use outside::{OutsideTools, sent_calls};
+pub use outside::OutsideTools;
 
 /// Text deltas of one part are coalesced into one record per window (M8, H30).
 pub const DELTA_WINDOW: Duration = Duration::from_millis(100);
@@ -851,16 +851,19 @@ impl Recorder {
         self.put_result(call, record).await
     }
 
-    /// As [`Recorder::result`], with stored-only fields of its own.
+    /// As [`Recorder::result`], with stored-only fields of its own and the line of an outside tool.
     async fn result_with(
         &mut self,
         call: &TurnCall,
         outcome: ToolResultOutcome,
         model_copy: &ToolOutcome,
         display: String,
-        mut stored: Map<String, Value>,
+        (mut stored, line): (Map<String, Value>, Option<OutsideLine>),
     ) -> Result<(), Fault> {
-        let (event, model) = Self::result_event(call, outcome, model_copy, display);
+        let (mut event, model) = Self::result_event(call, outcome, model_copy, display);
+        if let ChatEvent::ToolResult { outside, .. } = &mut event {
+            *outside = line;
+        }
         stored.extend(model);
         self.put_result(call, (event, stored)).await
     }
@@ -893,6 +896,7 @@ impl Recorder {
             name: call.name.clone(),
             outcome,
             display,
+            outside: None,
         };
         (event, stored)
     }

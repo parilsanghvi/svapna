@@ -619,7 +619,7 @@ impl Loop {
                 ToolResultOutcome::Error,
                 &ToolOutcome::Error { message: text },
                 display,
-                stored,
+                (stored, None),
             )
             .await?;
         self.not_run_finishing(rest).await
@@ -670,6 +670,7 @@ impl Loop {
                     name: call.name.clone(),
                     outcome: ToolResultOutcome::Ok,
                     display: gate::CANCELLED_DISPLAY.to_owned(),
+                    outside: None,
                 },
                 crate::repair::cancelled_fields(),
             )

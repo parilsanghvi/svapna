@@ -191,6 +191,7 @@ impl Server {
             hash: self.hash(),
             name: self.name.clone(),
             project_id: self.project.clone(),
+            project_folder: None,
             all_projects: self.all_projects,
             on: self.on,
             created_at: self.created_at.clone(),

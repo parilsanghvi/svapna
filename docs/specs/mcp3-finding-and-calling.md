@@ -38,10 +38,10 @@ A failed check goes back to the agent as an error. Three identical wrong calls i
 
 ## 5. The call and its record
 
-- **R1** Between `prepare` and `send` svapna stores "this call begins" in the chat's log and flushes it. After a restart a call with that mark and no result reads "the call may have run", one without it "not run".
+- **R1** Between `prepare` and `send` svapna stores "this call begins" in the chat's log, with the server's name, the tool and the input with kept values blanked out, and flushes it. After a restart a call with that mark and no result reads "the call may have run", one without it "not run".
 - **R2** A call is sent once. Stop, a lost connection, a time-out and a server that is turned off give "the call may have run", unless it surely didn't.
 - **R3** The log has: server id and name, the tool's real name, the input, the answer to the card, how it ended, whether it may have run, the task, times, sizes, and that the text is outside content. Lookups and reads of a kept result are stored as outside content too. Keys are blanked out of the input as well. svapna's own diagnostics log gets names and no input or result.
-- **R4** For the Discard card the log gives a number: the calls of a task that were sent, whatever came of them.
+- **R4** For the Discard card the window counts the calls of a task that were sent, whatever came of them: each result says so (MCP5 D4, D6).
 - **R5** Calls run one after another, as other tools do.
 
 ## 6. Results
@@ -58,7 +58,7 @@ A failed check goes back to the agent as an error. Three identical wrong calls i
 
 - **O1** Every text of a server stands between two marks that svapna makes, with a random word new for each block, so that a text can't close its own mark. The word is stored with the record, so the block reads the same in every later request, and the system prompt never holds one.
 - **O2** svapna's own sentences about a result stand outside the marks.
-- **O3** The stored record says "outside". Dreams leave such records out, lookups and errors included, and a dream's line of facts counts a failed outside call without any name.
+- **O3** The stored result has the field `outside` (MCP5 D4). Dreams leave such records out, lookups and errors included, and a dream's line of facts counts a failed outside call without any name.
 - **O4** After a task is finished, long results are shortened as other results are: only the text between the marks.
 
 ## 8. Not in this package

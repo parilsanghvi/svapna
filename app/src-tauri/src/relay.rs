@@ -50,6 +50,8 @@ pub const ALLOWED_METHODS: [&str; 95] = [
     method::TOOL_SERVERS_REMOVE,
     method::TOOL_SERVERS_ACCEPT_CHANGE,
     method::TOOL_SERVERS_PUT_BACK,
+    method::TOOL_SERVERS_REFRESH,
+    method::TOOL_SERVERS_TOOLS,
     method::TASK_MARK_DONE,
     method::TASK_CLOSE,
     method::TASK_DISCARD,

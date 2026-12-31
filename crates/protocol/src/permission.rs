@@ -141,8 +141,38 @@ pub struct OutsideRuleView {
     /// The tool's name, odd characters as codes; absent for every tool of the server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
-    /// Whether an allow rule rests: the server was changed, or svapna has no record of the approval.
-    pub rests: bool,
+    /// Why an allow rule doesn't count now; absent when it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub rests: Option<OutsideRests>,
+    /// Absent for a server this project has and that is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub server_state: Option<OutsideServerState>,
+    /// Whether the server's last list, if one was read, has no such tool (V2.6 MCP5 D7).
+    pub is_unknown: bool,
+}
+
+/// Why a remembered approval doesn't count now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum OutsideRests {
+    /// The server was changed since.
+    Changed,
+    /// svapna has no record of an approval on a card.
+    NoRecord,
+}
+
+/// How the server of a rule stands in the project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum OutsideServerState {
+    /// It is off.
+    Off,
+    /// The project doesn't have it.
+    Gone,
 }
 
 /// One user rule in the rules list (O9 RW1).

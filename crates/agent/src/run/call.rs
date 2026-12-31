@@ -14,8 +14,8 @@ use svapna_policy::{
 };
 use svapna_protocol::{
     AutoClass, AutoDegraded, AutoOutcome, AutoStage, BlockEntry, ChatEvent, ChatMode, JudgeCause,
-    PermissionAnswer, PermissionAnswerResult, PromptStop, ReadOnlyReason, RulesState, ScriptPin,
-    ScriptView, ToolResultOutcome, Unheld,
+    OutsideLine, PermissionAnswer, PermissionAnswerResult, PromptStop, ReadOnlyReason, RulesState,
+    ScriptPin, ScriptView, ToolResultOutcome, Unheld,
 };
 use svapna_provider::ToolOutcome;
 use tokio::sync::{oneshot, watch};
@@ -48,6 +48,8 @@ pub(super) struct Done {
     pub(super) log: Map<String, Value>,
     /// Stored-only fields of its result.
     pub(super) stored: Map<String, Value>,
+    /// The line of a use of an outside tool (V2.6 MCP5 D4).
+    pub(super) line: Option<OutsideLine>,
 }
 
 impl Done {
@@ -56,6 +58,7 @@ impl Done {
             run,
             log: Map::new(),
             stored: Map::new(),
+            line: None,
         }
     }
 }
@@ -562,7 +565,13 @@ impl Loop {
         record.extend(done.log);
         self.rec.log(Value::Object(record)).await;
         self.rec
-            .result_with(call, outcome, &model_copy(&run), run.display, done.stored)
+            .result_with(
+                call,
+                outcome,
+                &model_copy(&run),
+                run.display,
+                (done.stored, done.line),
+            )
             .await
     }
 

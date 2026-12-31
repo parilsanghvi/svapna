@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::auto::ScriptView;
 use crate::secret::Secret;
 
 /// The `hash` of a list file that isn't there (MCP1 R7).
@@ -138,6 +139,10 @@ pub struct ToolServerView {
     pub name: String,
     /// The project it was added in.
     pub project_id: String,
+    /// That project's folder, when svapna knows it (V2.6 MCP5 D9).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub project_folder: Option<String>,
     /// Whether every project has it.
     pub all_projects: bool,
     /// The switch.
@@ -563,9 +568,191 @@ pub struct OutsideChange {
     pub tool: bool,
     /// svapna has no record that this was approved on a card.
     pub record: bool,
-    /// The tool as it was approved.
+    /// The tool as it was approved, when the tool changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<OutsideBefore>,
+    /// The description of its inputs now, when the tool changed (V2.6 MCP5 D2a).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(type = "Record<string, unknown> | null")]
+    pub now: Option<serde_json::Value>,
+}
+
+/// Why svapna asks before a call, besides a change (V2.6 MCP5 D2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum OutsideWhy {
+    /// The chat's folder is read-only.
+    ReadOnly,
+    /// The chat is in Auto.
+    Auto,
+    /// The project's rules can't be read.
+    RulesUnreadable,
+    /// A change of the rules waits for the user.
+    RulesHeld,
+    /// A rule always asks.
+    AlwaysAsk,
+}
+
+/// The step of a use that had to start a program (V2.6 MCP5 D4a).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum OutsideStage {
+    /// The program starts and svapna has never read its tools, so it may be downloading.
+    StartingFirst,
+    /// The program starts.
+    Starting,
+    /// It runs, and the call is on its way.
+    Calling,
+}
+
+/// How a use of an outside tool ended (V2.6 MCP5 D4).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum OutsideHow {
+    /// The tool answered.
+    Done,
+    /// It failed, or svapna didn't send it.
+    #[default]
+    Failed,
+    /// The user said no.
+    Denied,
+    /// A rule of the user blocks it.
+    Blocked,
+    /// Something changed while a card waited.
+    NotSent,
+    /// The program or the connection didn't start.
+    NotStarted,
+    /// The user stopped it.
+    Stopped,
+    /// No answer came.
+    BrokeOff,
+    /// svapna ended in the middle.
+    CutByRestart,
+    /// A lookup of tools.
+    Lookup,
+    /// A search in a kept result.
+    Search,
+    /// Reading on in a kept result.
+    Read,
+}
+
+/// What the agent didn't get of a result (V2.6 MCP5 D4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum OutsideCut {
+    /// It got the start; the rest is kept.
+    Shortened,
+    /// The result was over the limit, and what is over is gone.
+    Lost,
+}
+
+/// How many parts of a result svapna can't pass on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OutsideLeftOut {
+    /// Pictures.
+    pub pictures: u32,
+    /// Sounds.
+    pub sounds: u32,
+    /// Files that aren't text.
+    pub files: u32,
+}
+
+/// How a use of an outside tool went, for the line in the chat; no text of the server but the tool's name (V2.6 MCP5 D4).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OutsideLine {
+    /// How it ended.
+    pub how: OutsideHow,
+    /// The server's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub server: Option<String>,
+    /// The tool's name, odd characters as codes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub tool: Option<String>,
+    /// What a lookup or a search looked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub query: Option<String>,
+    /// Whether the call was sent.
+    pub sent: bool,
+    /// Whether it ran without a card, under a remembered approval.
+    pub by_rule: bool,
+    /// What couldn't be passed on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub left_out: Option<OutsideLeftOut>,
+    /// Whether the agent got only a part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub cut: Option<OutsideCut>,
+    /// Whether the answer had no content.
+    pub is_empty: bool,
+}
+
+/// What a use of an outside tool sent and got, svapna's words and the server's apart (V2.6 MCP5 D5).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OutsideResult {
+    /// The input, kept values hidden.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(type = "Record<string, unknown> | null")]
+    pub input: Option<serde_json::Value>,
+    /// What went wrong, in svapna's words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fault: Option<String>,
+    /// The server's own words about it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_text: Option<String>,
+    /// The kept text of the result, when it was asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<String>,
+}
+
+/// A tool of a server's saved list (V2.6 MCP5 D1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ToolServerTool {
+    /// Its name, odd characters as codes.
+    pub name: String,
+    /// What the server says it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub description: Option<String>,
+    /// Whether the description is cut.
+    pub is_cut: bool,
+}
+
+/// Params of `toolServers.tools`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ToolServersToolsParams {
+    /// The project.
+    pub project_id: String,
+    /// The server.
+    pub server_id: String,
+}
+
+/// Result of `toolServers.tools`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ToolServersToolsResult {
+    /// The tools of its saved list; absent when none was read yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub tools: Option<Vec<ToolServerTool>>,
 }
 
 /// A tool as it was approved.
@@ -625,6 +812,10 @@ pub enum OutsideAsk {
         changed: Option<OutsideChange>,
         /// Whether an earlier call of this tool in the task may have run without svapna knowing.
         may_have_run: bool,
+        /// Why svapna asks, besides a change (V2.6 MCP5 D2).
+        why: Vec<OutsideWhy>,
+        /// Whether a remembered approval covers the tool as it is.
+        is_allowed: bool,
     },
     /// The start of a program whose files the chat changed.
     Start {
@@ -632,7 +823,7 @@ pub enum OutsideAsk {
         server: String,
         /// Its command, hidden parts hidden.
         command: String,
-        /// The files that differ from the chat's starting copy.
-        files: Vec<String>,
+        /// The files that differ from the chat's starting copy; one with only a path isn't shown, since it may hold secrets.
+        files: Vec<ScriptView>,
     },
 }

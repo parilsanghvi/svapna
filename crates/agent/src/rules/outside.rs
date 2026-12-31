@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use svapna_mcp::Tool;
 use svapna_policy::{Decision, Rule, RuleDraft, RulePattern, ToolClass};
-use svapna_protocol::{OutsideRuleView, RulesState};
+use svapna_protocol::{OutsideRests, OutsideRuleView, OutsideServerState, RulesState};
 use svapna_store::{ProjectId, layout, read_whole_file, remove_whole_file, write_file_whole};
 
 use super::{Content, Project, RulesBook, RulesError, lock, with_rule, without_rule};
@@ -293,19 +293,32 @@ impl RulesBook {
         else {
             return None;
         };
-        let (servers, _) = self.server_names();
-        let name = servers.into_iter().find(|(id, _)| id == server);
-        let fingerprint = lock(&self.servers)
-            .clone()
-            .and_then(|servers| servers.fingerprint(project, server));
+        let servers = lock(&self.servers).clone();
+        // While the list can't be read, nothing is known of the server.
+        let own = servers.as_ref().and_then(|book| book.of_project(project));
+        let is_known = own.is_some();
+        let own = own.and_then(|own| own.into_iter().find(|(id, ..)| id == server));
+        let fingerprint = servers.and_then(|servers| servers.fingerprint(project, server));
         let is_changed = fingerprint.is_some_and(|(now, _)| Some(&now) != entry.as_ref());
-        let rests = rule.verdict == Decision::Allow
-            && (is_changed || self.approved(project, rule).is_none());
+        let rests = match rule.verdict {
+            Decision::Allow if self.approved(project, rule).is_none() => {
+                Some(OutsideRests::NoRecord)
+            }
+            Decision::Allow if is_changed => Some(OutsideRests::Changed),
+            _ => None,
+        };
+        let server_state = match &own {
+            Some((.., true)) => None,
+            Some(_) => Some(OutsideServerState::Off),
+            None => is_known.then_some(OutsideServerState::Gone),
+        };
         Some(OutsideRuleView {
             server_id: server.clone(),
-            server: name.map(|(_, name)| name),
+            server: own.map(|(_, name, _)| name),
             tool: tool.as_deref().map(svapna_policy::plain_name),
             rests,
+            server_state,
+            is_unknown: false,
         })
     }
 }

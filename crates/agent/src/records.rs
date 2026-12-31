@@ -11,7 +11,7 @@ pub const TEXT_FIELD: &str = "text";
 pub const MODEL_COPY_FIELD: &str = "modelCopy";
 /// The stored-only field of a `userMessage` record (P1.2 R7).
 pub const AUTHOR_FIELD: &str = "author";
-/// The stored-only field of a `toolResult` record whose text came from outside; dreams never read one (V2.6 MCP3 O3).
+/// The field of a `toolResult` whose text came from outside, and of its log records; dreams never read one (V2.6 MCP3 O3).
 pub const OUTSIDE_FIELD: &str = "outside";
 /// The `type` of a `/remember`'s record; nothing that builds a context may read one (V2.5 D9 M1).
 pub const REMEMBERED_TYPE: &str = "remembered";
@@ -31,7 +31,6 @@ pub fn stored_only_fields(record_type: &str) -> &'static [&'static str] {
             crate::gate::GATE_FAILURE_FIELD,
             crate::memory::MEMORY_FIELD,
             crate::memory::AT_FIELD,
-            OUTSIDE_FIELD,
         ],
         "gateStarted" => &crate::gate::STARTED_FIELDS,
         "gateCardAnswered" => &crate::gate::ANSWERED_FIELDS,

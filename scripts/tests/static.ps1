@@ -4476,7 +4476,7 @@ Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plu
     $allowed = @([regex]::Matches([regex]::Match($types, '(?s)ALLOWED_METHODS = \[(.*?)\]').Groups[1].Value, '"([a-zA-Z.]+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
     if (($allowed -join ',') -ne ($want -join ',')) { "types.ts ALLOWED_METHODS is '$($allowed -join ', ')', not '$($want -join ', ')'" }
     # O9 L3: a daemon PR's methods are on the Rust list first; each moves up to $l1 when the app first sends it.
-    $rustFirst = @()
+    $rustFirst = @('toolServers.refresh', 'toolServers.tools')
     $wantRust = @($want + $rustFirst | Sort-Object)
     $rust = Read-Text 'app/src-tauri/src/relay.rs'
     $rustList = [regex]::Match($rust, '(?s)pub const ALLOWED_METHODS: \[&str; (\d+)\] = \[(.*?)\];')

@@ -9,6 +9,9 @@ pub const MAX_PIECE_CHARS: usize = 4_000;
 /// How much of a result is kept (S5).
 pub const MAX_KEPT_BYTES: usize = 1024 * 1024;
 
+/// What stands for an answer without content (S1).
+pub const NO_OUTPUT: &str = "(no output)";
+
 const SPOTS: usize = 5;
 const AROUND: usize = 300;
 
@@ -60,7 +63,7 @@ pub fn text_of(result: &ToolResult) -> String {
     }
     let text = without_controls(&lines.join("\n"));
     if text.trim().is_empty() {
-        "(no output)".to_owned()
+        NO_OUTPUT.to_owned()
     } else {
         text
     }
