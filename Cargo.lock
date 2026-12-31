@@ -4002,6 +4002,7 @@ name = "svapna-agent"
 version = "0.1.0"
 dependencies = [
  "aho-corasick",
+ "futures-util",
  "getrandom 0.4.4",
  "ignore",
  "jsonschema",
@@ -4012,6 +4013,7 @@ dependencies = [
  "sha2",
  "svapna-agent",
  "svapna-judge",
+ "svapna-mcp",
  "svapna-memory",
  "svapna-policy",
  "svapna-protocol",
