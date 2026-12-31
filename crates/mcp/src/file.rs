@@ -76,9 +76,10 @@ fn service_of(t: &dyn TableLike) -> Read<Setup> {
     })
 }
 
-fn arg_of(value: &Toml) -> Read<Arg> {
+/// Text that passes `check`, or a ticked one's id.
+fn arg_of(value: &Toml, check: fn(&str) -> check::Checked<()>) -> Read<Arg> {
     if let Some(text) = value.as_str() {
-        passed(check::argument(text))?;
+        passed(check(text))?;
         return Ok(Arg::Text(text.to_owned()));
     }
     let id = value
@@ -89,17 +90,18 @@ fn arg_of(value: &Toml) -> Read<Arg> {
     id_of(id).map(Arg::Kept)
 }
 
-fn env_of(t: &dyn TableLike) -> Read<Vec<(String, String)>> {
+fn env_of(t: &dyn TableLike) -> Read<Vec<(String, Arg)>> {
     let Some(item) = t.get("env") else {
         return Ok(Vec::new());
     };
-    let mut env: Vec<(String, String)> = Vec::new();
-    for (name, id) in item.as_table_like().ok_or(Fault::BadEntry)?.iter() {
+    let mut env: Vec<(String, Arg)> = Vec::new();
+    for (name, value) in item.as_table_like().ok_or(Fault::BadEntry)?.iter() {
         passed(check::env_name(name))?;
         if env.iter().any(|(n, _)| same_env_name(n, name)) {
             return Err(Fault::BadEntry);
         }
-        env.push((name.to_owned(), id_of(id.as_str().ok_or(Fault::BadEntry)?)?));
+        let value = value.as_value().ok_or(Fault::BadEntry)?;
+        env.push((name.to_owned(), arg_of(value, check::env_value)?));
     }
     Ok(env)
 }
@@ -117,7 +119,7 @@ fn program_of(t: &dyn TableLike) -> Read<Setup> {
             .as_array()
             .ok_or(Fault::BadEntry)?
             .iter()
-            .map(arg_of)
+            .map(|value| arg_of(value, check::argument))
             .collect::<Read<_>>()?,
     };
     let env = env_of(t)?;
@@ -229,25 +231,27 @@ fn put_optional(table: &mut Table, key: &str, id: Option<&String>) {
     }
 }
 
-fn args_value(args: &[Arg]) -> Toml {
-    let mut array = Array::new();
-    for arg in args {
-        match arg {
-            Arg::Text(text) => array.push(text.as_str()),
-            Arg::Kept(id) => {
-                let mut kept = InlineTable::new();
-                kept.insert("secret", id.as_str().into());
-                array.push(kept);
-            }
+fn arg_value(arg: &Arg) -> Toml {
+    match arg {
+        Arg::Text(text) => text.as_str().into(),
+        Arg::Kept(id) => {
+            let mut kept = InlineTable::new();
+            kept.insert("secret", id.as_str().into());
+            Toml::InlineTable(kept)
         }
     }
+}
+
+fn args_value(args: &[Arg]) -> Toml {
+    let mut array = Array::new();
+    args.iter().for_each(|arg| array.push(arg_value(arg)));
     Toml::Array(array)
 }
 
-fn env_value(env: &[(String, String)]) -> Toml {
+fn env_value(env: &[(String, Arg)]) -> Toml {
     let mut table = InlineTable::new();
-    for (name, id) in env {
-        table.insert(name, id.as_str().into());
+    for (name, value) in env {
+        table.insert(name, arg_value(value));
     }
     Toml::InlineTable(table)
 }

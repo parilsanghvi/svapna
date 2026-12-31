@@ -27,11 +27,11 @@ The daemon keeps a list of outside tool servers and their keys, and the app can 
   | service: `addressRest` | the id of the kept rest: the "?" part, or path and "?" part |
   | service: `header`, `key` | the header's name (default `Authorization`) and the id of the kept key |
   | program: `command`, `args` | the command, and each argument as text or as `{ secret = "<id>" }` |
-  | program: `env` | a table of the values' names, each with the id of its kept value |
+  | program: `env` | a table of the values' names, each with its text or with `{ secret = "<id>" }` |
   | anything else | kept as it is. `server` is an array of tables (`[[server]]`); another form is unreadable |
   | `createdAt` | |
 
-- **L2** No kept value is ever in the list, only its id. Every entered environment value is kept, ticked or not.
+- **L2** No kept value is ever in the list, only its id. An environment value has a "secret" tick, on at first, as a pasted one has. Without it the value stands in plain in the list, the record and the window, as an argument does, and isn't blanked out of what the server sends (Paril, 31 Dec 2026). svapna's diagnostics log has neither.
 - **L3** A file that is there but can't be opened, is empty, isn't valid TOML, has another `v`, or fails a **file check** is **unreadable** as a whole. Then no server can be used, even with a good record (the list still shows the accepted servers), every change but "Put it back" (R7) is refused, no key is deleted, and the file stays as it is. It is read again at each use. A file that is **missing** is not unreadable: it is a held change that removes every server (R2).
 - **L3a** File checks: the fields and their types, an id or a visible name twice, a name's forbidden characters, C2's rules (a visible address with a "?", a "#", a user name or a password included), C3's rules for the header's name, all of C4's for the command, arguments and value names, and the limits. The question about mixed letters is asked on entry only, so a confirmed name stays readable. Addresses are compared after they are parsed, never as text.
 - **L4** Limits: 100 servers, 1 MB for the file, 8 MB for the record. The record's size is worked out before step 1 of R6; a change that would pass a limit is refused with the limit's name, and nothing is written.
@@ -98,12 +98,12 @@ The window may send all seven. The protocol version stays: nothing a window of t
 - **change**: `change` (`added`, `removed`, `changed`), `serverId`, `before` and `after` (a server as below, without `state`s), `projectFolder` (where svapna last saw the project, from which the app takes its name as elsewhere; absent if svapna doesn't know the project), `deletesKeys` (Accept would delete a key of this server).
 - **server**: `serverId`, `hash`, `name`, `projectId`, `allProjects`, `on`, `createdAt`, and `setup`, which is one of:
   - `{kind: "service", address, addressSecret, addressRest?, header, key?}`; `addressRest` and `key` are a **kept value**: `{valueId, state?}`
-  - `{kind: "program", command, args, env}`; an argument is `{text}` or `{kept}`; `env` is a list of `{name, kept}`
+  - `{kind: "program", command, args, env}`; an argument is `{text}` or `{kept}`; `env` is a list of `{name, value}`, the value in the same form
   - `state` is `saved`, `enterAgain` or `unavailable`. A key that was never entered is absent.
 - **server, as sent** in add and edit: `name`, `confirmName` (true after the question about mixed letters), `allProjects`, `setup`:
   - `{kind: "service", address, addressSecret, keepAddressRest?, header, key?}`. A new address is sent whole, with its "?" part, and `addressSecret` says whether the path is hidden too. `keepAddressRest` is the `valueId` to keep; `address` is then the shown one, with another path if it isn't ticked
-  - `{kind: "program", command, args, env}` with `{text}` or `{secret}` and `{name, secret}`
-  - `key` and `secret` are `{keep: valueId}` or `{value: "…"}`. A kept value stays with its place: an argument's among the arguments, an environment value with its name. Anywhere else it is `enterKeyAgain`.
+  - `{kind: "program", command, args, env}` with `{text}` or `{secret}`; `env` is a list of `{name, value}`, the value in the same form
+  - `key` and `secret` are `{keep: valueId}` or `{value: "…"}`. A kept value stays with its place: an argument's among the arguments, an environment value with its name. Anywhere else it is `enterKeyAgain`. A value whose tick is taken off is entered again: svapna never turns a kept value into plain text by itself.
 
 ### Refusals
 
@@ -171,6 +171,8 @@ Not taken:
 **Answered by Paril, 29 Dec 2026 ("Yes to all"):** the new crate `svapna-mcp` and package 1 now (3); "Put it back", also for an unreadable file (4, R7; the button comes with package 5); a program started by a changed list gets the server's saved keys, accepted (5, K4); deleting a project deletes its servers and keys, and the confirmation says so (6).
 
 **6 can't be built yet.** svapna has no way to delete a project today: there is no method and no button. The rule is written down for the package that adds one.
+
+**Answered by Paril, 31 Dec 2026:** each environment value gets the "secret" tick (L2, K6). The older form in the list, a bare id, was never in a release and isn't converted.
 
 Changed while writing the code, for Fable's next look: a missing part or a wrong hash asks for the key again (K3); no number of parts is remembered (K2a); `addressSecret` stands in the list (L1); lengths for the command and an argument (C4).
 

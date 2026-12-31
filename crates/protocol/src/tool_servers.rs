@@ -65,18 +65,18 @@ pub struct ToolServerKept {
     pub state: Option<ToolServerKeyState>,
 }
 
-/// One argument of a program, as shown.
+/// One argument or environment value of a program, as shown.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum ToolServerArg {
-    /// An argument in plain.
+    /// In plain.
     Text(String),
     /// One ticked secret.
     Kept(ToolServerKept),
 }
 
-/// One environment value of a program, as shown: always kept.
+/// One environment value of a program, as shown.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -84,7 +84,7 @@ pub struct ToolServerEnv {
     /// The variable's name.
     pub name: String,
     /// Its value.
-    pub kept: ToolServerKept,
+    pub value: ToolServerArg,
 }
 
 /// What a server is, as shown.
@@ -338,12 +338,12 @@ pub enum ToolServerSecret {
     Value(Secret),
 }
 
-/// One argument as sent.
+/// One argument or environment value as sent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum NewToolServerArg {
-    /// An argument in plain.
+    /// In plain.
     Text(String),
     /// One ticked secret.
     Secret(ToolServerSecret),
@@ -357,7 +357,7 @@ pub struct NewToolServerEnv {
     /// The variable's name.
     pub name: String,
     /// Its value.
-    pub secret: ToolServerSecret,
+    pub value: NewToolServerArg,
 }
 
 /// What a server is, as sent.

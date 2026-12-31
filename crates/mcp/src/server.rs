@@ -21,11 +21,20 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
         })
 }
 
-/// One argument: in plain, or the id of a kept one.
+/// One argument or environment value: in plain, or the id of a kept one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub enum Arg {
     Text(String),
     Kept(String),
+}
+
+impl Arg {
+    fn kept(&self) -> Option<&str> {
+        match self {
+            Self::Kept(id) => Some(id),
+            Self::Text(_) => None,
+        }
+    }
 }
 
 /// What a server is.
@@ -41,7 +50,7 @@ pub enum Setup {
     Program {
         command: String,
         args: Vec<Arg>,
-        env: Vec<(String, String)>,
+        env: Vec<(String, Arg)>,
     },
 }
 
@@ -94,13 +103,12 @@ impl Server {
                 rest.chain(key).collect()
             }
             Setup::Program { args, env, .. } => {
-                let args = args.iter().filter_map(|a| match a {
-                    Arg::Kept(id) => Some((id.as_str(), Place::Argument)),
-                    Arg::Text(_) => None,
-                });
+                let args = args
+                    .iter()
+                    .filter_map(|arg| Some((arg.kept()?, Place::Argument)));
                 let env = env
                     .iter()
-                    .map(|(name, id)| (id.as_str(), Place::Env(name.as_str())));
+                    .filter_map(|(name, value)| Some((value.kept()?, Place::Env(name))));
                 args.chain(env).collect()
             }
         }
@@ -130,6 +138,10 @@ impl Server {
             value_id: id.clone(),
             state: state(id, place),
         };
+        let shown = |arg: &Arg, place: Place<'_>| match arg {
+            Arg::Text(text) => ToolServerArg::Text(text.clone()),
+            Arg::Kept(id) => ToolServerArg::Kept(kept(id, place)),
+        };
         let setup = match &self.setup {
             Setup::Service {
                 address,
@@ -146,18 +158,12 @@ impl Server {
             },
             Setup::Program { command, args, env } => ToolServerSetup::Program {
                 command: command.clone(),
-                args: args
-                    .iter()
-                    .map(|a| match a {
-                        Arg::Text(text) => ToolServerArg::Text(text.clone()),
-                        Arg::Kept(id) => ToolServerArg::Kept(kept(id, Place::Argument)),
-                    })
-                    .collect(),
+                args: args.iter().map(|arg| shown(arg, Place::Argument)).collect(),
                 env: env
                     .iter()
-                    .map(|(name, id)| ToolServerEnv {
+                    .map(|(name, value)| ToolServerEnv {
                         name: name.clone(),
-                        kept: kept(id, Place::Env(name)),
+                        value: shown(value, Place::Env(name)),
                     })
                     .collect(),
             },

@@ -777,24 +777,27 @@ impl ToolServerBook {
                     }),
                 })
             }
-            Setup::Program { command, args, env } => Ok(ReadySetup::Program {
-                command: command.clone(),
-                args: args
-                    .iter()
-                    .enumerate()
-                    .map(|(i, arg)| match arg {
-                        Arg::Text(text) => Ok(Secret::new(text.clone())),
-                        Arg::Kept(id) => read(id, Place::Argument, &format!("args.{i}")),
-                    })
-                    .collect::<Result<_, _>>()?,
-                env: env
-                    .iter()
-                    .map(|(name, id)| {
-                        read(id, Place::Env(name), &format!("env.{name}"))
-                            .map(|value| (name.clone(), value))
-                    })
-                    .collect::<Result<_, _>>()?,
-            }),
+            Setup::Program { command, args, env } => {
+                let mut value = |arg: &Arg, place: Place<'_>, field: String| match arg {
+                    Arg::Text(text) => Ok(Secret::new(text.clone())),
+                    Arg::Kept(id) => read(id, place, &field),
+                };
+                Ok(ReadySetup::Program {
+                    command: command.clone(),
+                    args: args
+                        .iter()
+                        .enumerate()
+                        .map(|(i, arg)| value(arg, Place::Argument, format!("args.{i}")))
+                        .collect::<Result<_, _>>()?,
+                    env: env
+                        .iter()
+                        .map(|(name, arg)| {
+                            let value = value(arg, Place::Env(name), format!("env.{name}"))?;
+                            Ok((name.clone(), value))
+                        })
+                        .collect::<Result<_, ToolServerError>>()?,
+                })
+            }
         }
     }
 

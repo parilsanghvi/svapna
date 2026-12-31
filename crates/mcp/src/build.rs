@@ -178,18 +178,25 @@ fn argument(
 fn env_value(
     sent: &NewToolServerEnv,
     field: &str,
-    old: &[(String, String)],
+    old: &[(String, Arg)],
     entered: &mut Entered,
-) -> Built<String> {
-    match &sent.secret {
-        ToolServerSecret::Keep(id) => old
-            .iter()
-            .any(|(name, kept)| same_env_name(name, &sent.name) && kept == id)
-            .then(|| id.clone())
-            .ok_or_else(|| enter_again(field)),
-        ToolServerSecret::Value(value) => {
-            check::env_value(value.expose()).map_err(|p| refused(field, p))?;
-            Ok(entered.keep(value.expose().to_owned()))
+) -> Built<Arg> {
+    let checked = |text: &str| check::env_value(text).map_err(|p| refused(field, p));
+    match &sent.value {
+        NewToolServerArg::Text(text) => {
+            checked(text)?;
+            Ok(Arg::Text(text.clone()))
+        }
+        NewToolServerArg::Secret(ToolServerSecret::Keep(id)) => {
+            let kept = Arg::Kept(id.clone());
+            old.iter()
+                .any(|(name, value)| same_env_name(name, &sent.name) && *value == kept)
+                .then_some(kept)
+                .ok_or_else(|| enter_again(field))
+        }
+        NewToolServerArg::Secret(ToolServerSecret::Value(value)) => {
+            checked(value.expose())?;
+            Ok(Arg::Kept(entered.keep(value.expose().to_owned())))
         }
     }
 }
@@ -217,20 +224,20 @@ fn program(
         .enumerate()
         .map(|(i, arg)| argument(arg, &format!("args.{i}"), old_args, entered))
         .collect::<Built<Vec<_>>>()?;
-    let mut kept: Vec<(String, String)> = Vec::with_capacity(env.len());
+    let mut values: Vec<(String, Arg)> = Vec::with_capacity(env.len());
     for value in env {
         check::env_name(&value.name).map_err(|p| refused("env", p))?;
         let field = format!("env.{}", value.name);
-        if kept.iter().any(|(n, _)| same_env_name(n, &value.name)) {
+        if values.iter().any(|(n, _)| same_env_name(n, &value.name)) {
             return Err(refused(field, Problem::Twice));
         }
-        let id = env_value(value, &field, old_env, entered)?;
-        kept.push((value.name.clone(), id));
+        let built = env_value(value, &field, old_env, entered)?;
+        values.push((value.name.clone(), built));
     }
     Ok(Setup::Program {
         command,
         args,
-        env: kept,
+        env: values,
     })
 }
 

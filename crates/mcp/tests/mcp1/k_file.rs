@@ -137,7 +137,7 @@ fn t44_a_wrong_entry() {
             run(&env::line(&[("Path", &uid(5)), ("PATH", &uid(6))])),
         ),
         (
-            "a value in plain",
+            "a kept value without an id",
             run(&env::line(&[("TOKEN", "in-plain")])),
         ),
         (
@@ -190,7 +190,7 @@ fn t44_what_is_no_fault() {
         ("mixed letters", good.replace("\"S9\"", "\"g\u{456}thub\"")),
         (
             "a table of values",
-            format!("{run}[server.env]\nTOKEN = \"{}\"\n", uid(5)),
+            format!("{run}[server.env]\nTOKEN = {{ secret = \"{}\" }}\n", uid(5)),
         ),
     ] {
         w.put(&format!("{text}{new}"));

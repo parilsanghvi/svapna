@@ -254,7 +254,7 @@ pub fn service(name: &str, address: &str, key: Option<&str>) -> Value {
 
 /// A program with one environment value; the one place that knows how that is sent.
 pub fn program(name: &str, command: &str, args: &Value, env: (&str, &str)) -> Value {
-    let env = json!([{ "name": env.0, "secret": { "value": env.1 } }]);
+    let env = json!([{ "name": env.0, "value": { "secret": { "value": env.1 } } }]);
     server(
         name,
         &json!({ "kind": "program", "command": command, "args": args, "env": env }),
@@ -265,7 +265,7 @@ pub fn program(name: &str, command: &str, args: &Value, env: (&str, &str)) -> Va
 pub fn env_shown(server: &Value) -> (Value, Value) {
     let env = &server["setup"]["env"];
     assert_eq!(env.as_array().map(Vec::len), Some(1), "{server}");
-    (env[0]["name"].clone(), env[0]["kept"].clone())
+    (env[0]["name"].clone(), env[0]["value"]["kept"].clone())
 }
 
 /// A refusal with its reason, field and problem.
