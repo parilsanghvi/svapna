@@ -2401,7 +2401,6 @@ if (scenario === "rename") {
   soon(300, () => {
     store.startRename("c1");
     store.editRename("c1", "Backoff that honours Retry-After");
-    store.startRename("c3");
   });
 }
 if (scenario === "keys") {
