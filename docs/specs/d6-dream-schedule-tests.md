@@ -1047,6 +1047,19 @@ Updated on 29 Dec 2026 to T5, T8, T9 and T10 as Paril settled them, before the c
 
 - Runs: [U] + [I].
 
+**T-D6-74 The waiting list's answers during a trial**
+- Verifies: T2, T8, D9 M6
+- Setup: a night at 22:00, with `pending.add` and `project.setPreferences` called before it and after it.
+
+  | Row | The daemon | Expected in both answers, both times |
+  |---|---|---|
+  | a | TRIAL with a yes in `dream-trial.toml`, none in `config.toml` | `dreamsOff: true`: the yes is only about the copy |
+  | b | a, with a yes in `config.toml` too | `dreamsOff: true`: the user's own memory still learns nothing |
+  | c | no trial, dreams switched on, a yes in `config.toml` | no such field |
+
+- Expect: the night runs in every row, on the copy in a and b and on the real memory in c.
+- Runs: [I].
+
 ## The frame (I)
 
 **T-D6-56 The order of the steps, and what the log says**

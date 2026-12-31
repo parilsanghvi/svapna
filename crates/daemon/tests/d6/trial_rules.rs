@@ -1,6 +1,6 @@
-//! What a trial goes by: its own yes, its own cap and nights, and its own key (T-D6-64 to 68 and 72).
+//! What a trial goes by: its own yes, its own cap and nights, and its own key (T-D6-64 to 68, 72 and 74).
 
-use serde_json::json;
+use serde_json::{Value, json};
 use svapna_daemon_lib::DreamChoice;
 use svapna_store::RunId;
 
@@ -511,4 +511,49 @@ async fn t72_no_trial_once_dreams_are_on() {
     let told = told.iter().filter(|line| line.contains("no trial"));
     assert_eq!(told.count(), 1, "{:?}", lines.so_far());
     let _ = daemon.expect("a daemon").stop().await;
+}
+
+/// `dreamsOff` of `pending.add` and of `project.setPreferences`, each with a text of its own.
+async fn dreams_off(dd: &mut Dd, text: &str) -> [Option<Value>; 2] {
+    let folder = dd.off().folder("pa").display().to_string();
+    let made = dd.a.call("chat.create", json!({ "folder": folder })).await;
+    let typed = |text: String| json!([{ "text": text, "origin": "typed" }]);
+    let add = json!({
+        "chatId": made["result"]["chatId"],
+        "spans": typed(format!("/remember {text}")),
+    });
+    let save = json!({
+        "projectId": made["result"]["projectId"],
+        "spans": typed(format!("{text} too")),
+    });
+    let added = dd.a.call("pending.add", add).await;
+    assert_eq!(added["result"]["added"], true, "{added}");
+    let saved = dd.a.call("project.setPreferences", save).await;
+    let new = saved["result"]["added"].as_array().map(Vec::len);
+    assert_eq!(new, Some(1), "{saved}");
+    [added, saved].map(|r| r["result"].get("dreamsOff").cloned())
+}
+
+/// T-D6-74: the yes of a trial is only about the copy, so the waiting list still says that dreams are off.
+#[tokio::test(flavor = "multi_thread")]
+async fn t74_the_waiting_list_says_dreams_are_off() {
+    for (row, how, is_trial) in [
+        ("a", trial(), true),
+        ("b", beside(), true),
+        ("c", How::default(), false),
+    ] {
+        let off = bare("t74");
+        if is_trial {
+            file(&off, YES);
+        }
+        let mut dd = off.start(&how).await;
+        let want = is_trial.then_some(json!(true));
+        let want = [want.clone(), want];
+        assert_eq!(dreams_off(&mut dd, "Use tabs").await, want, "{row}: before");
+        dd.to("22 22:30").await;
+        let ran = (dd.nights().len(), dd.runs().len());
+        assert_eq!(ran, if is_trial { (1, 0) } else { (0, 1) }, "{row}");
+        assert_eq!(dreams_off(&mut dd, "Use pnpm").await, want, "{row}: after");
+        dd.stop().await;
+    }
 }
