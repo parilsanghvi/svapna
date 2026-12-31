@@ -291,6 +291,13 @@ async fn t10_no_path_without_the_cards_yes() {
     }
 }
 
+/// Each model with a price, its usual night and a million tokens out in cents, and the price's day (Claude C8 P5).
+const PRICES: [(&str, [u32; 2], u32, &str); 3] = [
+    ("gemini-helium", [22, 45], 750, "27 Dec 2026"),
+    ("claude-sonnet-5-6", [80, 80], 1_000, "31 Dec 2026"),
+    ("claude-opus-5-6", [160, 160], 2_000, "31 Dec 2026"),
+];
+
 /// T-D10a-14, the part that is the daemon's: what the card is made of.
 #[tokio::test(flavor = "multi_thread")]
 async fn t14_what_the_card_is_made_of() {
@@ -299,6 +306,9 @@ async fn t14_what_the_card_is_made_of() {
     let want = json!({
         "enabled": null, "ask": true, "nightlyTokens": 150_000, "usualTokens": 80_000,
         "keepAwake": false, "models": models, "providers": ["gemini"], "agreed": [],
+        "prices": PRICES.map(|(model, [low, high], output, day)| json!({
+            "model": model, "usualLow": low, "usualHigh": high, "output": output, "asOf": day,
+        })),
     });
     assert_eq!(settings(&mut dd.a).await, want);
     let change = json!({ "nightlyTokens": 60_000, "models": { "dream": "gemini-x" } });
