@@ -92,7 +92,8 @@ impl Usable {
                     ToolServerArg::Text(text) => text.as_str(),
                     ToolServerArg::Kept(_) => HIDDEN,
                 });
-                let words: Vec<&str> = std::iter::once(command.as_str()).chain(args).collect();
+                let words = std::iter::once(command.as_str()).chain(args);
+                let words: Vec<String> = words.map(one_word).collect();
                 words.join(" ")
             }
             ToolServerSetup::Service { address, .. } => address.clone(),
@@ -203,6 +204,15 @@ fn usable(tools: &OutsideTools, project: &ProjectId, runs_programs: bool) -> Vec
         })
         .filter(|server| runs_programs || !server.is_program())
         .collect()
+}
+
+/// A word of a command, in quotes when it would read as several or as none.
+fn one_word(word: &str) -> String {
+    if word.is_empty() || word.contains(char::is_whitespace) {
+        format!("\"{word}\"")
+    } else {
+        word.to_owned()
+    }
 }
 
 fn quoted(name: &str) -> String {
@@ -1171,7 +1181,7 @@ fn to_fill_in(server: &Usable) -> Option<String> {
 
 fn keys_unreadable(call: &TurnCall) -> Done {
     let text = format!(
-        "svapna can't read the keys it holds from Windows' key store now, so it doesn't use outside tools. {NOT_SENT}"
+        "svapna can't read the keys it holds from Windows Credential Manager now, so it doesn't use outside tools. {NOT_SENT}"
     );
     failure(&call.name, &text, "not run")
 }

@@ -169,7 +169,7 @@ impl Fault {
             }
             Self::ListUnreadable => "The list of tool servers can't be read now.".to_owned(),
             Self::KeyUnavailable => {
-                format!("The key of {server} can't be read from Windows' key store now.")
+                format!("The key of {server} can't be read from Windows Credential Manager now.")
             }
             Self::EnterKeyAgain { .. } => {
                 format!("The saved key of {server} can't be used. Enter it again in Settings.")
