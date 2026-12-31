@@ -108,6 +108,8 @@ type RowBody =
       files: GateChange[];
       filesMore: number;
       flags: TaskFlag[];
+      nestedLeftOut: string[];
+      nestedLeftOutMore: number;
       taskId: string;
       bringBack: BringBackLine | null;
       kept: boolean;
@@ -641,6 +643,8 @@ function applyBody(
           files: event.files ?? [],
           filesMore: event.filesMore ?? 0,
           flags: event.flags,
+          nestedLeftOut: event.nestedLeftOut ?? [],
+          nestedLeftOutMore: event.nestedLeftOutMore ?? 0,
           taskId: event.taskId,
           bringBack:
             event.closedAs === "abandoned" && commit !== null
@@ -994,6 +998,21 @@ function pickedFiles(
     event[status].map((path) => ({ path, status })),
   );
   return all.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+
+const EDITS: ReadonlySet<string> = new Set(["edit_file", "write_file"]);
+
+// pol3 CE1: whether a file edit of the chat's last task went through; what a shell command changed isn't known here.
+export function hasEdits(view: ChatView): boolean {
+  for (const row of view.rows.toReversed()) {
+    if (row.kind === "taskEnd" || row.kind === "taskDiscarded") {
+      return false;
+    }
+    if (row.kind === "tool" && row.outcome === "ok" && EDITS.has(row.name)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 // Catch-up A5: the review card, the clash or the finished task that waits, the newest first.

@@ -18,6 +18,7 @@ import { OnboardingBar, SetupCard } from "./Onboarding";
 import { Button } from "./parts/Button";
 import { Icon } from "./parts/Icon";
 import { Notice } from "./parts/Notice";
+import { KeysCard, useAppKeys } from "./Keys";
 import { SettingsPage } from "./Settings";
 import { ChatRows } from "./Rows";
 import { ChatConsent } from "./dreams/Consent";
@@ -37,6 +38,27 @@ const GIT_WARNING: Record<string, string> = {
   notLocal:
     "This project's git data leads somewhere svapna doesn't follow, so svapna treats it as a plain folder.",
 };
+
+// pol3 CE6: a path too long for its place loses its middle, never its drive or the folder's name.
+function ChatPath({ path }: { path: string }) {
+  const at = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"), 0);
+  const first = Math.min(Math.max(path.search(/[\\/]/), 0), at);
+  return (
+    <span className="mono chat-path" title={escapedText(path)}>
+      <span className="path-drive">
+        <Escaped text={path.slice(0, first)} oneLine />
+      </span>
+      <span className="path-middle">
+        <bdi dir="ltr">
+          <Escaped text={path.slice(first, at)} oneLine />
+        </bdi>
+      </span>
+      <span className="path-end">
+        <Escaped text={path.slice(at)} oneLine />
+      </span>
+    </span>
+  );
+}
 
 function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
   const info = useAppState(store, (s) => s.sidebar[chatId]?.info);
@@ -125,12 +147,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
               <Escaped text={chatTitle(info)} oneLine />
             </h1>
           )}
-          <span
-            className="mono chat-path"
-            title={escapedText(info?.folder ?? "")}
-          >
-            <Escaped text={info?.folder ?? ""} oneLine />
-          </span>
+          <ChatPath path={info?.folder ?? ""} />
           {info !== undefined && (
             <Button
               className="new-here"
@@ -223,6 +240,7 @@ function StartScreen({ store, focus }: { store: AppStore; focus: boolean }) {
         >
           New chat <span className="hint">Ctrl+N</span>
         </Button>
+        <p className="hint">{START_COPY.keys}</p>
       </div>
       <div className="before-composer">
         <MemoryChatNotice store={store} />
@@ -255,6 +273,10 @@ export function App({ store }: { store: AppStore }) {
           : `${s.mainView.kind}:${s.mainView.projectId}`,
   );
   const side = useSidebarFrame(view);
+  const [isListOpen, setIsListOpen] = useState(false);
+  useAppKeys(store, collapsed, () => {
+    setIsListOpen(true);
+  });
   const toggleSidebar = useRef(side.toggle);
   toggleSidebar.current = side.toggle;
 
@@ -412,6 +434,13 @@ export function App({ store }: { store: AppStore }) {
       <DeleteCard store={store} />
       <DreamDialogs store={store} />
       <AutoNoticeCard store={store} />
+      {isListOpen && (
+        <KeysCard
+          onClose={() => {
+            setIsListOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -488,6 +488,7 @@ impl Connection {
                     let outcome = chats::set_mode(&self.shared, params.as_ref()).await;
                     self.reply_chat(id, method::CHAT_SET_MODE, outcome).await;
                 }
+                method::CHAT_RENAME => self.rename(id, params).await,
                 method::RULES_REMOVE => {
                     let outcome = chats::rules_remove(&self.shared, params.as_ref()).await;
                     self.reply_chat(id, method::RULES_REMOVE, outcome).await;
@@ -673,6 +674,11 @@ impl Connection {
         let shared = Arc::clone(&self.shared);
         let sent = chats::queue(&shared, self.conn, &self.outbox, params.as_ref()).await;
         self.sent(id, method::CHAT_QUEUE, sent).await;
+    }
+
+    async fn rename(&mut self, id: RequestId, params: Option<Value>) {
+        let outcome = chats::rename(&self.shared, params.as_ref()).await;
+        self.reply_chat(id, method::CHAT_RENAME, outcome).await;
     }
 
     /// `provider.hasKey` (P1.6 I6): whether the home-scoped entry holds a key, nothing else.

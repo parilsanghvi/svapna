@@ -157,6 +157,9 @@ pub struct ChatInfo {
     /// The pending gate card's id, while one waits (UI-2 GC1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_gate_card_id: Option<String>,
+    /// What it waits for besides a card (pol3 CE5); absent for nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits_for: Option<ChatWaitsFor>,
 }
 
 /// The shell commands and checks run in (O7 P2, P2.3 B2).
@@ -271,6 +274,17 @@ pub enum TaskRunState {
     Finished,
     /// The task's changes were discarded (P2.5 X4); terminal.
     Discarded,
+}
+
+/// What a chat waits for besides a card (pol3 CE5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ChatWaitsFor {
+    /// Its last finished work couldn't be brought into the user's folder.
+    BringBack,
+    /// Its last run ended with a failed check and an open task.
+    FailedCheck,
 }
 
 /// Who closed a task (P2.5 C3).
@@ -603,6 +617,30 @@ pub struct ChatStateChangedParams {
     /// The pending gate card's id, while one waits (UI-2 GC1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_gate_card_id: Option<String>,
+    /// What it waits for besides a card (pol3 CE5); absent for nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits_for: Option<ChatWaitsFor>,
+}
+
+/// Params of `chat.rename` (pol6 RN6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatRenameParams {
+    /// The chat.
+    pub chat_id: String,
+    /// The user's name for it; an empty one brings the automatic title back.
+    pub name: String,
+}
+
+/// Result of `chat.rename`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatRenameResult {
+    /// The chat's title now; absent when it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 /// Params of `chat.toolResult` (P1.6 I5).
@@ -953,6 +991,12 @@ pub enum ChatEvent {
         gate: Option<TaskGate>,
         /// The commit's flags (P2.2 K6).
         flags: Vec<TaskFlag>,
+        /// The nested repositories the commit left out, at most 5; absent for none (pol3 CE3).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        nested_left_out: Option<Vec<String>>,
+        /// How many more there were; absent for none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        nested_left_out_more: Option<u32>,
         /// The task's model usage, agent and judge apart (A3 U2).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         usage: Option<TaskUsage>,

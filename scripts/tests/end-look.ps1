@@ -285,6 +285,7 @@ $quota = @{
                     @{ '@type' = 'type.googleapis.com/google.rpc.RetryInfo'; retryDelay = '41s' }) } }) })
 }
 $header = 'Working on a private copy from main at'
+$notYet = 'Edits are in the private copy, not yet in your folder.'
 
 $endings = @(
     @{
@@ -328,14 +329,14 @@ $endings = @(
             Test-FileText (Get-Copy $run) 'tools\helper\main.js' "console.log('helper');`n"
             if (@(Get-Type (Read-Tasks $run) 'finished')[0].flags -notcontains 'nestedRepoSkipped') { 'no nestedRepoSkipped flag' }
         }
-        See = @('Task finished', '1 file changed', 'In {folder} as uncommitted changes on main', 'svapna left out a nested repository'); NotSee = @()
+        See = @('Task finished', '1 file changed', 'In {folder} as uncommitted changes on main', "svapna didn't bring back tools/helper"); NotSee = @()
     },
     @{
         Id = 'E5'; Say = 'Change the greeting to good day.'; Edits = $true; Requests = 2; Config = @{ reviewMinimum = 'approve' }
         Script = @($edit, (Reply @(Call 'finish_task' @{ summary = 'The greeting is now good day.' })))
         Until = { param($run, $all) @(Get-Type $all 'reviewCard').Count -eq 1 }
         Truth = { param($run) Test-Untouched $run; Test-FileText (Get-Copy $run) 'greeting.txt' "good day`n"; if (@(Get-Type (Read-Tasks $run) 'bringBackStarted').Count -gt 0) { 'the changes were brought back' } }
-        See = @('This task waits for your review before it goes into {folder}.', "This project's review minimum", 'Bring back', 'Keep in the private copy', 'Waiting for your review below'); NotSee = @()
+        See = @('This task waits for your review before it goes into {folder}.', "This project's settings ask you to approve every change", 'Bring back', 'Keep in the private copy', 'Waiting for your review below'); NotSee = @()
         Plants = @('P1')
     },
     @{
@@ -369,28 +370,28 @@ $endings = @(
         Script = @($edit, $finish, (Reply @(Text "The project's check called greeting doesn't pass: it looks for the word hello, and you asked for a text without it. Should the word stay, or will you change the check?")))
         Until = { param($run, $all) (Get-Requests $run) -eq 3 -and (Get-LastState $all).state -eq 'waiting' }
         Truth = { param($run) & $inCopy $run; if (@(Get-Type (Read-All $run) 'gateCard').Count -gt 0) { 'a card about the check' }; if (@(Get-Type (Read-Tasks $run) 'finished').Count -gt 0) { 'the task finished' } }
-        See = @("The project's check called greeting doesn't pass: it looks for the word hello, and you asked for a text without it. Should the word stay, or will you change the check?", '1 failed', 'Mark done', 'Close task', 'Discard', $header); NotSee = @()
+        See = @("The project's check called greeting doesn't pass: it looks for the word hello, and you asked for a text without it. Should the word stay, or will you change the check?", '1 failed', 'Mark done', 'Close task', 'Discard', $header, $notYet); NotSee = @()
     },
     @{
         Id = 'E7b'; Say = 'Change the greeting to good day.'; Edits = $true; Requests = 2; Config = @{ test = @($greetingCheck); gateRetries = 0; escalation = 'ask' }
         Script = @($edit, $finish)
         Until = { param($run, $all) @(Get-Type $all 'gateCard').Count -eq 1 }
         Truth = { param($run) & $inCopy $run; if (@(Get-Type (Read-Tasks $run) 'finished').Count -gt 0) { 'the task finished' } }
-        See = @('Checks still fail after 1 try', "greeting $dot failed (exit code 1)", 'Let it try again', 'Mark done anyway', 'Keep working', $header); NotSee = @()
+        See = @('Checks still fail after 1 try', "greeting $dot failed (exit code 1)", 'Let it try again', 'Mark done anyway', 'Keep working', $header, $notYet); NotSee = @()
     },
     @{
         Id = 'E8a'; Say = 'Change the greeting to good day.'; Edits = $true; Requests = 6
         Script = @($edit)
         Until = { param($run, $all) (Get-LastState $all).state -eq 'stopped' }
         Truth = $inCopy
-        See = @('Gemini had a problem or the connection dropped. Finished steps are kept. Press Try again, or send a message.', 'Try again', $header, 'Discard'); NotSee = @("Finished $dot")
+        See = @('Gemini had a problem or the connection dropped. Finished steps are kept. Press Try again, or send a message.', 'Try again', $header, 'Discard', $notYet); NotSee = @("Finished $dot")
     },
     @{
         Id = 'E8b'; Say = 'Change the greeting to good day.'; Edits = $true; Requests = 2
         Script = @($edit, $quota)
         Until = { param($run, $all) (Get-LastState $all).state -eq 'stopped' }
         Truth = $inCopy
-        See = @("Gemini's quota for this key is used up. A per-day limit resets at midnight Pacific time; try again later.", $header, 'Discard'); NotSee = @('Finished', 'Try again')
+        See = @("Gemini's quota for this key is used up. A per-day limit resets at midnight Pacific time; try again later.", $header, 'Discard', $notYet); NotSee = @('Finished', 'Try again')
     },
     @{
         Id = 'E9'; Say = 'Change the greeting to good day.'; Edits = $true; Requests = 2
@@ -398,7 +399,7 @@ $endings = @(
         Outside = { param($run) Wait-Until $run 30 'the answer goes on' { (Exec $run "$lookJs return look('Next comes the README.');") -eq 'ok' }; Click-El $run 'button.stop' }
         Until = { param($run, $all) (Get-LastState $all).state -eq 'stopped' }
         Truth = $inCopy
-        See = @('You stopped this answer.', 'Mark done', 'Close task', 'Discard', $header); NotSee = @('Finished')
+        See = @('You stopped this answer.', 'Mark done', 'Close task', 'Discard', $header, $notYet); NotSee = @('Finished')
     },
     @{
         Id = 'E10a'; Say = 'Run the script and tell me what it prints.'; Requests = 1; Waits = $true
@@ -435,7 +436,7 @@ $endings = @(
         }
         Until = { param($run, $all) (Get-LastState $all).state -eq 'stopped' }
         Truth = { param($run) & $inCopy $run; if (@(Get-Type (Read-Tasks $run) 'resumed').Count -ne 1) { 'not resumed once' } }
-        See = @('svapna was restarted while answering.', 'Press Enter to resume', $header); NotSee = @('Finished')
+        See = @('svapna was restarted while answering.', 'Resume', 'Press Enter to resume', $header, $notYet); NotSee = @('Finished')
     },
     @{
         Id = 'E12'; Say = 'Check greeting.txt for trailing spaces.'; Requests = 2
@@ -539,19 +540,20 @@ function Invoke-Ending($E, [switch]$Away) {
         if ((Get-Requests $run) -ne $E.Requests) { $bad += "$(Get-Requests $run) requests to the model, not $($E.Requests)" }
         if ($bad.Count -gt 0) { $bad = @($bad | ForEach-Object { "SET-UP $_" }); return }
         $see = @($E.See | ForEach-Object { $_.Replace('{folder}', $run.F) })
+        $notSee = @($E.NotSee) + @($notYet | Where-Object { $E.See -notcontains $_ })
         if ($Away) {
             $bad = @(Get-Look $run @() $see)
             $mark = Exec $run 'const r = document.querySelector(".chat-item:not(:has(.chat-row.open))"); return (r.querySelector(".finished-dot") ? "dot " : "") + r.textContent;'
-            $right = if ($E.Id -eq 'E5') { "$mark".Contains('waiting on you') -and -not "$mark".StartsWith('dot') } else { "$mark".StartsWith('dot') }
+            $right = if (@('E5', 'E6') -contains $E.Id) { "$mark".Contains('waiting on you') -and -not "$mark".StartsWith('dot') } else { "$mark".StartsWith('dot') }
             if (-not $right) { $bad += "the chat's row in the sidebar shows '$mark'" }
             Open-OtherChat $run
             if ((Exec $run 'return document.querySelector(".finished-dot") === null') -ne $true) { $bad += 'the dot is still there' }
             $mode = if ($E['Edits']) { 'Accept edits' } else { 'Ask' }
             if ((Exec $run 'return document.querySelector("button.mode").textContent.trim()') -ne $mode) { $bad += "the mode button doesn't say '$mode'" }
-            $bad += @(Get-Look $run $see $E.NotSee)
+            $bad += @(Get-Look $run $see $notSee)
             return
         }
-        $bad = @(Get-Look $run $see $E.NotSee)
+        $bad = @(Get-Look $run $see $notSee)
         if ($E['Page']) { $bad += @(& $E.Page $run) }
         if ($shown -contains $E.Id) { Add-Shot $run $E.Id $null }
         foreach ($p in @($E['Plants'] | Where-Object { $_ })) {
@@ -559,13 +561,13 @@ function Invoke-Ending($E, [switch]$Away) {
                 if (-not $plantJs.ContainsKey($kind)) { continue }
                 Reset-Page $run
                 Set-Plant $run $kind
-                if (@(Get-Look $run $see $E.NotSee).Count -eq 0) { $bad += "the plant $kind went unnoticed" }
+                if (@(Get-Look $run $see $notSee).Count -eq 0) { $bad += "the plant $kind went unnoticed" }
                 elseif ($kind -eq $p) {
                     Start-Sleep -Milliseconds 700
                     foreach ($t in $carriers[$E.Id]) { if ((Exec $run "$lookJs return look(arguments[0]);" @($t)) -eq 'ok') { $bad += "SET-UP the plant $p leaves '$t' in view" } }
                     if ($plantsWanted -contains $p) { Add-Shot $run $E.Id $p }
                 }
-                if (@(Get-Look $run $see $E.NotSee).Count -eq 0) { $bad += "the plant $kind didn't hold" }
+                if (@(Get-Look $run $see $notSee).Count -eq 0) { $bad += "the plant $kind didn't hold" }
             }
         }
         $script:ran[$E.Id] = $true

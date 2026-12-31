@@ -371,6 +371,7 @@ export const CARD_COPY = {
   badge: "waiting on you",
   unsent: "not sent",
   tryAgain: "Try again",
+  resume: "Resume",
   ruleRemoved: "Rule removed",
   ruleGone: "That rule was already removed.",
 };
@@ -448,10 +449,14 @@ export const WAITING_LINE = {
   init: ["svapna is asking to initialise git here.", "Show it"],
 } as const;
 
+// pol4 JN1.
+export const JUMP_COPY = "Jump to newest";
+
 // UI-1 NC-1 to NC-4.
 export const START_COPY = {
   title: "Start with a folder",
   line: "Pick a folder and tell svapna what to change. It works in its own copy, and your files change only when a finished task is brought back.",
+  keys: "Ctrl+/ lists every key.",
   chatTitle: "What should svapna work on?",
   chatBefore: "It works in its own copy of ",
   chatAfter: ". Your files change only when a finished task is brought back.",
@@ -707,7 +712,21 @@ export function flagsCopy(flags: TaskFlag[]): string {
     .join("; ");
 }
 
+// pol3 CE3: the words before and after the names of left-out nested repositories.
+export function nestedCopy(n: number): readonly [string, string] {
+  return n === 1
+    ? [
+        "svapna didn't bring back ",
+        ", because it is a git repository of its own. It's still in the private copy.",
+      ]
+    : [
+        "svapna didn't bring back ",
+        ", because they are git repositories of their own. They're still in the private copy.",
+      ];
+}
+
 export const TASK_COPY = {
+  inCopy: "Edits are in the private copy, not yet in your folder.",
   noChecks: "No checks ran",
   commit: "Commit",
   markDone: "Mark done",
@@ -920,6 +939,7 @@ export const REVIEW_COPY = {
       ? "At least 1 more file isn't listed here. Bring back writes it too."
       : `At least ${String(n)} more files aren't listed here. Bring back writes them too.`,
   binary: "Binary file",
+  changedFiles: "Changed files",
   secret: "Secret file, hidden",
   show: "Show this file",
   cut: "Cut here: the rest is too long to show.",
@@ -944,12 +964,15 @@ const REVIEW_SECTION: Partial<Record<string, string>> = {
   testsAndCheckConfig: "Tests and check config",
   riskyPaths: "Files tools may run",
   changedByChecks: "Changed by the checks",
-  rest: "Everything else",
+  rest: "Other changed files",
   diff: "Show the whole change",
 };
 
-export function reviewSectionCopy(kind: string): string {
-  return REVIEW_SECTION[kind] ?? REVIEW_COPY.held;
+// pol3 CE7: a card with no other section has no "other" files.
+export function reviewSectionCopy(kind: string, isOnly: boolean): string {
+  return isOnly && kind === "rest"
+    ? REVIEW_COPY.changedFiles
+    : (REVIEW_SECTION[kind] ?? REVIEW_COPY.held);
 }
 
 const REVIEW_REASON: Partial<Record<string, string>> = {
@@ -974,8 +997,8 @@ const REVIEW_REASON: Partial<Record<string, string>> = {
   "struggle thirdBlock": "The judge blocked 3 or more actions",
   "agent approve": "The agent asked for this review",
   "agent inspect": "The agent asked for this review",
-  "minimum approve": "This project's review minimum",
-  "minimum inspect": "This project's review minimum",
+  "minimum approve": "This project's settings ask you to approve every change",
+  "minimum inspect": "This project's settings ask you to look at every change",
 };
 
 // O9 V2: one line by row and detail; a reason this window doesn't know gets the general line, never its raw name.
@@ -1325,9 +1348,9 @@ export function reportCopy(
 ): string {
   const n = copied + deleted;
   if (n === 0) {
-    return copiedIn ? "nothing to copy in" : "nothing";
+    return copiedIn ? "no changed files of yours to copy in" : "nothing";
   }
-  return `${String(n)} changed ${n === 1 ? "file" : "files"}${copiedIn ? " copied in" : ""}, ${sizeCopy(bytes)}`;
+  return `${String(n)} changed ${n === 1 ? "file" : "files"}${copiedIn ? " of yours copied in" : ""}, ${sizeCopy(bytes)}`;
 }
 
 export const SKIP_COPY: Partial<Record<CopySkipReason, string>> = {
@@ -1406,6 +1429,10 @@ export const SIDEBAR_COPY = {
     n === 1 ? "1 chat waiting on you" : `${String(n)} chats waiting on you`,
   needs: (n: number) =>
     n === 1 ? "1 chat needs you" : `${String(n)} chats need you`,
+  rename: "Rename",
+  nameOf: "Name of this chat",
+  renameFailed: "Couldn't save the name. Press Enter to try again.",
+  renameFailedAt: (title: string) => `Couldn't save the new name of ${title}.`,
   newHere: "New chat in this folder",
   more: (title: string) => `More for ${title}`,
   finished: "finished",

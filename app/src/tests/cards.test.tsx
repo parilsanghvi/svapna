@@ -2217,6 +2217,7 @@ describe("L4, N1, N5", () => {
         "chat.create",
         "chat.list",
         "chat.queue",
+        "chat.rename",
         "chat.resume",
         "chat.send",
         "chat.subscribe",

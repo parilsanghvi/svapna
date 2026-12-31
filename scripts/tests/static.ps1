@@ -4439,7 +4439,7 @@ Test-Case 'T-P1.6-172' 'no raw HTML paths in the frontend; markdown with raw HTM
     foreach ($d in (Get-NpmDeps 'dependencies')) { if ($d.Name -in @('rehype-raw', 'rehype-react')) { "raw HTML renderer dependency: $($d.Name)" } }
 }
 
-Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plugin APIs; both allow-lists hold P2.6 L1, the two from O6, the two from O9, M4''s 28, catch-up''s chat.moveBranch, D10b''s 26 and MCP1''s seven (N2, A2, A7; P2.6 L1; O6 P8; O9 L3, RW4; M4 WT5; catch-up M1; V2.5 D10b; V2.6 MCP1)' {
+Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plugin APIs; both allow-lists hold P2.6 L1, the two from O6, the two from O9, M4''s 28, catch-up''s chat.moveBranch, D10b''s 26, MCP1''s seven and pol6''s chat.rename (N2, A2, A7; P2.6 L1; O6 P8; O9 L3, RW4; M4 WT5; catch-up M1; V2.5 D10b; V2.6 MCP1)' {
     foreach ($f in (Get-AppSources)) {
         $t = Read-Text $f
         foreach ($m in [regex]::Matches($t, 'invoke(<[^>]*>)?\(\s*"([^"]+)"')) {
@@ -4465,6 +4465,7 @@ Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plu
         'memory.acknowledge', 'memory.cancelCheck', 'memory.checkCodeRefs', 'memory.checkOutside', 'memory.create', 'memory.delete', 'memory.deletePreview', 'memory.edit', 'memory.group', 'memory.head', 'memory.pin', 'memory.recheck', 'memory.relink', 'memory.restore', 'memory.restorePreview', 'memory.revert', 'memory.startFresh'
         'memory.chatNotices', 'memory.counts'
         'chat.moveBranch'
+        'chat.rename'
         'dream.now', 'dream.status', 'pending.add', 'pending.drop', 'pending.list', 'project.preferences', 'project.setPreferences'
         'dream.notes', 'dream.noteSeen', 'dream.runs', 'dream.run', 'dream.marks', 'dream.memory', 'dream.items', 'dream.report'
         'dream.consent', 'dream.settings', 'dream.setSettings', 'dream.stop', 'dream.startFresh'
