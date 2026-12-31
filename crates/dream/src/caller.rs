@@ -656,9 +656,12 @@ impl<'a> Caller<'a> {
                 }
                 None => Sent::Bad,
             },
-            Err(ProviderError::Blocked { .. } | ProviderError::MalformedToolCall) if answered => {
-                Sent::Bad
-            }
+            Err(
+                ProviderError::Blocked { .. }
+                | ProviderError::MalformedToolCall
+                | ProviderError::Declined { .. }
+                | ProviderError::MalformedAnswer,
+            ) if answered => Sent::Bad,
             Err(error) => Sent::Error(error, usage.failures.last().cloned()),
         };
         self.note(
@@ -721,10 +724,14 @@ impl<'a> Caller<'a> {
         delay: Option<u64>,
     ) -> Next {
         let over = match error {
-            ProviderError::QuotaExhausted => Over::Quota,
+            ProviderError::QuotaExhausted | ProviderError::CreditExhausted { .. } => Over::Quota,
             ProviderError::AuthFailed { .. } => Over::Auth,
             ProviderError::ModelNotFound => Over::Model,
-            ProviderError::InvalidRequest { .. } | ProviderError::RequestTooLarge { .. } => {
+            ProviderError::InvalidRequest { .. }
+            | ProviderError::RequestTooLarge { .. }
+            | ProviderError::ChatTooLong
+            | ProviderError::ReasoningRejected { .. }
+            | ProviderError::SettingRefused => {
                 let other = self.bad.as_deref().is_some_and(|bad| bad != ask.key);
                 self.bad = Some(ask.key.to_owned());
                 return Next::Done(if other {
@@ -822,6 +829,7 @@ fn request(ask: &Ask<'_>, model: &str, tier: Tier, output_limit: u32) -> CallReq
             first_byte: (tier == Tier::Flex).then_some(FLEX_FIRST_BYTE),
             counted_input: None,
             answer_schema: ask.schema,
+            ..CallOptions::default()
         },
     }
 }

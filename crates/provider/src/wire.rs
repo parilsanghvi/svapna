@@ -136,3 +136,16 @@ pub(crate) fn seconds_to_millis(seconds: f64) -> u64 {
     let millis = (seconds.min(MAX_SERVER_DELAY_SECONDS) * 1000.0).round() as u64;
     millis
 }
+
+/// Non-negative seconds to the millisecond; HTTP dates are not read.
+pub(crate) fn parse_seconds(text: &str) -> Option<f64> {
+    text.trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .map(to_millis)
+}
+
+pub(crate) fn to_millis(seconds: f64) -> f64 {
+    (seconds * 1000.0).round() / 1000.0
+}

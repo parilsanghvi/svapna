@@ -107,10 +107,24 @@ pub fn replace_key(text: &str, key: &(impl Hide + ?Sized), replacement: &str) ->
 pub fn contains_key(text: &str, key: &(impl Hide + ?Sized)) -> bool {
     !key.ranges(text).is_empty()
 }
+
 /// Scrubs one text (V23). See the module docs for what is replaced.
 #[must_use]
 pub fn scrub(text: &str, key: &(impl Hide + ?Sized)) -> String {
     scrub_chunks(&[text.to_owned()], key).concat()
+}
+
+/// The longest detail of an error that diagnostics keep, in characters.
+const MAX_DETAIL_CHARS: usize = 1000;
+
+/// A provider's own text about an error, scrubbed and cut for diagnostics (P1.6 F1, V23).
+#[must_use]
+pub fn detail(text: &str, key: &(impl Hide + ?Sized)) -> String {
+    let clean = scrub(text, key);
+    match clean.char_indices().nth(MAX_DETAIL_CHARS) {
+        Some((cut, _)) => format!("{}…", &clean[..cut]),
+        None => clean,
+    }
 }
 
 /// Scrubs chunks as one text (V22, V23); a replacement across a boundary goes into the earlier chunk.

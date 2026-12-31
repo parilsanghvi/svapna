@@ -104,6 +104,19 @@ use folder::{NOTE, NOTE_CAP};
 use ledger::Ledger;
 use told::Teller;
 
+/// Every answer format a dream asks for, so that each provider's translation can be checked (Claude C2 Q13).
+pub const ANSWER_FORMATS: [&str; 9] = [
+    reading::ANSWER_SCHEMA,
+    reading::BLAME_SCHEMA,
+    grouping::GROUPING_SCHEMA,
+    across::SCHEMAS[0],
+    across::SCHEMAS[1],
+    bench::SCHEMA,
+    debate::form(debate::Speaker::Advocate),
+    debate::form(debate::Speaker::Skeptic),
+    debate::form(debate::Speaker::Validator),
+];
+
 /// Whether dream state can be used (I).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {

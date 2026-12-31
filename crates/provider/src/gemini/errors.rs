@@ -6,6 +6,7 @@ use crate::retry::RetryClass;
 use crate::scrub;
 use crate::secrets::Hide;
 use crate::types::{AuthCause, ProviderError};
+use crate::wire::{parse_seconds, to_millis};
 
 /// The `@type` of a quota failure detail.
 const QUOTA_FAILURE: &str = "type.googleapis.com/google.rpc.QuotaFailure";
@@ -82,9 +83,6 @@ pub fn classify_decide_http(
     classify(status, error.as_ref(), retry_after, key)
 }
 
-/// The longest Gemini error message kept for diagnostics, in characters (P1.6 F1).
-const MAX_DETAIL_CHARS: usize = 1000;
-
 /// Gemini's error `status` and `message` from an error body, scrubbed (P1.6 F1, V23).
 #[must_use]
 pub fn http_error_detail(
@@ -105,13 +103,7 @@ pub fn error_detail(
             .and_then(|e| e.get(name))
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
-            .map(|s| {
-                let clean = scrub::scrub(s, key);
-                match clean.char_indices().nth(MAX_DETAIL_CHARS) {
-                    Some((cut, _)) => format!("{}…", &clean[..cut]),
-                    None => clean,
-                }
-            })
+            .map(|s| scrub::detail(s, key))
     };
     (field("status"), field("message"))
 }
@@ -240,19 +232,6 @@ fn parse_duration(value: &Value) -> Option<f64> {
             .map(to_millis),
         _ => None,
     }
-}
-
-/// Non-negative seconds to the millisecond; HTTP dates are not read.
-fn parse_seconds(text: &str) -> Option<f64> {
-    text.trim()
-        .parse::<f64>()
-        .ok()
-        .filter(|v| v.is_finite() && *v >= 0.0)
-        .map(to_millis)
-}
-
-fn to_millis(seconds: f64) -> f64 {
-    (seconds * 1000.0).round() / 1000.0
 }
 
 /// Which window a quota name names.

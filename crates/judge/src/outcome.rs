@@ -49,13 +49,21 @@ impl FailureCause {
     pub const fn from_error(error: &ProviderError) -> Self {
         match error {
             ProviderError::RateLimited { .. } => Self::RateLimited,
-            ProviderError::QuotaExhausted => Self::QuotaExhausted,
-            ProviderError::RequestTooLarge { .. } => Self::RequestTooLarge,
+            ProviderError::QuotaExhausted | ProviderError::CreditExhausted { .. } => {
+                Self::QuotaExhausted
+            }
+            ProviderError::RequestTooLarge { .. } | ProviderError::ChatTooLong => {
+                Self::RequestTooLarge
+            }
             ProviderError::Transient | ProviderError::Overloaded => Self::Transient,
-            ProviderError::InvalidRequest { .. } => Self::InvalidRequest,
+            ProviderError::InvalidRequest { .. }
+            | ProviderError::ReasoningRejected { .. }
+            | ProviderError::SettingRefused => Self::InvalidRequest,
             ProviderError::AuthFailed { .. } => Self::AuthFailed,
-            ProviderError::Blocked { .. } => Self::Blocked,
-            ProviderError::MalformedToolCall => Self::MalformedVerdict,
+            ProviderError::Blocked { .. } | ProviderError::Declined { .. } => Self::Blocked,
+            ProviderError::MalformedToolCall | ProviderError::MalformedAnswer => {
+                Self::MalformedVerdict
+            }
             ProviderError::ModelNotFound => Self::ModelNotFound,
             ProviderError::MalformedDecision => Self::MalformedDecision,
             ProviderError::Timeout => Self::Timeout,

@@ -37,17 +37,39 @@ pub struct KeyPattern {
 }
 
 impl KeyPattern {
-    fn ranges(&self, text: &str) -> impl Iterator<Item = (usize, usize)> {
-        text.match_indices(self.prefix).filter_map(|(start, _)| {
-            let from = start + self.prefix.len();
-            let more = text.as_bytes()[from..]
-                .iter()
-                .take_while(|b| b.is_ascii() && (self.allowed)(**b))
-                .count();
-            (more >= self.at_least).then_some((start, from + more))
-        })
+    pub(crate) fn ranges(&self, text: &str) -> impl Iterator<Item = (usize, usize)> {
+        text.match_indices(self.prefix)
+            .filter_map(move |(start, _)| {
+                let from = start + self.prefix.len();
+                let more = self.run(&text[from..]);
+                (more >= self.at_least).then(|| {
+                    let end = from + more;
+                    (start, end + self.after_break(&text[end..]))
+                })
+            })
+    }
+
+    fn run(&self, text: &str) -> usize {
+        text.bytes()
+            .take_while(|b| b.is_ascii() && (self.allowed)(*b))
+            .count()
+    }
+
+    /// The rest of a key that a line break cut: a run too long for a word.
+    fn after_break(&self, rest: &str) -> usize {
+        let next = rest.trim_start_matches(['\r', '\n']);
+        let more = self.run(next);
+        let skipped = rest.len() - next.len();
+        if skipped > 0 && more >= REST_OF_KEY {
+            skipped + more
+        } else {
+            0
+        }
     }
 }
+
+/// The fewest bytes after a line break that count as the rest of a key.
+const REST_OF_KEY: usize = 16;
 
 #[derive(Default)]
 struct Held {
@@ -80,7 +102,9 @@ impl Secrets {
     /// Hides whatever has this shape from now on.
     pub fn add_pattern(&self, pattern: KeyPattern) {
         let mut held = self.0.write().unwrap_or_else(PoisonError::into_inner);
-        held.patterns.push(pattern);
+        if held.patterns.iter().all(|p| p.prefix != pattern.prefix) {
+            held.patterns.push(pattern);
+        }
     }
 
     /// Every key held in this run.
@@ -96,19 +120,24 @@ impl Secrets {
 
 impl Hide for Secrets {
     fn ranges(&self, text: &str) -> Vec<(usize, usize)> {
-        let mut found: Vec<(usize, usize)> = self.read(|held| {
+        let found = self.read(|held| {
             let keys = held.keys.iter().map(|key| key_ranges(text, key.expose()));
             let shapes = held.patterns.iter().flat_map(|p| p.ranges(text));
             keys.flatten().chain(shapes).collect()
         });
-        found.sort_unstable();
-        let mut merged: Vec<(usize, usize)> = Vec::with_capacity(found.len());
-        for (start, end) in found {
-            match merged.last_mut() {
-                Some((_, last)) if start < *last => *last = end.max(*last),
-                _ => merged.push((start, end)),
-            }
-        }
-        merged
+        merged(found)
     }
+}
+
+/// The ranges in order, with those that overlap as one.
+pub(crate) fn merged(mut found: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
+    found.sort_unstable();
+    let mut out: Vec<(usize, usize)> = Vec::with_capacity(found.len());
+    for (start, end) in found {
+        match out.last_mut() {
+            Some((_, last)) if start < *last => *last = end.max(*last),
+            _ => out.push((start, end)),
+        }
+    }
+    out
 }

@@ -102,17 +102,23 @@ impl CompletionCause {
     const fn from_error(error: &ProviderError) -> Self {
         match error {
             ProviderError::RateLimited { .. } => Self::RateLimited,
-            ProviderError::QuotaExhausted => Self::QuotaExhausted,
-            ProviderError::RequestTooLarge { .. } => Self::RequestTooLarge,
+            ProviderError::QuotaExhausted | ProviderError::CreditExhausted { .. } => {
+                Self::QuotaExhausted
+            }
+            ProviderError::RequestTooLarge { .. } | ProviderError::ChatTooLong => {
+                Self::RequestTooLarge
+            }
             ProviderError::Transient | ProviderError::Overloaded => Self::Transient,
-            ProviderError::InvalidRequest { .. } => Self::InvalidRequest,
+            ProviderError::InvalidRequest { .. }
+            | ProviderError::ReasoningRejected { .. }
+            | ProviderError::SettingRefused => Self::InvalidRequest,
             ProviderError::AuthFailed { .. } => Self::AuthFailed,
-            ProviderError::Blocked { .. } => Self::Blocked,
+            ProviderError::Blocked { .. } | ProviderError::Declined { .. } => Self::Blocked,
             ProviderError::ModelNotFound => Self::ModelNotFound,
             ProviderError::Timeout => Self::Timeout,
-            ProviderError::MalformedToolCall | ProviderError::MalformedDecision => {
-                Self::MalformedVerdict
-            }
+            ProviderError::MalformedToolCall
+            | ProviderError::MalformedDecision
+            | ProviderError::MalformedAnswer => Self::MalformedVerdict,
         }
     }
 }
@@ -525,7 +531,7 @@ impl CompletionJudge {
                     ending.get_or_insert(whole(kind));
                 }
                 Event::Error(error) => ending = Some(Err(error)),
-                Event::Retrying { .. } | Event::Usage(_) => {}
+                Event::Note { .. } | Event::Retrying { .. } | Event::Usage(_) => {}
             }
         }
         drop(call);

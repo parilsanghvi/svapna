@@ -393,7 +393,7 @@ impl Judge {
                     ending.get_or_insert(whole(kind));
                 }
                 Event::Error(error) => ending = Some(Err(error)),
-                Event::Retrying { .. } | Event::Usage(_) => {}
+                Event::Note { .. } | Event::Retrying { .. } | Event::Usage(_) => {}
             }
         }
         drop(call);
@@ -541,7 +541,10 @@ impl Judge {
                 deadline: Some(STRONG_DEADLINE),
                 thinking_level: self.strong_thinking_level.clone(),
                 no_tool_calls: false,
-                options: svapna_provider::CallOptions::default(),
+                options: svapna_provider::CallOptions {
+                    cache: svapna_provider::CacheUse::FixedInstructions,
+                    ..svapna_provider::CallOptions::default()
+                },
             };
             match self
                 .chat(request, JudgeRole::JudgeStrong, meter, calls)

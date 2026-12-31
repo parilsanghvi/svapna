@@ -162,6 +162,29 @@ pub struct CallOptions {
     pub counted_input: Option<u64>,
     /// The JSON schema the whole answer must follow (V2.5 D4 CA1).
     pub answer_schema: Option<&'static str>,
+    /// The message from which on the model's own reasoning may be sent back (Claude C2 Q10).
+    pub reasoning_from: usize,
+    /// Asks for the model's notes between its tool calls, where it has them (Claude C2 Q9).
+    pub notes: bool,
+    /// What the provider may keep for the next request (Claude C2 Q12).
+    pub cache: CacheUse,
+}
+
+/// What of a request comes again in the next one, for a provider that keeps only what it is told to (Claude C2 Q12).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CacheUse {
+    /// Nothing.
+    #[default]
+    Once,
+    /// The system instruction.
+    FixedInstructions,
+    /// Everything: a conversation that grows.
+    Conversation {
+        /// The first message of the task before the current one.
+        previous_task: usize,
+        /// The first message of the current task.
+        current_task: usize,
+    },
 }
 
 /// How a call's failed attempts are retried (A2 C5).
@@ -254,7 +277,7 @@ pub enum AttemptErrorKind {
     EmptyBody,
     /// No bytes for the idle timeout while streaming (G7).
     IdleTimeout,
-    /// The stream ended before Gemini's final chunk (V7).
+    /// The stream ended before its final event (V7).
     StreamCut,
     /// The request's own deadline passed (A2 C6).
     Deadline,
@@ -318,6 +341,13 @@ pub enum Event {
         /// Opaque provider data for the part.
         provider: Option<Value>,
     },
+    /// A whole note of the model for the person watching; it is no part of the answer's text (Claude C2 S2).
+    Note {
+        /// The part it came as.
+        part_index: usize,
+        /// The note.
+        text: String,
+    },
     /// A back-off has started (V2).
     Retrying {
         /// The number of the attempt about to be sent (2 to 5).
@@ -375,6 +405,16 @@ pub enum AuthCause {
     KeyMissing,
     /// Gemini rejected the key (E5).
     KeyRejected,
+}
+
+/// What an account ran out of (Claude C2 X1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CreditCause {
+    /// The spend limit its owner set.
+    SpendLimit,
+    /// The balance.
+    Balance,
 }
 
 /// Which limit a too-large request hit (D4).
@@ -436,6 +476,29 @@ pub enum ProviderError {
     Timeout,
     /// The flex tier was asked for and is full (D6 C4).
     Overloaded,
+    /// The account behind the key can't pay for more (Claude C2 X1).
+    CreditExhausted {
+        /// What ran out.
+        cause: CreditCause,
+    },
+    /// The model's own earlier reasoning was refused (Claude C2 X1, C3 R3).
+    ReasoningRejected {
+        /// The message of the request that the provider named.
+        message: Option<u32>,
+    },
+    /// The setting that asks for notes was refused (Claude C2 X1, C3 T2).
+    SettingRefused,
+    /// The request, or it and its answer, is over the model's context size (Claude C2 S4, X1).
+    ChatTooLong,
+    /// The model declined to answer (Claude C2 S4).
+    Declined {
+        /// The provider's name for the reason.
+        category: Option<String>,
+        /// The provider's own explanation.
+        explanation: Option<String>,
+    },
+    /// The answer doesn't follow the asked format (Claude C2 S4).
+    MalformedAnswer,
 }
 
 impl fmt::Display for ProviderError {
@@ -463,6 +526,17 @@ impl fmt::Display for ProviderError {
             Self::MalformedDecision => f.write_str("malformed decision"),
             Self::Timeout => f.write_str("the request timed out"),
             Self::Overloaded => f.write_str("the flex tier is full"),
+            Self::CreditExhausted {
+                cause: CreditCause::SpendLimit,
+            } => f.write_str("the spend limit is reached"),
+            Self::CreditExhausted {
+                cause: CreditCause::Balance,
+            } => f.write_str("the account has no credit left"),
+            Self::ReasoningRejected { .. } => f.write_str("earlier reasoning was refused"),
+            Self::SettingRefused => f.write_str("a setting was refused"),
+            Self::ChatTooLong => f.write_str("the chat is too long for the model"),
+            Self::Declined { .. } => f.write_str("the model declined"),
+            Self::MalformedAnswer => f.write_str("the answer doesn't follow its format"),
         }
     }
 }

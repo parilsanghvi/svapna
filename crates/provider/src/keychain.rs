@@ -1,10 +1,13 @@
-//! Where the Gemini key lives (K1 to K5, D2, V17); errors never carry the key or anything read.
+//! Where the providers' keys live (K1 to K5, D2, V17); errors never carry the key or anything read.
 
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use svapna_protocol::Secret;
+use svapna_protocol::{ProviderId, Secret};
+
+use crate::secrets::Secrets;
+use crate::types::{AuthCause, ProviderError};
 
 /// The keychain service name of every svapna entry (K1).
 pub const SERVICE: &str = "svapna";
@@ -38,6 +41,29 @@ impl KeyEntry {
     #[must_use]
     pub fn gemini(home_hash: &str) -> Self {
         Self::new(SERVICE, &format!("gemini-{home_hash}"))
+    }
+}
+
+/// Reads a provider's key for one request (K3, K4) and hides it from then on; a store failure is logged and treated as no key.
+pub(crate) fn read_key(
+    provider: ProviderId,
+    keys: &dyn KeyStore,
+    entry: &KeyEntry,
+    secrets: &Secrets,
+) -> Result<Secret, ProviderError> {
+    let missing = ProviderError::AuthFailed {
+        cause: AuthCause::KeyMissing,
+    };
+    match keys.get(entry) {
+        Ok(Some(key)) if !key.expose().is_empty() => {
+            secrets.add(&key);
+            Ok(key)
+        }
+        Ok(_) => Err(missing),
+        Err(e) => {
+            tracing::warn!(error = %e, "the {} key could not be read", provider.name());
+            Err(missing)
+        }
     }
 }
 

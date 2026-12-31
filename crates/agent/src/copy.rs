@@ -1,21 +1,27 @@
 //! What the user is told when a run stops (P1.4 L7, V3, C5, K2, H5); `error.kind` = `taskState.reason`.
 
 use svapna_protocol::StopReason;
-use svapna_provider::{AuthCause, ProviderError};
+use svapna_provider::{AuthCause, CreditCause, ProviderError};
 
 /// The stop reason of a provider error (L7); `malformedToolCall` never stops a run, mapped for totality.
 #[must_use]
 pub fn provider_reason(error: &ProviderError) -> StopReason {
     match error {
-        ProviderError::QuotaExhausted => StopReason::QuotaExhausted,
+        ProviderError::QuotaExhausted | ProviderError::CreditExhausted { .. } => {
+            StopReason::QuotaExhausted
+        }
         ProviderError::RateLimited { .. } => StopReason::RateLimited,
         ProviderError::RequestTooLarge { .. } => StopReason::RequestTooLarge,
         ProviderError::AuthFailed { .. } => StopReason::AuthFailed,
         ProviderError::ModelNotFound => StopReason::ModelNotFound,
-        ProviderError::Blocked { .. } => StopReason::Blocked,
+        ProviderError::Blocked { .. } | ProviderError::Declined { .. } => StopReason::Blocked,
+        ProviderError::ChatTooLong => StopReason::ContextLimit,
         ProviderError::InvalidRequest { .. }
         | ProviderError::MalformedToolCall
-        | ProviderError::MalformedDecision => StopReason::InvalidRequest,
+        | ProviderError::MalformedDecision
+        | ProviderError::MalformedAnswer
+        | ProviderError::ReasoningRejected { .. }
+        | ProviderError::SettingRefused => StopReason::InvalidRequest,
         ProviderError::Transient | ProviderError::Timeout | ProviderError::Overloaded => {
             StopReason::Transient
         }
@@ -51,6 +57,21 @@ pub fn provider_copy(error: &ProviderError, model: &str) -> String {
         ProviderError::MalformedDecision => {
             "Gemini rejected the request: malformed decision.".to_owned()
         }
+        ProviderError::CreditExhausted {
+            cause: CreditCause::SpendLimit,
+        } => "Your spend limit on the Claude Console is reached.".to_owned(),
+        ProviderError::CreditExhausted {
+            cause: CreditCause::Balance,
+        } => "The Claude Console has no credit left.".to_owned(),
+        ProviderError::ChatTooLong => CONTEXT_LIMIT.to_owned(),
+        ProviderError::Declined {
+            explanation: Some(why),
+            ..
+        } => format!("Claude declined this request: {why}"),
+        ProviderError::Declined { .. } => "Claude declined this request.".to_owned(),
+        ProviderError::MalformedAnswer
+        | ProviderError::ReasoningRejected { .. }
+        | ProviderError::SettingRefused => format!("Claude rejected the request: {error}."),
         ProviderError::Transient | ProviderError::Timeout | ProviderError::Overloaded => {
             "Gemini had a problem or the connection dropped. Finished steps are kept. Press Try again, or send a message.".to_owned()
         }

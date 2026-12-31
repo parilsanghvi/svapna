@@ -1160,6 +1160,7 @@ impl Loop {
                         )
                         .await?;
                 }
+                Event::Note { .. } => {}
                 Event::Usage(u) => usage = Some(u),
                 Event::Finished { reason, kind } => break Ending::Finished(reason, kind),
                 Event::Error(e) => break Ending::Error(e),

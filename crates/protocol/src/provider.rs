@@ -23,6 +23,15 @@ impl ProviderId {
             Self::Claude => "claude",
         }
     }
+
+    /// Its name in sentences.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Gemini => "Gemini",
+            Self::Claude => "Claude",
+        }
+    }
 }
 
 impl fmt::Display for ProviderId {
