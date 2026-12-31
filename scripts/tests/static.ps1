@@ -4469,14 +4469,14 @@ Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plu
         'dream.notes', 'dream.noteSeen', 'dream.runs', 'dream.run', 'dream.marks', 'dream.memory', 'dream.items', 'dream.report'
         'dream.consent', 'dream.settings', 'dream.setSettings', 'dream.stop', 'dream.startFresh'
         'dream.reject', 'dream.dropRejection', 'dream.accept', 'dream.undoPreview', 'dream.undo', 'chat.deletePreview'
-        'toolServers.acceptChange', 'toolServers.add', 'toolServers.edit', 'toolServers.list', 'toolServers.putBack', 'toolServers.remove', 'toolServers.setOn'
+        'toolServers.acceptChange', 'toolServers.add', 'toolServers.edit', 'toolServers.list', 'toolServers.putBack', 'toolServers.refresh', 'toolServers.remove', 'toolServers.setOn', 'toolServers.tools'
     )
     $want = @($l1 | Sort-Object)
     $types = Read-Text 'app/src/relay/types.ts'
     $allowed = @([regex]::Matches([regex]::Match($types, '(?s)ALLOWED_METHODS = \[(.*?)\]').Groups[1].Value, '"([a-zA-Z.]+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
     if (($allowed -join ',') -ne ($want -join ',')) { "types.ts ALLOWED_METHODS is '$($allowed -join ', ')', not '$($want -join ', ')'" }
     # O9 L3: a daemon PR's methods are on the Rust list first; each moves up to $l1 when the app first sends it.
-    $rustFirst = @('toolServers.refresh', 'toolServers.tools')
+    $rustFirst = @()
     $wantRust = @($want + $rustFirst | Sort-Object)
     $rust = Read-Text 'app/src-tauri/src/relay.rs'
     $rustList = [regex]::Match($rust, '(?s)pub const ALLOWED_METHODS: \[&str; (\d+)\] = \[(.*?)\];')

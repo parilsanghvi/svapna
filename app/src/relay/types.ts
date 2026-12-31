@@ -24,6 +24,8 @@ export const ALLOWED_METHODS = [
   "rules.remove",
   "rules.acknowledge",
   "toolServers.list",
+  "toolServers.tools",
+  "toolServers.refresh",
   "toolServers.add",
   "toolServers.edit",
   "toolServers.setOn",

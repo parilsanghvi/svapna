@@ -138,7 +138,7 @@ function namedValues(
   return { values, empty, fill };
 }
 
-function hasPlaceholder(text: string): boolean {
+export function hasPlaceholder(text: string): boolean {
   return INNER_PLACEHOLDER.test(text) || NAMED_VARIABLE.test(text);
 }
 

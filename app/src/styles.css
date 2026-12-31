@@ -728,6 +728,67 @@ input[type="checkbox"] {
   }
 }
 
+/* The MCP servers page's own (V2.6 MCP5). */
+.ts-line > .fold {
+  flex: 1 1 14rem;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-height: var(--hit-min);
+}
+.ts-acts .tick {
+  margin: 0;
+  min-height: var(--hit-min);
+  align-items: center;
+}
+.ts-acts .tick input {
+  transform: none;
+}
+.ts-state button {
+  font-size: var(--text-xs);
+}
+:is(.ts-state, .out-cut, .memory-facts) .link {
+  margin-block: calc((1lh - var(--hit-min)) / 2);
+}
+.ts-form .field textarea:not(.one-line) {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.ts-form .tick {
+  margin-bottom: 0;
+  min-height: var(--hit-min);
+  align-items: center;
+}
+.ts-form .tick input {
+  transform: none;
+}
+.ts-val > .field {
+  flex: 1 1 12rem;
+  margin: 0;
+}
+.ts-options > div > .field {
+  margin: var(--space-2) 0 0;
+}
+.ts-options > .fold {
+  min-height: var(--hit-min);
+}
+.ts-form .notice {
+  flex-wrap: wrap;
+}
+.ts-form .notice > .notice-text {
+  flex: 1 1 16rem;
+}
+.save-bar .field-error {
+  margin: 0 0 var(--space-2);
+}
+.ts-options > div > .field-group {
+  margin-top: var(--space-3);
+}
+.ts-val-name > .field {
+  margin: 0;
+}
+
 /* End of the shared parts */
 
 :focus-visible {
@@ -3762,4 +3823,418 @@ dialog.card h3 {
 }
 .dream-mirror [data-text=""]::after {
   content: "\200b";
+}
+
+/* V2.6 MCP5: the MCP servers page ("ts-") and a server's own words. */
+.ts {
+  overflow-wrap: anywhere;
+}
+.ts section {
+  padding-bottom: 0;
+  margin-bottom: var(--space-5);
+  border-bottom: none;
+}
+.ts-lead {
+  margin: 0 0 var(--space-3);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-wrap: pretty;
+}
+.ts-count {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.ts-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.ts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ts-row {
+  position: relative;
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--border);
+}
+.ts-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0 var(--space-3);
+}
+.ts-line > .ts-acts {
+  margin-block: -3px 0;
+}
+.ts-line > .fold > .icon {
+  margin: calc((1lh - 1.143rem) / 2) 0 0 calc(-1 * var(--space-1));
+}
+.ts-name {
+  color: var(--text);
+  font-weight: 600;
+  min-width: 0;
+}
+.ts-acts {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+.ts-facts,
+.ts-state,
+.ts-more {
+  padding-left: 1.143rem;
+}
+.ts-facts {
+  margin-top: calc(-1 * var(--space-1));
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.ts-state {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.ts-state .bad {
+  color: var(--danger);
+}
+.ts-state .next {
+  color: var(--text);
+}
+.ts-host {
+  display: inline-block;
+  max-width: min(24rem, 100% - 13rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+.ts-more {
+  padding-top: var(--space-2);
+}
+.ts-more .memory-facts {
+  margin-top: 0;
+}
+.ts-more .memory-facts code,
+.ts-held code,
+.out-list code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+}
+.ts-args {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ts-tools-head {
+  margin-top: var(--space-3);
+}
+.ts-tools-head > h3 {
+  margin: 0;
+}
+.theirs {
+  margin: var(--space-1) 0 var(--space-2);
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--border-field);
+  overflow-wrap: anywhere;
+}
+.theirs > .who {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.theirs p {
+  margin: var(--space-0-5) 0 0;
+  white-space: pre-wrap;
+}
+.ts-tool-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ts-tool-list > li {
+  padding: var(--space-1) 0 0;
+}
+.ts-tool-list .what {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.ts-del {
+  margin-top: var(--space-3);
+}
+.ts-showmore {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.ts-held {
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-4);
+}
+.ts-held h2 {
+  font-size: var(--text-lg);
+  margin-bottom: var(--space-1);
+}
+.ts-held .panel-note {
+  margin: 0 0 var(--space-3);
+}
+.ts-change {
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--border);
+}
+.ts-change > h3 {
+  color: var(--text);
+  margin-bottom: var(--space-1);
+}
+.ts-change > h3 .kind {
+  color: var(--muted);
+  font-weight: 400;
+}
+.ts-gone {
+  margin: 0 0 var(--space-2);
+  padding-left: 1.143rem;
+}
+.ts-gone > li {
+  padding: var(--space-0-5) 0;
+}
+.ts-strip-title {
+  display: none;
+}
+/* Where the page's head scrolls away, its title stands beside Back instead. */
+@container main (height < 40rem) {
+  .ts .page-strip .settings-head-inner {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  .ts .ts-strip-title {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+    margin-bottom: var(--space-1);
+  }
+  .ts .settings-head h1 {
+    display: none;
+  }
+  .ts .settings-head:not(:has(.mono)) {
+    display: none;
+  }
+}
+.ts-decide {
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-3);
+}
+.ts-decide p {
+  margin: 0 0 var(--space-2);
+}
+.ts-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-2);
+}
+.ts-pair .what {
+  grid-column: 1 / -1;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  margin-bottom: calc(-1 * var(--space-1));
+}
+.ts-pair .col {
+  min-width: 0;
+}
+.ts-pair .col > .when {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.ts-pair .box {
+  margin: var(--space-0-5) 0 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-height: calc(1lh + 2 * var(--space-1) + 2px);
+}
+.ts-pair .box del {
+  color: var(--danger);
+  text-decoration: line-through;
+}
+.ts-pair .box ins {
+  color: var(--added);
+  text-decoration: underline;
+}
+.ts-pair .box .gap {
+  display: block;
+  color: var(--muted);
+  font-family: var(--font-sans);
+}
+@container main (width < 40rem) {
+  .ts-pair {
+    grid-template-columns: 1fr;
+  }
+}
+.ts-form .key-input {
+  padding: var(--space-1) var(--space-2);
+  min-height: calc(var(--text-xs) * var(--leading) + 2 * var(--space-1) + 2px);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.ts-vals {
+  display: grid;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.ts-val {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-1) var(--space-3);
+}
+.ts-val > .no {
+  flex: none;
+  width: 1.5rem;
+  padding-top: var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.ts-val > .ts-val-name {
+  flex: 0 1 14rem;
+}
+.ts-val > .end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+.ts-val.labels > .end {
+  padding-top: calc(var(--text-sm) * var(--leading) + var(--space-1));
+}
+.ts-saved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+.ts-saved > span {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.ts-form .ts-risk {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-lg);
+}
+.ts-risk h2 {
+  font-size: var(--text-sm);
+  margin: 0 0 var(--space-1);
+}
+.ts-risk p {
+  margin: 0;
+  font-weight: 600;
+  text-wrap: pretty;
+}
+.ts-risk ul {
+  margin: var(--space-1) 0 0;
+  padding-left: 1.143rem;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.ts-risk li {
+  padding: var(--space-0-5) 0;
+  text-wrap: pretty;
+}
+.ts-note {
+  margin-top: var(--space-1);
+}
+.ts-form .kind,
+.ts-gone .kind {
+  color: var(--muted);
+}
+.ts-saved.rest {
+  margin-top: var(--space-1);
+}
+.save-bar .panel.confirm {
+  margin: 0;
+}
+.save-bar .panel.confirm .actions {
+  margin-top: var(--space-3);
+}
+.ts-form .notice ul {
+  margin: var(--space-1) 0 0;
+  padding-left: 1.143rem;
+}
+.ts-form section {
+  margin-bottom: var(--space-4);
+}
+.save-bar .why {
+  flex: 1 1 12rem;
+}
+.esc {
+  margin-inline: 3px;
+}
+.ts-decide {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+.ts-decide p {
+  margin: 0;
+}
+.ts .page-strip .back {
+  flex: none;
+}
+.ts .memory-facts dt {
+  width: 10.5rem;
+}
+/* Plain notices and quoted text have no edge; shading and the bar are enough. */
+.ts .notice.quiet {
+  border: none;
+  padding-inline: 0;
+}
+.ts-pair .what code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.ts-held h2 {
+  font-size: var(--title-section);
+}
+.ts-form .ts-strip-title {
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+}
+@container main (width < 40rem) {
+  .ts .memory-facts > div {
+    flex-direction: column;
+    gap: 0;
+  }
+  .ts .memory-facts dt {
+    width: auto;
+  }
+}
+.ts[hidden] {
+  display: none;
+}
+.ts-pair .box {
+  border: none;
+}
+.theirs pre {
+  border: none;
 }

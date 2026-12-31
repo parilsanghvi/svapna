@@ -18,6 +18,7 @@ import { OnboardingBar, SetupCard } from "./Onboarding";
 import { Button } from "./parts/Button";
 import { Icon } from "./parts/Icon";
 import { Notice } from "./parts/Notice";
+import { ServersPage } from "./servers/Page";
 import { SettingsPage } from "./Settings";
 import { ChatRows } from "./Rows";
 import { ChatConsent } from "./dreams/Consent";
@@ -238,6 +239,7 @@ export function App({ store }: { store: AppStore }) {
   const form = useAppState(store, (s) =>
     s.mainView.kind === "onboardingForm" ? s.onboardingForm : null,
   );
+  const servers = useAppState(store, () => store.serversProject());
   const memory = useAppState(store, (s) => s.mainView.kind === "memory");
   const dreams = useAppState(store, (s) => s.mainView.kind === "dreams");
   const connection = useAppState(store, (s) => s.connection);
@@ -259,7 +261,8 @@ export function App({ store }: { store: AppStore }) {
   toggleSidebar.current = side.toggle;
 
   const fromPage = useRef(false);
-  const page = settings !== null || form !== null || memory || dreams;
+  const page =
+    settings !== null || servers !== null || form !== null || memory || dreams;
   useEffect(() => {
     fromPage.current = page;
   }, [page]);
@@ -383,6 +386,8 @@ export function App({ store }: { store: AppStore }) {
         )}
         {settings !== null ? (
           <SettingsPage key={settings} store={store} projectId={settings} />
+        ) : servers !== null ? (
+          <ServersPage key={servers} store={store} projectId={servers} />
         ) : form !== null ? (
           <DraftForm
             key={`${form.draft.chatId}:${String(form.draft.seq)}`}

@@ -25,7 +25,7 @@ import {
   reasonLines,
   sizeCopy,
 } from "../model/copy";
-import { escapePieces } from "../model/escape";
+import { escapePieces, namePieces } from "../model/escape";
 import { type AppStore, scriptKey, useAppState } from "../model/store";
 import { Button } from "./parts/Button";
 
@@ -39,6 +39,23 @@ export function Escaped({
   return (
     <>
       {escapePieces(text, oneLine).map((p, i) =>
+        "text" in p ? (
+          p.text
+        ) : (
+          <span key={i} className="esc">
+            {p.escape}
+          </span>
+        ),
+      )}
+    </>
+  );
+}
+
+// The name of a server or a tool, on every screen that says whose words follow (V2.6 MCP5 B2).
+export function Named({ text }: { text: string }) {
+  return (
+    <>
+      {namePieces(text).map((p, i) =>
         "text" in p ? (
           p.text
         ) : (
