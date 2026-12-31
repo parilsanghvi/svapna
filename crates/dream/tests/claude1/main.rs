@@ -1,5 +1,9 @@
 //! Claude C1 dream tests (T-C1-02, 04, 13, 17, 18, 22, 28), written by the test agent from claude1-neutral-tests.md: the real caller and reading over scripted transports, no network and no paid call.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
+#![expect(
+    clippy::format_collect,
+    reason = "the shared D4 harness builds its text with plain formatting"
+)]
 
 #[path = "../../../memory/tests/m1/h.rs"]
 #[expect(dead_code, reason = "memory's targets use the rest")]
