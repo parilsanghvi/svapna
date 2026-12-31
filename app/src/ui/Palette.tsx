@@ -143,10 +143,11 @@ export function Palette({
   }
   const isNothing = found.chats.length + found.actions.length === 0;
   const rows = shown.flatMap((group) => group.rows);
-  const at = Math.max(
-    rows.findIndex((row) => row.id === marked),
-    rows.length === 0 ? -1 : 0,
-  );
+  const at = rows.findIndex((row) => row.id === marked);
+  const [first] = rows;
+  if (at < 0 && first !== undefined) {
+    setMarked(first.id);
+  }
   const optionId = (row: PaletteRow) => `${id}-${row.id}`;
 
   useLayoutEffect(() => {

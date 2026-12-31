@@ -12,6 +12,7 @@ import { activityOf, ago, chatTitle, folderName } from "./Chrome";
 import { isPlainEsc } from "./memory/keep";
 import { TextBox } from "./parts/Field";
 import { Button } from "./parts/Button";
+import { StopList } from "./parts/StopList";
 
 const keyOf = (chatId: string, seq: number | null) =>
   `${chatId}:${seq === null ? "" : String(seq)}`;
@@ -54,11 +55,10 @@ function Chat({
   }
   return (
     <li>
-      <h2>
+      <h2 data-from={keyOf(chat.chatId, null)}>
         <Button
           kind="ghost"
           className="search-chat"
-          data-from={keyOf(chat.chatId, null)}
           onClick={() => {
             onChoose(null);
           }}
@@ -99,8 +99,7 @@ export function SearchPage({ store }: { store: AppStore }) {
     ].find((el) => el.dataset.from === from);
     if (from !== null && line !== undefined && page.current !== null) {
       page.current.scrollTop = scroll;
-      const link = line.matches("button") ? line : line.querySelector("button");
-      link?.focus({ preventScroll: true });
+      line.querySelector("button")?.focus({ preventScroll: true });
     } else {
       box.current?.focus();
     }
@@ -191,7 +190,7 @@ export function SearchPage({ store }: { store: AppStore }) {
             {result.chats.length === 0 && !result.stopped && (
               <p role="status">{SEARCH_COPY.none}</p>
             )}
-            <ul className="search-found">
+            <StopList rows="[data-from]" className="search-found">
               {result.chats.map((chat) => (
                 <Chat
                   key={chat.chatId}
@@ -208,7 +207,7 @@ export function SearchPage({ store }: { store: AppStore }) {
                   }}
                 />
               ))}
-            </ul>
+            </StopList>
             {result.unread > 0 && (
               <p className="search-where">
                 {SEARCH_COPY.unread(result.unread)}
