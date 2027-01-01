@@ -1223,14 +1223,19 @@ describe("U7: the task footer (T1, T3)", () => {
       "Marked done",
       "[chevron-right] Marked done · 2 files changed in c1-folder · No checks ran",
     ],
-    ["user", "abandoned", "Closed as abandoned", "Closed as abandoned"],
+    [
+      "user",
+      "abandoned",
+      "Closed, edits kept in the private copy",
+      "Closed as abandoned",
+    ],
   ] as const)(
     "T-UI-U7-07 a %s %s task end: the footer goes, and one divider becomes a folded line once its changes are back, never when abandoned",
     async (by, closedAs, title, settled) => {
       const s = await chat(TASK, { info: { openTask: true } });
       expect(footerLabels()).toHaveLength(3);
       await push(s, [
-        ev("c1", 8, finishedEvent(by, closedAs)),
+        ev("c1", 8, finishedEvent(by, closedAs, "9f3c2a1b7e")),
         ev("c1", 9, { type: "taskState", taskId: "t1", state: "finished" }),
       ]);
       expect(footerLabels()).toEqual([]);
