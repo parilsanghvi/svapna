@@ -387,6 +387,7 @@ export const CARD_COPY = {
   badge: "waiting on you",
   unsent: "not sent",
   tryAgain: "Try again",
+  resume: "Resume",
   ruleRemoved: "Rule removed",
   ruleGone: "That rule was already removed.",
 };
@@ -464,10 +465,20 @@ export const WAITING_LINE = {
   init: ["svapna is asking to initialise git here.", "Show it"],
 } as const;
 
+// pol4 JN1.
+export const JUMP_COPY = "Jump to newest";
+
 // UI-1 NC-1 to NC-4.
+export const DROP_COPY = {
+  layer: "Drop a folder to start a chat",
+  notOne: "Drop one folder to start a chat in it.",
+  slow: "That folder didn't answer. Check that you can open it, then drop it again.",
+};
+
 export const START_COPY = {
   title: "Start with a folder",
   line: "Pick a folder and tell svapna what to change. It works in its own copy, and your files change only when a finished task is brought back.",
+  keys: "Ctrl+/ lists every key.",
   chatTitle: "What should svapna work on?",
   chatBefore: "It works in its own copy of ",
   chatAfter: ". Your files change only when a finished task is brought back.",
@@ -477,7 +488,7 @@ export const START_COPY = {
 export const AUTO_COPY = {
   noReasons: "svapna couldn't check this action, so it asks.",
   mcpNoEvidence:
-    "This calls a tool server that no rule of yours allows, so svapna asks.",
+    "This calls an MCP server that no rule of yours allows, so svapna asks.",
   deniedInTask:
     "You denied this exact action earlier in this task, so svapna asks again.",
   blockedInTask:
@@ -686,9 +697,15 @@ export const NOTICE_COPY = {
   turnOn: "Turn on Auto",
 };
 
-export function taskTitle(by: TaskClosedBy, closedAs: TaskClosedAs): string {
+export function taskTitle(
+  by: TaskClosedBy,
+  closedAs: TaskClosedAs,
+  inCopy: boolean,
+): string {
   if (closedAs === "abandoned") {
-    return "Closed as abandoned";
+    return inCopy
+      ? "Closed, edits kept in the private copy"
+      : "Closed as abandoned";
   }
   return by === "user" ? "Marked done" : "Task finished";
 }
@@ -738,12 +755,30 @@ export function flagsCopy(flags: TaskFlag[]): string {
     .join("; ");
 }
 
+// pol3 CE3: the words before and after the names of left-out nested repositories.
+export function nestedCopy(n: number): readonly [string, string] {
+  return n === 1
+    ? [
+        "svapna didn't bring back ",
+        ", because it is a git repository of its own. It's still in the private copy.",
+      ]
+    : [
+        "svapna didn't bring back ",
+        ", because they are git repositories of their own. They're still in the private copy.",
+      ];
+}
+
 export const TASK_COPY = {
+  inCopy: "Edits are in the private copy, not yet in your folder.",
+  bringsIn: "Mark done puts the private copy's edits in your folder.",
   noChecks: "No checks ran",
   commit: "Commit",
   markDone: "Mark done",
   close: "Close task",
   discard: "Discard",
+  markDoneTip: "Ends the task and brings any edits into your folder.",
+  closeTip: "Ends the task; any edits stay in the private copy.",
+  discardTip: "Deletes any edits from this task, after you confirm.",
   cancel: "Cancel",
   confirmDiscard:
     "Discard this task's changes? Files go back to how they were when the task started, and files it created are deleted.",
@@ -951,6 +986,7 @@ export const REVIEW_COPY = {
       ? "At least 1 more file isn't listed here. Bring back writes it too."
       : `At least ${String(n)} more files aren't listed here. Bring back writes them too.`,
   binary: "Binary file",
+  changedFiles: "Changed files",
   secret: "Secret file, hidden",
   show: "Show this file",
   cut: "Cut here: the rest is too long to show.",
@@ -975,12 +1011,15 @@ const REVIEW_SECTION: Partial<Record<string, string>> = {
   testsAndCheckConfig: "Tests and check config",
   riskyPaths: "Files tools may run",
   changedByChecks: "Changed by the checks",
-  rest: "Everything else",
+  rest: "Other changed files",
   diff: "Show the whole change",
 };
 
-export function reviewSectionCopy(kind: string): string {
-  return REVIEW_SECTION[kind] ?? REVIEW_COPY.held;
+// pol3 CE7: a card with no other section has no "other" files.
+export function reviewSectionCopy(kind: string, isOnly: boolean): string {
+  return isOnly && kind === "rest"
+    ? REVIEW_COPY.changedFiles
+    : (REVIEW_SECTION[kind] ?? REVIEW_COPY.held);
 }
 
 const REVIEW_REASON: Partial<Record<string, string>> = {
@@ -1005,8 +1044,8 @@ const REVIEW_REASON: Partial<Record<string, string>> = {
   "struggle thirdBlock": "The judge blocked 3 or more actions",
   "agent approve": "The agent asked for this review",
   "agent inspect": "The agent asked for this review",
-  "minimum approve": "This project's review minimum",
-  "minimum inspect": "This project's review minimum",
+  "minimum approve": "This project's settings ask you to approve every change",
+  "minimum inspect": "This project's settings ask you to look at every change",
 };
 
 // O9 V2: one line by row and detail; a reason this window doesn't know gets the general line, never its raw name.
@@ -1356,9 +1395,9 @@ export function reportCopy(
 ): string {
   const n = copied + deleted;
   if (n === 0) {
-    return copiedIn ? "nothing to copy in" : "nothing";
+    return copiedIn ? "no changed files of yours to copy in" : "nothing";
   }
-  return `${String(n)} changed ${n === 1 ? "file" : "files"}${copiedIn ? " copied in" : ""}, ${sizeCopy(bytes)}`;
+  return `${String(n)} changed ${n === 1 ? "file" : "files"}${copiedIn ? " of yours copied in" : ""}, ${sizeCopy(bytes)}`;
 }
 
 export const SKIP_COPY: Partial<Record<CopySkipReason, string>> = {
@@ -1430,6 +1469,10 @@ export function installCopy(r: InstallResult): string {
   }
 }
 
+// b2 TB3: said once for a list with one Tab stop.
+export const STOP_LIST_COPY =
+  "Up and Down move through the rows, Right and Left through a row's buttons.";
+
 export const SIDEBAR_COPY = {
   hide: "Hide sidebar (Ctrl+B)",
   show: "Show sidebar (Ctrl+B)",
@@ -1437,6 +1480,10 @@ export const SIDEBAR_COPY = {
     n === 1 ? "1 chat waiting on you" : `${String(n)} chats waiting on you`,
   needs: (n: number) =>
     n === 1 ? "1 chat needs you" : `${String(n)} chats need you`,
+  rename: "Rename",
+  nameOf: "Name of this chat",
+  renameFailed: "Couldn't save the name. Press Enter to try again.",
+  renameFailedAt: (title: string) => `Couldn't save the new name of ${title}.`,
   newHere: "New chat in this folder",
   more: (title: string) => `More for ${title}`,
   finished: "finished",

@@ -371,7 +371,7 @@ function KeyRow({
   );
 }
 
-export function KeysCard({ store }: { store: AppStore }) {
+export function ApiKeysCard({ store }: { store: AppStore }) {
   const isOpen = useAppState(store, (s) => s.models.keyList !== null);
   const asks = useAppState(store, (s) => s.models.keyList?.asks ?? null);
   if (!isOpen) {

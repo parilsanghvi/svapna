@@ -5,6 +5,29 @@ use svapna_protocol::{NewToolServer, ToolServerArg, ToolServerSetup};
 
 use crate::h::*;
 
+/// Every name HTTP or MCP uses itself, and one for each family of them.
+pub const RESERVED: [&str; 19] = [
+    "Host",
+    "Content-Type",
+    "Content-Length",
+    "Accept",
+    "Accept-Language",
+    "Connection",
+    "Cookie",
+    "Mcp-Session-Id",
+    "Mcp-Protocol-Version",
+    "Transfer-Encoding",
+    "TE",
+    "Upgrade",
+    "Proxy-Authorization",
+    "Origin",
+    "Last-Event-ID",
+    "Keep-Alive",
+    "Trailer",
+    "Expect",
+    "Sec-Fetch-Mode",
+];
+
 /// T-MCP1-06: names that could mislead are refused, and one with mixed letters is asked about once.
 #[test]
 fn t06_names() {
@@ -199,27 +222,7 @@ fn t42_header_names() {
         let server = service_with("No", SITE, header, Some(value(KEY)));
         why(w.book.add(&pa(), &server))
     };
-    for header in [
-        "Host",
-        "Content-Type",
-        "Content-Length",
-        "Accept",
-        "Accept-Language",
-        "Connection",
-        "Cookie",
-        "Mcp-Session-Id",
-        "Mcp-Protocol-Version",
-        "Transfer-Encoding",
-        "TE",
-        "Upgrade",
-        "Proxy-Authorization",
-        "Origin",
-        "Last-Event-ID",
-        "Keep-Alive",
-        "Trailer",
-        "Expect",
-        "Sec-Fetch-Mode",
-    ] {
+    for header in RESERVED {
         for name in [
             header.to_owned(),
             header.to_lowercase(),

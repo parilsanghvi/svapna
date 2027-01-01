@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use svapna_agent::auto::{AutoBook, AutoJudge, AutoSeams, BoxFuture, EngineCall, IoCounts};
 use svapna_agent::shell::Shell;
 use svapna_daemon_lib::AutoSetup;
-use svapna_daemon_lib::provider::{Clock, GeminiOptions, MemoryKeyStore, TokioClock};
+use svapna_daemon_lib::provider::{Clock, GeminiOptions, MemoryKeyStore, TokioClock, Transport};
 use svapna_daemon_lib::test_support::{TestDaemon, TestOptions, TestParts};
 use svapna_judge::{
     ClassTable, FailureCause, JudgeInput, JudgeOutcome, LightAnswer, LightResult, MeterHandle,
@@ -269,6 +269,8 @@ pub struct Opts {
     pub config: Option<String>,
     pub clock: Option<Arc<dyn Clock>>,
     pub real_judge: bool,
+    pub transport: Option<Arc<dyn Transport>>,
+    pub before_open: Option<Arc<dyn Fn(&Path) + Send + Sync>>,
 }
 
 impl Default for Opts {
@@ -285,6 +287,8 @@ impl Default for Opts {
             config: None,
             clock: None,
             real_judge: false,
+            transport: None,
+            before_open: None,
         }
     }
 }
@@ -327,7 +331,7 @@ impl A {
             engine_log: Some(Arc::new(move |e| lock(&log).push(e))),
             engine_fault: opts.fault.clone(),
             io: Some(Arc::clone(&io)),
-            before_open: None,
+            before_open: opts.before_open.clone(),
             before_run: None,
             hashes: None,
             live_book: Some(Arc::clone(&book)),
@@ -340,7 +344,10 @@ impl A {
             &home.path,
             TestParts {
                 keys: Arc::new(keys.clone()),
-                transport: Arc::new(tt.clone()),
+                transport: opts
+                    .transport
+                    .clone()
+                    .unwrap_or_else(|| Arc::new(tt.clone())),
                 clock: opts
                     .clock
                     .clone()

@@ -13,7 +13,8 @@ use crate::memory::{MemoryBook, holds_memory};
 use crate::records::{DECLINED, MODEL_COPY_FIELD, MODEL_FIELD, PROVIDER_FIELD};
 use crate::repair::ends_waiting;
 use crate::tail::Tail;
-use crate::tools::FINISH_TASK;
+use crate::tools::outside_tools::{CALL_TOOL, FIND_TOOL};
+use crate::tools::{FINISH_TASK, outside};
 
 /// The last `taskState` stored in a chat.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -317,6 +318,11 @@ pub fn result_stub(display: &str) -> String {
     )
 }
 
+/// The stub between the marks of an earlier task's outside text (V2.6 MCP3 O4); it doesn't ask to run a call again.
+fn outside_stub(display: &str) -> String {
+    format!("{SHORTENED_PREFIX} {display}, from an earlier task.]")
+}
+
 /// The harness note sent for a `layer1Reask` record (V2, H1): the prefix, then the errors.
 #[must_use]
 pub fn harness_note(error: &str) -> String {
@@ -476,12 +482,21 @@ impl ChatHistory {
                 if !over_threshold(sizes.bytes(part)) && !self.opened_memories.contains(call_id) {
                     return part.clone();
                 }
-                let stub = result_stub(&self.display_of(call_id, name));
+                let display = self.display_of(call_id, name);
+                let is_outside = matches!(name.as_str(), FIND_TOOL | CALL_TOOL);
+                let shorter = |text: Option<&str>| {
+                    let kept = text.filter(|_| is_outside);
+                    let kept =
+                        kept.and_then(|text| outside::shortened(text, &outside_stub(&display)));
+                    kept.unwrap_or_else(|| result_stub(&display))
+                };
                 let outcome = match outcome {
-                    ToolOutcome::Ok { .. } => ToolOutcome::Ok {
-                        output: Value::String(stub),
+                    ToolOutcome::Ok { output } => ToolOutcome::Ok {
+                        output: Value::String(shorter(output.as_str())),
                     },
-                    ToolOutcome::Error { .. } => ToolOutcome::Error { message: stub },
+                    ToolOutcome::Error { message } => ToolOutcome::Error {
+                        message: shorter(Some(message)),
+                    },
                 };
                 Part::ToolResult {
                     call_id: call_id.clone(),

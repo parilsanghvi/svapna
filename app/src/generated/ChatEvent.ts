@@ -23,6 +23,9 @@ import type { HarnessNoteKind } from "./HarnessNoteKind";
 import type { JudgeCause } from "./JudgeCause";
 import type { LeftOut } from "./LeftOut";
 import type { MessageRole } from "./MessageRole";
+import type { OutsideAsk } from "./OutsideAsk";
+import type { OutsideLine } from "./OutsideLine";
+import type { OutsideStage } from "./OutsideStage";
 import type { PermissionAnswer } from "./PermissionAnswer";
 import type { PermissionReason } from "./PermissionReason";
 import type { ProjectConfigProposal } from "./ProjectConfigProposal";
@@ -131,7 +134,27 @@ outcome: ToolResultOutcome,
 /**
  * A one-line summary for the collapsed tool line.
  */
-display: string, } | { "type": "messageEnded", 
+display: string, 
+/**
+ * How a use of an outside tool went (V2.6 MCP5 D4).
+ */
+outside?: OutsideLine | null, } | { "type": "toolProgress", 
+/**
+ * The call.
+ */
+callId: string, 
+/**
+ * The step.
+ */
+stage: OutsideStage, 
+/**
+ * The server's name.
+ */
+server: string, 
+/**
+ * The tool that is called now.
+ */
+tool?: string | null, } | { "type": "messageEnded", 
 /**
  * The message.
  */
@@ -263,7 +286,11 @@ gitLoginOff?: boolean | null,
 /**
  * The project check it holds, whose command `summary` shows redacted (O3 P5).
  */
-gateCheck?: PromptGateCheck | null, } | { "type": "permissionAnswered", 
+gateCheck?: PromptGateCheck | null, 
+/**
+ * The outside tool it holds, or the program that wants to start (V2.6 MCP3).
+ */
+outside?: OutsideAsk | null, } | { "type": "permissionAnswered", 
 /**
  * The prompt.
  */
@@ -496,6 +523,14 @@ gate?: TaskGate | null,
  * The commit's flags (P2.2 K6).
  */
 flags: Array<TaskFlag>, 
+/**
+ * The nested repositories the commit left out, at most 5; absent for none (pol3 CE3).
+ */
+nestedLeftOut?: Array<string> | null, 
+/**
+ * How many more there were; absent for none.
+ */
+nestedLeftOutMore?: number | null, 
 /**
  * The task's model usage, agent and judge apart (A3 U2).
  */

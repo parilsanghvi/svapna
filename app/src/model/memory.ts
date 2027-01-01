@@ -101,6 +101,7 @@ export type MemoryOrigin =
   | { kind: "settings"; projectId: string; back: SettingsReturn }
   | { kind: "form" }
   | { kind: "start" }
+  | { kind: "servers"; projectId: string; origin: MemoryOrigin }
   | { kind: "dreams"; left: DreamsLeft }
   | { kind: "memory"; left: MemoryLeft };
 

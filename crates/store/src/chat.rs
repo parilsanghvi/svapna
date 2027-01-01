@@ -53,6 +53,8 @@ pub struct ChatMeta {
     pub last_seq: u64,
     /// The chat's title: its first user message, cleaned and cut (sidebar T1); `None` before one is stored.
     pub title: Option<String>,
+    /// The user's own name for the chat, shown instead of the title (pol6 RN5).
+    pub name: Option<String>,
     /// When a record other than a start-up repair was last appended, RFC 3339 in UTC (sidebar T2).
     pub last_activity_at: Option<String>,
     /// What the chat is for, set at creation (O7 H1).
@@ -95,6 +97,14 @@ impl<'de> Deserialize<'de> for StartModel {
     }
 }
 
+impl ChatMeta {
+    /// What the chat is called: the user's name, else its title (pol6 RN5).
+    #[must_use]
+    pub fn shown_title(&self) -> Option<&str> {
+        self.name.as_deref().or(self.title.as_deref())
+    }
+}
+
 /// The on-disk form of `meta.json`.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -108,6 +118,8 @@ struct MetaFile {
     last_seq: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_activity_at: Option<String>,
     /// Written only for an onboarding chat, so a plain chat's file keeps its bytes (O7 H1).
@@ -137,6 +149,7 @@ impl MetaFile {
             state: meta.state,
             last_seq: meta.last_seq,
             title: meta.title.clone(),
+            name: meta.name.clone(),
             last_activity_at: meta.last_activity_at.clone(),
             kind: meta.kind,
             model: meta.start_model.clone(),
@@ -377,10 +390,41 @@ fn decode_meta(file: &Path, folder: &ChatId, bytes: &[u8]) -> Result<ChatMeta, S
         state: raw.state,
         last_seq: raw.last_seq,
         title: raw.title,
+        name: raw.name,
         last_activity_at: raw.last_activity_at,
         kind: raw.kind,
         start_model: raw.model,
     })
+}
+
+/// What tells a `messages.jsonl` record apart, read without building the rest of it (b2 SE4).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct RecordHead {
+    #[serde(default)]
+    v: Option<u64>,
+    /// Its sequence number.
+    #[serde(default)]
+    pub seq: u64,
+    /// Its `type`.
+    #[serde(default, rename = "type")]
+    pub kind: String,
+}
+
+/// What became of one line of a scan (R1, R4).
+enum Scanned {
+    Visited(ControlFlow<()>),
+    Bad,
+    Newer(u64),
+}
+
+impl Scanned {
+    fn of(v: Option<u64>, visit: impl FnOnce() -> ControlFlow<()>) -> Self {
+        match v {
+            Some(v) if v > SCHEMA_VERSION => Self::Newer(v),
+            Some(v) if v >= 1 => Self::Visited(visit()),
+            _ => Self::Bad,
+        }
+    }
 }
 
 /// The most characters a chat title keeps (sidebar T1).
@@ -396,10 +440,33 @@ pub fn title_of(record: &Map<String, Value>) -> Option<String> {
     for span in record.get("spans").and_then(Value::as_array)? {
         text.push_str(span.get("text").and_then(Value::as_str).unwrap_or_default());
     }
+    clean_title(text.chars())
+}
+
+/// The name the user typed for a chat, cleaned as a title is, without zero-width characters but the two joiners; `None` when nothing is left to see (pol6 RN3).
+#[must_use]
+pub fn name_of(typed: &str) -> Option<String> {
+    let cleaned = clean_title(typed.chars().filter(|c| !is_zero_width(*c)))?;
+    let name = cleaned.trim_end_matches(|c| is_joiner(c) || c == ' ');
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+const fn is_joiner(c: char) -> bool {
+    matches!(c, '\u{200C}' | '\u{200D}')
+}
+
+const fn is_zero_width(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}' | '\u{034F}' | '\u{180E}' | '\u{200B}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}'
+    )
+}
+
+fn clean_title(chars: impl Iterator<Item = char>) -> Option<String> {
     let mut out = String::new();
     let mut count = 0;
     let mut space = false;
-    for c in text.chars() {
+    for c in chars {
         if c.is_whitespace() {
             space = !out.is_empty();
             continue;
@@ -697,6 +764,7 @@ impl Store {
             state: ChatState::Idle,
             last_seq: 0,
             title: None,
+            name: None,
             last_activity_at: Some(rfc3339_utc(now)),
             kind,
             start_model,
@@ -837,14 +905,29 @@ impl Store {
     /// # Errors
     /// As for [`Store::delete_chat`].
     pub fn delete_chat_with(&self, id: &ChatId, purge: Option<Purge>) -> Result<(), StoreError> {
-        self.remove_chat(id, self.shape_of(id), purge)
+        self.remove_chat(id, self.shape_of(id), purge, false)
     }
 
     /// As [`Store::delete_chat`], for a chat that was never used: nothing can point into it, so nothing is kept of it (UI-2 UC3).
     /// # Errors
     /// As for [`Store::delete_chat`].
     pub fn delete_unused_chat(&self, id: &ChatId) -> Result<(), StoreError> {
-        self.remove_chat(id, None, None)
+        self.remove_chat(id, None, None, true)
+    }
+
+    /// Gives the chat the user's name, or takes it away when nothing of `typed` is left; gives the title it has now (pol6 RN3 to RN6).
+    /// # Errors
+    /// As for [`Store::chat_meta`], or a failed write, after which the old name stands.
+    pub fn rename_chat(&self, id: &ChatId, typed: &str) -> Result<Option<String>, StoreError> {
+        let slot = self.chat_slot(id);
+        let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut meta = self.ensure_loaded(&mut slot, id)?.clone();
+        meta.name = name_of(typed);
+        self.write_meta(&meta)?;
+        let title = meta.shown_title().map(str::to_owned);
+        slot.meta = Some(meta);
+        slot.state_unwritten = false;
+        Ok(title)
     }
 
     fn remove_chat(
@@ -852,9 +935,14 @@ impl Store {
         id: &ChatId,
         shape: Option<ChatShape>,
         purge: Option<Purge>,
+        is_unused: bool,
     ) -> Result<(), StoreError> {
         let slot = self.chat_slot(id);
         let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        // A name given since the chat was judged unused keeps it (pol6 RN7).
+        if is_unused && self.ensure_loaded(&mut slot, id)?.name.is_some() {
+            return Err(StoreError::ChatNamed(id.clone()));
+        }
         let dir = chat_dir(self.root(), id);
         let entries = match fs::read_dir(&dir) {
             Ok(entries) => entries,
@@ -1281,11 +1369,41 @@ impl Store {
         self.scan_lines(id, &log_path(self.root(), id), visit)
     }
 
+    /// As [`Store::scan_messages`], giving each record's line with its head, so a caller builds only the records it wants (b2 SE4).
+    /// # Errors
+    /// As for [`Store::scan_messages`].
+    pub fn scan_message_lines(
+        &self,
+        id: &ChatId,
+        mut visit: impl FnMut(&RecordHead, &[u8]) -> ControlFlow<()>,
+    ) -> Result<(), StoreError> {
+        self.scan_raw(id, &messages_path(self.root(), id), |raw| {
+            let Ok(head) = serde_json::from_slice::<RecordHead>(raw) else {
+                return Scanned::Bad;
+            };
+            Scanned::of(head.v, || visit(&head, raw))
+        })
+    }
+
     fn scan_lines(
         &self,
         id: &ChatId,
         file: &Path,
         mut visit: impl FnMut(Map<String, Value>) -> ControlFlow<()>,
+    ) -> Result<(), StoreError> {
+        self.scan_raw(id, file, |raw| {
+            let Ok(Value::Object(record)) = serde_json::from_slice::<Value>(raw) else {
+                return Scanned::Bad;
+            };
+            Scanned::of(record.get("v").and_then(Value::as_u64), || visit(record))
+        })
+    }
+
+    fn scan_raw(
+        &self,
+        id: &ChatId,
+        file: &Path,
+        mut visit: impl FnMut(&[u8]) -> Scanned,
     ) -> Result<(), StoreError> {
         let handle = match retry(Op::Open, || fs::File::open(file)) {
             Ok(f) => f,
@@ -1323,25 +1441,16 @@ impl Store {
                     line: at,
                 });
             }
-            let Ok(Value::Object(record)) = serde_json::from_slice::<Value>(raw) else {
-                bad = Some(number);
-                continue;
-            };
-            match record.get("v").and_then(Value::as_u64) {
-                Some(v) if v > SCHEMA_VERSION => {
+            match visit(raw) {
+                Scanned::Visited(ControlFlow::Continue(())) => {}
+                Scanned::Visited(ControlFlow::Break(())) => return Ok(()),
+                Scanned::Bad => bad = Some(number),
+                Scanned::Newer(version) => {
                     return Err(StoreError::NewerFormat {
                         file: file.to_path_buf(),
-                        version: v,
+                        version,
                     });
                 }
-                Some(v) if v >= 1 => {}
-                _ => {
-                    bad = Some(number);
-                    continue;
-                }
-            }
-            if visit(record).is_break() {
-                return Ok(());
             }
         }
         if bad.is_some() {
@@ -1373,8 +1482,13 @@ impl Store {
     /// When the chat was last active and its title (sidebar T1, T2); `None`s when its meta can't be read.
     #[must_use]
     pub fn sidebar_fields(&self, id: &ChatId) -> (Option<String>, Option<String>) {
-        self.chat_meta(id)
-            .map_or_else(|_| (None, None), |m| (m.last_activity_at, m.title))
+        self.chat_meta(id).map_or_else(
+            |_| (None, None),
+            |m| {
+                let title = m.shown_title().map(str::to_owned);
+                (m.last_activity_at, title)
+            },
+        )
     }
 
     /// Records a user message from a connected client, stamped `author: user`, and returns its `seq` (R7).
@@ -1499,6 +1613,17 @@ impl Store {
     /// As for [`Store::append_message`].
     pub fn append_log(&self, id: &ChatId, body: &Map<String, Value>) -> Result<(), StoreError> {
         self.append_plain(id, &log_path(self.root(), id), body, false)
+    }
+
+    /// As [`Store::append_log`], and on disk before it returns (V2.6 MCP3 R1).
+    /// # Errors
+    /// As for [`Store::append_task_flushed`].
+    pub fn append_log_flushed(
+        &self,
+        id: &ChatId,
+        body: &Map<String, Value>,
+    ) -> Result<(), StoreError> {
+        self.append_plain(id, &log_path(self.root(), id), body, true)
     }
 
     /// The chat's task records, which outlive a chat delete (R3-3).

@@ -75,7 +75,7 @@ function Test-Case([string]$Id, [string]$Title, [scriptblock]$Body, [switch]$NoS
     $script:results.Add([pscustomobject]@{ Id = $Id; Title = $Title; Pass = ($problems.Count -eq 0); Problems = $problems })
 }
 
-# -ShimBuilds: cargo.cmd and pnpm.cmd first on PATH turn cargo clippy, cargo test (but not gen-types' export_bindings) and tauri build into logged no-ops; every other call goes to the real tool.
+# -ShimBuilds: cargo.cmd and pnpm.cmd first on PATH turn cargo clippy, cargo check, cargo run, cargo test (but not gen-types' export_bindings) and tauri build into logged no-ops; every other call goes to the real tool.
 # cargo shim T (C24.6a, C24.11): each cargo line logs TEMP and TMP; a file fail-<crate> in the shim folder fails that crate's cargo test -p, and fail-metadata fails cargo metadata.
 function Install-BuildShims([string]$WorkRoot) {
     $dir = Join-Path $WorkRoot 'build-shims'
@@ -90,15 +90,15 @@ function Install-BuildShims([string]$WorkRoot) {
     }
     $cargo = & $real 'cargo'
     $pnpm = & $real 'pnpm'
-    $cargoCmd = @('@echo off', "if /i `"%~1`"==`"metadata`" if exist `"$dir\fail-metadata`" exit /b 1", 'if /i "%~1"=="clippy" goto shim', 'if /i not "%~1"=="test" goto real', 'echo %* | findstr /C:"export_bindings" >nul && goto real', 'echo %* | findstr /C:"--no-run" >nul && goto t3', ':shim', ">>`"$log`" echo cargo %* [TEMP=%TEMP%] [TMP=%TMP%]", 'echo harness build shim: skipped cargo %*', "if /i `"%~1`"==`"test`" for %%a in (%*) do if exist `"$dir\fail-%%~a`" exit /b 101", 'exit /b 0', ':t3', ">>`"$log`" echo cargo %* [TEMP=%TEMP%] [TMP=%TMP%]", "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$dir\t3.ps1`" `"$cargo`"", 'exit /b %ERRORLEVEL%', ':real', "`"$cargo`" %*", 'exit /b %ERRORLEVEL%')
-    $pnpmCmd = @('@echo off', 'echo %* | findstr /C:"exec tauri build" >nul && goto shim', "call `"$pnpm`" %*", 'exit /b %ERRORLEVEL%', ':shim', ">>`"$log`" echo pnpm %*", 'echo harness build shim: skipped pnpm %*', 'exit /b 0')
+    $cargoCmd = @('@echo off', "if /i `"%~1`"==`"metadata`" if exist `"$dir\fail-metadata`" exit /b 1", 'if /i "%~1"=="clippy" goto shim', 'if /i "%~1"=="check" goto shim', 'if /i "%~1"=="run" goto shim', 'if /i not "%~1"=="test" goto real', 'echo %* | findstr /C:"export_bindings" >nul && goto real', 'echo %* | findstr /C:"--no-run" >nul && goto t3', ':shim', ">>`"$log`" echo cargo %* [TEMP=%TEMP%] [TMP=%TMP%]", 'echo harness build shim: skipped cargo %*', "if /i `"%~1`"==`"test`" for %%a in (%*) do if exist `"$dir\fail-%%~a`" exit /b 101", 'exit /b 0', ':t3', ">>`"$log`" echo cargo %* [TEMP=%TEMP%] [TMP=%TMP%]", "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$dir\t3.ps1`" `"$cargo`"", 'exit /b %ERRORLEVEL%', ':real', "`"$cargo`" %*", 'exit /b %ERRORLEVEL%')
+    $pnpmCmd = @('@echo off', 'echo %* | findstr /C:"exec tauri build" >nul && goto shim', "if exist `"$dir\skip-vitest`" echo %* | findstr /C:`"exec vitest run`" >nul && goto shim", "call `"$pnpm`" %*", 'exit /b %ERRORLEVEL%', ':shim', ">>`"$log`" echo pnpm %*", 'echo harness build shim: skipped pnpm %*', 'exit /b 0')
     [System.IO.File]::WriteAllText((Join-Path $dir 'cargo.cmd'), (($cargoCmd -join "`r`n") + "`r`n"))
     [System.IO.File]::WriteAllText((Join-Path $dir 't3.ps1'), $script:t3Script)
     [System.IO.File]::WriteAllText((Join-Path $dir 'pnpm.cmd'), (($pnpmCmd -join "`r`n") + "`r`n"))
     $env:PATH = "$dir;$env:PATH"
     $script:shimDir = $dir
     $script:shimLog = $log
-    Write-Host "==> build shims on: cargo clippy, cargo test and tauri build are skipped and logged to $log"
+    Write-Host "==> build shims on: cargo clippy, check, run and test and tauri build are skipped and logged to $log"
 }
 # Cargo shim T3 (C24.20): cargo test --no-run prints a compiler-artifact line, with a logging stub as its executable, for each target cargo test runs, from the real cargo metadata; Set-ShimBuild sets its controls.
 $script:t3Script = @'
@@ -185,10 +185,12 @@ function Register-CiRun([string]$Text) {
 }
 # Which crates' cargo test fails (any cargo test naming the crate), and whether cargo metadata fails, under the shim.
 function Set-ShimFailures([string[]]$Crates = @(), [switch]$Metadata) {
-    Get-ChildItem -LiteralPath $script:shimDir -File | Where-Object { $_.Name -match '^(fail-|omit-|badexe-|unlist-|list-|listfail-|order$)' } | Remove-Item -Force
+    Get-ChildItem -LiteralPath $script:shimDir -File | Where-Object { $_.Name -match '^(fail-|omit-|badexe-|unlist-|list-|listfail-|order$|skip-)' } | Remove-Item -Force
     foreach ($n in $Crates) { Write-Utf8 (Join-Path $script:shimDir "fail-$n") 'fail' }
     if ($Metadata) { Write-Utf8 (Join-Path $script:shimDir 'fail-metadata') 'fail' }
 }
+# Under the shims, this case's vitest runs become logged no-ops; for a case about which steps run, where the app's 4 minutes of tests prove nothing.
+function Skip-ShimVitest { if ($script:shimDir) { Write-Utf8 (Join-Path $script:shimDir 'skip-vitest') 'skip' } }
 # The shim log lines after the first $Skip, as @{ Line; Crate; Temp; Tmp } for each cargo test -p.
 function Get-ShimTests([int]$Skip = 0) {
     $lines = if (Test-Path -LiteralPath $script:shimLog) { @([System.IO.File]::ReadAllLines($script:shimLog)) } else { @() }
@@ -317,9 +319,25 @@ function Remove-PassWithNoTests([string]$Dir) {
         Write-Utf8 $p ($t.Replace(' --passWithNoTests', ''))
     }
 }
+# Refreshes Cargo.lock after a manifest seed (network unless offline works).
+function Update-Lock([string]$Dir) {
+    $r = Invoke-Cmd cargo @('metadata', '--format-version', '1') -WorkDir $Dir
+    if ($r.Code -ne 0) { throw "cargo metadata (lock update) failed: $(Get-Tail $r.Text 8)" }
+}
+function Add-RustDep([string]$Dir, [string]$Line) {
+    $p = Join-Path $Dir 'crates/store/Cargo.toml'
+    $t = [System.IO.File]::ReadAllText($p)
+    if ($t -notmatch '(?m)^\[dependencies\]') { $t = $t.TrimEnd("`n") + "`n`n[dependencies]`n" }
+    $t = $t -replace '(?m)^\[dependencies\]\r?\n', "[dependencies]`n$Line`n"
+    Write-Utf8 $p $t
+}
 # static.ps1 (T-P1.0-44, T-P1.0-64) fails on unknown dependencies before ci.ps1's own dependency steps, so those seeds stub it (clone only).
 function Disable-StaticChecks([string]$Dir) {
     Write-Utf8 (Join-Path $Dir 'scripts/tests/static.ps1') "Write-Host 'static.ps1 stubbed by the harness for a dependency seed'`nexit 0`n"
+}
+# The browser scripts of a full run take about an hour; a case about which steps run stubs them (clone only).
+function Disable-BrowserChecks([string]$Dir) {
+    foreach ($f in @('ui-checks.mjs', 'ui-shots.mjs', 'ui-checks.test.mjs')) { Write-Utf8 (Join-Path $Dir "scripts/tests/$f") "console.log('$f stubbed by the harness');`n" }
 }
 function Write-Summary([string]$Name) {
     $fail = @($script:results | Where-Object { -not $_.Pass })

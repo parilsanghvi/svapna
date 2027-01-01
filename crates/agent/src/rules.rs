@@ -22,6 +22,10 @@ use svapna_store::{
 };
 use toml_edit::{ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike, Value as Toml};
 
+mod outside;
+
+pub use outside::{OutsideBlocks, OutsideRules, OutsideTool, Remembered, Rests};
+
 /// The rules file's format version (R1).
 pub const RULES_VERSION: i64 = 1;
 
@@ -150,6 +154,8 @@ pub struct RulesBook {
     home: PathBuf,
     slots: Mutex<HashMap<String, Arc<Slot>>>,
     listener: Mutex<Option<StatusListener>>,
+    /// The list of outside servers, whose names the rules on them show (V2.6 MCP4 U2).
+    servers: Mutex<Option<Arc<svapna_mcp::ToolServerBook>>>,
 }
 
 impl std::fmt::Debug for RulesBook {
@@ -195,6 +201,7 @@ fn class_of(text: &str) -> ToolClass {
         "read" => ToolClass::Read,
         "write" => ToolClass::Write,
         "shell" => ToolClass::Shell,
+        "outside" => ToolClass::Outside,
         other => ToolClass::Unknown(other.to_owned()),
     }
 }
@@ -246,6 +253,19 @@ fn rule_of(t: &dyn TableLike) -> Result<(Rule, bool), ()> {
             command: words.next().unwrap_or_default(),
             args: words.collect(),
             exact,
+        }
+    } else if class == ToolClass::Outside {
+        let mut text = |field: &str| {
+            let item = t.get(field)?;
+            malformed |= item.as_str().is_none();
+            item.as_str().map(str::to_owned)
+        };
+        let is_allow = verdict == Decision::Allow;
+        RulePattern::Outside {
+            server: text("server").unwrap_or_default(),
+            tool: text("tool"),
+            entry: is_allow.then(|| text("entry")).flatten(),
+            version: is_allow.then(|| text("version")).flatten(),
         }
     } else {
         let glob = t
@@ -357,10 +377,11 @@ fn view_of(rule: &Rule, created: &HashMap<String, String>) -> Option<RuleView> {
         ToolClass::Read => RuleClass::Read,
         ToolClass::Write => RuleClass::Write,
         ToolClass::Shell => RuleClass::Shell,
+        ToolClass::Outside => RuleClass::Outside,
         ToolClass::Unknown(_) => return None,
     };
     let (exact, interpreter) = match &rule.pattern {
-        RulePattern::Path { .. } => (None, None),
+        RulePattern::Path { .. } | RulePattern::Outside { .. } => (None, None),
         RulePattern::Shell { command, exact, .. } => {
             let allow = verdict == RuleVerdict::Allow;
             let warns = allow && !exact && names_interpreter(command);
@@ -375,6 +396,7 @@ fn view_of(rule: &Rule, created: &HashMap<String, String>) -> Option<RuleView> {
         exact,
         created_at: created.get(&rule.id).cloned(),
         interpreter,
+        outside: None,
     })
 }
 
@@ -452,12 +474,14 @@ fn changes(before: &[(String, String)], after: &[(String, String)]) -> Vec<RuleC
                 rule_id: id.clone(),
                 rule: rule.clone(),
                 previous: None,
+                rests: None,
             }),
             Some((_, old)) if old != rule => out.push(RuleChange {
                 change: RuleChangeKind::Changed,
                 rule_id: id.clone(),
                 rule: rule.clone(),
                 previous: Some(old.clone()),
+                rests: None,
             }),
             Some(_) => {}
         }
@@ -469,6 +493,7 @@ fn changes(before: &[(String, String)], after: &[(String, String)]) -> Vec<RuleC
                 rule_id: id.clone(),
                 rule: rule.clone(),
                 previous: None,
+                rests: None,
             });
         }
     }
@@ -506,6 +531,19 @@ fn rule_table(rule: &Rule, created_at: &str) -> Table {
         }
         RulePattern::Path { glob } => {
             t.insert("glob", toml_edit::value(glob.as_str()));
+        }
+        RulePattern::Outside {
+            server,
+            tool,
+            entry,
+            version,
+        } => {
+            t.insert("server", toml_edit::value(server.as_str()));
+            for (field, value) in [("tool", tool), ("entry", entry), ("version", version)] {
+                if let Some(value) = value {
+                    t.insert(field, toml_edit::value(value.as_str()));
+                }
+            }
         }
     }
     t.insert("createdAt", toml_edit::value(created_at));
@@ -606,7 +644,13 @@ impl RulesBook {
             home,
             slots: Mutex::new(HashMap::new()),
             listener: Mutex::new(None),
+            servers: Mutex::new(None),
         }
+    }
+
+    /// Sets the list of outside servers.
+    pub fn set_servers(&self, servers: Arc<svapna_mcp::ToolServerBook>) {
+        *lock(&self.servers) = Some(servers);
     }
 
     /// Sets what is told of each `rules.status` change (R7).
@@ -638,7 +682,19 @@ impl RulesBook {
         };
         let changes = (state == RulesState::ChangedOutside).then(|| {
             let before = p.recorded.as_ref().map_or(&[][..], |r| r.rules.as_slice());
-            changes(before, &shown)
+            let mut changes = changes(before, &shown);
+            let texts = changes
+                .iter_mut()
+                .flat_map(|change| std::iter::once(&mut change.rule).chain(&mut change.previous));
+            self.with_names(texts.collect());
+            if let Some(Content::Rules { rules, .. }) = snapshot.map(|s| &s.content) {
+                for change in &mut changes {
+                    let rule = rules.iter().find(|rule| rule.id == change.rule_id);
+                    let rests = rule.is_some_and(|rule| self.has_no_record(project, rule));
+                    change.rests = rests.then_some(true);
+                }
+            }
+            changes
         });
         RulesStatusParams {
             project_id: project.as_str().to_owned(),
@@ -836,6 +892,7 @@ impl RulesBook {
         let rule = draft.clone().into_rule(uuid::Uuid::now_v7().to_string());
         let out = with_rule(bytes.as_deref(), &rule)?;
         self.commit(project, &mut p, &out, was_recorded)?;
+        self.sweep(project, &p);
         Ok(rule.id)
     }
 
@@ -850,7 +907,9 @@ impl RulesBook {
         let bytes = bytes.ok_or(RulesError::UnknownRule)?;
         let (out, _) = without_rule(&bytes, rule_id, |v| v == Decision::Allow)
             .ok_or(RulesError::UnknownRule)?;
-        self.commit(project, &mut p, &out, was_recorded)
+        self.commit(project, &mut p, &out, was_recorded)?;
+        self.sweep(project, &p);
+        Ok(())
     }
 
     /// `rules.list` (O9 RW1): the file's valid rules as they stand, the file read again if it changed. Blocking.
@@ -861,7 +920,13 @@ impl RulesBook {
         let status = self.status(project, &p);
         let rules = match p.snapshot.as_ref().map(|s| &s.content) {
             Some(Content::Rules { rules, created, .. }) => {
-                rules.iter().filter_map(|r| view_of(r, created)).collect()
+                let view = |rule: &Rule| {
+                    let mut view = view_of(rule, created)?;
+                    view.outside = self.outside_view(project, rule);
+                    self.with_names(vec![&mut view.display]);
+                    Some(view)
+                };
+                rules.iter().filter_map(view).collect()
             }
             _ => Vec::new(),
         };
@@ -936,6 +1001,7 @@ impl RulesBook {
         }
         let out = with_rule(bytes.as_deref(), &rule)?;
         let hash = self.commit_listed(project, &mut p, &out)?;
+        self.sweep(project, &p);
         Ok((rule.id, hash))
     }
 
@@ -955,6 +1021,7 @@ impl RulesBook {
             .and_then(|bytes| without_rule(&bytes, rule_id, |_| true))
             .ok_or(RulesError::UnknownRule)?;
         let hash = self.commit_listed(project, &mut p, &out)?;
+        self.sweep(project, &p);
         Ok((verdict, hash))
     }
 

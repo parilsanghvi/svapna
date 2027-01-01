@@ -252,6 +252,7 @@ fn outline(ended: &Ended, loop_stops: u32) -> Outline {
         gate_runs: ended.runs,
         failed_runs: ended.failed,
         loop_stops,
+        outside_failed: 0,
         discarded: ended.label == Label::Discarded,
         kept: ended.kept,
         undone: ended.undone,

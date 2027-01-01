@@ -74,7 +74,7 @@ function useMenu({
       if (e.isComposing) {
         return;
       }
-      if (e.key === "Escape" || e.key === "Tab") {
+      if (e.key === "Escape" || (e.key === "Tab" && !e.ctrlKey)) {
         e.preventDefault();
         e.stopImmediatePropagation();
         if (e.key === "Escape" && latest.current.onUp !== null) {
@@ -313,7 +313,10 @@ export function Menu({
           {item.checked === true && <Icon name="check" />}
           {item.label}
           {item.hint !== undefined && (
-            <span className="menu-hint">{item.hint}</span>
+            <>
+              {" "}
+              <span className="menu-hint">{item.hint}</span>
+            </>
           )}
         </button>
       ))}

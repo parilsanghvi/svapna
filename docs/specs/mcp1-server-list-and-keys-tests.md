@@ -1,6 +1,6 @@
 # V2.6 package 1, the server list and the keys: test cases (written from the approved plan, before any code)
 
-Test agent, 28 Dec 2026; changed 29 Dec 2026 for [the spec](mcp1-server-list-and-keys.md) after Paril's answers (T-MCP1-02, 13 and 24, and 28 to 50 new), and 31 Dec 2026 for the tick of each environment value (04, 10, 13, 17, 39, 40, 43 and 50, and 51 to 55 new). Source: the V2.6 plan (approved 26 Dec 2026), questions 1, 3 and 5, defaults 1, 6, 16, 17 and 18. Also used: P2.4 (R3 to R7, C1), P2.3 (E1 to E4), P1.3 K1, D2 and N5. No product code or test code was read, and nothing was built or run.
+Test agent, 28 Dec 2026; changed 29 Dec 2026 for [the spec](mcp1-server-list-and-keys.md) after Paril's answers (T-MCP1-02, 13 and 24, and 28 to 50 new), and 31 Dec 2026 for the tick of each environment value (04, 10, 13, 17, 39, 40, 43 and 50, and 51 to 55 new), and for further headers and `${workspaceFolder}` (50 changed, 56 to 63 new). Source: the V2.6 plan (approved 26 Dec 2026), questions 1, 3 and 5, defaults 1, 6, 16, 17 and 18. Also used: P2.4 (R3 to R7, C1), P2.3 (E1 to E4), P1.3 K1, D2 and N5. No product code or test code was read, and nothing was built or run.
 
 **What must hold for the user.** Every case serves one of these promises:
 
@@ -491,8 +491,8 @@ Every refused row in this part names the field and the problem and never the val
 
 **T-MCP1-50 What is left out of a pasted block is named**
 - Promise 2. B2 to B4.
-- Rows: `Authorization` and `X-Team`; `authorization` in small letters; an environment value `${TOKEN}`, `$TOKEN` or `<token>`, and one that only holds such a text in its middle; not valid JSON, broken right beside KEY; KEY as a wrong type's neighbour (`"env": {"A": "KEY", "B": 1}`).
-- Expect: `X-Team` is named as not used, without its value. A whole placeholder leaves the value empty and is named; the one in the middle is kept as text. The two errors don't show KEY, nor a piece of the text around it. No tick is set in any row but the one of each environment value, which is on (L2).
+- Rows: `X-Team` beside `Authorization` (63); `authorization` in small letters; an environment value `${TOKEN}`, `$TOKEN` or `<token>`, and one that only holds such a text in its middle; not valid JSON, broken right beside KEY; KEY as a wrong type's neighbour (`"env": {"A": "KEY", "B": 1}`).
+- Expect: `X-Team` is a further header (B2, changed 31 Dec: it was named as not used). A whole placeholder leaves the value empty and is named; the one in the middle is kept as text. The two errors don't show KEY, nor a piece of the text around it. No tick is set in any row but the one of each environment value, which is on (L2).
 - Plant: the JSON reader's own error text is shown.
 - Runs: [U].
 
@@ -548,6 +548,87 @@ Written on 31 Dec 2026 from L1, L2, K6, "Shapes" and C4 of the spec, before the 
 - Plant: every environment value is put on the list of texts to blank out; or none is.
 - Runs: [C].
 
+## Further headers of a service
+
+Written on 31 Dec 2026 from C3a, K4, K6, L1, L2 and R5 of the spec, before the changed code was read. **TEAM** is the header `X-Team` in plain with the text MARK-1; **PROJ** is `X-Project-Token`, ticked, with KEY2. S1 has KEY for `Authorization`, TEAM and PROJ, unless a row says otherwise.
+
+**T-MCP1-56 Further headers reach the server as entered**
+- Promise 2. C3a, L1, L2.
+- Rows: S1 with all three; the same without a key; TEAM's value `Bearer x`, which isn't changed; a value with spaces around it, trimmed; a value with a space, quotes and a comma inside.
+- Expect: LIST has `headers` with TEAM's text and `{ secret = "<id>" }` for PROJ, and so has LIST-STATE. A window gets TEAM's text and PROJ as a kept value that is `saved`. What is given out has the key and both headers, with their names as typed; without a key it has the two only. KS has KEY and KEY2, and MARK-1 is in none. All of it again after a restart. FS finds the three headers in every request of a connection: the first question, the list and a call.
+- Plant: a further header is sent with the first request only; or `Bearer` is put in front of a value without a space.
+- Runs: [S], and [P] for FS.
+
+**T-MCP1-57 Which further headers are taken**
+- Promise 2. C3a, C3, C5.
+- Rows, names: empty; `X Key`, `X:Key`, a line break in it, `Ключ`; 256 characters and one over; every reserved name of C3 in some letter case; `X-Team` and `x-team`; the key's header in other letter case, with a key and without one.
+- Rows, values, once in plain and once ticked: empty; only spaces; a line break; a tab; `é`; 16,384 characters and one over.
+- Rows, together: 100 and 101 headers; ticked ones and the key of 65,536 characters in all, and one over.
+- Expect: taken are 256 characters, 16,384 characters, 100 headers and 65,536 in all. Every other row is refused with the same problem in plain and ticked, the answer names the field (`headers` for a bad name, `headers.NAME` for a name that is there twice and for a value) and never holds the value, and nothing is written.
+- Plant: the key's header is only compared when a key is entered.
+- Runs: [S].
+
+**T-MCP1-58 Further headers in an edit**
+- Promise 2 and 4. C3a, K4, K6, R6.
+- Rows, sent as an edit of S1:
+
+  | Change | Result |
+  |---|---|
+  | all kept, another name for the server | taken; all three work, KS doesn't change |
+  | another path, all kept | taken; all three work |
+  | another host, port or scheme; the key entered anew, PROJ kept | `enterKeyAgain`, and the field names PROJ |
+  | the same with PROJ entered anew too | taken; TEAM stays; KS loses the old values |
+  | PROJ kept under the name `X-Other` | `enterKeyAgain` |
+  | PROJ kept as `x-project-token` | taken: it is the same header |
+  | PROJ's id as the key, and the key's id as PROJ | `enterKeyAgain` |
+  | PROJ in plain with MARK-2 entered | taken; KS loses KEY2 |
+  | TEAM ticked with KEY entered | taken; MARK-1 is in no file any more |
+  | both headers left out | taken; LIST has no `headers` line, KS loses KEY2, and the key works |
+
+- Expect also: a refused row changes neither LIST, LIST-STATE nor KS.
+- Plant: a kept header is taken for any address; or an empty `headers` stays in LIST.
+- Runs: [S].
+
+**T-MCP1-59 A header written into the list by hand**
+- Promise 2 and 3. L1, L3, L3a, C3a.
+- Rows, BAD as a whole: a reserved name; a name with a space; a name twice in other letter case; the key's header; an empty value; one with a line break inside or at its end, with `é`, of 16,385 characters; a number; a table without `secret`; a secret that isn't an id of the right form; `headers` as a text; 101 of them.
+- Rows that are HELD and work after accepting: a right header added in plain; `headers` as a table of its own (`[server.headers]`). `headers` on a program is an unknown field: HELD and never sent. A ticked header with an id nobody has: `enterAgain` after accepting.
+- Expect: as in T-MCP1-44: no server is usable, LIST and KS don't change.
+- Plant: a bad header is skipped.
+- Runs: [S].
+
+**T-MCP1-60 A held change of a header shows it**
+- Promise 3. R2, R3, R5, K4.
+- Rows, written into LIST: TEAM's text becomes MARK-2; PROJ's secret becomes the text MARK-2; TEAM becomes PROJ's id; the values of TEAM and a third plain header swap; a header is added; TEAM is removed; PROJ is renamed.
+- Expect: HELD in each row; `before` and `after` show the names and the plain texts, and a ticked one as kept with its id. SWEEP(KEY2) passes. Until the user decides the old values are given out. After accepting, the new ones; a secret under another name than the one it was entered for is `enterAgain` and isn't given out. `deletesKeys` is true in the second row only.
+- Plant: a change of a header alone counts as no change of the server.
+- Runs: [S].
+
+**T-MCP1-61 A ticked header never comes back**
+- Promise 2. K7, L2, MCP2 part 10.
+- Setup: S1 with PROJ. FS repeats every header's value in a tool's description, a result and an error.
+- Expect: MASK stands in place of KEY and KEY2, and MARK-1 as it was sent. SWEEP(KEY2) passes over the files, the list, everything told and the saved tool list.
+- Plant: only the key is on the list of texts to blank out.
+- Runs: [P], and [S] for the sweep.
+
+**T-MCP1-62 A header makes another server, and an old entry stays the same one**
+- Promise 1 and 3. R5.
+- Rows, new `hash` and new fingerprint: a header added, removed, renamed, with another text, ticked with the same text, entered again.
+- Rows, the same `hash` and fingerprint: S1 off and on; a service, and a program, without headers whose LIST and LIST-STATE were written by the svapna of before this change. The `hash` of such an entry is a fixed text in the test, worked out from the old fields only.
+- Plant: an empty list of headers goes into the hash, so every approval made before the update pauses.
+- Runs: [S].
+
+**T-MCP1-63 Further headers and the project's folder in a pasted block**
+- Promise 2. B2, B3, B3a, B4.
+- Rows, headers: `Authorization` and `X-Team`; `X-Team` before `authorization`; two others and no `Authorization`; one other alone; `X-Team` with `${TEAM}`, `<team>` or `$TEAM`; `X-Team` with `v-${TEAM}`; `Authorization` with a placeholder beside a good `X-Team`.
+- Expect: the key is `Authorization`, else the only one, else none; every other is a further header with its name, its value and its place in the order, and none is named as not used. A whole placeholder leaves the value empty and the summary names it; one inside a longer value is named as still to fill in and isn't lost silently. No message holds a header's value. If it is saved like that all the same, the server isn't used and the header is named, as for an argument (MCP3 F2).
+- Rows, `${workspaceFolder}`: alone as an argument; `${workspaceFolder}/src`, `--root=${workspaceFolder}`, twice in one argument; as an environment value and inside one; beside another placeholder; in the command, where it stays and is named as still to fill in; in the address and in a header.
+- Expect: `.` in its place in arguments and environment values, and then nothing is left to fill in there. Other placeholders beside it are still named.
+- Rows, `cwd`: `${workspaceFolder}`, `.`: not named. `${workspaceFolder}/sub`, `C:\other`, a number: named as not used.
+- Rows, `type`: `sse` is noted; `http`, `streamable-http`, `stdio` and none aren't.
+- Plant: the first header is taken as the key; or an environment value of `${workspaceFolder}` is emptied as a placeholder.
+- Runs: [U].
+
 ---
 
 ## From the plan to the cases
@@ -561,10 +642,12 @@ Written on 31 Dec 2026 from L1, L2, K6, "Shapes" and C4 of the spec, before the 
 | Question 5, one project or all; on/off; held changes | 08, 09, 21, 22, 23, 28 to 34, 46, 47, 49, 53 |
 | Default 1, an approval belongs to the entry | 16, 48, T-MCP4-04, T-MCP4-09 |
 | Default 16, entered values | 10, 17, 43, 51 to 55 |
+| The spec's C3a, further headers (31 Dec) | 56 to 62 |
+| The spec's B2 to B4 as changed on 31 Dec | 50, 63 |
 | Default 17, key store, long keys, blanking | 10, 12 to 18, 35 to 38, 42, 51, 52, 55 |
 | Default 18, one address, HTTPS, the "?" part | 07, 11, 24, 39 to 41 |
 | Package row 1 | all |
-| No plan rule; the spec's L1 to L4 | 44, 45, 51, 54 |
+| No plan rule; the spec's L1 to L4 | 44, 45, 51, 54, 59 |
 
 ## Not tested here, and why
 

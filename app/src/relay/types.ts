@@ -16,16 +16,23 @@ export const ALLOWED_METHODS = [
   "chat.queue",
   "chat.unqueue",
   "chat.toolResult",
+  "chat.find",
+  "chat.search",
+  "chat.stopSearch",
+  "chat.files",
   "chat.delete",
   "chat.setMode",
   "chat.setModel",
   "models.set",
+  "chat.rename",
   "permission.answer",
   "rules.list",
   "rules.add",
   "rules.remove",
   "rules.acknowledge",
   "toolServers.list",
+  "toolServers.tools",
+  "toolServers.refresh",
   "toolServers.add",
   "toolServers.edit",
   "toolServers.setOn",
@@ -138,7 +145,25 @@ export interface WaitingClickedItem {
   pendingAskId: string;
 }
 
-export type BatchItem = ConnectionItem | NotificationItem | WaitingClickedItem;
+// B1 DR5: something is dragged over the window, or no longer.
+export interface FolderDragItem {
+  kind: "folderDrag";
+  over: boolean;
+}
+
+// B1 DR5: the one folder dropped; no path when it was anything else, or when it didn't answer in time.
+export interface FolderDroppedItem {
+  kind: "folderDropped";
+  path: string | null;
+  slow: boolean;
+}
+
+export type BatchItem =
+  | ConnectionItem
+  | NotificationItem
+  | WaitingClickedItem
+  | FolderDragItem
+  | FolderDroppedItem;
 
 export interface EventBatch {
   batchId: number;

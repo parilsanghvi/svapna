@@ -171,6 +171,7 @@ const READS = [
   "projectConfig.get",
   "rules.list",
   "memory.chatNotices",
+  "toolServers.list",
 ];
 
 function onlyReads(s: Setup9): void {

@@ -31,6 +31,7 @@ import { StaleList, useRowMarks, useWatchedMarks } from "../dreams/Score";
 import { Button } from "../parts/Button";
 import { TextField } from "../parts/Field";
 import { Icon } from "../parts/Icon";
+import { StopList } from "../parts/StopList";
 import {
   type Go,
   Marks,
@@ -316,7 +317,7 @@ function OtherProjects({
   return (
     <section>
       <h2>{PAGE_COPY.chatless}</h2>
-      <ul className="memory-plain">
+      <StopList className="memory-plain">
         {others.map(({ scope, path }) => {
           const { projectId } = scope;
           const open = () => {
@@ -352,7 +353,7 @@ function OtherProjects({
             </li>
           );
         })}
-      </ul>
+      </StopList>
       {scopes.more > 0 && (
         <p className="memory-note">{PAGE_COPY.moreProjects(scopes.more)}</p>
       )}

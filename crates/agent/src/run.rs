@@ -6,6 +6,7 @@ mod escalate;
 mod gate;
 mod memory_tools;
 pub(crate) mod onboarding;
+pub(crate) mod outside;
 mod stops;
 
 use std::collections::{BTreeMap, HashMap};
@@ -17,9 +18,9 @@ use serde_json::{Map, Value, json};
 use svapna_policy::Engine;
 use svapna_protocol::{
     AuthCause, AuthStop, AutoDegraded, ChatEvent, ChatMode, DeclineStop, HarnessNoteKind,
-    MessageRole, PermissionAnswer, PermissionAnswerResult, ProviderId, ReadOnlyReason, ResumeCause,
-    RetryingReason, Secret, StopReason, TaskActionResult, TaskClosedAs, TaskClosedBy, TaskRunState,
-    ToolResultOutcome,
+    MessageRole, OutsideLine, PermissionAnswer, PermissionAnswerResult, ProviderId, ReadOnlyReason,
+    ResumeCause, RetryingReason, Secret, StopReason, TaskActionResult, TaskClosedAs, TaskClosedBy,
+    TaskRunState, ToolResultOutcome,
 };
 use svapna_provider::{
     AttemptErrorKind, AttemptFailure, CacheUse, CallOptions, CallRequest, Clock, Event, FinishKind,
@@ -50,6 +51,7 @@ use crate::workspace::{TakenTree, WorkspaceEnv, WorkspaceError};
 
 use escalate::Escalated;
 use gate::{Begun, Gated};
+pub use outside::OutsideTools;
 
 /// Text deltas of one part are coalesced into one record per window (M8, H30).
 pub const DELTA_WINDOW: Duration = Duration::from_millis(100);
@@ -317,6 +319,17 @@ pub struct RunServices {
     pub completion: Arc<dyn gates::EndCheck>,
     /// The gate's test hooks (O3).
     pub gate: crate::gate::GateSeams,
+    /// The outside tool servers; `None` for a run that never gets their tools (V2.6 MCP3).
+    pub outside: Option<OutsideTools>,
+}
+
+impl RunServices {
+    /// What the output of a command must not show besides svapna's own keys (V2.6 MCP3 S3). Blocking.
+    pub(crate) fn values_to_hide(&self, project: &ProjectId) -> Vec<Secret> {
+        self.outside
+            .as_ref()
+            .map_or_else(Vec::new, |tools| tools.book.values_to_hide(project))
+    }
 }
 
 impl std::fmt::Debug for RunServices {
@@ -627,6 +640,8 @@ struct Recorder {
     live_book: Option<Arc<std::sync::Mutex<Option<crate::auto::AutoBook>>>>,
     /// O3 R5's check, as `live_book`.
     live_gate: Option<Arc<std::sync::Mutex<Option<crate::gate::GateBook>>>>,
+    /// The connections to outside tools, which end with a Stop and with the task (V2.6 MCP2 part 8).
+    connections: Option<Arc<svapna_mcp::ToolConnections>>,
 }
 
 impl Recorder {
@@ -832,6 +847,9 @@ impl Recorder {
         state: TaskRunState,
         reason: Option<StopReason>,
     ) -> Result<bool, Fault> {
+        if state == TaskRunState::Finished {
+            self.end_outside_task().await;
+        }
         // P1.5 M1: `waiting`, `finished` and `discarded` leave the chat idle, `stopped` stopped.
         let last = match state {
             TaskRunState::Running => None,
@@ -857,8 +875,15 @@ impl Recorder {
         .map(|seq| seq.is_some())
     }
 
+    async fn end_outside_task(&self) {
+        if let Some(connections) = &self.connections {
+            connections.end_task(self.chat_id.as_str()).await;
+        }
+    }
+
     /// The terminal `finished` of a `finish_task` close, with the handoff note right after it (CH1).
     async fn finished_with_note(&mut self, note: ChatEvent) -> Result<bool, Fault> {
+        self.end_outside_task().await;
         self.put_with(
             ChatEvent::TaskState {
                 task_id: self.task_id.clone(),
@@ -876,6 +901,11 @@ impl Recorder {
 
     /// The user's Stop as the run's end (S4), never guarded.
     async fn user_stopped(&mut self) -> Result<RunOutcome, Fault> {
+        if let Some(connections) = self.connections.clone() {
+            let chat = self.chat_id.to_string();
+            // Not waited for: a new start of the same program waits for it, and so does Discard.
+            tokio::spawn(async move { connections.end_chat(&chat).await });
+        }
         let reason = StopReason::UserStopped;
         self.put(
             ChatEvent::Error {
@@ -937,16 +967,19 @@ impl Recorder {
         self.put_result(call, record).await
     }
 
-    /// As [`Recorder::result`], with stored-only fields of its own.
+    /// As [`Recorder::result`], with stored-only fields of its own and the line of an outside tool.
     async fn result_with(
         &mut self,
         call: &TurnCall,
         outcome: ToolResultOutcome,
         model_copy: &ToolOutcome,
         display: String,
-        mut stored: Map<String, Value>,
+        (mut stored, line): (Map<String, Value>, Option<OutsideLine>),
     ) -> Result<(), Fault> {
-        let (event, model) = Self::result_event(call, outcome, model_copy, display);
+        let (mut event, model) = Self::result_event(call, outcome, model_copy, display);
+        if let ChatEvent::ToolResult { outside, .. } = &mut event {
+            *outside = line;
+        }
         stored.extend(model);
         self.put_result(call, (event, stored)).await
     }
@@ -979,6 +1012,7 @@ impl Recorder {
             name: call.name.clone(),
             outcome,
             display,
+            outside: None,
         };
         (event, stored)
     }
@@ -1067,6 +1101,8 @@ struct Loop {
     start_memory: Option<Box<StartMemory>>,
     /// What its memory tools read; `None` with no start record.
     memory_view: Option<Box<RunView>>,
+    /// The outside tool servers the task began with, by id (V2.6 MCP3 T3).
+    outside_ids: Vec<String>,
 }
 
 impl Loop {
@@ -1941,7 +1977,7 @@ impl Loop {
     }
 
     /// The context's slots, read once as the run starts; only acknowledged settings enter (O1 X1, X5).
-    async fn slots(&self) -> Slots {
+    async fn slots(&mut self) -> Slots {
         let configs = Arc::clone(&self.services.project_configs);
         let project = self.workspace.project_id.clone();
         let acknowledged = blocking(move || configs.view(&project).acknowledged)
@@ -1952,6 +1988,7 @@ impl Loop {
             project_config: acknowledged.map_or_default(|c| {
                 project_config_summary(&c, self.settings.budgets.project_config)
             }),
+            outside: self.outside_of_task().await,
             ..Slots::default()
         }
     }
@@ -2214,13 +2251,18 @@ impl Loop {
         }
         let mut declarations =
             tools::declarations_with(self.services.shell_timeout, self.services.shell_max_timeout);
-        let mut validate: fn(&str, &Map<String, Value>) -> Result<(), String> = tools::validate;
-        // M3 TD2, TD3: both memory tools or neither, for the whole task, after every other.
-        if self.start_memory.as_ref().is_some_and(|m| m.offered) {
-            declarations.extend(tools::memory_declarations());
-            validate = tools::validate_with_memory;
-        }
         let slots = self.slots().await;
+        let offered = tools::Offered {
+            memory: self.start_memory.as_ref().is_some_and(|m| m.offered),
+            outside: !slots.outside.is_empty(),
+        };
+        // M3 TD2, TD3: both memory tools or neither, for the whole task, after every other.
+        if offered.memory {
+            declarations.extend(tools::memory_declarations());
+        }
+        if offered.outside {
+            declarations.extend(tools::outside_tools::declarations());
+        }
         let system = system_instruction(&self.system_prompt, &slots);
         let mut reasks: u32 = 0;
         let mut repeat = RepeatGuard::default();
@@ -2323,7 +2365,7 @@ impl Loop {
                     let results: Vec<Option<String>> = turn
                         .calls
                         .iter()
-                        .map(|c| validate(&c.name, &c.args).err())
+                        .map(|c| tools::validate_offered(&c.name, &c.args, offered).err())
                         .collect();
                     let errors: Vec<String> = results.iter().flatten().cloned().collect();
                     (!errors.is_empty()).then_some((errors, results, None))
@@ -2400,6 +2442,10 @@ async fn starts_of(
 }
 
 /// Runs one task's loop to its end (L1); the caller has already set the chat `running` (P1.5 M2).
+#[expect(
+    clippy::too_many_lines,
+    reason = "one place takes the run apart and puts the loop together"
+)]
 pub async fn run_task(run: TaskRun) -> RunEnd {
     let TaskRun {
         store,
@@ -2452,6 +2498,10 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         verdicted: HashMap::new(),
         live_book: services.auto.seams.live_book.clone(),
         live_gate: services.gate.live_book.clone(),
+        connections: services
+            .outside
+            .as_ref()
+            .map(|tools| Arc::clone(&tools.connections)),
     };
     let mut agent = Loop {
         rec,
@@ -2474,6 +2524,7 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         mode,
         memory,
         start_memory,
+        outside_ids: Vec::new(),
     };
     let outcome = match mode {
         RunMode::Chat => Box::pin(agent.run()).await,

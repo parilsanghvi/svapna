@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import type { BringBackClash } from "../src/generated/BringBackClash";
 import type { ChatEvent } from "../src/generated/ChatEvent";
 import type { ChatDeletePreviewResult } from "../src/generated/ChatDeletePreviewResult";
+import type { ChatSearchResult } from "../src/generated/ChatSearchResult";
+import type { FoundLine } from "../src/generated/FoundLine";
 import type { ChatInfo } from "../src/generated/ChatInfo";
 import type { ChatWorkspaceParams } from "../src/generated/ChatWorkspaceParams";
 import type { ProjectConfig } from "../src/generated/ProjectConfig";
@@ -81,7 +83,7 @@ const longText = ["long", "long-text"].includes(scenario);
 
 // UI-1 LY7, CO4: enough chats and command to scroll, and a changed script's diff on the card.
 const scroll = scenario === "scroll";
-const manyChats = scenario === "many-chats";
+const manyChats = ["many-chats", "search-many"].includes(scenario);
 // pol2 T-POL2-17: messages that couldn't be sent, in chats elsewhere and in the open one.
 const notSent = scenario.startsWith("not-sent");
 const inFolder = scenario.startsWith("folder-");
@@ -103,6 +105,7 @@ const LONG_COMMAND = Array.from(
 const busy =
   [
     "chat",
+    "files-card",
     "shell",
     "running",
     "long",
@@ -116,6 +119,7 @@ const busy =
     "init",
     "many-notices",
     "long-chat-live",
+    "newest",
     "waiting-two",
     "waiting-long",
     "status-long",
@@ -245,6 +249,43 @@ I'll make the edit now. See [the RFC](https://www.rfc-editor.org/rfc/rfc9110#fie
 const ALIGNED_TABLE = `| none | left | centre | right |
 | --- | :--- | :---: | ---: |
 | a wide first cell | a wide second cell | a wide third cell | a wide last cell |`;
+
+// B1 HL: the languages svapna's users meet most, a block without a language, and one still being written.
+const CODE_ANSWER = `The parts that change:
+
+\`\`\`ts
+// Waits as long as the server asks for.
+export async function retry(attempt: number): Promise<string> {
+  const wait = attempt === 0 ? 250 : 2 ** attempt;
+  return await call(\`/v1/models?try=\${String(wait)}\`, { signal: null });
+}
+\`\`\`
+
+\`\`\`python
+@dataclass
+class Retry:
+    """How often a call is tried again."""
+    attempts: int = 5
+
+    def wait(self, attempt: int) -> float:
+        return min(30.0, 0.25 * 2 ** attempt)  # seconds
+\`\`\`
+
+\`\`\`powershell
+Get-ChildItem -Path "E:\\svapna" -Recurse | Where-Object { $_.Length -gt 1MB }
+\`\`\`
+
+\`\`\`diff
+- let wait = 250;
++ let wait = retry_after.unwrap_or(250);
+\`\`\`
+
+\`\`\`
+plain text, no language named
+\`\`\`
+
+\`\`\`json
+{ "retries": 5, "jitter": true, "note": "still being written`;
 
 const PROPOSAL: ProjectConfigProposal = {
   test: [
@@ -1284,7 +1325,7 @@ function events(): ChatEvent[] {
   if (isDreams(scenario)) {
     return dreamEvents(scenario);
   }
-  if (scenario.startsWith("long-chat")) {
+  if (scenario.startsWith("long-chat") || scenario === "newest") {
     return longChat();
   }
   // UI-3 U3-77: a new chat whose private copy is ready.
@@ -1362,7 +1403,9 @@ function events(): ChatEvent[] {
           ? ALIGNED_TABLE
           : scenario === "long-content"
             ? LONG_CONTENT
-            : LONG_MARKDOWN,
+            : scenario === "code"
+              ? CODE_ANSWER
+              : LONG_MARKDOWN,
     },
     { type: "partEnd", messageId: "m2", partIndex: 0 },
     {
@@ -1469,7 +1512,7 @@ function events(): ChatEvent[] {
     },
     { type: "messageEnded", messageId: "m3", finishReason: "STOP" },
   ];
-  if (scenario === "chat") {
+  if (scenario === "chat" || scenario === "files-card") {
     list.push({
       type: "permissionAsked",
       askId: "a1",
@@ -1586,6 +1629,28 @@ function events(): ChatEvent[] {
             : "Gemini had a problem or the connection dropped. Finished steps are kept. Press Try again, or send a message.",
       },
       { type: "taskState", taskId: "t2", state: "stopped", reason },
+    );
+  }
+  if (scenario === "stopped-restart") {
+    list.push(
+      {
+        type: "toolResult",
+        callId: "k4",
+        name: "edit_file",
+        outcome: "ok",
+        display: "edit crates/daemon/src/model.rs (+12 -3)",
+      },
+      {
+        type: "error",
+        kind: "interruptedByRestart",
+        message: "svapna was restarted while answering.",
+      },
+      {
+        type: "taskState",
+        taskId: "t2",
+        state: "stopped",
+        reason: "interruptedByRestart",
+      },
     );
   }
   if (scenario === "stopped") {
@@ -1928,6 +1993,36 @@ class MockRelay implements Relay {
         return Promise.resolve(
           this.subscribe(params as { chatId: string; afterSeq?: number }),
         );
+      case "chat.files":
+        return Promise.resolve({
+          files:
+            scenario === "files-none"
+              ? []
+              : FILES.filter((path) =>
+                  path.includes((params as { query: string }).query),
+                ).slice(0, scenario === "files-one" ? 1 : 8),
+          cut: scenario === "files-cut",
+        });
+      case "chat.search":
+        return scenario === "search-running"
+          ? new Promise(() => undefined)
+          : Promise.resolve(searchResult());
+      case "chat.find":
+        return Promise.resolve({
+          hits:
+            (params as { query: string }).query === "line 7"
+              ? [
+                  {
+                    seq:
+                      (this.log ?? []).findIndex(
+                        (e) => e.type === "toolResult" && e.callId === "k2",
+                      ) + 1,
+                    count: 11,
+                  },
+                ]
+              : [],
+          cut: false,
+        });
       case "chat.toolResult":
         return Promise.resolve({
           modelCopy: {
@@ -2179,6 +2274,15 @@ class MockRelay implements Relay {
         this.push([note("projectConfig.status", CONFIG_STATUS)]);
       });
     }
+    if (scenario === "drop" || scenario === "drop-refused") {
+      soon(400, () => {
+        this.push([
+          scenario === "drop"
+            ? { kind: "folderDrag", over: true }
+            : { kind: "folderDropped", path: null, slow: false },
+        ]);
+      });
+    }
     if (scenario === "notices") {
       soon(50, () => {
         this.push([
@@ -2224,6 +2328,73 @@ class MockRelay implements Relay {
   notifyWaiting(): Promise<void> {
     return Promise.resolve();
   }
+}
+
+const FILES = [
+  "models.md",
+  "crates/daemon/src/model.rs",
+  "crates/daemon/src/model/tests.rs",
+  "docs/notes on models.md",
+  `crates/${"a-long-folder-name/".repeat(9)}model.rs`,
+  `app/${"a-very-long-model-file-name-".repeat(7)}.ts`,
+  "app/src/model/chat.ts",
+  "app/src/model/store.ts",
+  "app/src/model/keys.ts",
+];
+
+function foundLine(
+  seq: number,
+  byUser: boolean,
+  line: string,
+  words = ["backoff", "header"],
+): FoundLine {
+  const ranges = words
+    .flatMap((word) => {
+      const start = line.toLowerCase().indexOf(word);
+      return start < 0 ? [] : [{ start, end: start + word.length }];
+    })
+    .toSorted((a, b) => a.start - b.start);
+  return { seq, byUser, line, ranges };
+}
+
+function searchResult(): ChatSearchResult {
+  const none = { cut: false, unread: 0, stopped: false };
+  if (scenario === "search-none") {
+    return { ...none, chats: [] };
+  }
+  const long = `\u2026the backoff header ${"goes on and on ".repeat(12)}`;
+  const first = {
+    chatId: "c1",
+    hits: [
+      foundLine(2, true, "The backoff ignores the Retry-After header."),
+      foundLine(
+        9,
+        false,
+        "1. The backoff ignores the Retry-After header. 2. attempt is never reset after a success.",
+      ),
+      foundLine(10, false, long.slice(0, 200)),
+    ],
+    more: true,
+  };
+  const others = chats.slice(1).map(({ chatId }, i) => ({
+    chatId,
+    hits: i === 0 ? [] : [foundLine(4, i % 2 === 0, long.slice(0, 200))],
+    more: false,
+  }));
+  return scenario === "search-many"
+    ? {
+        cut: true,
+        unread: 3,
+        stopped: false,
+        chats: Array.from({ length: 50 }, (_, i) => ({
+          ...first,
+          chatId: chats[i % chats.length]?.chatId ?? "c1",
+          hits: first.hits.map((h) => ({ ...h, seq: h.seq + i * 100 })),
+        })).filter(
+          (c, i, all) => all.findIndex((o) => o.chatId === c.chatId) === i,
+        ),
+      }
+    : { ...none, unread: 1, chats: [first, ...others] };
 }
 
 const root = document.getElementById("root");
@@ -2355,6 +2526,78 @@ if (notSent) {
       send("c4", "Round to cents"),
     ];
     return Promise.all([...elsewhere, send("c1", "Also add a test")]);
+  });
+}
+if (scenario === "newest") {
+  soon(600, () => {
+    const rows = document.querySelector(".rows");
+    if (rows !== null) {
+      rows.scrollTop = rows.scrollHeight - 4 * rows.clientHeight;
+    }
+    window.setTimeout(() => {
+      relay.add([
+        { type: "messageStarted", messageId: "newest", role: "model" },
+        {
+          type: "textDelta",
+          messageId: "newest",
+          partIndex: 0,
+          text: "The tests pass now.",
+        },
+      ]);
+    }, 200);
+  });
+}
+if (scenario === "rename") {
+  soon(300, () => {
+    store.startRename("c1");
+    store.editRename("c1", "Backoff that honours Retry-After");
+  });
+}
+if (scenario === "keys") {
+  soon(300, () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "F1" }));
+  });
+}
+if (scenario.startsWith("search")) {
+  soon(400, () => {
+    store.openSearch("backoff header");
+  });
+}
+if (scenario.startsWith("find")) {
+  soon(600, () => {
+    store.openFind(
+      { "find-code": "let wait", "find-result": "line 7" }[scenario] ??
+        "backoff",
+    );
+  });
+}
+if (scenario.startsWith("files")) {
+  soon(500, () => {
+    const box = document.querySelector<HTMLTextAreaElement>(".composer-text");
+    box?.focus();
+    box?.setRangeText("Look at @mo", 0, 0, "end");
+    box?.dispatchEvent(new InputEvent("input", { inputType: "insertText" }));
+  });
+}
+if (scenario.startsWith("palette")) {
+  soon(300, () => {
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "k", ctrlKey: true }),
+    );
+  });
+  soon(500, () => {
+    const words = { "palette-text": "se", "palette-none": "zebra" }[scenario];
+    const box = document.querySelector<HTMLInputElement>(".palette > input");
+    if (words !== undefined && box !== null) {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )?.set?.call(box, words);
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    if (scenario === "palette-offline") {
+      relay.push([{ kind: "connection", state: "reconnecting", detail: null }]);
+    }
   });
 }
 if (scenario === "clash-brought") {

@@ -490,7 +490,14 @@ describe("U1-57 the section links (SP5)", () => {
     within(
       within(must(page().querySelector("header"))).getByRole("navigation"),
     ).getAllByRole("link");
-  const ALL = [COPY.S3, COPY.S4, COPY.S5, w("PB1.link"), COPY.S6];
+  const ALL = [
+    COPY.S3,
+    COPY.S4,
+    COPY.S5,
+    w("PB1.link"),
+    "MCP servers",
+    COPY.S6,
+  ];
   // One link is shorter than its heading (V2.5 D10b).
   const headingOf = (link: string) =>
     link === w("PB1.link") ? w("PB1.title") : link;
@@ -522,7 +529,7 @@ describe("U1-57 the section links (SP5)", () => {
         .map((h) => text(h))
         .filter((h) => ALL.map(headingOf).includes(h)),
     );
-    expect(links()).toHaveLength(2);
+    expect(links()).toHaveLength(3);
   });
 
   test("a press focuses that section's heading and sends nothing", async () => {

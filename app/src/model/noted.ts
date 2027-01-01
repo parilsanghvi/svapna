@@ -182,6 +182,10 @@ export class NotedThings {
     this.refuse(chatId, { words: say("CP1.empty"), see: false }, true);
   }
 
+  refuseCommand(chatId: string, words: CommandRefusal["words"]): void {
+    this.refuse(chatId, { words, see: false }, true);
+  }
+
   private refuse(
     chatId: string,
     refusal: CommandRefusal,

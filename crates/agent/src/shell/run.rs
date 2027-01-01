@@ -133,6 +133,8 @@ pub struct RunRequest<'a> {
     pub stop: Stop<'a>,
     /// A3 G1: the command runs with git's credential helper list reset.
     pub git_login_off: bool,
+    /// Values to redact besides those: the keys of outside tools, which the command may have in its environment (V2.6 MCP3 S3).
+    pub also_hidden: &'a [Secret],
 }
 
 impl std::fmt::Debug for RunRequest<'_> {
@@ -393,6 +395,7 @@ fn execute(
     }
     let cwd = working_folder(req.workspace, req.start_folder).ok_or(StartRefusal::Folder)?;
     let mut env = add_login_off(child_env(std::env::vars_os(), keys), req.git_login_off);
+    env.also_hide(req.also_hidden);
     let user_msys = req
         .shell
         .git_bash

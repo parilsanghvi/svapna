@@ -1,4 +1,6 @@
 // What the window knows of dreams, and what can be said of it without asking (V2.5 D10b).
+import { DREAM_COPY } from "./dreamCopy";
+import { type ActionId, SLASH_COMMANDS } from "./palette";
 import type { DreamLearning } from "../generated/DreamLearning";
 import type { DreamMarksResult } from "../generated/DreamMarksResult";
 import type { DreamMemoryResult } from "../generated/DreamMemoryResult";
@@ -304,12 +306,42 @@ export function commandOf(text: string, on: boolean): Command | null {
   return on && /^\/dream now *$/.test(text) ? { kind: "dreamNow" } : null;
 }
 
-export const COMMANDS = [
-  { key: "CP1.remember", fills: "remember " },
-  { key: "CP1.dreamNow", fills: "dream now" },
-] as const;
+export interface CommandRow {
+  name: string;
+  line: string;
+  fills: string;
+  // What must be possible now for the list to show it (B2 PA9).
+  action: ActionId | null;
+}
 
-export type CommandRow = (typeof COMMANDS)[number];
+export const DREAM_NOW = DREAM_COPY["CP1.dreamNow"];
+
+export const COMMANDS: readonly CommandRow[] = [
+  {
+    name: DREAM_COPY["CP1.remember"],
+    line: DREAM_COPY["CP1.remember.line"],
+    fills: "remember ",
+    action: null,
+  },
+  {
+    name: DREAM_NOW,
+    line: DREAM_COPY["CP1.dreamNow.line"],
+    fills: "dream now",
+    action: null,
+  },
+  ...SLASH_COMMANDS.map(({ name, line, action }) => ({
+    name,
+    line,
+    fills: name.slice(1),
+    action,
+  })),
+  {
+    name: "/search",
+    line: "Search all chats for the words after it",
+    fills: "search ",
+    action: null,
+  },
+];
 
 export function textOf(spans: readonly UserMessageSpan[]): string {
   return spans.map((s) => s.text).join("");

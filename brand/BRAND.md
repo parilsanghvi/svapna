@@ -34,6 +34,8 @@ pnpm tauri icon ../brand/svapna-icon-1024.png
 
 Or copy `brand/icon.ico` directly to `app/src-tauri/icons/icon.ico`. That is what the repo does today, since `tauri.conf.json` lists only that file. Each size `16`–`256` was rasterized directly from the vector SVG rather than downsampled from a single bitmap.
 
+The installer's pictures, `app/src-tauri/icons/installer-header.bmp` and `installer-side.bmp`, are drawn from the two wordmarks by `node brand/installer-pictures.mjs`.
+
 ## Rules
 
 - Flat colours only—no gradients, glow, drop shadows, or moon craters.

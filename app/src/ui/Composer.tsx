@@ -2,6 +2,7 @@
 import { escapedText } from "../model/escape";
 import {
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useReducer,
@@ -12,6 +13,7 @@ import type { ChatMode } from "../generated/ChatMode";
 import { liveAsk } from "../model/chat";
 import { MODE_COPY, MODE_LABEL, degradedCopy, modeTitle } from "../model/copy";
 import { type Draft, isLongPaste, originOf } from "../model/draft";
+import { pathText } from "../model/files";
 import { type AppStore, useAppState } from "../model/store";
 import { fallbackFocus } from "./Cards";
 import {
@@ -20,6 +22,7 @@ import {
   markedId,
   useCommands,
 } from "./dreams/Commands";
+import { FileMenu, markedFileId, useFiles } from "./FileList";
 import { ModelButton } from "./ModelMenu";
 import { Button } from "./parts/Button";
 import { Menu } from "./parts/Menu";
@@ -268,11 +271,33 @@ export function Composer({
         "pasted",
       );
       applying.current = false;
+      draft.markFilled();
       setCaret(el, draft, caret);
       el.focus();
     }
   });
   const { onDraft } = commands;
+  const filesId = `${ids}-files`;
+  const files = useFiles(store, chatId, draft, ref, (at, path) => {
+    const el = ref.current;
+    if (el !== null) {
+      const { start, word } = at;
+      applying.current = true;
+      const caret = draft.insertPath(
+        start,
+        start + 1 + word.length,
+        pathText(path),
+      );
+      applying.current = false;
+      setCaret(el, draft, caret);
+      el.focus();
+    }
+  });
+  const onTyped = useEffectEvent((isComposing: boolean) => {
+    if (!isComposing) {
+      files.onInput();
+    }
+  });
 
   useEffect(() => {
     const el = ref.current;
@@ -318,7 +343,11 @@ export function Composer({
       liveAsk(s.views[chatId]) !== null ||
       info?.pendingAsk === true ||
       (revealed && info?.pendingGateCardId != null);
-    if (!waiting && document.querySelector("dialog[open]") === null) {
+    if (
+      !waiting &&
+      s.finding === null &&
+      document.querySelector("dialog[open]") === null
+    ) {
       ref.current?.focus();
     }
   }, [store, chatId, leaving, wanted]);
@@ -350,6 +379,7 @@ export function Composer({
       if (result.rewritten || el.value !== draft.display()) {
         setCaret(el, draft, result.caret);
       }
+      onTyped(e instanceof InputEvent && e.isComposing);
     };
     el.addEventListener("beforeinput", onBeforeInput);
     el.addEventListener("input", onInput);
@@ -390,6 +420,7 @@ export function Composer({
     <div className="composer">
       {error !== null && <div className="composer-error">{error}</div>}
       <CommandRefused store={store} chatId={chatId} id={refusedId} />
+      <FileMenu id={filesId} list={files} />
       <div className="composer-box">
         <CommandMenu id={menuId} labelledBy={fieldId} list={commands} />
         <textarea
@@ -401,8 +432,16 @@ export function Composer({
           placeholder={placeholder}
           aria-label="Message"
           aria-autocomplete="list"
-          aria-controls={commands.rows.length > 0 ? menuId : undefined}
-          aria-activedescendant={markedId(menuId, commands)}
+          aria-controls={
+            files.isOpen
+              ? filesId
+              : commands.rows.length > 0
+                ? menuId
+                : undefined
+          }
+          aria-activedescendant={
+            markedFileId(filesId, files) ?? markedId(menuId, commands)
+          }
           aria-invalid={isRefused || undefined}
           aria-describedby={isRefused ? refusedId : undefined}
           spellCheck
@@ -411,8 +450,13 @@ export function Composer({
           }}
           onCompositionEnd={() => {
             commands.setComposing(false);
+            files.onInput();
           }}
-          onBlur={commands.shut}
+          onSelect={files.onCaret}
+          onBlur={() => {
+            commands.shut();
+            files.shut();
+          }}
           onFocus={(e) => {
             const from = e.relatedTarget?.closest(
               "[data-ask-live], .waiting-slot",
@@ -454,7 +498,7 @@ export function Composer({
               e.stopPropagation();
               return;
             }
-            if (commands.onKey(e)) {
+            if (files.onKey(e) || commands.onKey(e)) {
               return;
             }
             const el = e.currentTarget;
@@ -463,6 +507,23 @@ export function Composer({
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               void store.submit(chatId);
+            } else if (
+              e.key === "ArrowUp" &&
+              !e.repeat &&
+              !e.shiftKey &&
+              !e.ctrlKey &&
+              !e.altKey &&
+              !e.metaKey &&
+              draft.isEmpty()
+            ) {
+              const last = store.lastSent(chatId);
+              if (last !== null) {
+                e.preventDefault();
+                commands.keepShut();
+                draft.bringBack(last);
+                setCaret(el, draft, draft.display().length);
+                el.scrollTop = el.scrollHeight;
+              }
             } else if (
               e.key === "Tab" &&
               e.shiftKey &&

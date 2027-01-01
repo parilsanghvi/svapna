@@ -7,15 +7,15 @@ use serde_json::{Value, json};
 
 use crate::h::*;
 
-const AO: [&str; 2] = ["allowOnce", "deny"];
-const CHANGED: &str = "the target changed while waiting for your answer";
+pub const AO: [&str; 2] = ["allowOnce", "deny"];
+pub const CHANGED: &str = "the target changed while waiting for your answer";
 
 fn finish_task() -> Reply {
     one("finish_task", &json!({ "summary": "done" }))
 }
 
 /// Adds files to R and commits them, so BASE holds them.
-fn commit(w: &World, files: &[(&str, &[u8])]) {
+pub fn commit(w: &World, files: &[(&str, &[u8])]) {
     if files.is_empty() {
         return;
     }
@@ -28,7 +28,7 @@ fn commit(w: &World, files: &[(&str, &[u8])]) {
     crate::fixture::git(&w.repo, &["commit", "-q", "-m", "more"]);
 }
 
-async fn auto_with(label: &str, files: &[(&str, &[u8])]) -> (World, A, Client, Chat) {
+pub async fn auto_with(label: &str, files: &[(&str, &[u8])]) -> (World, A, Client, Chat) {
     let w = World::new(label);
     commit(&w, files);
     let a = A::start(&w, label, &Opts::default());
@@ -38,14 +38,14 @@ async fn auto_with(label: &str, files: &[(&str, &[u8])]) -> (World, A, Client, C
 }
 
 /// The shell text of a script that writes `started`, then waits for `go` (at most 30 s).
-fn waiting(tag: &str) -> String {
+pub fn waiting(tag: &str) -> String {
     format!(
         "touch {tag}.started\nfor i in $(seq 300); do [ -f {tag}.go ] && break; sleep 0.1; done\necho {tag}-ran\n"
     )
 }
 
 /// Git's blob id of these bytes, as `git hash-object --stdin` gives it.
-fn blob_of(bytes: &[u8]) -> String {
+pub fn blob_of(bytes: &[u8]) -> String {
     use std::io::Write as _;
     let mut child = std::process::Command::new("git")
         .args(["hash-object", "--stdin"])
@@ -66,7 +66,7 @@ fn blob_of(bytes: &[u8]) -> String {
         .to_owned()
 }
 
-async fn wait_file(p: &Path) {
+pub async fn wait_file(p: &Path) {
     let deadline = Instant::now() + Duration::from_secs(30);
     while !p.exists() {
         assert!(Instant::now() < deadline, "{} never appeared", p.display());
@@ -75,7 +75,7 @@ async fn wait_file(p: &Path) {
 }
 
 /// Whether the call reached FJ (known) or prompted `unpinnedRun` (not known); answers deny.
-async fn known(a: &A, c: &mut Client, chat: &str, cmd: &str) -> bool {
+pub async fn known(a: &A, c: &mut Client, chat: &str, cmd: &str) -> bool {
     let before = a.fj.calls();
     a.fj.out(ask("machineState"));
     script(a, vec![rs(cmd)]);
@@ -100,7 +100,7 @@ async fn known(a: &A, c: &mut Client, chat: &str, cmd: &str) -> bool {
     reached
 }
 
-async fn view(a: &A, c: &mut Client, chat: &str, cmd: &str) -> Vec<Value> {
+pub async fn view(a: &A, c: &mut Client, chat: &str, cmd: &str) -> Vec<Value> {
     script(a, vec![rs(cmd)]);
     let p = to_prompt(a, c, chat).await;
     answered(c, chat, &p, "deny").await;
@@ -110,7 +110,7 @@ async fn view(a: &A, c: &mut Client, chat: &str, cmd: &str) -> Vec<Value> {
     scripts(&p)
 }
 
-async fn text(c: &mut Client, chat: &str, ask: &Value, path: &str) -> Value {
+pub async fn text(c: &mut Client, chat: &str, ask: &Value, path: &str) -> Value {
     c.call(
         "permission.scriptText",
         json!({ "chatId": chat, "askId": ask, "path": path }),
@@ -118,7 +118,7 @@ async fn text(c: &mut Client, chat: &str, ask: &Value, path: &str) -> Value {
     .await
 }
 
-fn scripts(p: &Value) -> Vec<Value> {
+pub fn scripts(p: &Value) -> Vec<Value> {
     p["scripts"].as_array().cloned().unwrap_or_default()
 }
 

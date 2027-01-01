@@ -122,6 +122,8 @@ impl ClientHandler for Svapna {
 
     fn get_info(&self) -> ClientConfig {
         let mut info = ClientConfig::default();
+        // Asked for only in the old way; the new way names its own.
+        info.protocol_version = ProtocolVersion::V_2025_11_25;
         "svapna".clone_into(&mut info.client_info.name);
         env!("CARGO_PKG_VERSION").clone_into(&mut info.client_info.version);
         info
@@ -134,6 +136,15 @@ fn versions() -> [ProtocolVersion; 2] {
     [ProtocolVersion::V_2026_07_28, ProtocolVersion::V_2025_11_25]
 }
 
+/// What svapna speaks, for the sentence about a server it can't use; of 2024 only the form without a second address.
+fn known_versions() -> Vec<String> {
+    let known = ProtocolVersion::KNOWN_VERSIONS.iter();
+    known
+        .filter(|version| **version != ProtocolVersion::V_2024_11_05)
+        .map(ToString::to_string)
+        .collect()
+}
+
 /// The new version first, the old one for a server that doesn't know it (part 4).
 fn new_or_old() -> ClientLifecycleMode {
     let [new, old] = versions();
@@ -143,11 +154,10 @@ fn new_or_old() -> ClientLifecycleMode {
     }
 }
 
-/// Whether the server refused the new version and named the old one.
+/// Whether the server refused the new version and named an older one the library speaks.
 fn only_knows_old(e: &ClientInitializeError) -> bool {
-    let [_, old] = versions();
     matches!(e, ClientInitializeError::NoCompatibleProtocolVersion { server_supported, .. }
-        if server_supported.contains(&old))
+        if server_supported.iter().any(|v| v.has_initialize() && ProtocolVersion::KNOWN_VERSIONS.contains(v)))
 }
 
 /// Blanks out the values svapna keeps for a server, wherever its words repeat them.
@@ -212,6 +222,11 @@ impl Hides {
             fault => fault,
         }
     }
+}
+
+/// Blanks out `hidden` in every text of a value, names included.
+pub fn blank_out(hidden: &[Secret], value: &mut Value) {
+    Hides::new(hidden.iter().cloned()).blank_all(value);
 }
 
 /// Why a connection was ended from svapna's side.
@@ -331,13 +346,13 @@ impl Link {
     /// Connects to a service and reads its list.
     pub(crate) async fn service(
         address: &Secret,
-        header: Option<&(String, Secret)>,
+        headers: &[(String, Secret)],
         hides: Hides,
     ) -> Result<Self, Fault> {
         let client = ServiceClient::new(address)?;
         let me = Svapna::default();
         let start = async |how| {
-            let config = ServiceClient::config(address, header)?;
+            let config = ServiceClient::config(address, headers)?;
             let transport = StreamableHttpClientTransport::with_client(client.clone(), config);
             Ok::<_, Fault>(connect(me.clone(), transport, how).await)
         };
@@ -352,10 +367,10 @@ impl Link {
                 if fault == Fault::NotAToolServer {
                     fault = client.noted().unwrap_or(fault);
                 }
-                if fault == Fault::NotAToolServer && client.is_of_2024(header).await {
+                if fault == Fault::NotAToolServer && client.is_of_2024(headers).await {
                     fault = Fault::TooOld {
                         theirs: vec![ProtocolVersion::V_2024_11_05.to_string()],
-                        ours: versions().iter().map(ToString::to_string).collect(),
+                        ours: known_versions(),
                     };
                 }
                 return Err(hides.fault(fault));
@@ -650,7 +665,7 @@ fn connect_fault(e: &ClientInitializeError) -> Fault {
                 .into_iter()
                 .filter(|version| is_a_date(version))
                 .collect(),
-            ours: names(&versions()),
+            ours: known_versions(),
         },
         ClientInitializeError::ResponseTooLarge { max_line_length } => Fault::TooLarge {
             limit_mb: max_line_length / (1024 * 1024),

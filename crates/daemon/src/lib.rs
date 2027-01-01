@@ -5,6 +5,7 @@ mod chats;
 mod checks;
 mod conn;
 mod dreams;
+mod finding;
 pub mod log;
 mod memory;
 mod models;
@@ -52,6 +53,7 @@ pub use dreams::{
     AtLogin, DreamChoice, DreamSeams, Held, Pc, StepsMaker, ThisPc, at_login, is_installed,
 };
 
+pub use finding::{FindingHook, FindingStep};
 pub use models::ModelSeams;
 
 pub use auto::{AutoSetup, DefaultNotTaken, FirstMode, NewChatKind, first_mode};
@@ -436,6 +438,7 @@ fn make_shared(
         home_hash,
         Arc::clone(services.provider.gemini().key_store()),
     ));
+    rules.set_servers(Arc::clone(&tool_servers));
     let (servers_hub, servers_store) = (Arc::clone(&chats), Arc::clone(&store));
     tool_servers.set_listener(Arc::new(move |status| {
         tool_servers::broadcast(&servers_hub, &servers_store, status);
@@ -480,6 +483,7 @@ fn make_shared(
         shell: std::sync::Mutex::new(fixed_shell),
         auto,
         onboarding: onboarding::OnboardingHub::default(),
+        finding: finding::FindingHub::default(),
         memory,
         pending,
         dreams,

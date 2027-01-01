@@ -1,10 +1,15 @@
-// Model text as markdown: GFM tables and autolinks, raw HTML dropped, no remote images, links only through open_url (P1.6 S4, N1, A5).
+// Model text as markdown: GFM tables and autolinks, raw HTML dropped, no remote images, links only through open_url (P1.6 S4, N1, A5); finished code is coloured (B1 HL).
 import { memo } from "react";
-import Markdown, { type Components } from "react-markdown";
+import Markdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { colourCode } from "../model/highlight";
 import { CopyButton } from "./Workspace";
 
+type PluggableList = NonNullable<Options["rehypePlugins"]>;
+
 const plugins = [remarkGfm];
+const FINISHED: PluggableList = [[colourCode, { done: true }]];
+const WRITING: PluggableList = [[colourCode, { done: false }]];
 
 // UI-1 LY4: two levels lower, so the model's words never outrank svapna's.
 const HEADINGS: Components = {
@@ -28,9 +33,11 @@ function textOf(node: Hast): string {
 
 export const MarkdownText = memo(function MarkdownText({
   text,
+  done,
   onLink,
 }: {
   text: string;
+  done: boolean;
   onLink: (url: string) => void;
 }) {
   const components: Components = {
@@ -73,7 +80,12 @@ export const MarkdownText = memo(function MarkdownText({
   };
   return (
     <div className="md">
-      <Markdown remarkPlugins={plugins} skipHtml components={components}>
+      <Markdown
+        remarkPlugins={plugins}
+        rehypePlugins={done ? FINISHED : WRITING}
+        skipHtml
+        components={components}
+      >
         {text}
       </Markdown>
     </div>

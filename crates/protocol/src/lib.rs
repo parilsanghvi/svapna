@@ -6,6 +6,7 @@ mod chat;
 mod dream;
 mod envelope;
 mod error;
+mod finding;
 mod gate;
 mod memory;
 mod models;
@@ -36,14 +37,15 @@ pub use chat::{
     BringBackChoice, BringBackClash, BringBackClashKind, BringBackHeldReason, BringBackKeep,
     ChatCancelParams, ChatCancelResult, ChatCreateParams, ChatCreateResult, ChatEvent,
     ChatGetParams, ChatGetResult, ChatInfo, ChatKind, ChatListParams, ChatListResult,
-    ChatQueueChangedParams, ChatQueueParams, ChatQueueResult, ChatResumeParams, ChatResumeResult,
-    ChatSendParams, ChatSendResult, ChatState, ChatStateChangedParams, ChatSubscribeParams,
-    ChatSubscribeResult, ChatToolResultParams, ChatToolResultResult, ChatUnqueueParams,
-    ChatUnqueueResult, ChatUnsubscribeParams, ChatUnsubscribeResult, HarnessNoteKind, MessageRole,
-    QueueNotice, QueuedMessage, ResumeCause, RetryingReason, ShellName, StopReason,
-    StoredChatEvent, SubscriptionEndedParams, SubscriptionEndedReason, TaskActionParams,
-    TaskActionResult, TaskBringBackParams, TaskBringBackResult, TaskChecks, TaskClosedAs,
-    TaskClosedBy, TaskMemory, TaskMemoryScope, TaskRunState, ToolResultOutcome,
+    ChatQueueChangedParams, ChatQueueParams, ChatQueueResult, ChatRenameParams, ChatRenameResult,
+    ChatResumeParams, ChatResumeResult, ChatSendParams, ChatSendResult, ChatState,
+    ChatStateChangedParams, ChatSubscribeParams, ChatSubscribeResult, ChatToolResultParams,
+    ChatToolResultResult, ChatUnqueueParams, ChatUnqueueResult, ChatUnsubscribeParams,
+    ChatUnsubscribeResult, ChatWaitsFor, HarnessNoteKind, MessageRole, QueueNotice, QueuedMessage,
+    ResumeCause, RetryingReason, ShellName, StopReason, StoredChatEvent, SubscriptionEndedParams,
+    SubscriptionEndedReason, TaskActionParams, TaskActionResult, TaskBringBackParams,
+    TaskBringBackResult, TaskChecks, TaskClosedAs, TaskClosedBy, TaskMemory, TaskMemoryScope,
+    TaskRunState, ToolResultOutcome,
 };
 pub use dream::{
     DreamActivity, DreamNowParams, DreamNowRefusal, DreamNowResult, DreamStatus, DreamStatusParams,
@@ -54,6 +56,10 @@ pub use envelope::{
     SuccessResponse,
 };
 pub use error::ErrorCode;
+pub use finding::{
+    ChatFilesParams, ChatFilesResult, ChatFindParams, ChatFindResult, ChatSearchParams,
+    ChatSearchResult, ChatStopSearchResult, FoundChat, FoundLine, FoundResult, TextRange,
+};
 pub use gate::{
     CompletionCause, CompletionResult, CompletionSource, CompletionVerdict, GateAnswerParams,
     GateAnswerResult, GateCardAnswer, GateCause, GateChange, GateCheck, GateCheckResult,
@@ -119,11 +125,12 @@ pub use pending::{
     ProjectSetPreferencesParams, ProjectSetPreferencesResult,
 };
 pub use permission::{
-    ChatMode, ChatSetModeParams, ChatSetModeResult, NewRule, PermissionAnswer,
-    PermissionAnswerParams, PermissionAnswerResult, PermissionReason, RuleChange, RuleChangeKind,
-    RuleClass, RuleVerdict, RuleView, RulesAcknowledgeParams, RulesAcknowledgeResult,
-    RulesAddParams, RulesAddResult, RulesListParams, RulesListResult, RulesRemoveParams,
-    RulesRemoveResult, RulesState, RulesStatusParams,
+    ChatMode, ChatSetModeParams, ChatSetModeResult, NewRule, OutsideRests, OutsideRuleView,
+    OutsideServerState, PermissionAnswer, PermissionAnswerParams, PermissionAnswerResult,
+    PermissionReason, RuleChange, RuleChangeKind, RuleClass, RuleVerdict, RuleView,
+    RulesAcknowledgeParams, RulesAcknowledgeResult, RulesAddParams, RulesAddResult,
+    RulesListParams, RulesListResult, RulesRemoveParams, RulesRemoveResult, RulesState,
+    RulesStatusParams,
 };
 pub use project::{
     ANSWER_NEW_PROJECT, ConfigWarningParams, FolderGitState, InvalidParamsData,
@@ -148,14 +155,16 @@ pub use review::{
 };
 pub use secret::Secret;
 pub use tool_servers::{
-    NewToolServer, NewToolServerArg, NewToolServerEnv, NewToolServerSetup, TOOL_SERVERS_MISSING,
-    ToolServerArg, ToolServerChange, ToolServerChangeKind, ToolServerConnection, ToolServerEnv,
-    ToolServerFailure, ToolServerFaultKind, ToolServerKept, ToolServerKeyState, ToolServerProblem,
-    ToolServerSecret, ToolServerSetup, ToolServerView, ToolServersAddParams, ToolServersAddResult,
+    NewToolServer, NewToolServerArg, NewToolServerEnv, NewToolServerSetup, OutsideAsk,
+    OutsideBefore, OutsideChange, OutsideCut, OutsideHow, OutsideLeftOut, OutsideLine,
+    OutsideResult, OutsideStage, OutsideWhy, TOOL_SERVERS_MISSING, ToolServerArg, ToolServerChange,
+    ToolServerChangeKind, ToolServerConnection, ToolServerEnv, ToolServerFailure,
+    ToolServerFaultKind, ToolServerKept, ToolServerKeyState, ToolServerProblem, ToolServerSecret,
+    ToolServerSetup, ToolServerTool, ToolServerView, ToolServersAddParams, ToolServersAddResult,
     ToolServersDecideParams, ToolServersDone, ToolServersEditParams, ToolServersFault,
     ToolServersListParams, ToolServersListRead, ToolServersListResult, ToolServersRefreshParams,
     ToolServersRefreshResult, ToolServersRemoveParams, ToolServersSetOnParams, ToolServersState,
-    ToolServersStatus,
+    ToolServersStatus, ToolServersToolsParams, ToolServersToolsResult,
 };
 pub use version::{BuildVersion, DaemonAge, daemon_age};
 pub use workspace::{
@@ -221,6 +230,14 @@ pub mod method {
     pub const CHAT_STATE_CHANGED: &str = "chat.stateChanged";
     /// Reads the stored model copy of one tool result (P1.6 I5).
     pub const CHAT_TOOL_RESULT: &str = "chat.toolResult";
+    /// Counts words in a chat's tool results (b2 FC7).
+    pub const CHAT_FIND: &str = "chat.find";
+    /// Searches the titles and messages of all chats (b2 SE4).
+    pub const CHAT_SEARCH: &str = "chat.search";
+    /// Ends the window's running `chat.search` (b2 SE4).
+    pub const CHAT_STOP_SEARCH: &str = "chat.stopSearch";
+    /// Lists the chat's files that match what follows an @ (b2 AT5).
+    pub const CHAT_FILES: &str = "chat.files";
     /// Says whether a provider key is stored (P1.6 I6).
     pub const PROVIDER_HAS_KEY: &str = "provider.hasKey";
     /// Removes a provider's stored key (Claude C3 K2).
@@ -253,6 +270,8 @@ pub mod method {
     pub const MODELS_SET: &str = "models.set";
     /// The notification of the model each job uses now (Claude C4 J5).
     pub const MODELS_CHANGED: &str = "models.changed";
+    /// Gives a chat the user's own name (pol6 RN6).
+    pub const CHAT_RENAME: &str = "chat.rename";
     /// The notification of a project's rules state (P2.4 R7).
     pub const RULES_STATUS: &str = "rules.status";
     /// Lists a project's outside tool servers (V2.6 MCP1).
@@ -273,6 +292,8 @@ pub mod method {
     pub const TOOL_SERVERS_CHANGED: &str = "toolServers.changed";
     /// Reads a service's tools now (V2.6 MCP2).
     pub const TOOL_SERVERS_REFRESH: &str = "toolServers.refresh";
+    /// The tools of a server's saved list (V2.6 MCP5 D1).
+    pub const TOOL_SERVERS_TOOLS: &str = "toolServers.tools";
     /// The notification that a tool server's tools were read, or couldn't be (V2.6 MCP2).
     pub const TOOL_SERVERS_LIST_READ: &str = "toolServers.listRead";
     /// Closes a chat's open task as done (P2.5 X2).

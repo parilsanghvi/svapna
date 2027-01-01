@@ -470,6 +470,10 @@ pub fn run_services(shared: &Arc<Shared>, chat: &ChatId) -> Arc<RunServices> {
         auto: auto_services(shared, Arc::clone(&checks)),
         completion: checks,
         gate: shared.services.gate.clone(),
+        outside: Some(svapna_agent::OutsideTools {
+            book: Arc::clone(&shared.tool_servers),
+            connections: Arc::clone(&shared.tool_connections),
+        }),
     })
 }
 

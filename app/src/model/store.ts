@@ -14,13 +14,20 @@ import type { ChatDeletedParams } from "../generated/ChatDeletedParams";
 import type { ChatMode } from "../generated/ChatMode";
 import type { ChatMoveBranchResult } from "../generated/ChatMoveBranchResult";
 import type { ChatEventParams } from "../generated/ChatEventParams";
+import type { ChatFilesResult } from "../generated/ChatFilesResult";
+import type { ChatFindResult } from "../generated/ChatFindResult";
+import type { ChatSearchResult } from "../generated/ChatSearchResult";
+import type { FoundLine } from "../generated/FoundLine";
 import type { ChatInfo } from "../generated/ChatInfo";
 import type { ChatListResult } from "../generated/ChatListResult";
 import type { ChatQueueChangedParams } from "../generated/ChatQueueChangedParams";
 import type { ChatState } from "../generated/ChatState";
+import type { ChatRenameResult } from "../generated/ChatRenameResult";
 import type { ChatStateChangedParams } from "../generated/ChatStateChangedParams";
 import type { ChatSubscribeResult } from "../generated/ChatSubscribeResult";
 import type { ChatToolResultResult } from "../generated/ChatToolResultResult";
+import type { ToolServersListRead } from "../generated/ToolServersListRead";
+import type { ToolServersStatus } from "../generated/ToolServersStatus";
 import type { ChatUnqueueResult } from "../generated/ChatUnqueueResult";
 import type { ChatWorkspaceParams } from "../generated/ChatWorkspaceParams";
 import type { ConfigWarningParams } from "../generated/ConfigWarningParams";
@@ -31,6 +38,7 @@ import type { MemoryScope } from "../generated/MemoryScope";
 import type { JobModels } from "../generated/JobModels";
 import type { NewRule } from "../generated/NewRule";
 import type { OnboardingStartResult } from "../generated/OnboardingStartResult";
+import type { OutsideResult } from "../generated/OutsideResult";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PermissionScriptTextResult } from "../generated/PermissionScriptTextResult";
 import type { PendingChangedParams } from "../generated/PendingChangedParams";
@@ -51,6 +59,7 @@ import type { WorkspaceState } from "../generated/WorkspaceState";
 import type { SubscriptionEndedParams } from "../generated/SubscriptionEndedParams";
 import type { TaskBringBackResult } from "../generated/TaskBringBackResult";
 import type { UsageTotalsParams } from "../generated/UsageTotalsParams";
+import type { UserMessageSpan } from "../generated/UserMessageSpan";
 import type {
   AllowedMethod,
   BatchItem,
@@ -67,10 +76,13 @@ import {
   applyEvent,
   choicesFor,
   emptyView,
+  isReplayed,
   liveAsk,
   modeAt,
   pendingReview,
+  waitingGate,
 } from "./chat";
+import { displayRows } from "./fold";
 import {
   type Part,
   backOnBranchParts,
@@ -85,6 +97,7 @@ import {
 } from "./config";
 import {
   DELETE_COPY,
+  DROP_COPY,
   REVIEW_COPY,
   RULES_LIST_COPY,
   bringBackErrorCopy,
@@ -94,9 +107,11 @@ import {
   requestErrorCopy,
   reviewDiffErrorCopy,
   reviewErrorCopy,
+  SIDEBAR_COPY,
   settingsErrorCopy,
   taskErrorCopy,
 } from "./copy";
+import { escapedText } from "./escape";
 import { NO_PICKS, type Picks, choicesOf, pick } from "./clash";
 import { Draft } from "./draft";
 import {
@@ -121,9 +136,25 @@ import {
 } from "./memory";
 import { MemoryPages } from "./memoryPages";
 import { ModelPicks, type ModelsState, NO_MODELS } from "./modelPicks";
+import { NO_SERVERS, ServersBook, type ServersState } from "./servers";
 import { DreamPages, type PagesHost } from "./dreamPages";
 import { type Target, learningPage } from "./dreamNote";
 import { NotedThings } from "./noted";
+import {
+  type ActionId,
+  modeOfAction,
+  needsDaemon,
+  refusedCopy,
+  refusedSearch,
+  slashCommandOf,
+} from "./palette";
+import {
+  SEARCH_COPY,
+  type SearchState,
+  searchCommand,
+  wordsAsked,
+  wrongWords,
+} from "./search";
 import {
   type FormEdits,
   type OnboardingDraft,
@@ -209,9 +240,18 @@ export interface RulesAck {
 export type MainView =
   | { kind: "chat" }
   | { kind: "settings"; projectId: string }
+  | {
+      kind: "servers";
+      projectId: string;
+      origin: MemoryOrigin;
+      hasForm: boolean;
+      // The held change over an open form.
+      showsChange: boolean;
+    }
   | { kind: "onboardingForm"; projectId: string }
   | { kind: "memory"; scope: MemoryScope; page: MemoryPage }
-  | { kind: "dreams"; page: DreamPage };
+  | { kind: "dreams"; page: DreamPage }
+  | { kind: "search" };
 
 // V2.5 D10b DD: what rests on the chat, and what of it the user ticked.
 export interface DeleteAsk {
@@ -300,6 +340,13 @@ export type ScriptText =
 
 export type AutoAvailability = "off" | "dev" | "on";
 
+// pol6 RN2: a chat's name field, kept while it is open, saving or failed.
+export interface ChatRename {
+  from: string;
+  text: string;
+  phase: "open" | "saving" | "failed";
+}
+
 // What a request in a chat was for; sending and queueing are one kind (pol2 WE2).
 export type RequestKind = "send" | "resume" | "mode" | "model";
 
@@ -331,6 +378,8 @@ export interface AppState {
   pendingAsk: { askId: string; folder: string } | null;
   folderWarnings: Record<string, ProjectWarningParams>;
   banner: string | null;
+  // B1 DR3: something is dragged over the window and a drop would count.
+  folderDrag: boolean;
   composerErrors: Record<string, ComposerError>;
   // The chats with "not sent" on their row, by the failure's number (pol2 WE4).
   unsent: Record<string, number>;
@@ -340,6 +389,8 @@ export interface AppState {
   keyCardClosedAt: string | null;
   models: ModelsState;
   toolResults: Record<string, string>;
+  // What a use of an MCP tool sent and got, by the same key (V2.6 MCP5 D5).
+  outsideResults: Record<string, OutsideResult>;
   answers: Record<string, AnswerState>;
   gateAnswers: Record<string, GateAnswerState>;
   reviewAnswers: Record<string, ReviewAnswerState>;
@@ -361,6 +412,15 @@ export interface AppState {
   bringBackPicks: Record<string, Picks>;
   moves: Record<string, ChatMoving>;
   rowWanted: Record<string, string>;
+  // B2 FC: the find bar over the open chat; `seq` is the message a search result named, `opened` counts the presses.
+  // `into` is the row whose result find stands in.
+  finding: {
+    text: string;
+    seq: number | null;
+    opened: number;
+    into: string | null;
+  } | null;
+  search: SearchState | null;
   discardConfirm: string | null;
   deleteConfirm: string | null;
   deleteAsk: DeleteAsk;
@@ -368,6 +428,8 @@ export interface AppState {
   rules: Record<string, RulesStatusParams>;
   rulesAck: Record<string, RulesAck>;
   toolGroups: Record<string, Record<string, true>>;
+  toolLines: Record<string, Record<string, true>>;
+  renames: Record<string, ChatRename>;
   autoAvailability: AutoAvailability;
   noticeAcks: Record<string, number | null>;
   degraded: Record<string, readonly string[]>;
@@ -387,6 +449,9 @@ export interface AppState {
   onboardingDrafts: Record<string, OnboardingDraft | null>;
   onboardingForm: OnboardingForm | null;
   settingsReturn: SettingsReturn;
+  // The section of the settings page to come back to.
+  settingsPlace: "servers" | null;
+  servers: ServersState;
   draftDeleted: boolean;
   // UI-2 UC6: the chats whose own unused delete is unanswered.
   leaving: Record<string, true>;
@@ -422,6 +487,7 @@ const initial: AppState = {
   keyCardClosedAt: null,
   models: NO_MODELS,
   toolResults: {},
+  outsideResults: {},
   answers: {},
   gateAnswers: {},
   reviewAnswers: {},
@@ -443,6 +509,8 @@ const initial: AppState = {
   bringBackPicks: {},
   moves: {},
   rowWanted: {},
+  finding: null,
+  search: null,
   discardConfirm: null,
   deleteConfirm: null,
   deleteAsk: NEW_ASK,
@@ -450,6 +518,8 @@ const initial: AppState = {
   rules: {},
   rulesAck: {},
   toolGroups: {},
+  toolLines: {},
+  renames: {},
   autoAvailability: "off",
   noticeAcks: {},
   degraded: {},
@@ -469,9 +539,12 @@ const initial: AppState = {
   onboardingDrafts: {},
   onboardingForm: null,
   settingsReturn: "chat",
+  settingsPlace: null,
+  servers: NO_SERVERS,
   draftDeleted: false,
   leaving: {},
   composerFocus: 0,
+  folderDrag: false,
   memory: NO_MEMORY,
   chatPlace: null,
   dreams: NO_DREAMS,
@@ -525,6 +598,10 @@ export function sameFolder(a: string, b: string): boolean {
   return key(a) === key(b);
 }
 
+// pol6 RN3: what the daemon cleans to nothing.
+const NOTHING_TO_SEE =
+  /^(?:\u034f|[\s\p{Cc}\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff])*$/u;
+
 const NONE: ReadonlySet<string> = new Set();
 const NO_DIFFS: DiffStates = new Map();
 const DIFFS_AT_ONCE = 4;
@@ -554,6 +631,8 @@ export class AppStore {
   private readonly runningNow = new Set<string>();
   private readonly deleting = new Set<string>();
   private readonly deletedIds = new Set<string>();
+  private readonly shownRenames = new Set<string>();
+  private readonly fetching = new Set<string>();
   private readonly seenAskIds = new Set<string>();
   private listedSinceConnect = false;
   private isListed = false;
@@ -568,6 +647,7 @@ export class AppStore {
   private draftLookFailed = false;
   // UI-2 UC7: unused chats left with typed text, still subscribed; each stops listening to its draft.
   private readonly held = new Map<string, () => void>();
+  private searches = 0;
   private readonly sending = new Set<string>();
   private clearing = false;
   private failures = 0;
@@ -656,6 +736,21 @@ export class AppStore {
   readonly dreaming: DreamPages = new DreamPages(this.dreamsHost);
   readonly noted: NotedThings = new NotedThings(this.dreamsHost);
 
+  readonly mcp: ServersBook = new ServersBook({
+    req: (method, params) => this.req(method, params),
+    connected: () => this.state.connection === "connected",
+    servers: () => this.state.servers,
+    set: (servers) => {
+      this.set({ servers });
+    },
+    shown: () => this.serversProject() ?? this.settingsProject(),
+    page: () => this.serversProject(),
+    chat: () => this.heldShown(),
+  });
+  // An open form with unsaved input; it asks before anything takes its place (V2.6 MCP5).
+  private hold: ((go: () => unknown) => void) | null = null;
+  private isLeaving = false;
+
   constructor(
     readonly relay: Relay,
     { dreams = DREAMS_ON }: { dreams?: boolean } = {},
@@ -708,6 +803,15 @@ export class AppStore {
     ) {
       patch = { ...patch, settingsReturn: "chat" };
     }
+    // B2 R5: the find bar goes with its chat.
+    if (
+      (patch.mainView !== undefined && patch.mainView.kind !== "chat") ||
+      (patch.openChatId !== undefined &&
+        patch.openChatId !== this.state.openChatId)
+    ) {
+      patch = { finding: null, ...patch };
+    }
+    patch = this.leftSearch(patch);
     this.state = { ...this.state, ...patch };
     const shown = this.shownChat();
     if (shown !== null && this.state.finished[shown] === true) {
@@ -876,6 +980,10 @@ export class AppStore {
       this.onConnection(item);
     } else if (item.kind === "waitingClicked") {
       this.openWaitingAsk(item.pendingAskId);
+    } else if (item.kind === "folderDrag") {
+      this.set({ folderDrag: item.over && this.takesDrop() });
+    } else if (item.kind === "folderDropped") {
+      this.folderDropped(item.path, item.slow);
     } else {
       this.onNotification(item.method, item.params);
     }
@@ -1000,6 +1108,7 @@ export class AppStore {
     this.memory.onConnected();
     this.noted.onConnected();
     this.dreaming.onConnected();
+    this.mcp.onConnected();
     if (
       this.state.deleteConfirm !== null &&
       this.state.deleteAsk.phase === "reading"
@@ -1157,6 +1266,14 @@ export class AppStore {
       case "dream.changed":
         this.dreaming.onChanged();
         return;
+      case "toolServers.changed":
+        this.mcp.onChanged(params as ToolServersStatus);
+        this.reloadShownRules();
+        return;
+      case "toolServers.listRead":
+        this.mcp.onListRead(params as ToolServersListRead);
+        this.reloadShownRules();
+        return;
       case "pending.changed":
         this.noted.onChanged((params as PendingChangedParams).projectId);
         return;
@@ -1263,12 +1380,13 @@ export class AppStore {
       lastSeq: p.lastSeq,
       pendingAsk: p.pendingAsk,
       lastActivityAt: p.lastActivityAt ?? known.info.lastActivityAt ?? null,
-      title: p.title ?? known.info.title ?? null,
+      title: p.title === "" ? null : (p.title ?? known.info.title ?? null),
       pendingAskId: p.pendingAskId ?? null,
       pendingAskMode: p.pendingAskMode ?? null,
       pendingReviewId: p.pendingReviewId ?? null,
       pendingReviewMode: p.pendingReviewMode ?? null,
       pendingGateCardId: p.pendingGateCardId ?? null,
+      waitsFor: p.waitsFor ?? null,
       openTask: known.info.openTask && !closedByDraft,
       model: p.model ?? known.info.model,
       provider: p.provider ?? known.info.provider,
@@ -1497,7 +1615,37 @@ export class AppStore {
   }
 
   // S5, N5, C5: only the chat on screen is subscribed; a chat coming back keeps its rows and catches up.
+  holdLeaving(hold: ((go: () => unknown) => void) | null): void {
+    this.hold = hold;
+  }
+
+  // The user leaves the form; one that is still there afterwards, such as after a folder that wasn't picked, is held again.
+  async leaveHeld(go: () => unknown): Promise<void> {
+    this.isLeaving = true;
+    try {
+      await go();
+    } finally {
+      this.isLeaving = false;
+    }
+  }
+
+  // Whether an open form keeps the page; it goes on with `go` once the user leaves the form.
+  private isHeldBack(go: () => unknown): boolean {
+    if (this.hold === null || this.isLeaving) {
+      return false;
+    }
+    this.hold(go);
+    return true;
+  }
+
   openChat(chatId: string): void {
+    if (
+      this.isHeldBack(() => {
+        this.openChat(chatId);
+      })
+    ) {
+      return;
+    }
     if (this.state.mainView.kind !== "chat" || this.state.draftDeleted) {
       this.set({ mainView: { kind: "chat" }, draftDeleted: false });
     }
@@ -1556,6 +1704,7 @@ export class AppStore {
     return (
       info?.kind === "chat" &&
       info.title == null &&
+      this.state.renames[chatId] === undefined &&
       info.state !== "running" &&
       info.state !== "interrupted" &&
       (view === undefined ||
@@ -1679,6 +1828,9 @@ export class AppStore {
 
   // S3: the native folder picker, then chat.create; a pending ask shows the project card; nothing while not connected.
   async newChat(): Promise<void> {
+    if (this.isHeldBack(() => this.newChat())) {
+      return;
+    }
     if (this.state.connection !== "connected") {
       return;
     }
@@ -1691,10 +1843,51 @@ export class AppStore {
 
   // F3: a new chat in a folder that is already open, with no picker, then S3; nothing while not connected.
   async newChatIn(folder: string): Promise<void> {
+    if (this.isHeldBack(() => this.newChatIn(folder))) {
+      return;
+    }
     if (this.state.connection !== "connected" || this.staysOn(folder)) {
       return;
     }
     await this.createIn(folder);
+  }
+
+  // The page hears no pointer during a drag, so one that moves means the drag is over (B1 DR3).
+  endDrag(): void {
+    this.set({ folderDrag: false });
+  }
+
+  private takesDrop(): boolean {
+    return (
+      this.state.connection === "connected" &&
+      document.querySelector("dialog[open]") === null
+    );
+  }
+
+  // B1 DR1, DR2, DR4: one dropped folder does what picking it does.
+  private folderDropped(path: string | null, slow: boolean): void {
+    this.set({ folderDrag: false });
+    if (!this.takesDrop()) {
+      return;
+    }
+    if (path === null) {
+      this.set({ banner: slow ? DROP_COPY.slow : DROP_COPY.notOne });
+      return;
+    }
+    void this.newChatIn(path);
+  }
+
+  // B1 UP3, UP4: the newest message in the chat's records, or none while they are still read or messages are queued.
+  lastSent(chatId: string): readonly UserMessageSpan[] | null {
+    const view = this.state.views[chatId];
+    const row = view?.rows.findLast((r) => r.kind === "user");
+    const read =
+      view !== undefined &&
+      view.replayTo !== null &&
+      view.lastSeq >= view.replayTo;
+    return row?.kind === "user" && read && view.pending.length === 0
+      ? row.spans
+      : null;
   }
 
   // F3: Ctrl+Shift+N starts a new chat in the open chat's folder.
@@ -1758,6 +1951,127 @@ export class AppStore {
   }
 
   // O9 C1's test without its read-only part (UI-1 NC2).
+  // T3, O9 G2, UI-2 GC6, B2 PA2: what the user may do with this chat's task now.
+  offeredTaskActions(chatId: string): readonly TaskAction[] {
+    const info = this.state.sidebar[chatId]?.info;
+    const view = this.state.views[chatId];
+    const running = info?.state === "running";
+    if (
+      info === undefined ||
+      info.kind === "onboarding" ||
+      info.state === "interrupted" ||
+      view?.deleted === true ||
+      !(view?.taskOpen ?? info.openTask) ||
+      (running && view?.gate == null)
+    ) {
+      return [];
+    }
+    const gateWaits = isReplayed(view)
+      ? waitingGate(view) !== null
+      : info.pendingGateCardId != null;
+    return [
+      ...(gateWaits ? [] : (["markDone"] as const)),
+      ...(running ? [] : (["close"] as const)),
+      ...(running || this.isReadOnly(chatId) ? [] : (["discard"] as const)),
+    ];
+  }
+
+  // B2 PA2: the actions that can be done now, the connection aside.
+  actionsNow(): readonly ActionId[] {
+    const { openChatId, sidebar, taskBusy, modePending, views } = this.state;
+    const info = openChatId === null ? undefined : sidebar[openChatId]?.info;
+    const isChat = info?.kind === "chat";
+    const tasks =
+      openChatId === null || taskBusy[openChatId] !== undefined
+        ? []
+        : this.offeredTaskActions(openChatId);
+    const mode =
+      openChatId !== null && isChat && views[openChatId]?.deleted !== true
+        ? this.modeOf(openChatId)
+        : null;
+    const canSwitch =
+      openChatId !== null && mode !== null && modePending[openChatId] !== true;
+    return [
+      "newChat",
+      ...(info === undefined ? [] : (["newHere"] as const)),
+      ...(this.waitingChats().length === 0 ? [] : (["waiting"] as const)),
+      ...tasks,
+      ...(canSwitch
+        ? (["mode:ask", "mode:acceptEdits", "mode:auto"] as const).filter(
+            (id) =>
+              modeOfAction(id) !== mode &&
+              (id !== "mode:auto" || this.autoOffered()),
+          )
+        : []),
+      ...(isChat ? (["settings"] as const) : []),
+      "memory",
+      ...(this.state.dreams.on ? (["dreams"] as const) : []),
+      "apiKeys",
+      "sidebar",
+      "log",
+    ];
+  }
+
+  // B2 PA3: each action as its own button does it; the sidebar is the window's.
+  act(id: ActionId, toggleSidebar: () => void): void {
+    if (
+      !this.actionsNow().includes(id) ||
+      (needsDaemon(id) && this.state.connection !== "connected")
+    ) {
+      return;
+    }
+    const chatId = this.state.openChatId;
+    const mode = modeOfAction(id);
+    if (
+      chatId !== null &&
+      (mode !== null || id === "markDone" || id === "close" || id === "discard")
+    ) {
+      this.openChat(chatId);
+      if (mode !== null) {
+        void this.chooseMode(chatId, mode);
+      } else if (id === "discard") {
+        this.openDiscard(chatId);
+      } else if (id === "markDone" || id === "close") {
+        void this.taskAction(chatId, id);
+      }
+      return;
+    }
+    switch (id) {
+      case "newChat":
+        void this.newChat();
+        break;
+      case "newHere":
+        void this.newChatHere();
+        break;
+      case "waiting":
+        this.openLongestWaiting();
+        break;
+      case "settings": {
+        const info =
+          chatId === null ? undefined : this.state.sidebar[chatId]?.info;
+        if (info !== undefined) {
+          this.openSettings(info.projectId);
+        }
+        break;
+      }
+      case "memory":
+        this.openMemory({ kind: "user" });
+        break;
+      case "dreams":
+        this.openDreams();
+        break;
+      case "apiKeys":
+        this.picks.openKeys();
+        break;
+      case "sidebar":
+        toggleSidebar();
+        break;
+      case "log":
+        this.openLog();
+        break;
+    }
+  }
+
   isNewChat(chatId: string): boolean {
     const view = this.state.views[chatId];
     return (
@@ -2230,6 +2544,14 @@ export class AppStore {
     return this.settingsProject() ?? this.formProject();
   }
 
+  // To the change of the MCP servers' list, from a chat.
+  openHeldServers(): void {
+    const project = this.heldShown();
+    if (project !== null) {
+      this.openServers(project);
+    }
+  }
+
   // UI-1 HC3: the project whose held settings the main pane already names.
   heldShown(): string | null {
     const { mainView, openChatId, sidebar, views } = this.state;
@@ -2292,7 +2614,9 @@ export class AppStore {
       info?.kind === "chat" &&
       info.state === "stopped" &&
       view?.taskOpen === true &&
-      (view.lastStop === "transient" || view.lastStop === "rateLimited") &&
+      (view.lastStop === "transient" ||
+        view.lastStop === "rateLimited" ||
+        view.lastStop === "interruptedByRestart") &&
       this.picks.waysOf(chatId) === null;
     return canHelp ? view.stopId : null;
   }
@@ -2347,14 +2671,13 @@ export class AppStore {
 
   // S6, S7, Q9, C18: Enter sends, queues while running, or resumes a cut-off chat with an empty composer; the draft waits while not connected.
   async submit(chatId: string): Promise<void> {
-    if (
-      this.state.connection !== "connected" ||
-      this.state.leaving[chatId] === true ||
-      this.sending.has(chatId)
-    ) {
+    if (this.state.leaving[chatId] === true || this.sending.has(chatId)) {
       return;
     }
     const draft = this.draft(chatId);
+    if (this.ranSlash(chatId, draft) || this.state.connection !== "connected") {
+      return;
+    }
     const state = this.chatState(chatId);
     const view = this.state.views[chatId];
     if (draft.isBlank()) {
@@ -2363,12 +2686,18 @@ export class AppStore {
         state === "stopped" &&
         view?.lastStop === "interruptedByRestart"
       ) {
-        await this.resume(chatId);
+        const stopId = this.stopToTry(chatId);
+        await (stopId === null
+          ? this.resume(chatId)
+          : this.tryAgain(chatId, stopId));
       }
       return;
     }
     const spans = draft.spans();
-    const command = commandOf(textOf(spans), this.state.dreams.on);
+    const command = commandOf(
+      textOf(spans),
+      this.state.dreams.on && draft.isTypedCommand(),
+    );
     if (command !== null) {
       await this.runCommand(chatId, command, draft);
       return;
@@ -2404,6 +2733,34 @@ export class AppStore {
       this.sending.delete(chatId);
       this.checkHeld(chatId);
     }
+  }
+
+  // B2 PA9: a command that can't be carried out now stays in the box, with the reason.
+  private ranSlash(chatId: string, draft: Draft): boolean {
+    const spans = draft.spans();
+    const isOn = this.state.connection === "connected";
+    const words = searchCommand(spans, draft.isFilled("/search"));
+    if (words !== null) {
+      if (words === "" || !isOn) {
+        this.noted.refuseCommand(chatId, [refusedSearch(words)]);
+      } else {
+        this.clearDraft(draft);
+        this.openSearch(words);
+      }
+      return true;
+    }
+    const slash = draft.isTypedCommand() ? slashCommandOf(textOf(spans)) : null;
+    if (slash === null) {
+      return false;
+    }
+    const { action } = slash;
+    if (this.actionsNow().includes(action) && (isOn || !needsDaemon(action))) {
+      this.clearDraft(draft);
+      this.act(action, () => undefined);
+    } else {
+      this.noted.refuseCommand(chatId, [refusedCopy(slash)]);
+    }
+    return true;
   }
 
   // V2.5 D10b CP: a command goes out at once, whatever the chat does, and never as a message.
@@ -2805,8 +3162,12 @@ export class AppStore {
   }
 
   // P2.6 P7, O9 V9: Ctrl+J opens the chat waiting longest and brings its card into view; nothing when none waits.
+  // pol3 CE5: from a chat that waits, on to the next one.
   openLongestWaiting(): void {
-    this.revealFirst(this.waitingChats());
+    const waiting = this.waitingChats();
+    const shown = this.shownChat();
+    const at = shown === null ? -1 : waiting.indexOf(shown);
+    this.revealFirst([...waiting.slice(at + 1), ...waiting.slice(0, at + 1)]);
   }
 
   private shownChat(): string | null {
@@ -2886,6 +3247,13 @@ export class AppStore {
 
   // O9 V8: with a review card's id, the view waits for that card to be drawn.
   private reveal(chatId: string, reviewCardId: string | null = null): void {
+    if (
+      this.isHeldBack(() => {
+        this.reveal(chatId, reviewCardId);
+      })
+    ) {
+      return;
+    }
     this.set({ reveal: chatId, revealReview: reviewCardId });
     this.openChat(chatId);
   }
@@ -2906,6 +3274,135 @@ export class AppStore {
         ? without(groups, groupId)
         : { ...groups, [groupId]: true as const };
     this.set({ toolGroups: { ...this.state.toolGroups, [chatId]: next } });
+  }
+
+  toggleToolLine(chatId: string, rowId: string): void {
+    const lines = this.state.toolLines[chatId] ?? {};
+    const next =
+      lines[rowId] === true
+        ? without(lines, rowId)
+        : { ...lines, [rowId]: true as const };
+    this.set({ toolLines: { ...this.state.toolLines, [chatId]: next } });
+  }
+
+  // pol5 KY4: closes every open tool group and call, or opens the groups when none is open.
+  toggleToolDetails(chatId: string): void {
+    const { views, toolGroups, toolLines } = this.state;
+    const lines = toolLines[chatId] ?? {};
+    const shown = displayRows(
+      views[chatId]?.rows ?? [],
+      this.chatState(chatId) === "running",
+      toolGroups[chatId] ?? {},
+    );
+    const isAnyOpen = shown.some((d) =>
+      d.kind === "toolGroup"
+        ? d.open
+        : d.kind === "row" && lines[d.row.id] === true,
+    );
+    const groups = shown.flatMap((d) =>
+      d.kind === "toolGroup" && !isAnyOpen
+        ? [[d.group.id, true as const] as const]
+        : [],
+    );
+    this.set({
+      toolGroups: { ...toolGroups, [chatId]: Object.fromEntries(groups) },
+      toolLines: { ...toolLines, [chatId]: {} },
+    });
+  }
+
+  // pol6 RN1: not for a setup chat, and not with an older daemon.
+  canRename(chatId: string): boolean {
+    return (
+      this.state.connection === "connected" &&
+      this.state.notice !== "olderDaemonBusy" &&
+      this.state.renames[chatId]?.phase !== "saving" &&
+      this.state.sidebar[chatId]?.info.kind === "chat"
+    );
+  }
+
+  startRename(chatId: string): void {
+    if (!this.canRename(chatId) || this.state.renames[chatId] !== undefined) {
+      return;
+    }
+    const from = this.state.sidebar[chatId]?.info.title ?? "";
+    this.setRename(chatId, { from, text: from, phase: "open" });
+  }
+
+  editRename(chatId: string, text: string): void {
+    const rename = this.state.renames[chatId];
+    if (rename !== undefined && rename.phase !== "saving") {
+      this.setRename(chatId, { ...rename, text });
+    }
+  }
+
+  cancelRename(chatId: string): void {
+    if (this.state.renames[chatId]?.phase !== "saving") {
+      this.set({ renames: without(this.state.renames, chatId) });
+    }
+  }
+
+  renameShown(chatId: string, isShown: boolean): void {
+    if (isShown) {
+      this.shownRenames.add(chatId);
+    } else {
+      this.shownRenames.delete(chatId);
+    }
+  }
+
+  private setRename(chatId: string, rename: ChatRename): void {
+    this.set({ renames: { ...this.state.renames, [chatId]: rename } });
+  }
+
+  // pol6 RN2, RN2a, RN8: Enter or leaving the field; after a failure only Enter tries again.
+  async saveRename(chatId: string, byEnter: boolean): Promise<void> {
+    const rename = this.state.renames[chatId];
+    if (
+      rename === undefined ||
+      rename.phase === "saving" ||
+      (rename.phase === "failed" && !byEnter)
+    ) {
+      return;
+    }
+    if (
+      rename.text === rename.from ||
+      (!byEnter && NOTHING_TO_SEE.test(rename.text))
+    ) {
+      this.cancelRename(chatId);
+      return;
+    }
+    this.setRename(chatId, { ...rename, phase: "saving" });
+    try {
+      const { title } = await this.req<ChatRenameResult>("chat.rename", {
+        chatId,
+        name: rename.text,
+      });
+      const entry = this.state.sidebar[chatId];
+      this.set({
+        renames: without(this.state.renames, chatId),
+        ...(entry !== undefined && {
+          sidebar: {
+            ...this.state.sidebar,
+            [chatId]: {
+              ...entry,
+              info: { ...entry.info, title: title ?? null },
+            },
+          },
+        }),
+      });
+    } catch (e) {
+      const info = this.state.sidebar[chatId]?.info;
+      if (info === undefined || reasonOf(e) === "unknownChat") {
+        this.set({ renames: without(this.state.renames, chatId) });
+        return;
+      }
+      this.setRename(chatId, { ...rename, phase: "failed" });
+      if (!this.shownRenames.has(chatId)) {
+        const title = info.title ?? info.folder;
+        this.set({
+          banner: SIDEBAR_COPY.renameFailedAt(escapedText(title, true)),
+        });
+      }
+    }
   }
 
   modeOf(chatId: string): ChatMode | null {
@@ -3302,6 +3799,209 @@ export class AppStore {
     this.set({ rowWanted: {} });
   }
 
+  openFind(marked: string, seq: number | null = null): void {
+    const { openChatId, mainView, finding, views } = this.state;
+    if (
+      mainView.kind !== "chat" ||
+      openChatId === null ||
+      views[openChatId]?.deleted === true
+    ) {
+      return;
+    }
+    const text = marked === "" ? (finding?.text ?? "") : marked;
+    const opened = (finding?.opened ?? 0) + 1;
+    const into = finding?.into ?? null;
+    this.set({ finding: { text, seq, opened, into } });
+  }
+
+  setFind(text: string): void {
+    if (this.state.finding !== null) {
+      this.set({ finding: { ...this.state.finding, text, seq: null } });
+    }
+  }
+
+  findGoesInto(rowId: string | null): void {
+    const { finding } = this.state;
+    if (finding !== null && finding.into !== rowId) {
+      this.set({ finding: { ...finding, into: rowId } });
+    }
+  }
+
+  closeFind(): void {
+    this.set({ finding: null });
+  }
+
+  // SE3, SE6: another page or chat ends a running search, and the way back to its results.
+  private leftSearch(patch: Partial<AppState>): Partial<AppState> {
+    const search = patch.search ?? this.state.search;
+    const view = patch.mainView ?? this.state.mainView;
+    if (search === null || view.kind === "search") {
+      return patch;
+    }
+    const isRunning = search.phase === "running";
+    if (isRunning) {
+      this.searches += 1;
+      this.endSearch();
+    }
+    const chatId = patch.openChatId ?? this.state.openChatId;
+    const isWayBack = view.kind === "chat" && chatId === search.backFrom;
+    return isRunning || (search.backFrom !== null && !isWayBack)
+      ? {
+          ...patch,
+          search: {
+            ...search,
+            phase: isRunning ? "idle" : search.phase,
+            backFrom: isWayBack ? search.backFrom : null,
+          },
+        }
+      : patch;
+  }
+
+  private endSearch(): void {
+    void this.req("chat.stopSearch", {}).catch(() => undefined);
+  }
+
+  private setSearch(patch: Partial<SearchState>): void {
+    if (this.state.search !== null) {
+      this.set({ search: { ...this.state.search, ...patch } });
+    }
+  }
+
+  openSearch(words: string): void {
+    if (
+      this.isHeldBack(() => {
+        this.openSearch(words);
+      })
+    ) {
+      return;
+    }
+    const { mainView, search } = this.state;
+    const origin =
+      mainView.kind === "search" && search !== null
+        ? search.origin
+        : this.whereNow();
+    this.hideReviewSecrets();
+    this.set({
+      mainView: { kind: "search" },
+      search: {
+        text: words,
+        phase: "idle",
+        result: null,
+        error: null,
+        origin,
+        from: null,
+        scroll: 0,
+        backFrom: null,
+      },
+    });
+    void this.runSearch();
+  }
+
+  // SE1: Back leads to the very page the search was opened from.
+  private whereNow(): MemoryOrigin {
+    switch (this.state.mainView.kind) {
+      case "memory":
+        return { kind: "memory", left: this.memory.left() };
+      case "dreams":
+        return { kind: "dreams", left: this.dreaming.left() };
+      case "servers": {
+        const { projectId, origin } = this.state.mainView;
+        return { kind: "servers", projectId, origin };
+      }
+      default:
+        return this.originNow(null);
+    }
+  }
+
+  setSearchText(text: string): void {
+    this.setSearch({ text, error: null });
+  }
+
+  // SE3, SE4: a newer search takes the place of the one before, whose answer is then dropped.
+  async runSearch(): Promise<void> {
+    const text = this.state.search?.text ?? "";
+    const error =
+      wrongWords(text) ??
+      (this.state.connection === "connected" ? null : SEARCH_COPY.offline);
+    if (error !== null) {
+      this.setSearch({ error });
+      return;
+    }
+    this.searches += 1;
+    const mine = this.searches;
+    this.setSearch({ phase: "running", result: null, error: null, from: null });
+    try {
+      const result = await this.req<ChatSearchResult>("chat.search", {
+        query: wordsAsked(text),
+      });
+      if (this.searches === mine) {
+        this.setSearch({ phase: "done", result });
+      }
+    } catch (e) {
+      if (this.searches === mine) {
+        this.setSearch({ phase: "idle", error: requestErrorCopy(e) });
+      }
+    }
+  }
+
+  stopSearch(): void {
+    if (this.state.search?.phase === "running") {
+      this.endSearch();
+    }
+  }
+
+  leaveSearch(): void {
+    const { search } = this.state;
+    if (search !== null) {
+      this.leaveMemory(search.origin);
+    }
+  }
+
+  // SE6: the chat at that message, with the first word found in the line in the find bar.
+  openFound(
+    chatId: string,
+    hit: FoundLine | null,
+    from: string,
+    scroll: number,
+  ): void {
+    this.openChat(chatId);
+    this.setSearch({ from, scroll, backFrom: chatId });
+    const [range] = hit?.ranges ?? [];
+    if (hit !== null && range !== undefined) {
+      this.openFind(hit.line.slice(range.start, range.end), hit.seq);
+    }
+  }
+
+  backToSearch(): void {
+    if (this.state.search !== null) {
+      this.set({ mainView: { kind: "search" } });
+    }
+  }
+
+  // AT5: null when they can't be told.
+  async filesOf(
+    chatId: string,
+    query: string,
+  ): Promise<ChatFilesResult | null> {
+    try {
+      return await this.req<ChatFilesResult>("chat.files", { chatId, query });
+    } catch {
+      return null;
+    }
+  }
+
+  // FC7: null when it can't be told, also for a question that a newer one replaced.
+  async findInResults(
+    chatId: string,
+    query: string,
+  ): Promise<ChatFindResult | null> {
+    try {
+      return await this.req<ChatFindResult>("chat.find", { chatId, query });
+    } catch {
+      return null;
+    }
+  }
+
   // Issue 304 P4, A6: a pick lives in the app until its change is brought back.
   pickVersion(
     chatId: string,
@@ -3508,6 +4208,7 @@ export class AppStore {
       composerErrors: without(this.state.composerErrors, chatId),
       unsent: without(this.state.unsent, chatId),
       tryingAgain: without(this.state.tryingAgain, chatId),
+      renames: without(this.state.renames, chatId),
     };
     if (this.state.openChatId === chatId) {
       if (own) {
@@ -3606,6 +4307,13 @@ export class AppStore {
     page: MemoryPage = { kind: "list" },
     title: string | null = null,
   ): void {
+    if (
+      this.isHeldBack(() => {
+        this.openMemory(scope, place, page, title);
+      })
+    ) {
+      return;
+    }
     this.hideReviewSecrets();
     this.dreaming.leftNote();
     this.memory.start(scope, this.originNow(place), page, title);
@@ -3630,12 +4338,16 @@ export class AppStore {
         }
         return origin;
       }
+      case "search":
+        return this.state.search?.origin ?? { kind: "start" };
       case "settings":
         return {
           kind: "settings",
           projectId: mainView.projectId,
           back: settingsReturn,
         };
+      case "servers":
+        return mainView.origin;
       default:
         return mainView.kind === "onboardingForm" && form !== null
           ? { kind: "form" }
@@ -3666,6 +4378,13 @@ export class AppStore {
 
   // V2.5 D10b DP1: in place of what was there, as the Memory page.
   openDreams(): void {
+    if (
+      this.isHeldBack(() => {
+        this.openDreams();
+      })
+    ) {
+      return;
+    }
     this.hideReviewSecrets();
     this.dreaming.leftNote();
     this.dreaming.start({ kind: "dreams" }, this.originNow(null));
@@ -3706,6 +4425,8 @@ export class AppStore {
       this.dreaming.restore(origin.left);
     } else if (origin.kind === "memory") {
       this.memory.restore(origin.left);
+    } else if (origin.kind === "servers") {
+      this.showServers(origin.projectId, origin.origin);
     } else if (origin.kind === "settings") {
       const { projectId } = origin;
       this.set({
@@ -3714,6 +4435,7 @@ export class AppStore {
       });
       void this.loadConfig(projectId);
       void this.loadRules(projectId);
+      void this.mcp.load(projectId);
     } else if (origin.kind === "form" && form !== null) {
       const { projectId } = form;
       this.set({ mainView: { kind: "onboardingForm", projectId } });
@@ -3804,7 +4526,12 @@ export class AppStore {
 
   // O9 S1, S3: the page opens in place of the chat, which stays subscribed behind it.
   openSettings(projectId: string): void {
-    if (this.settingsProject() === projectId) {
+    if (
+      this.settingsProject() === projectId ||
+      this.isHeldBack(() => {
+        this.openSettings(projectId);
+      })
+    ) {
       return;
     }
     this.clearCallError(projectId);
@@ -3812,6 +4539,7 @@ export class AppStore {
     const settingsReturn = this.returnFromSettings();
     this.set({
       mainView: { kind: "settings", projectId },
+      settingsPlace: null,
       draftDeleted: false,
       settingsReturn,
       configForms: {
@@ -3829,6 +4557,68 @@ export class AppStore {
     });
     void this.loadConfig(projectId);
     void this.loadRules(projectId);
+    void this.mcp.load(projectId);
+  }
+
+  serversProject(): string | null {
+    const view = this.state.mainView;
+    return view.kind === "servers" ? view.projectId : null;
+  }
+
+  // V2.6 MCP5: the MCP servers page; Back leads to what it was opened from.
+  openServers(projectId: string): void {
+    if (this.state.mainView.kind === "servers") {
+      return;
+    }
+    this.hideReviewSecrets();
+    this.showServers(projectId, this.originNow(null));
+  }
+
+  private showServers(projectId: string, origin: MemoryOrigin): void {
+    this.set({
+      mainView: {
+        kind: "servers",
+        projectId,
+        origin,
+        hasForm: false,
+        showsChange: false,
+      },
+      draftDeleted: false,
+    });
+    this.mcp.open(projectId);
+  }
+
+  // "See the change": over an open form, or on the page itself.
+  showServerChange(shows: boolean): void {
+    const { mainView } = this.state;
+    if (mainView.kind === "servers") {
+      this.set({ mainView: { ...mainView, showsChange: shows } });
+    }
+  }
+
+  noteServerForm(hasForm: boolean): void {
+    const { mainView } = this.state;
+    if (mainView.kind === "servers") {
+      this.set({ mainView: { ...mainView, hasForm, showsChange: false } });
+    }
+  }
+
+  wantsServerChange(): boolean {
+    const { mainView, servers } = this.state;
+    return (
+      mainView.kind === "servers" &&
+      mainView.origin.kind !== "settings" &&
+      servers.status !== null &&
+      servers.status.state !== "ok"
+    );
+  }
+
+  leaveServers(): void {
+    const { mainView } = this.state;
+    if (mainView.kind === "servers") {
+      this.set({ settingsPlace: "servers" });
+      this.leaveMemory(mainView.origin);
+    }
   }
 
   // M5 PG3: a memory page whose Back leads to settings adds no step.
@@ -3838,6 +4628,10 @@ export class AppStore {
     switch (mainView.kind) {
       case "settings":
         return settingsReturn;
+      case "servers":
+        return mainView.origin.kind === "settings"
+          ? this.settingsBack(mainView.origin.back)
+          : "chat";
       case "memory":
         return memory.trail.length === 1 && memory.origin.kind === "settings"
           ? this.settingsBack(memory.origin.back)
@@ -3849,6 +4643,7 @@ export class AppStore {
       case "onboardingForm":
         return onboardingForm === null ? "chat" : "form";
       case "chat":
+      case "search":
         return "chat";
     }
   }
@@ -4138,6 +4933,14 @@ export class AppStore {
     this.set({ rulesForms: { ...this.state.rulesForms, [projectId]: f } });
   }
 
+  // The rules list says how a rule's server is and whether it has the tool (V2.6 MCP5 B10).
+  private reloadShownRules(): void {
+    const project = this.settingsProject();
+    if (project !== null) {
+      void this.loadRules(project);
+    }
+  }
+
   // O9 R1: the project's rules, only the newest answer counting.
   private async loadRules(projectId: string): Promise<void> {
     if (this.state.connection !== "connected") {
@@ -4257,17 +5060,29 @@ export class AppStore {
     return error === null;
   }
 
-  async fetchToolResult(chatId: string, seq: number): Promise<void> {
+  async fetchToolResult(
+    chatId: string,
+    seq: number,
+    isOutside = false,
+  ): Promise<void> {
     const key = `${chatId}:${String(seq)}`;
-    if (this.state.toolResults[key] !== undefined) {
+    if (key in this.state.toolResults || this.fetching.has(key)) {
       return;
     }
+    this.fetching.add(key);
     let text: string;
     try {
       const r = await this.req<ChatToolResultResult>("chat.toolResult", {
         chatId,
         seq,
+        ...(isOutside && { withKept: true }),
       });
+      if (r.outside != null) {
+        const { outside } = r;
+        this.set({
+          outsideResults: { ...this.state.outsideResults, [key]: outside },
+        });
+      }
       const copy = r.modelCopy as {
         output?: unknown;
         message?: unknown;
@@ -4281,6 +5096,8 @@ export class AppStore {
       }
     } catch (e) {
       text = requestErrorCopy(e);
+    } finally {
+      this.fetching.delete(key);
     }
     this.set({ toolResults: { ...this.state.toolResults, [key]: text } });
   }
@@ -4337,7 +5154,6 @@ export function scriptKey(chatId: string, askId: string, path: string): string {
 }
 
 export function useAppState<T>(store: AppStore, select: (s: AppState) => T): T {
-  return useSyncExternalStore(store.subscribe, () =>
-    select(store.getSnapshot()),
-  );
+  const read = () => select(store.getSnapshot());
+  return useSyncExternalStore(store.subscribe, read, read);
 }

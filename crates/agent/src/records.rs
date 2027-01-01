@@ -19,6 +19,8 @@ pub const DECLINED: &str = "declined";
 pub const MODEL_LEFT: &str = "modelChanged";
 /// The stored-only field of a `userMessage` record (P1.2 R7).
 pub const AUTHOR_FIELD: &str = "author";
+/// The field of a `toolResult` whose text came from outside, and of its log records; dreams never read one (V2.6 MCP3 O3).
+pub const OUTSIDE_FIELD: &str = "outside";
 /// The `type` of a `/remember`'s record; nothing that builds a context may read one (V2.5 D9 M1).
 pub const REMEMBERED_TYPE: &str = "remembered";
 /// The stored-only field of a `remembered` record: the chat's latest task then (V2.5 D9 W5).

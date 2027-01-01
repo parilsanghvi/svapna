@@ -182,6 +182,7 @@ async fn t72_outside_jobs_and_exited_callers() {
             agent_job: &job,
             stop: &stop,
             git_login_off: false,
+            also_hidden: &[],
         })
     })
     .await

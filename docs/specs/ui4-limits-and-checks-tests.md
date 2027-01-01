@@ -533,9 +533,10 @@ Written on 24 Dec 2026 from AC1 to AC4 and A1, before any of the step's code; st
 - Rows: a tree row whose name lacks the text it shows. Expect: passes. A button with the same fault. Expect: FAILS(label-content-name-mismatch).
 
 **U4-99 A page with many stops** (AC3) [N]
-- Rows: 150 stops; 151; 205. Expect: no word about the first; `CUT <state>: Tab walked 75 of N stops` for the other two.
-- Rows, on 205 stops: a fault at the first stop; at the 59th; the 60th; the 15th from the end; the 14th from the end; the last. Each as a missing ring; those at the seams also as a ring that can't be told from its ground, and as a control that can't be seen. Expect: each FAILS.
-- Row: a fault at the 101st. Expect: passes, with the CUT line that says why.
+- Changed 31 Dec 2026 by b2 TB6 (T-B2-29): every stop is walked, and `CUT` is gone.
+- Rows: 150 stops. Expect: passes. 151. Expect: FAILS(tab-trap), "no end after 150 stops".
+- Rows, on 205 stops: a fault at the first stop, at the 61st and at the 101st; the 101st also as a ring that can't be told from its ground, and as a control that can't be seen. Expect: each FAILS with its own fault.
+- Row: a list of 200 rows that is one stop. Expect: passes.
 
 ### Where a chat opens
 
@@ -596,7 +597,6 @@ Q8 to Q22 were answered on 24 Dec 2026: the assumed answers below stand, with th
 ### Not covered in step 2
 
 - **The Tab walk with doubled text,** and the ring in dark at the three sizes that are walked in light.
-- **The middle of a page with more than 150 stops.** Its CUT line says so.
 - **A real screen reader.** The rules check names, roles and states, not whether what is read out makes sense.
 - **Colours on hover and on focus,** other than the ring, and Windows high contrast.
 - **A placeholder's contrast as drawn.** The pair of `--muted` covers the token (UI-1 CO2).

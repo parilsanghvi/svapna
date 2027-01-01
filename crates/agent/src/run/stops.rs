@@ -333,6 +333,7 @@ impl Loop {
                 layer,
                 name: check.name.clone(),
             }),
+            outside: None,
         };
         let Some(rx) = self.open(event, &ask_id, offers).await? else {
             return Ok(Cleared::Stopped);

@@ -1,11 +1,10 @@
 // UI-4 AC3 (#251): Tab from the top reaches each stop once and in order, in view and with a ring; an open dialog or sidebar keeps it, and Esc gives it back.
 const SHOW_SIDEBAR = 'button[aria-label^="Show sidebar"]';
-const MOST_STOPS = 600;
+// b2 TB6: a long list is one stop, so a page with more than this has one that isn't.
+const MOST_STOPS = 150;
 
 // Runs in the page: window.walk knows the stops, notes each one that Tab reaches and says what is wrong with it.
 export function installWalk() {
-  // A page with more stops than the first number is walked for the second, then for its last ones.
-  const LONG = [150, 60, 15];
   const COMPOSITE = {
     tree: "treeitem",
     listbox: "option",
@@ -309,7 +308,7 @@ export function installWalk() {
       }
     }
     for (const el of top.querySelectorAll("[tabindex]")) {
-      if (el.tabIndex < 0 && scrollsAlone(el)) {
+      if (el.tabIndex < 0 && scrollsAlone(el) && !workedFromField(el, top)) {
         note("tab-order", `${naming(el)} scrolls and can't be reached`);
       }
       if (el.tabIndex > 0) {
@@ -345,13 +344,8 @@ export function installWalk() {
         note("tab-dialog", `the focus is on ${naming(document.activeElement)}`);
       }
       now.due = after(now.last, top);
-      let count = 0;
-      for (let el = after(null, top); el && count <= LONG[0]; count += 1) {
-        el = after(el, top);
-      }
-      now.long = count > LONG[0];
     },
-    // Called after each press: "end" ends the walk, "doubt" asks for a second look once the page has drawn, "jump" for the skip after it.
+    // Called after each press: "end" ends the walk, "doubt" asks for a second look once the page has drawn.
     step(most) {
       settle();
       const el = document.activeElement;
@@ -431,8 +425,7 @@ export function installWalk() {
         note("tab-trap", `no end after ${most} stops`);
         return "end";
       }
-      const jump = now.long && now.steps === LONG[1];
-      return `${doubt ? "doubt" : "on"}${jump ? " jump" : ""}`;
+      return doubt ? "doubt" : "on";
     },
     // Whether the control that has the focus is in view with a whole ring; `sure` notes what is wrong.
     judge(sure) {
@@ -458,30 +451,12 @@ export function installWalk() {
       now.plain = now.due && carriers(now.due).map((at) => [at, edges(at)]);
       now.at = now.due && places(now.due);
     },
-    // Skips to just before the last stops of a long page, once its first ones are walked.
-    jump() {
-      const stops = [];
-      for (let el = now.last; el !== null; el = after(el, now.top)) {
-        stops.push(el);
-      }
-      if (stops.length > LONG[2] + 1) {
-        now.cut = [
-          now.reached.size + LONG[2],
-          now.reached.size + stops.length - 1,
-        ];
-        now.last = stops.at(-LONG[2] - 1);
-        now.last.focus();
-        settle();
-        now.due = after(now.last, now.top);
-      }
-    },
     end() {
       settle();
       return {
         faults: now.faults,
         stops: now.reached.size,
         page: now.page,
-        cut: now.cut ?? null,
       };
     },
     leave() {
@@ -539,12 +514,9 @@ export async function tabWalk(page) {
   for (let now = "on"; now !== "end";) {
     await page.keyboard.press("Tab");
     now = await page.evaluate((most) => window.walk.step(most), MOST_STOPS);
-    if (now.startsWith("doubt")) {
+    if (now === "doubt") {
       await drawn(page);
       await page.evaluate(() => window.walk.judge(true));
-    }
-    if (now.endsWith("jump")) {
-      await page.evaluate(() => window.walk.jump());
     }
   }
   return page.evaluate(() => window.walk.end());
@@ -565,9 +537,8 @@ async function leave(page, opener) {
 }
 
 // AC3 for one look; `last` says that nothing more is looked at on this page, so Esc may close what is open.
-// `cut` is [walked, all] where a list was too long to walk whole, else null.
 export async function keyboardFaults(page, { narrow, last }) {
-  const { faults, page: whole, cut } = await tabWalk(page);
+  const { faults, page: whole } = await tabWalk(page);
   const more = whole
     ? narrow
       ? await sidebarFaults(page)
@@ -575,7 +546,7 @@ export async function keyboardFaults(page, { narrow, last }) {
     : last
       ? await leave(page)
       : [];
-  return { faults: [...faults, ...more], cut };
+  return [...faults, ...more];
 }
 
 async function sidebarFaults(page) {

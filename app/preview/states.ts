@@ -1,8 +1,9 @@
-// `show`: controls that must be in view at every size, by name or class; `wide`: only beside the sidebar; `fill`: a field changed first, so that the page offers to save.
+// `show`: controls that must be in view at every size, by name or class; `wide`: only beside the sidebar; `fill`: a field changed first, so that the page offers to save; `dragged`: something is held over the window, when no Tab can be pressed, so the Tab walk is left out.
 export interface State {
   show: readonly string[];
   wide?: readonly string[];
   fill?: string;
+  dragged?: true;
 }
 
 // T-CU-66: the button of a branch with no place to break in its name.
@@ -15,6 +16,10 @@ export const STATES: Record<string, State> = {
   running: { show: [".composer textarea", "Stop"] },
   stopped: { show: [".composer textarea", "Send"] },
   "stopped-outage": { show: [".composer textarea", "Send", "Try again"] },
+  "stopped-restart": { show: [".composer textarea", "Send", "Resume"] },
+  newest: { show: [".composer textarea", "Stop"] },
+  rename: { show: [".composer textarea"], wide: [".chat-rename input"] },
+  keys: { show: ["Close"] },
   "stopped-rate": { show: [".composer textarea", "Send", "Try again"] },
   notices: { show: [".composer textarea", "Send"] },
   "many-notices": { show: [".composer textarea", "Stop"] },
@@ -31,6 +36,25 @@ export const STATES: Record<string, State> = {
   installed: { show: [".composer textarea", "Send"] },
   "new-ready": { show: [".composer textarea", "Send"] },
   table: { show: [".composer textarea", "Send"] },
+  code: { show: [".composer textarea", "Send"] },
+  drop: { show: [".drop-layer p"], dragged: true },
+  "drop-refused": { show: [".composer textarea", "Dismiss"] },
+  palette: { show: [".palette > input", '.palette-row[aria-selected="true"]'] },
+  "palette-text": { show: [".palette > input"] },
+  "palette-none": { show: [".palette > input", ".palette > .palette-title"] },
+  "palette-offline": { show: [".palette > input", ".palette-note"] },
+  find: { show: [".find-bar input", ".find-close"] },
+  "find-code": { show: [".find-bar input", ".find-close"] },
+  "find-result": { show: [".find-bar input", ".find-close"] },
+  files: { show: ['.file-row[aria-selected="true"]', "Send"] },
+  "files-one": { show: ['.file-row[aria-selected="true"]', "Send"] },
+  "files-cut": { show: ['.file-row[aria-selected="true"]', "Send"] },
+  "files-none": { show: [".file-list p", "Send"] },
+  "files-card": { show: ['.file-row[aria-selected="true"]'] },
+  search: { show: [".search-box input", "Search"] },
+  "search-many": { show: [".search-box input", "Search"] },
+  "search-none": { show: [".search-box input", "Search"] },
+  "search-running": { show: [".search-box input", "Search", "Stop"] },
   scroll: { show: [".composer textarea", "Stop"] },
   "clash-two": { show: [".composer textarea", "Send"] },
   "clash-many": { show: [".composer textarea", "Send"] },

@@ -12,8 +12,8 @@ use crate::cancel::CancelToken;
 use crate::history::TaskMark;
 use crate::memory::{FinishedMemory, MEMORY_FIELD, StartMemory};
 use crate::workspace::{
-    self, ChangedPath, SkippedPath, TASK_COMMIT_FIELD, TASK_START_COMMIT_FIELD, TakenTree,
-    WorkspaceEnv, WorkspaceError,
+    self, ChangedPath, SkipKind, SkippedPath, TASK_COMMIT_FIELD, TASK_START_COMMIT_FIELD,
+    TakenTree, WorkspaceEnv, WorkspaceError,
 };
 
 /// The stored-only field of a `taskFinished` or `taskDiscarded` record: its `tasks.jsonl` mirror without `seq` and `lastSeq`, for repair (C7).
@@ -605,6 +605,9 @@ pub fn task_usage(store: &Store, chat: &ChatId, task_id: &str) -> Option<TaskUsa
     })
 }
 
+/// How many left-out nested repositories a finished task names (pol3 CE3).
+const NESTED_SHOWN: usize = 5;
+
 /// C1 step 2's event, with the checks' results when any ran (O3 P1), the review when it has a commit (O6 D1) and the memories the task declared (M3 DV1).
 #[must_use]
 pub fn finished_event(
@@ -617,6 +620,12 @@ pub fn finished_event(
     memory: Option<&FinishedMemory>,
 ) -> ChatEvent {
     let (memories, more) = memory.map_or_default(FinishedMemory::named);
+    let nested: Vec<String> = done
+        .skipped
+        .iter()
+        .filter(|s| s.reason == SkipKind::NestedRepo)
+        .map(|s| s.path.clone())
+        .collect();
     ChatEvent::TaskFinished {
         task_id: task_id.to_owned(),
         by: kind.by,
@@ -637,6 +646,10 @@ pub fn finished_event(
             TaskChecks::NoneRan
         },
         gate,
+        nested_left_out: (!nested.is_empty())
+            .then(|| nested.iter().take(NESTED_SHOWN).cloned().collect()),
+        nested_left_out_more: (nested.len() > NESTED_SHOWN)
+            .then(|| count(nested.len() - NESTED_SHOWN)),
         flags: done.flags.clone(),
         usage,
         review,
