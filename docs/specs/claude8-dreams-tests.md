@@ -19,7 +19,7 @@ Test agent, 29 Dec 2026, changed 31 Dec 2026 after step 0. Source: `specs/c8-dre
 
 **T-C8-01 A whole night on Claude**
 - Promise 1. Covers C8-A1, M3. Do: NIGHT on GM with HELIUM, and on CL with SONNET, from the same home and with the same scripted content.
-- Expect: the same memory changes, labels, marks and note, apart from names, tokens and price. On CL every question goes to SONNET, the arguing side too. ACCEPTED.
+- Expect: the same memory changes, labels, marks and note, apart from names, tokens and price, and the hashes of what holds a name. On CL every question goes to SONNET, the arguing side too. ACCEPTED.
 - Runs: [F].
 
 **T-C8-02 Only a Claude key**

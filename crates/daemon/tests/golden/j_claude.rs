@@ -1,6 +1,7 @@
 //! The golden runner on Claude: how requests and answers are written, the limit, and its own files (T-C8-01, 31).
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -8,6 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
 use svapna_daemon_lib::provider::{HttpRequest, HttpResponse, Transport, TransportError};
+use svapna_dream::helping::short_hash;
 use svapna_protocol::Secret;
 use svapna_provider::clock::BoxFuture;
 
@@ -16,7 +18,7 @@ use crate::judge;
 use crate::mini;
 use crate::recording::{Answer, Call, Recording, Used};
 use crate::report::End;
-use crate::rig::{Nobody, Place, last, live, passed, replay, run, said, snapshot};
+use crate::rig::{DREAM, Nobody, Place, last, live, passed, replay, run, said, snapshot};
 use crate::run::{self, World};
 use crate::stub::{Faults, INPUT, OUTPUT, Stub};
 use crate::tongue::{Tongue, is_count, model_of};
@@ -487,6 +489,35 @@ fn files(folder: &Path) -> BTreeMap<String, Vec<u8>> {
     all
 }
 
+/// A home's lines with Gemini's model in place of Claude's, and each long hash as the place it first came in: a memory names the model it was learned with, so its commit has another hash.
+fn alike(home: &BTreeMap<String, Vec<u8>>) -> Vec<(&String, String)> {
+    let is_end = |c: char| !c.is_ascii_alphanumeric();
+    let mut known: Vec<String> = Vec::new();
+    let mut all = Vec::new();
+    for (name, bytes) in home {
+        let text = String::from_utf8_lossy(bytes).replace(SONNET, DREAM);
+        let text = text.replace(&short_hash(SONNET), &short_hash(DREAM));
+        for line in text.lines() {
+            let mut own = String::new();
+            for word in line.split_inclusive(is_end) {
+                let hash = word.trim_end_matches(is_end);
+                if hash.len() < 40 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    own.push_str(word);
+                    continue;
+                }
+                let at = known.iter().position(|one| one == hash);
+                let at = at.unwrap_or_else(|| {
+                    known.push(hash.to_owned());
+                    known.len() - 1
+                });
+                let _ = write!(own, "#{at}{}", &word[hash.len()..]);
+            }
+            all.push((name, own));
+        }
+    }
+    all
+}
+
 /// The same answers on Claude give the same report and the same home, in files of Claude's own, and a replay asks nobody.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn c8_t01_a_whole_run_on_claude() {
@@ -515,8 +546,10 @@ async fn c8_t01_a_whole_run_on_claude() {
         home.keys().collect::<Vec<_>>(),
         own.home.keys().collect::<Vec<_>>()
     );
-    for (name, bytes) in &home {
-        assert!(own.home[name] == *bytes, "{name} differs");
+    let (ours, geminis) = (alike(&home), alike(&own.home));
+    assert_eq!(ours.len(), geminis.len());
+    for (one, other) in ours.iter().zip(&geminis) {
+        assert_eq!(one, other);
     }
 
     for asked in stub.asked() {

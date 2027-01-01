@@ -197,7 +197,7 @@ async fn t32_a_name_by_hand_waits_for_the_yes() {
     assert!(dd.runs()[0]["ended"].is_null(), "{:?}", dd.runs());
     let answer = agrees(&mut dd).await;
     assert_eq!(answer["result"], json!({}), "{answer}");
-    dd.to("24 23:59").await;
+    dd.to("24 21:59").await;
     assert_eq!(dd.tf.keys(), ["r1", "r2"]);
     asked_claude(&cl, 5);
     is_applied(&dd);
