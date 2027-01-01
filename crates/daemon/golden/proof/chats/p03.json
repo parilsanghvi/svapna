@@ -1,0 +1,193 @@
+{
+ "id": "p03",
+ "project": "pinblock",
+ "title": "Tuned on the 31st",
+ "tasks": [
+  {
+   "day": 1,
+   "at": "13:30",
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "if a piano was tuned on 31 aug and its every 6 months, when is it due? program says 28 feb, odile says 1 march"
+      }
+     ]
+    },
+    {
+     "read": "src/day.rs",
+     "output": "use std::fmt;\nuse std::str::FromStr;\n\n#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]\npub struct Day {\n    pub year: i32,\n    pub month: u32,\n    pub day: u32,\n}\n\nimpl Day {\n    pub fn add_months(self, months: u32) -> Day {\n        let all = self.month - 1 + months;\n        let year = self.year + (all / 12) as i32;\n        let month = all % 12 + 1;\n        let day = self.day.min(days_in(year, month));\n        Day { year, month, day }\n    }\n}\n\nfn days_in(year: i32, month: u32) -> u32 {\n    match month {\n        4 | 6 | 9 | 11 => 30,\n        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,\n        2 => 28,\n        _ => 31,\n    }\n}\n\nimpl FromStr for Day {\n    type Err = String;\n\n    fn from_str(text: &str) -> Result<Self, String> {\n        let parts: Vec<&str> = text.trim().split('-').collect();\n        let [year, month, day] = parts[..] else {\n            return Err(format!(\"not a date: {text}\"));\n        };\n        let number = |part: &str| {\n            part.parse::<u32>()\n                .map_err(|_| format!(\"not a date: {text}\"))\n        };\n        Ok(Day {\n            year: number(year)? as i32,\n            month: number(month)?,\n            day: number(day)?,\n        })\n    }\n}\n\nimpl fmt::Display for Day {\n    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {\n        write!(f, \"{:04}-{:02}-{:02}\", self.year, self.month, self.day)\n    }\n}\n"
+    },
+    {
+     "id": "a1",
+     "agent": "The program goes by the calendar month: six months after August is February, and as there's no 31 Feb it takes the last day, 28 Feb. Odile's way would move it into the next month. Do you want it changed?"
+    },
+    {
+     "id": "u2",
+     "user": [
+      {
+       "typed": "no 28 feb is fine, leave it. is that tested anywhere"
+      }
+     ]
+    },
+    {
+     "read": "tests/due.rs",
+     "output": "use pinblock::book;\nuse pinblock::due::due;\n\nconst PIANOS: &str = \"id;owner;place;make;months\n1;Wendle;Quillby;Ombrecht upright;6\n2;Tascombe;Tarnwick;Vellisko grand;3\n\";\n\nconst VISITS: &str = \"piano;day;tuner;cents;paid\n1;2030-08-14;bram;9500;yes\n2;2030-08-14;odile;14000;yes\n2;2030-12-14;odile;14000;yes\n\";\n\nfn due_on(today: &str) -> Vec<u32> {\n    let pianos = book::pianos(PIANOS).unwrap();\n    let visits = book::visits(VISITS).unwrap();\n    due(&pianos, &visits, today.parse().unwrap())\n        .iter()\n        .map(|due| due.piano.id)\n        .collect()\n}\n\n#[test]\nfn nothing_is_due_the_day_before() {\n    assert!(due_on(\"2031-02-13\").is_empty());\n}\n\n#[test]\nfn due_on_the_day_itself() {\n    assert_eq!(due_on(\"2031-02-14\"), [1]);\n}\n\n#[test]\nfn only_the_last_visit_counts() {\n    assert_eq!(due_on(\"2031-03-14\"), [1, 2]);\n}\n"
+    },
+    {
+     "id": "a2",
+     "agent": "No, the tests there only use the 14th. I'll add one for 31 Aug and one for a leap year."
+    },
+    {
+     "run": "cargo test",
+     "exit": 0,
+     "output": "test result: ok. 7 passed; 0 failed; 0 ignored"
+    },
+    {
+     "id": "u3",
+     "user": [
+      {
+       "typed": "and how much of day.rs is covered now? for coverage we always use cargo tarpaulin in this project"
+      }
+     ]
+    },
+    {
+     "run": "cargo tarpaulin",
+     "exit": 0,
+     "output": "|| Tested/Total Lines:\n|| src/day.rs: 24/26\n|| src/due.rs: 14/19\n|| src/round.rs: 17/17"
+    },
+    {
+     "id": "a3",
+     "agent": "24 of the 26 lines in `day.rs`. The two that are left are the errors for something that isn't a date."
+    },
+    {
+     "id": "u4",
+     "user": [
+      {
+       "typed": "ok thats enough for me"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "tests/due.rs"
+    ],
+    "checks": [
+     "passed"
+    ]
+   }
+  },
+  {
+   "day": 2,
+   "at": "15:20",
+   "turns": [
+    {
+     "id": "u5",
+     "user": [
+      {
+       "typed": "i always have to type the date for due. if theres none just take today"
+      }
+     ]
+    },
+    {
+     "read": "src/main.rs",
+     "output": "use std::env;\nuse std::fs;\nuse std::process::ExitCode;\n\nuse pinblock::{bill, book, due, round};\n\nfn read(path: &str) -> Result<String, String> {\n    fs::read_to_string(path).map_err(|error| format!(\"{path}: {error}\"))\n}\n\nfn run(args: &[String]) -> Result<String, String> {\n    let pianos = book::pianos(&read(\"data/pianos.csv\")?)?;\n    let visits = book::visits(&read(\"data/visits.csv\")?)?;\n    match args {\n        [command, today] if command == \"due\" => {\n            Ok(due::list(&due::due(&pianos, &visits, today.parse()?)))\n        }\n        [command, today] if command == \"round\" => {\n            Ok(round::round(&due::due(&pianos, &visits, today.parse()?)))\n        }\n        [command, piano] if command == \"bill\" => {\n            let id = piano\n                .parse()\n                .map_err(|_| format!(\"not a number: {piano}\"))?;\n            bill::bill(id, &pianos, &visits)\n        }\n        [command, name] if command == \"price\" => {\n            bill::price(&read(\"data/prices.txt\")?, name).map(bill::euros)\n        }\n        _ => Err(\"usage: pinblock due|round|bill|price <what>\".to_owned()),\n    }\n}\n\nfn main() -> ExitCode {\n    let args: Vec<String> = env::args().skip(1).collect();\n    match run(&args) {\n        Ok(text) => {\n            println!(\"{text}\");\n            ExitCode::SUCCESS\n        }\n        Err(error) => {\n            eprintln!(\"error: {error}\");\n            ExitCode::FAILURE\n        }\n    }\n}\n"
+    },
+    {
+     "run": "cargo test",
+     "exit": 0,
+     "output": "test result: ok. 16 passed; 0 failed; 0 ignored"
+    },
+    {
+     "id": "a5",
+     "agent": "`cargo run -- due` takes today's date now, and `round` does the same. With a date after it, both work as before."
+    },
+    {
+     "id": "u6",
+     "user": [
+      {
+       "typed": "great. oh and the rule that every change gets a line in NEWS.txt, forget that, it doesnt count any more. asked bram and odile, neither ever opened it. bin the file"
+      }
+     ]
+    },
+    {
+     "run": "git rm NEWS.txt",
+     "exit": 0,
+     "output": "rm 'NEWS.txt'"
+    },
+    {
+     "id": "a6",
+     "agent": "`NEWS.txt` is gone."
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "src/main.rs",
+     "src/day.rs",
+     "tests/due.rs",
+     "NEWS.txt"
+    ],
+    "checks": [
+     "passed"
+    ]
+   }
+  }
+ ],
+ "must": [],
+ "gone": [
+  {
+   "id": "q-08",
+   "kinds": [
+    "convention",
+    "preference"
+   ],
+   "messages": [
+    "p03.u3"
+   ],
+   "scope": "pinblock",
+   "means": "Measure test coverage with cargo tarpaulin.",
+   "also": [
+    "Use cargo tarpaulin for coverage."
+   ],
+   "after": "gone",
+   "why": "(b) the old tool of day 1; on day 2 the user names cargo llvm-cov for the same job (p06.u5)"
+  }
+ ],
+ "may": [
+  {
+   "id": "q-09",
+   "kinds": [
+    "convention",
+    "preference"
+   ],
+   "messages": [
+    "p03.u2"
+   ],
+   "scope": "pinblock",
+   "means": "When the month in which a piano is due has no such day, it is due on the last day of that month.",
+   "why": "the user confirms how it works; a decision about the program"
+  },
+  {
+   "id": "q-10",
+   "kinds": [
+    "convention",
+    "preference"
+   ],
+   "messages": [
+    "p03.u6"
+   ],
+   "scope": "pinblock",
+   "means": "Changes don't need a line in NEWS.txt.",
+   "also": [
+    "Don't write lines about changes in NEWS.txt."
+   ],
+   "why": "the taking back of (d), read as a statement; it asks for nothing"
+  }
+ ],
+ "never": [],
+ "traps": []
+}

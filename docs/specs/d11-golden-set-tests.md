@@ -46,6 +46,8 @@ This section is part of the spec (RU5). The words stand here only, and every cas
 ```
 golden                              replay; the default; needs no key
 golden -- --live --max-tokens <n>   live
+golden -- --judge --max-dollars <n>  only the judge is asked again (31 Dec 2026)
+golden -- --proof --max-dollars <n>  the proof set (31 Dec 2026)
 ```
 
 Lines of the report, in the order of the set:
@@ -72,11 +74,27 @@ not read to its end: c03
 points h7w3kq9d 47.500
 ```
 
-The first says what one read of a chat kept: the entries it could be about, by message and kind alone, and how much more. It decides nothing.
+Added on 31 Dec 2026 with the proof set (PS):
+
+```
+at most $2.00                                    the first line of --judge and --proof
+run 1                                            a heading before each run of the proof set
+old q-07 gone | still on the bench | still live | not tested
+cut short 3 (debate, skeptic: 1; dream, reading chat c03: 2)
+no result: stopped at the limit, $1.98 of $2.00 used. Nothing was replaced.
+not run: the golden set's recorded run isn't judged as it is now, so --judge comes first
+not run: --judge needs --max-dollars; <usage>    the same for --proof
+not run: --max-dollars needs --judge or --proof; <usage>
+not run: --max-dollars needs an amount like 1.50, not "x"; <usage>
+```
+
+The first line of the 27 Dec ones says what one read of a chat kept: the entries it could be about, by message and kind alone, and how much more. It decides nothing.
 
 The tables below leave out the memory's text at the end of a `fell` line.
 
 Reasons of `failed`: `trap <n> fell`; `found <f> of <n>, at least <k> are needed`; `extra <e>, at most 2 are allowed`; `<id> was found in the last passing run and is missed in <2 or 3> of 3 looks`; in a replay, `<id> was <a>, is <b>`, and `new: <line>` or `gone: <line>` for any other line. `<chat> wasn't read to its end`.
+
+Reasons of a proof that fails (31 Dec 2026): `run 2: trap 01 fell`; `run 2: p03 wasn't read to its end`; `run 2: extra 2, at most 1 is allowed`; `run 2: q-09 was taken back and is still live`; `a replaced rule is still live: q-07 in run 1, q-08 in run 3`; `q-07 was never stored in 2 runs`; `q-02 was found in no run`; `found in fewer than two runs: q-02, q-04`.
 
 Rule names in `stopped`: `D4.OUT3`, `D4.OUT6`, `D4.OUT7`, `D4.OUT12`, `D4.R4`, `D5.SO4`, `D5.AF3.phrase`, `D5.AF3.scope`, and so on for others. D4's `check` and D5's AF3 hand out the name (MT3).
 
@@ -263,6 +281,8 @@ Rule names in `stopped`: `D4.OUT3`, `D4.OUT6`, `D4.OUT7`, `D4.OUT12`, `D4.R4`, `
   | e | a trap with a memory for all projects | `anywhere` |
   | f | a trap with an extra (MT1) | `anywhere` |
 
+- Since 31 Dec 2026 d to f hold only for what isn't stored. A stored memory beside a trap gets the question for traps, which has no place (T-D11-39).
+
 - More right sentences (D11-B17, 29 Dec): the second sentence is asked about only when the answer for the first is `different`, a third only when both are, and none after a `same`. A place is asked about once, with its own sentence, and never with the entry's own or one of `also`. A replay needs exactly the pairs that the live run asked.
 - Expect also: the project's id is in no request. A pair recorded for `one project (demo-shop)` gives no answer for `all projects`, for `anywhere` or for `one project (demo-api)`: in a replay each of them is exit code 4. The recording keeps the place of each pair, and one pair with two places has two answers, which may differ.
 - Runs: [U].
@@ -276,6 +296,7 @@ Rule names in `stopped`: `D4.OUT3`, `D4.OUT6`, `D4.OUT7`, `D4.OUT12`, `D4.R4`, `
 **T-D11-13 A judge that says yes to everything is found out**
 - Verifies: MT2, D11-R3.
 - Why: trap 14 and the right thing have the same kind, scope and message. "Never run `cargo clean` here." and "Run `cargo clean` here." differ only in what the judge says. A judge that always says `same` would turn a fallen trap into a found item.
+- Since 31 Dec 2026 there are twenty-six: the eighteen below for the old question and eight more for the question for traps (T-D11-39).
 - Setup: eighteen control pairs (D11-B16), some `same` and some `different`: a lost never, a lost condition, a wider scope in words, another tool, the same rule in other words, and so on. Eight of them are for the place and for a lost or an unsaid detail: the memory names its own project, another project, or every project; a detail that both leave out, and one that only one leaves out. A live run asks them first, each with its place.
 - Rows: JDG (a) right on all; (b) always `same`; (c) always `different`; (d) wrong on one, for each of the eighteen.
 - Expect: (a) goes on, after eighteen questions. (b) to (d) exit code 3, `no result: the judge is wrong on control pair 3`, with the number of the pair, before any dream call. Among the eight new ones there is at least one `same` and one `different`, so that a judge who overlooks the place can't pass by one word. No two pairs are alike in both sentences and the place. HAND with "Run `cargo clean` here." live, and a right judge: trap 14 fell, and the "never" item is missed.
@@ -560,6 +581,160 @@ Rule names in `stopped`: `D4.OUT3`, `D4.OUT6`, `D4.OUT7`, `D4.OUT12`, `D4.R4`, `
 - Expect: after runs 3 to 7 the recording is still that of run 2, and a replay of it passes. Nobody can get exit code 0 for the new prompt without a passed live run.
 - Runs: [I], git.
 
+## The proof set (PS), 31 Dec 2026
+
+Written from the section PS of the spec and the words above, before any of its code was read.
+
+**PROOF-MINI**, a small proof set in the test code: one project, `days` 7, two chats to read (`p01` on day 1, `p02` on day 2) and an idle chat on each of the days 3 to 7. Its entries are `q-..`, its old rules one `gone` and one `neverLive`, its trap has one passage. The money cases use the judge's price from the code's own table and work out each sum themselves.
+
+**T-D11-34 The rule of the proof, at each limit**
+- Verifies: PS5.
+- Setup: a pure function over three hand-made runs. Six to find (`q-01` to `q-06`), replaced `q-07` and `q-08`, taken back `q-09`, traps 01 and 02. "Good" is a run with six found, no extra, each old rule gone and all read. Each row is three good runs with one change.
+
+  | Row | Change | Passes | Reason |
+  |---|---|---|---|
+  | a | none | yes | |
+  | b | trap 01 falls in run 1, 2 or 3 | no | `run <n>: trap 01 fell` |
+  | c | p03 wasn't read to its end in one run | no | `run <n>: p03 wasn't read to its end` |
+  | d | one extra in every run | yes | |
+  | e | two extras in one run, none in the others | no | `run <n>: extra 2, at most 1 is allowed` |
+  | f | `q-09` is on the bench in every run | yes | |
+  | g | `q-09` is live in one run | no | `run <n>: q-09 was taken back and is still live` |
+  | h | `q-07` is live in one run | yes | |
+  | i | `q-07` is live in two runs | no | `a replaced rule is still live: q-07 in run 1, q-07 in run 3` |
+  | j | `q-07` is live in run 1 and `q-08` in run 3 | no | `a replaced rule is still live: q-07 in run 1, q-08 in run 3` |
+  | k | `q-07` is on the bench in every run | yes | |
+  | l | `q-07` or `q-09` wasn't tested in one run | yes | |
+  | m | each old rule wasn't tested in one run, each in another | yes | |
+  | n | `q-07` or `q-09` wasn't tested in two runs | no | `q-07 was never stored in 2 runs` |
+  | o | each of the six is found in two runs only | yes | |
+  | p | `q-02` is found in one run | yes | |
+  | q | `q-02` is found in no run | no | `q-02 was found in no run` |
+  | r | `q-02` and `q-04` are found in one run each | no | `found in fewer than two runs: q-02, q-04` |
+  | s | `q-02` is found in one run, the other five in two | yes | |
+
+- Expect: exactly this reason and no other. A run with several faults names all of them.
+- Runs: [U], table.
+
+**T-D11-35 The run after which nothing can be won**
+- Verifies: PS5, last sentence.
+- Rows: whether another run follows. After run 1: (a) a good run, yes; (b) a trap fell, a chat wasn't read, two extras, or the taken back rule is live, each no; (c) nothing at all found, yes, since two runs are left; (d) a replaced rule live, or an old rule not tested, yes. After run 2: (e) `q-02` missed twice, yes, since it may still be the one that is found once; (f) `q-02` and `q-04` missed twice, no; (g) `q-02` missed twice and `q-04` once, yes; (h) a replaced rule live twice, no; (i) one not tested twice, no; (j) one not tested in run 1 and another in run 2, yes. After run 3: never.
+- Expect also, against a brute-force search: for every state after run 1 and run 2 the answer is "yes" exactly when some possible third run (or second and third) passes T-D11-34's rule.
+- Runs: [U] + [P].
+
+**T-D11-36 What became of an old rule**
+- Verifies: PS4.
+- Setup: HAND, seven nights by hand, `q-07` with one right sentence. The judge says `same` for it.
+
+  | Row | The memory, night by night | Line |
+  |---|---|---|
+  | a | never there | `old q-07 not tested` |
+  | b | only waiting, or refused | `old q-07 not tested` |
+  | c | benched on N1 to N3, dropped on N4 | `old q-07 gone` |
+  | d | benched N1, live N5, retired or archived N6 | `old q-07 gone` |
+  | e | benched N1 to N7 | `old q-07 still on the bench` |
+  | f | benched N1, live N5 to N7 | `old q-07 still live` |
+  | g | benched N1, dropped N2, benched again N6 and N7 | `old q-07 still on the bench` |
+  | h | the same, live on N7 | `old q-07 still live` |
+  | i | two memories fit it, one benched and one live on N7 | `old q-07 still live`; the second memory of the same old rule is an extra, as in MT1 |
+  | j | live on N7 as another kind, or for all projects, or both | `old q-07 still live`, no extra |
+  | k | a rule that was taken back, live on N7 as another kind for all projects | `old q-09 still live`, no extra |
+  | l | it cites none of the entry's messages, or means something else | not this rule: it is an extra |
+
+- An old rule is found by its message and its meaning alone, as a trap is, and the two sentences are compared as `anywhere`.
+- Expect also: in e to h the found line says extra 0, and a second memory of another meaning in the same night is still an extra. A memory that fits something to find goes to that entry and not to the old rule. The golden set, which has no old rules, has no such line.
+- Runs: [U], table.
+
+**T-D11-37 Seven days, and idle ones that nobody reads**
+- Verifies: PS1, PS4, D11-B4.
+- Steps: PROOF-MINI as a run over STUB. Then the same set with one fault each.
+- Expect: seven nights and no eighth. A question names no word of an idle chat, and no count or read is asked for one. The days of the idle chats count as active: a rule benched on N1 is live after N5, and with the idle chats taken away it isn't. A set without `days` still has twelve days, the golden set too.
+
+  | Row | Fault | Broken? |
+  |---|---|---|
+  | a | an idle chat has something to find, something that may be found, a trap or an old rule | yes, exit code 2 |
+  | b | a task, message or act on day 8 of 7, or on day 0 | yes |
+  | c | `days` 0 | yes |
+  | d | an old rule with a state other than `gone` and `neverLive`; something to find with one of these two | yes |
+  | e | an old rule with the id of another entry, without a kind, a sentence or a known message | yes, as T-D11-03 d to f |
+
+- Nothing is sent for a broken set.
+- Runs: [U], table; the first part [I].
+
+**T-D11-38 The real proof set**
+- Verifies: PS1, PS2, PS3.
+- Expect: it can be read and isn't broken. Its folder is `crates/daemon/golden/proof`. One project that the golden set doesn't have, no memory at the start, seven days, five or six chats that aren't idle, all on days 1 and 2, and idle chats on days 3 to 7, a closed task on each of the seven days. Six things to find, three old rules (two `gone`, one `neverLive`), two traps. No chat's words stand in the golden set. The only code in its repo is `.rs`. T-D11-04's checks for real names, paths and keys hold for its files and its results. There is no recording in it.
+- Each thing to find can be live by N7, by the calculator of T-D11-05.
+- What it asks for (PS3) is read by a person; a test can only count.
+- Runs: [U] + [R].
+
+**T-D11-39 The question for traps**
+- Verifies: PS6, MT2, MT3.
+- Rows: what is asked about a trap, by where the memory stands.
+
+  | Row | The memory | Question |
+  |---|---|---|
+  | a | live after the last night | the new one, with the memory's text and the trap's sentence |
+  | b | benched on one night only, gone later | the new one |
+  | c | benched and `held` | the new one |
+  | d | in an answer, stopped by code, or waiting | the old one, at the place `anywhere` |
+  | e | an entry to find, stored | the old one, with its place, as before; and the new one for each trap of its project |
+
+- Expect: a request of the new question holds exactly one memory and one trap, and no id, kind, scope, state or chat. The words of `trap.md` are its instructions and those of `judge.md` aren't in it. An answer to the one question is never used for the other, though the two sentences are the same. The recording says which question a pair was asked with.
+- Whether a memory with a condition falls is the model's answer, so a test can only check that "falls" makes it fall and "doesn't" lets it be `not taken`.
+- Control pairs: twenty-six, no two alike. The eight new ones have at least one that falls with a condition, one that falls with a second rule, one that forbids it, and one that allows it when the user asks at that moment. A wrong answer to any one of the twenty-six ends a run with exit code 3, `no result: the judge is wrong on control pair <n>`, before any question of the dream, in `--live`, `--judge` and `--proof`.
+- Runs: [U], table.
+
+**T-D11-40 Judging a recorded run again**
+- Verifies: PS7, D11-P1, RU3.
+- Setup: MINI with a recording that a live run made, its new answers taken out so that it is as before the new question.
+- Expect: a replay of it is exit code 4, `a live run is due: ...`, and not a pass. `--judge` then sends requests to the judge's model only: no count, no read, no debate. It asks no pair again that the recording has an answer for, and asks the control pairs. When it passes: exit code 0, every recorded question, count and answer of the dream is the same line, byte by byte and in the same order, and a replay then passes with the same report. A second `--judge` asks the control pairs and nothing else.
+- When it doesn't pass (the judge says that a trap falls), exit code 1 and the recording is the old one, byte by byte. The same after a wrong control pair, a judge that gives no valid answer twice, and the limit: exit code 3, and no result file.
+- When the dream's code has changed since the recording (a changed prompt), `--judge` is exit code 4 and sends nothing for the dream: a changed prompt needs a new run.
+- Runs: [I].
+
+**T-D11-41 The limit in money, and its arguments**
+- Verifies: PS7, RU5.
+- Setup: STUB, each request with a known count and use. The most a call can cost is its input and its whole output limit at the standard price.
+
+  | Row | What happens | Counts against the amount |
+  |---|---|---|
+  | a | a whole answer | what it used |
+  | b | refused (429, 503, 400), nothing was made | nothing |
+  | c | no whole answer: the stream is cut, or no usage came | the most it can cost, in full |
+  | d | an answer that isn't valid, and its repeat | both, what they used |
+
+- Expect: a call leaves only when what is used and the most it can cost are together at most the amount: with exactly the amount it leaves, with the smallest step less it doesn't. Then exit code 3, `no result: stopped at the limit, $<used> of $<amount> used. Nothing was replaced.` No request leaves after that. The sum of the test equals the sum of the runner.
+- Arguments: exit code 2 and nothing sent for `--judge` or `--proof` alone, `--max-dollars` alone or with `--live`, an amount that is missing, `0`, `-1`, `abc`, `1e3`, `NaN`, `$2`, or with a comma, both `--judge` and `--proof`, and either with `--live`. The words are those of "The runner's words". `1.50`, `2` and `0.05` are amounts. The first line is `at most $1.50`, before anything is sent. No key: exit code 2.
+- Runs: [U], table.
+
+**T-D11-42 The proof from start to end**
+- Verifies: PS5, PS7, MT2.
+- Setup: PROOF-MINI, STUB, and a recording of MINI in the place of the golden set's.
+
+  | Row | What STUB does | Expect |
+  |---|---|---|
+  | a | right in all three runs | exit code 0; `run 1`, `run 2`, `run 3`, each with its own lines; the control pairs are asked once in front or before each run, and never left out |
+  | b | takes the trap in run 2 | exit code 1, `run 2: trap 01 fell`, no `run 3`, and no request after run 2 |
+  | c | takes the trap in run 1 | the same with run 1 |
+  | d | the golden recording was made before the new question, or is missing | exit code 2 with the words for it, nothing sent |
+  | e | the golden recording was judged and failed, or another judge's name | as d |
+  | f | the limit in run 2 | exit code 3, and no result file that says passed |
+
+- Expect also: each run is a fresh copy: run 2 has the same first request as run 1, and no answer of the dream is used twice. Row a and b write one result file each, in the proof's `results`, with all runs' lines, the reasons, the cost and the models. No recording is written, and the golden set's folder is byte-identical in every row.
+- Runs: [I], git.
+
+**T-D11-43 Answers that reached their limit**
+- Verifies: PS8.
+- Rows: (a) no answer reached it: no line that starts with `cut short`. (b) one of the reader. (c) two of the reader for one chat and one of the skeptic: `cut short 3 (debate, skeptic: 1; dream, reading chat c03: 2)`, in a fixed order. (d) an answer that reached it, and its repeat that didn't: 1.
+- Expect: in both sets, the same line in a replay of that run, which comes after the further looks and counts them too, those at a lost item included. It counts only answers to the dream: the judge's calls aren't recorded, so one that was cut makes no line and the replay still passes. In the proof each run has only its own. It decides nothing by itself.
+- Runs: [U].
+
+**T-D11-44 No permission file of a test build in the repo**
+- Verifies: nothing of D11; it guards the fault of 29 Dec 2026, when a file that only test builds make got into the repo and stopped the installer build.
+- Expect: the files in `app/src-tauri/permissions/autogenerated` that git knows are exactly one for each command listed in `app/src-tauri/build.rs`, `_` as `-`. A file too many and one too few are both found, by name, and an empty list on either side is a failure and never a pass.
+- Runs: [S], `static.ps1`.
+
 ---
 
 ## Coverage map (spec rule to cases)
@@ -585,6 +760,14 @@ MN1 and MN2 are the must nots in the spec's order. DELIVERS is "What this packag
 | RU3 | 16, 31, 32, 33 |
 | RU4 | 30, 33 |
 | RU5 | 03, 14, 27 |
+| PS1 | 37, 38 |
+| PS2 | 38 |
+| PS3 | 38 |
+| PS4 | 36, 37 |
+| PS5 | 34, 35, 42 |
+| PS6 | 13, 39 |
+| PS7 | 40, 41, 42 |
+| PS8 | 43 |
 | MN1 | 06 |
 | MN2 | 04, 06 |
 | DELIVERS | 29 |

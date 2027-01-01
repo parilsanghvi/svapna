@@ -21,8 +21,6 @@ const MADE: &str = "2026-05-30T09:00:00+0000";
 /// The set's zone.
 const OFFSET: i32 = 19_800;
 const DAY: Duration = Duration::from_hours(24);
-/// The set's last day.
-pub const DAYS: u8 = 12;
 
 /// What the user has answered about dreams, and the models under test.
 fn config(dream: &str, skeptic: &str) -> String {

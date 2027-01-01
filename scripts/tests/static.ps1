@@ -8072,9 +8072,11 @@ function Get-GoldenPaths {
     'crates/daemon/src/dreams/steps.rs'
     'crates/daemon/examples/golden/run.rs'
     'crates/daemon/examples/golden/judge.md'
+    'crates/daemon/examples/golden/trap.md'
     'crates/daemon/golden/lines.json'
     'crates/daemon/golden/set/chats/c01.json'
     'crates/daemon/golden/recording/recording.jsonl'
+    'crates/daemon/golden/proof/chats/p01.json'
     'crates/daemon/tests/golden/mini.rs'
 }
 # Problems unless a change to each of these paths runs the golden target.
@@ -8086,6 +8088,8 @@ function Test-GoldenSelected($Scanners) {
         if (@($sel.TestPairs) -cnotcontains 'svapna-daemon/golden' -and (Get-WholeCrates $sel) -cnotcontains 'svapna-daemon') { "a change to $path does not run svapna-daemon/golden" }
     }
 }
+# The arguments of the runs that cost money (D11 RU2, PS7).
+$goldenPaidRun = '--(live|judge|proof|max-tokens|max-dollars)\b'
 # Problems with the workflow as far as the golden target goes: it may not fail unseen, hold a provider's key, or start a paid run.
 function Test-GoldenWorkflow([string]$Yml) {
     $steps = @($Yml -split '(?m)^(?= {6}- )')
@@ -8095,7 +8099,7 @@ function Test-GoldenWorkflow([string]$Yml) {
         foreach ($step in $own) { if ($step -match '(?m)^ {6}(- |  )continue-on-error:') { "the step that runs mode $mode may fail" } }
     }
     if ($Yml -match '(?m)^ {4}continue-on-error:') { 'a whole job may fail' }
-    if ($Yml -match '--live\b') { 'a workflow holds --live' }
+    if ($Yml -match $goldenPaidRun) { "a workflow holds $($Matches[0])" }
     if ($Yml -match '(?i)GEMINI\w*KEY|GOOGLE\w*KEY|SVAPNA_EVAL') { "a workflow holds a provider's key" }
 }
 
@@ -8106,9 +8110,9 @@ Test-Case 'T-D11-22 (static)' 'the golden set is replayed on every change it dep
     Test-GoldenWorkflow $ciYml
     foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $root '.github/workflows') -File)) {
         $text = [System.IO.File]::ReadAllText($f.FullName)
-        if ($text -match '--live\b' -or $text -match 'SVAPNA_EVAL') { "$($f.Name) holds --live or the key of a paid run" }
+        if ($text -match $goldenPaidRun -or $text -match 'SVAPNA_EVAL') { "$($f.Name) holds $($Matches[0]), which belongs to a paid run" }
     }
-    if ((Read-Text 'scripts/ci.ps1') -match '--live\b|SVAPNA_EVAL') { 'ci.ps1 holds --live or the key of a paid run' }
+    if ((Read-Text 'scripts/ci.ps1') -match "$goldenPaidRun|SVAPNA_EVAL") { "ci.ps1 holds $($Matches[0]), which belongs to a paid run" }
     if ($liveHelpers.ContainsKey('svapna-daemon') -and @($liveHelpers['svapna-daemon']) -ccontains 'golden') { 'the golden target counts as a helper, so nothing runs it' }
 
     $cut = @{}
@@ -8118,6 +8122,8 @@ Test-Case 'T-D11-22 (static)' 'the golden set is replayed on every change it dep
             @('a step that may fail', "      - name: Run CI checks (pull request", "      - continue-on-error: true`n        name: Run CI checks (pull request"),
             @('a job that may fail', "`n  machine:`n", "`n  machine:`n    continue-on-error: true`n"),
             @('a paid run', '-AppBuild release', '-AppBuild release -- --live'),
+            @('a paid judge', '-AppBuild release', '-AppBuild release -- --judge'),
+            @('a paid proof', '-AppBuild release', '-AppBuild release -- --proof'),
             @('a key', "`n    env:`n", "`n    env:`n      GEMINI_API_KEY: x`n"))) {
         $bad = $ciYml.Replace($k[1], $k[2])
         if ($bad -ceq $ciYml) { "self-test: the sample '$($k[0])' changed nothing" } elseif (@(Test-GoldenWorkflow $bad).Count -eq 0) { "self-test: the check misses $($k[0])" }
@@ -8140,7 +8146,7 @@ Test-Case 'T-D11-29 (static)' 'the golden set and its runner ship with nothing: 
         $rel = (Get-RelPath $f.FullName).Replace('\', '/')
         if (-not $rel.StartsWith($here, [System.StringComparison]::Ordinal)) { "$rel lies outside $here" }
     }
-    $words = 'examples[\\/]golden|golden[\\/](set|recording|results)|SVAPNA_EVAL|\bgolden set\b|"golden"'
+    $words = 'examples[\\/]golden|golden[\\/](set|recording|results|proof)|SVAPNA_EVAL|\bgolden set\b|"golden"'
     $shipped = @(& git ls-files -- 'crates/*/src/**' 'crates/*/build.rs' 'app/src/**' 'app/src-tauri/**' 'app/public/**' 'app/index.html' 'scripts/*.ps1')
     if ($shipped.Count -lt 100) { "only $($shipped.Count) shipped files are looked at" }
     foreach ($path in $shipped) {
@@ -8151,6 +8157,32 @@ Test-Case 'T-D11-29 (static)' 'the golden set and its runner ship with nothing: 
     }
     if ('const SET: &str = "../golden/set";' -notmatch $words) { 'self-test: the check misses a path to the set' }
     if ((Read-Text 'crates/daemon/Cargo.toml') -match '(?m)^\s*(include|\[\[bin\]\][^\[]*golden)') { 'the manifest of svapna-daemon packs the golden set' }
+}
+
+# Problems unless $Files, the permission files that git knows, are exactly one for each of $Commands.
+function Get-PermissionFileProblems([string[]]$Files, [string[]]$Commands) {
+    $files = @($Files | Where-Object { $_ })
+    $commands = @($Commands | Where-Object { $_ })
+    if ($files.Count -eq 0) { 'git knows no permission file' }
+    if ($commands.Count -eq 0) { 'build.rs lists no command' }
+    $want = @($commands | ForEach-Object { "app/src-tauri/permissions/autogenerated/$_.toml" })
+    foreach ($f in $files) { if ($want -cnotcontains $f) { "$f is in the repo, and build.rs has no such command; only a test build makes it" } }
+    foreach ($w in $want) { if ($files -cnotcontains $w) { "$w is missing in the repo" } }
+}
+
+Test-Case 'T-D11-44 (static)' 'the generated permission files in the repo are exactly those of the commands in build.rs, and none of a test build' {
+    $files = @(& git ls-files -- 'app/src-tauri/permissions/autogenerated')
+    $commands = @(Get-QuotedList (Read-Text 'app/src-tauri/build.rs') '(?s)const COMMANDS: &\[&str\] = &\[(.*?)\];')
+    Get-PermissionFileProblems $files $commands
+    $seam = @($files) + 'app/src-tauri/permissions/autogenerated/test_drop_connection.toml'
+    $samples = @(
+        @('the file of a test build', $seam, $commands, 'test_drop_connection'),
+        @('a file that is missing', @($files | Select-Object -Skip 1), $commands, 'is missing'),
+        @('no file at all', @(), $commands, 'no permission file'),
+        @('no command at all', $files, @(), 'no command'))
+    foreach ($k in $samples) {
+        if (@(Get-PermissionFileProblems $k[1] $k[2] | Where-Object { $_ -match $k[3] }).Count -eq 0) { "self-test: the check misses $($k[0])" }
+    }
 }
 
 Write-Host ''

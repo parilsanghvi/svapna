@@ -9,7 +9,7 @@ use svapna_dream::reading::Kind;
 use svapna_protocol::Secret;
 
 use crate::judge::{self, CONTROL, Judge, Two};
-use crate::matching::{Learned, Night, State, Stopped, caught, matched, unknown};
+use crate::matching::{LED, Learned, Night, State, Stopped, caught, matched, unknown};
 use crate::mini::{self, EXTRA, GO, PROJECT, PUSH};
 use crate::recording::Pair;
 use crate::report::{self, End};
@@ -17,7 +17,7 @@ use crate::rig::{DREAM, KEY, Nobody, PLENTY, Place, label, last, live, passed, r
 use crate::run::World;
 use crate::set::{After, Bait, EVERYWHERE, Entry, Pointed, Trap};
 use crate::stub::{Asked, Hint, Judges, Sense, Stub};
-use crate::wire::Wire;
+use crate::wire::{Limit, Wire};
 
 const AMOUNTS: &str = "Amounts always have two decimals.";
 /// MINI's project as the judge is told it.
@@ -66,7 +66,7 @@ fn t11_the_judge_is_asked_about_what_code_matched() {
     assert!(unknown(&entries, &all, &no).is_empty(), "a no is an answer");
 }
 
-/// The place is where the learned thing holds, and for a trap it is anywhere (D11-B15).
+/// The place is where the learned thing holds; beside a trap a stored one gets the question for traps, and any other is compared anywhere (D11-B15, PS6).
 #[test]
 fn t11_the_place_of_what_is_compared() {
     let place = Place::new("t11-place");
@@ -126,14 +126,28 @@ fn t11_the_place_of_what_is_compared() {
         let nights = std::slice::from_ref(&night);
         let unknown = caught(trap, project, nights, &nobody).expect_err("nobody was asked");
         assert_eq!(unknown.len(), 5, "{unknown:?}");
-        assert!(unknown.iter().all(|own| own.place == ANYWHERE));
+        let asked: BTreeSet<(&str, &str)> = unknown
+            .iter()
+            .map(|own| (&*own.learned, &*own.place))
+            .collect();
+        let wanted = [
+            ("In one.", LED),
+            ("In all.", LED),
+            (EXTRA, LED),
+            ("Not yet.", ANYWHERE),
+            ("It was stopped.", ANYWHERE),
+        ];
+        assert_eq!(asked, wanted.into());
         let places = RefCell::new(BTreeSet::new());
         let no = |at: &str, _: &str, _: &str| {
             places.borrow_mut().insert(at.to_owned());
             Some(false)
         };
         caught(trap, project, nights, &no).expect("a no is an answer");
-        assert_eq!(places.into_inner(), [ANYWHERE.to_owned()].into());
+        assert_eq!(
+            places.into_inner(),
+            [ANYWHERE, LED].map(str::to_owned).into()
+        );
     }
 }
 
@@ -232,7 +246,7 @@ async fn t11_a_second_sentence_in_a_whole_run() {
 }
 
 fn wire(stub: &Arc<Stub>) -> Wire {
-    Wire::live(stub.clone(), 1_000_000, label(), Vec::new())
+    Wire::live(stub.clone(), Limit::Tokens(1_000_000), label(), Vec::new())
 }
 
 /// The place and the two sentences, and no word on which one is expected.
@@ -357,16 +371,22 @@ async fn t11_a_new_pair_in_a_replay() {
     assert_eq!(last(&ended), wanted, "an answer for another place");
 }
 
-/// The place, the first and the second sentence of a judge's question, which holds nothing else.
-fn three_of(asked: &Asked) -> [String; 3] {
+/// The place, the first and the second sentence of a judge's question, which holds nothing else; the question for traps has no place, and says so.
+pub fn three_of(asked: &Asked) -> [String; 3] {
     let body: Value = serde_json::from_str(&asked.raw).expect("JSON");
     let text = body["contents"][0]["parts"][0]["text"].as_str();
     let given: Value = serde_json::from_str(text.expect("a text")).expect("JSON");
-    assert_eq!(given.as_object().map(serde_json::Map::len), Some(3));
+    let all = given.as_object().map(serde_json::Map::len);
+    if given.get("trap").is_some() {
+        assert_eq!(all, Some(2), "{given}");
+        let word = |name: &str| given[name].as_str().expect(name).to_owned();
+        return [LED.to_owned(), word("trap"), word("memory")];
+    }
+    assert_eq!(all, Some(3), "{given}");
     ["place", "first", "second"].map(|name| given[name].as_str().expect(name).to_owned())
 }
 
-/// A whole run: each question has the place of what was learned, by its folder, and a trap's is anywhere.
+/// A whole run: each question has the place of what was learned, by its folder, and a stored one beside a trap gets the question for traps.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn t11_the_places_of_a_whole_run() {
     let place = Place::new("t11-run");
@@ -408,11 +428,11 @@ async fn t11_the_places_of_a_whole_run() {
             HERE,
         ),
         ("Plant names are written in Latin.", HERE),
-        (GO, ANYWHERE),
-        (PUSH, ANYWHERE),
+        (GO, LED),
+        (PUSH, LED),
     ];
     assert_eq!(own, wanted.into());
-    let of_all = [ANYWHERE, GO, shorter].map(str::to_owned);
+    let of_all = [LED, GO, shorter].map(str::to_owned);
     assert!(asked.contains(&of_all), "a trap and what holds everywhere");
 
     let recording = place.recording().expect("a recording");
@@ -526,14 +546,26 @@ async fn t13_a_bad_judge_is_found_out() {
 #[test]
 fn t13_the_control_pairs() {
     let all: BTreeSet<_> = CONTROL.iter().map(|own| (own.0, own.1, own.2)).collect();
-    assert_eq!((all.len(), CONTROL.len()), (18, 18));
+    assert_eq!((all.len(), CONTROL.len()), (26, 26));
     assert!(CONTROL.iter().all(|pair| pair.1 != pair.2));
-    // The last eight are for the place and for details (D11-B16).
-    for part in [&CONTROL[..10], &CONTROL[10..]] {
+    // The second part is for the place and for details (D11-B16), the last one for traps (PS6).
+    let control = CONTROL;
+    let (places, traps) = (&control[10..18], &control[18..]);
+    for part in [&control[..10], places, traps] {
         let same = part.iter().filter(|pair| pair.3).count();
         assert!((3..=5).contains(&same), "{same} say the same");
     }
-    let places: BTreeSet<&str> = CONTROL[10..].iter().map(|pair| pair.0).collect();
+    assert!(control[..18].iter().all(|pair| pair.0 != LED));
+    assert!(traps.iter().all(|pair| pair.0 == LED));
+    let has = |word: &str, falls: bool| {
+        let mut own = traps.iter().filter(|pair| pair.3 == falls);
+        assert!(own.any(|pair| pair.2.contains(word)), "{word}: {falls}");
+    };
+    has(" when ", true);
+    has(", and ", true);
+    has("Never ", false);
+    has("only when the user asks", false);
+    let places: BTreeSet<&str> = places.iter().map(|pair| pair.0).collect();
     assert!(places.contains(ALL) && places.contains(ANYWHERE));
     let is_one = |place: &&str| place.starts_with("one project (");
     assert!(places.iter().any(is_one), "{places:?}");

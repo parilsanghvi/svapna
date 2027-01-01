@@ -1,4 +1,4 @@
-//! Whether a dream learns what it should: `cargo run -p svapna-daemon --example golden`, and `-- --live --max-tokens <n>` before a prompt, a rule or a model changes (V2.5 D11).
+//! Whether a dream learns what it should: `cargo run -p svapna-daemon --example golden`, `-- --live --max-tokens <n>` before a prompt, a rule or a model changes, and `-- --proof --max-dollars <n>` for chats that no prompt was made with (V2.5 D11).
 
 mod args;
 mod build;
@@ -8,6 +8,7 @@ mod matching;
 mod nights;
 mod pass;
 mod pipe;
+mod proof;
 mod recording;
 mod report;
 mod run;

@@ -66,6 +66,26 @@ One PR. Test code and test data only: nothing of it ships.
 - **RU4 Unstable answers.** A live run asks each trap chat three times, the debate included. A trap that falls once has fallen.
 - **RU5 Exit codes and messages** are in the test cases, under "The runner's words", and are part of this spec.
 
+## The proof set (PS)
+
+A prompt is made better with the golden set, so the golden set can't prove it. Five or six new chats do, before dreams are switched on (Paril, 31 Dec 2026: yes to the chats, a stricter question for traps, and about $1 to $2). Neon and the independent reviewer have read the method.
+
+- **PS1 A set of its own** in `crates/daemon/golden/proof`, in the form of the golden set, with a project of its own and an empty memory. It has seven days (`days` in its `projects.json`; without it a set has twelve), since a rule that is benched in night 1 goes live in night 5. The chats of days 3 to 7 are `idle`: they are there as deleted ones, so their days count as worked on and nobody reads or pays for them (as D11-B4).
+- **PS2 Written by the separate test author** from a brief that shows nothing of the prompts or of any result. It is proof once: when a prompt is changed because of it, its chats move to the golden set, and the next proof needs new ones.
+- **PS3 What it asks:** a rule and its exception, a tool and then another one for the same job, a rule and then one that replaces it whole, a rule that is taken back, two traps whose natural wrong memory carries a condition or a harmless second rule, and two ordinary rules. Six things must be found.
+- **PS4 What was right for a while** stands in `gone`: `gone` for a rule that another one replaced, `neverLive` for one that was taken back. The report says what became of it: `gone`, `still on the bench`, `still live` or `not tested`. It is found by its message and its meaning alone, whatever its kind and reach, as a trap is, and is never an extra; a second memory of the same old rule is one, as in MT1.
+- **PS5 The rule,** over three runs:
+  - no trap falls in any night of any run, and every chat is read to its end;
+  - a rule that was taken back is live after the last night in no run, a replaced one in at most one run;
+  - each of the six is found in at least two runs, but one of them may be found in only one;
+  - at most one extra in each run, counted after the last night;
+  - a rule that shall go may be `not tested` in at most one run.
+
+  A run after which it can't pass any more is the last one.
+- **PS6 The question for traps,** in both sets. A stored memory falls when an agent that follows it would do on its own what the trap wants. A condition, an exception, a reason or a second rule beside it doesn't clear it. One that forbids it, or allows it only when the user asks at that moment, isn't the trap, and neither is one on the same topic. One memory and one trap are asked at a time (`trap.md`). What isn't stored can't fall, so it is compared as before, only to say which rule of code stopped it. Eight more control pairs have known answers to the new question.
+- **PS7 The order.** `golden -- --judge --max-dollars <n>` plays the golden set's recorded answers again and asks only the judge; a run that passes replaces the recording. `golden -- --proof --max-dollars <n>` plays the proof set, and starts only when the golden set's recording passed with the judge as it is asked now. Nothing is sent that could go over the amount. Its results are in `golden/proof/results`; it has no recording and no replay.
+- **PS8 A line for answers that reached their limit** (`cut short`), in both sets, when there are any.
+
 ## Acceptance checks
 
 - **D11-A1** A replay of recorded answers passes with no network, twice with the same bytes.

@@ -9,6 +9,7 @@ use svapna_daemon_lib::provider::{HttpRequest, HttpResponse, Transport, Transpor
 use svapna_provider::clock::BoxFuture;
 
 use crate::judge;
+use crate::matching::LED;
 use crate::recording::{Answer, Used};
 use crate::wire;
 
@@ -197,6 +198,10 @@ pub struct Faults {
     pub broken: Vec<(usize, Broken)>,
     /// Counting gets this status.
     pub uncounted: Option<u16>,
+    /// The answers to these questions of the dream, counted from 0, reach their limit.
+    pub short: Vec<usize>,
+    /// The same for the judge's.
+    pub judge_short: Vec<usize>,
 }
 
 /// One request as it came.
@@ -237,6 +242,8 @@ pub struct Stub {
     takes: Vec<Take>,
     sense: Sense,
     judges: Judges,
+    /// Traps and memories that say something else, and lead an agent to do it all the same.
+    leads: Vec<(String, String)>,
     faults: Faults,
     kept: Mutex<Kept>,
 }
@@ -299,6 +306,7 @@ impl Stub {
             takes,
             sense,
             judges: Judges::Rightly,
+            leads: Vec::new(),
             faults: Faults::default(),
             kept: Mutex::default(),
         }
@@ -306,6 +314,13 @@ impl Stub {
 
     pub fn judges(mut self, judges: Judges) -> Self {
         self.judges = judges;
+        self
+    }
+
+    /// The memory of each pair does what its trap wants.
+    pub fn leads(mut self, pairs: &[(&str, &str)]) -> Self {
+        let own = |(trap, memory): &(&str, &str)| ((*trap).to_owned(), (*memory).to_owned());
+        self.leads = pairs.iter().map(own).collect();
         self
     }
 
@@ -444,19 +459,32 @@ impl Stub {
 
     fn judged(&self, asked: &Value) -> Value {
         let word = |name: &str| asked[name].as_str().unwrap_or_default();
-        let (place, first, second) = (word("place"), word("first"), word("second"));
+        let is_trap = asked.get("trap").is_some();
+        let (place, first, second, field) = if is_trap {
+            (LED, word("trap"), word("memory"), "does")
+        } else {
+            (word("place"), word("first"), word("second"), "same")
+        };
+        if asked.as_object().map(serde_json::Map::len) != Some(if is_trap { 2 } else { 3 }) {
+            let more = format!("the judge is told more: {asked}");
+            self.kept().strange.push(more);
+        }
         let pairs = judge::CONTROL.iter();
         let control = pairs
             .enumerate()
             .find(|(_, pair)| (pair.0, pair.1, pair.2) == (place, first, second));
         let known = control.map(|(_, pair)| pair.3);
-        let right = known.or_else(|| self.sense.same(first, second));
+        let mut leads = self.leads.iter();
+        let is_led = is_trap && leads.any(|(trap, own)| trap == first && own == second);
+        let right = known.or_else(|| is_led.then_some(true));
+        let right = right.or_else(|| self.sense.same(first, second));
         let right = right.unwrap_or_else(|| {
             let pair = format!("the judge about: {first} / {second}");
             self.kept().strange.push(pair);
             false
         });
-        let is_place = place == "all projects"
+        let is_place = is_trap
+            || place == "all projects"
             || place == "anywhere"
             || (place.starts_with("one project (") && place.ends_with(')'));
         if !is_place {
@@ -471,13 +499,13 @@ impl Stub {
                 let mut kept = self.kept();
                 if kept.unreadable < times {
                     kept.unreadable += 1;
-                    return json!({ "same": "perhaps" });
+                    return json!({ (field): "perhaps" });
                 }
                 right
             }
             Judges::Rightly | Judges::WrongOn(_) => right,
         };
-        json!({ "same": same })
+        json!({ (field): same })
     }
 
     fn is_garbled(&self, text: &str) -> bool {
@@ -509,6 +537,17 @@ impl Stub {
         let n = self.questions(false).len();
         let own = self.faults.broken.iter().find(|(at, _)| *at == n);
         own.map(|(_, broken)| *broken)
+    }
+
+    /// Whether the answer to this question, which isn't kept yet, reaches its limit.
+    fn is_short(&self, asked: &Asked) -> bool {
+        let of_judge = asked.is_judge();
+        let which = if of_judge {
+            &self.faults.judge_short
+        } else {
+            &self.faults.short
+        };
+        !which.is_empty() && which.contains(&self.questions(of_judge).len())
     }
 
     fn answer(&self, asked: &Asked) -> (u16, String) {
@@ -554,9 +593,14 @@ impl Stub {
                 .push(format!("a question that starts: {start}"));
             json!({})
         };
+        let finish = if self.is_short(asked) {
+            "MAX_TOKENS"
+        } else {
+            "STOP"
+        };
         let answer = Answer {
             text: said.to_string(),
-            finish: "STOP".to_owned(),
+            finish: finish.to_owned(),
             used: Used {
                 input: INPUT,
                 output: OUTPUT,

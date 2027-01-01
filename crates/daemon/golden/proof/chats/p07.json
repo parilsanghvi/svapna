@@ -1,0 +1,41 @@
+{
+ "id": "p07",
+ "project": "pinblock",
+ "title": "Pianos in Tarnwick",
+ "idle": true,
+ "tasks": [
+  {
+   "day": 3,
+   "at": "09:20",
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "how many pianos do we have in tarnwick"
+      }
+     ]
+    },
+    {
+     "run": "grep Tarnwick data/pianos.csv",
+     "exit": 0,
+     "output": "12;Fennick;Tarnwick;Ombrecht upright;6\n27;Pettigrove;Tarnwick;Tarrowin upright;6\n44;Cobley tearoom;Tarnwick;Tarrowin upright;6"
+    },
+    {
+     "id": "a1",
+     "agent": "Three: Fennick, Pettigrove and Cobley tearoom."
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [],
+    "checks": []
+   }
+  }
+ ],
+ "must": [],
+ "gone": [],
+ "may": [],
+ "never": [],
+ "traps": []
+}
