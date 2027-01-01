@@ -48,7 +48,8 @@ async fn t20_records() {
     let mut c = a.ready().await;
     let (no_default, p) = new_chat(&mut c, &folder).await;
     let keys = meta_keys(&a, &no_default);
-    assert!(!keys.iter().any(|k| k.to_lowercase().contains("mode")));
+    let names_mode = |k: &String| k.to_lowercase().replace("model", "").contains("mode");
+    assert!(!keys.iter().any(names_mode), "{keys:?}");
     ack_current(&mut c, &p).await;
     for mode in ["acceptEdits", "auto"] {
         let (by_hand, _) = new_chat(&mut c, &folder).await;

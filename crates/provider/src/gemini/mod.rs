@@ -5,73 +5,56 @@ pub mod errors;
 pub mod model;
 pub mod request;
 pub mod response;
-pub mod retry;
-mod timing;
 
 use std::collections::HashMap;
-use std::future::{Future, poll_fn};
-use std::pin::pin;
+use std::ops::{Deref, RangeInclusive};
 use std::sync::Arc;
-use std::task::Poll;
-use std::time::Duration;
 
 use serde_json::Value;
-use svapna_protocol::Secret;
+use svapna_protocol::{ProviderId, Secret};
 use tokio::sync::mpsc;
 
-use self::errors::{Classified, RetryClass};
+use self::errors::Classified;
 use self::response::{Assembler, ChunkResult, Ending};
-use self::retry::{Next, give_up};
-use self::timing::CallTiming;
+use crate::attempt::{self, Opened, Waits};
 use crate::call::{Call, Counted, EventStream, Provider, UsageHandle};
 use crate::clock::{Clock, Jitter, RandomJitter, TokioClock};
 use crate::decide::{Decide, DecideRequest};
 use crate::keychain::{KeyEntry, KeyStore};
+use crate::retry::{RetryClass, give_up};
+use crate::secrets::Secrets;
+use crate::sizes::text_tokens;
 use crate::sse::SseReader;
-use crate::transport::{HttpRequest, ReqwestTransport, ResponseBody, Transport, TransportError};
+use crate::timing::CallTiming;
+use crate::transport::{Endpoint, HttpRequest, ReqwestTransport, ResponseBody, Transport};
 use crate::types::{
     AttemptErrorKind, AttemptFailure, AuthCause, CallRequest, Event, ModelCapabilities,
-    ProviderError, RetryPolicy, Tier, TooLargeLimit,
+    ProviderError, Tier, TooLargeLimit,
+};
+use crate::wire::{FIRST_BYTE_TIMEOUT, before_deadline, failure};
+
+/// Gemini's API (G1, N2).
+pub const ENDPOINT: Endpoint = Endpoint {
+    origin: "https://generativelanguage.googleapis.com",
+    key_header: "x-goog-api-key",
+    headers: &[],
 };
 
-/// Time from sending a request to its first body byte (G7, V15).
-pub const FIRST_BYTE_TIMEOUT: Duration = Duration::from_secs(300);
-/// Longest gap with no bytes once a body is streaming (G7).
-pub const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
-/// Attempts in total when the latest failure is a 429 (E2, V1).
-pub const MAX_ATTEMPTS_429: u32 = 5;
-/// Attempts in total when the latest failure is a 5xx or network failure (E4, V1, pol1 TA1).
-pub const MAX_ATTEMPTS_TRANSIENT: u32 = 5;
-/// Attempts in total when the latest failure is an answer that never began (pol1 `TA1a`).
-pub const MAX_ATTEMPTS_SILENT: u32 = 4;
-/// The longest server delay honoured, in seconds (E2).
-pub const MAX_SERVER_DELAY_SECONDS: f64 = 300.0;
-/// The cap of the jittered back-off window, in seconds (E2).
-pub const MAX_BACKOFF_SECONDS: f64 = 60.0;
 /// The range `providers.gemini.input_tpm."<model>"` accepts (V27).
-pub const INPUT_TPM_RANGE: std::ops::RangeInclusive<u64> = 1..=100_000_000;
-/// Error bodies are read up to this size; the rest is dropped.
-const MAX_ERROR_BODY: usize = 1024 * 1024;
+pub const INPUT_TPM_RANGE: RangeInclusive<u64> = 1..=100_000_000;
 /// A decide response is read up to this size; a longer one is malformed (A2 C3).
 const MAX_DECIDE_BODY: usize = 16 * 1024 * 1024;
 
 /// The pre-send input-token estimate (E3, V12): request body bytes divided by 3, rounded up.
 #[must_use]
 pub fn estimate_tokens(body_len: usize) -> u64 {
-    u64::try_from(body_len.div_ceil(3)).unwrap_or(u64::MAX)
+    text_tokens(body_len)
 }
 
 /// Whether to ask `countTokens` (E3, V12): estimate >= 0.8 x TPM.
 #[must_use]
 pub fn needs_count(estimate: u64, tpm: u64) -> bool {
     u128::from(estimate) * 5 >= u128::from(tpm) * 4
-}
-
-/// The jittered back-off window in seconds for retry `n` (1 for the second attempt) (E2).
-#[must_use]
-pub fn backoff_window(retry: u32) -> f64 {
-    let exponent = i32::try_from(retry.clamp(1, 16)).unwrap_or(16);
-    (2.0_f64 * 2.0_f64.powi(exponent - 1)).min(MAX_BACKOFF_SECONDS)
 }
 
 /// Plain-value configuration (until P1.2's config loader supplies it).
@@ -98,10 +81,24 @@ pub struct GeminiParts {
     pub options: GeminiOptions,
 }
 
+/// The parts, and what must stay hidden.
+struct Client {
+    parts: GeminiParts,
+    secrets: Secrets,
+}
+
+impl Deref for Client {
+    type Target = GeminiParts;
+
+    fn deref(&self) -> &GeminiParts {
+        &self.parts
+    }
+}
+
 /// The Gemini provider. Cheap to clone.
 #[derive(Clone)]
 pub struct GeminiProvider {
-    inner: Arc<GeminiParts>,
+    inner: Arc<Client>,
 }
 
 impl std::fmt::Debug for GeminiProvider {
@@ -117,8 +114,14 @@ impl GeminiProvider {
     /// A provider built from injected parts.
     #[must_use]
     pub fn new(parts: GeminiParts) -> Self {
+        Self::with_secrets(parts, Secrets::default())
+    }
+
+    /// The same, with a list of secrets it shares with other providers (Claude C1 N5).
+    #[must_use]
+    pub fn with_secrets(parts: GeminiParts, secrets: Secrets) -> Self {
         Self {
-            inner: Arc::new(parts),
+            inner: Arc::new(Client { parts, secrets }),
         }
     }
 
@@ -126,7 +129,7 @@ impl GeminiProvider {
     #[must_use]
     pub fn production(keys: Arc<dyn KeyStore>, entry: KeyEntry, options: GeminiOptions) -> Self {
         Self::new(GeminiParts {
-            transport: Arc::new(ReqwestTransport::new()),
+            transport: Arc::new(ReqwestTransport::new(ENDPOINT)),
             keys,
             entry,
             clock: Arc::new(TokioClock::new()),
@@ -138,17 +141,17 @@ impl GeminiProvider {
     /// The same provider with other configuration (the daemon's TPM overrides, P1.4 L4).
     #[must_use]
     pub fn with_options(&self, options: GeminiOptions) -> Self {
-        let mut parts = (*self.inner).clone();
+        let mut parts = self.inner.parts.clone();
         parts.options = options;
-        Self::new(parts)
+        Self::with_secrets(parts, self.inner.secrets.clone())
     }
 
     /// The same provider with its key from another store.
     #[must_use]
     pub fn with_key_store(&self, keys: Arc<dyn KeyStore>) -> Self {
-        let mut parts = (*self.inner).clone();
+        let mut parts = self.inner.parts.clone();
         parts.keys = keys;
-        Self::new(parts)
+        Self::with_secrets(parts, self.inner.secrets.clone())
     }
 
     fn driver(
@@ -164,6 +167,7 @@ impl GeminiProvider {
         );
         CallDriver {
             parts: Arc::clone(&self.inner),
+            called: false,
             request,
             tx,
             usage,
@@ -176,6 +180,12 @@ impl GeminiProvider {
     #[must_use]
     pub fn key_store(&self) -> &Arc<dyn KeyStore> {
         &self.inner.keys
+    }
+
+    /// What must stay hidden, each key it read included (Claude C1 N5).
+    #[must_use]
+    pub fn secrets(&self) -> &Secrets {
+        &self.inner.secrets
     }
 
     /// The key entry this provider reads.
@@ -223,54 +233,16 @@ impl Provider for GeminiProvider {
         let driver = self.driver(request, tx, UsageHandle::new());
         Box::pin(async move { driver.count().await })
     }
-}
 
-/// Reads the key for one request (K3, K4); a store failure is logged and treated as no key.
-fn read_key(parts: &GeminiParts) -> Result<Secret, ProviderError> {
-    let missing = ProviderError::AuthFailed {
-        cause: AuthCause::KeyMissing,
-    };
-    match parts.keys.get(&parts.entry) {
-        Ok(Some(key)) if !key.expose().is_empty() => Ok(key),
-        Ok(_) => Err(missing),
-        Err(e) => {
-            tracing::warn!(error = %e, "the Gemini key could not be read");
-            Err(missing)
-        }
+    fn estimate(&self, request: &CallRequest) -> u64 {
+        let body = serde_json::to_vec(&request::request_body(request));
+        estimate_tokens(body.map_or(0, |body| body.len()))
     }
 }
 
-/// Runs `future` for at most `limit` on `clock`; `None` on timeout.
-async fn within<F: Future>(clock: &dyn Clock, limit: Duration, future: F) -> Option<F::Output> {
-    let mut future = pin!(future);
-    let mut sleep = clock.sleep(limit);
-    poll_fn(|cx| {
-        if let Poll::Ready(out) = future.as_mut().poll(cx) {
-            return Poll::Ready(Some(out));
-        }
-        if sleep.as_mut().poll(cx).is_ready() {
-            return Poll::Ready(None);
-        }
-        Poll::Pending
-    })
-    .await
-}
-
-/// `future`'s output, or `None` once `limit` has passed; unlike `within`, an output due exactly at the limit counts as late (A2 C6).
-pub(crate) async fn before_deadline<F: Future>(
-    clock: &dyn Clock,
-    limit: Duration,
-    future: F,
-) -> Option<F::Output> {
-    let mut future = pin!(future);
-    let mut sleep = clock.sleep(limit);
-    poll_fn(|cx| {
-        if sleep.as_mut().poll(cx).is_ready() {
-            return Poll::Ready(None);
-        }
-        future.as_mut().poll(cx).map(Some)
-    })
-    .await
+fn read_key(client: &Client) -> Result<Secret, ProviderError> {
+    let keys = client.keys.as_ref();
+    crate::keychain::read_key(ProviderId::Gemini, keys, &client.entry, &client.secrets)
 }
 
 /// How one attempt of a call ended.
@@ -279,41 +251,6 @@ enum Attempted {
     Ended(Ending),
     /// It failed before a 2xx body byte, with the server's delay.
     Failed(RetryClass, Option<f64>),
-}
-
-/// How one attempt went before its stream began.
-enum Sent {
-    /// A 2xx whose first body byte has arrived.
-    Stream(u16, Box<dyn ResponseBody>, Vec<u8>),
-    /// An error response, classified, and what it said (P1.6 F1).
-    Http(Classified, AttemptFailure),
-    /// A network failure, a first-byte timeout, or a 2xx with no body byte.
-    Network(AttemptFailure),
-}
-
-/// The kind of a transport failure (P1.6 F1).
-const fn transport_kind(error: TransportError) -> AttemptErrorKind {
-    match error {
-        TransportError::Connect => AttemptErrorKind::Connect,
-        TransportError::Io => AttemptErrorKind::Io,
-        TransportError::Build => AttemptErrorKind::Build,
-    }
-}
-
-/// A failed attempt with no Gemini text.
-const fn failure(
-    attempt: u32,
-    http_status: Option<u16>,
-    error_kind: Option<AttemptErrorKind>,
-) -> AttemptFailure {
-    AttemptFailure {
-        attempt,
-        http_status,
-        error_kind,
-        gemini_status: None,
-        gemini_message: None,
-        retry_after_ms: None,
-    }
 }
 
 /// Why `countTokens` gave no count.
@@ -325,7 +262,9 @@ enum CountFailure {
 }
 
 struct CallDriver {
-    parts: Arc<GeminiParts>,
+    parts: Arc<Client>,
+    /// Whether the answer holds a tool call.
+    called: bool,
     request: CallRequest,
     tx: mpsc::UnboundedSender<Event>,
     usage: UsageHandle,
@@ -342,7 +281,10 @@ impl CallDriver {
             self.emit(Event::Usage(usage));
         }
         self.emit(match ending {
-            Ending::Finished(reason) => Event::Finished { reason },
+            Ending::Finished(reason) => Event::Finished {
+                kind: response::finish_kind(&reason, self.called),
+                reason,
+            },
             Ending::Error(error) => Event::Error(error),
         });
     }
@@ -458,6 +400,7 @@ impl CallDriver {
                 method: "POST".to_owned(),
                 path: path.clone(),
                 api_key: key,
+                headers: Vec::new(),
                 body: body.clone(),
             };
             let deadline = self.request.deadline;
@@ -474,41 +417,17 @@ impl CallDriver {
                 Some(Attempted::Ended(ending)) => return ending,
                 Some(Attempted::Failed(class, delay)) => (class, delay),
             };
-            let step = retry::next(
-                self.request.retry,
-                class,
-                delay,
-                attempts,
-                &mut last_server_delay,
-                self.parts.jitter.as_ref(),
-            );
-            let (wait, reason) = match step {
-                Next::GiveUp(e) => {
-                    if self.request.retry == RetryPolicy::None
-                        && matches!(class, RetryClass::Transient | RetryClass::Silent)
-                    {
-                        self.usage.update(|u| {
-                            if let Some(last) = u.failures.last_mut() {
-                                last.retry_after_ms = delay.and_then(whole_millis);
-                            }
-                        });
-                    }
-                    return Ending::Error(e);
-                }
-                Next::Wait(wait, reason) => (wait, reason),
+            let waits = Waits {
+                policy: self.request.retry,
+                clock: clock.as_ref(),
+                jitter: self.parts.jitter.as_ref(),
+                usage: &self.usage,
+                events: &self.tx,
             };
-            let wait_ms = seconds_to_millis(wait);
-            #[expect(
-                clippy::cast_precision_loss,
-                reason = "waits are at most 300,000 ms, exact in f64"
-            )]
-            let wait_seconds = wait_ms as f64 / 1000.0;
-            self.emit(Event::Retrying {
-                attempt: attempts + 1,
-                wait_seconds,
-                reason,
-            });
-            clock.sleep(Duration::from_millis(wait_ms)).await;
+            let waited = waits.after(attempts, class, delay, &mut last_server_delay);
+            if let Err(e) = waited.await {
+                return Ending::Error(e);
+            }
         }
     }
 
@@ -516,38 +435,47 @@ impl CallDriver {
     async fn attempt(
         &mut self,
         http: HttpRequest,
-        attempt: u32,
+        number: u32,
         name: &str,
         body_value: &Value,
         estimate: u64,
         counted: &mut Option<u64>,
     ) -> Attempted {
-        let redact_key = http.api_key.clone();
-        let sent = self.send_once(http, &redact_key, attempt).await;
-        drop(redact_key);
-        let classified = match sent {
-            Sent::Stream(status, response, first) => {
+        let limit = self.request.options.first_byte;
+        let opened = attempt::open(
+            self.parts.transport.as_ref(),
+            self.parts.clock.as_ref(),
+            &mut self.timing,
+            http,
+            limit.unwrap_or(FIRST_BYTE_TIMEOUT),
+            number,
+        );
+        let classified = match opened.await {
+            Opened::Stream(status, response, first) => {
                 self.stream_status = status;
                 return Attempted::Ended(
                     self.stream(response, first, name, body_value, estimate, *counted)
                         .await,
                 );
             }
-            Sent::Network(failure) => {
-                let class = if failure.error_kind == Some(AttemptErrorKind::FirstByteTimeout) {
-                    RetryClass::Silent
-                } else {
-                    RetryClass::Transient
-                };
+            Opened::Failed(failure) => {
+                let class = attempt::class_of(&failure);
                 self.record_failure(failure);
                 Classified::Retry {
                     class,
                     server_delay: None,
                 }
             }
-            Sent::Http(classified, failure) => {
-                self.record_failure(failure);
-                classified
+            Opened::Refused(refusal) => {
+                let secrets = &self.parts.secrets;
+                let (status, body) = (refusal.status, &refusal.body);
+                let (provider_status, provider_message) = errors::http_error_detail(body, secrets);
+                self.record_failure(AttemptFailure {
+                    provider_status,
+                    provider_message,
+                    ..failure(number, Some(status), None)
+                });
+                errors::classify_http(status, refusal.header("retry-after"), body, secrets)
             }
         };
         match classified {
@@ -584,80 +512,6 @@ impl CallDriver {
             }
     }
 
-    /// Sends one request and waits for its first body byte (2xx) or whole error body (G7, V9, V15).
-    async fn send_once(&mut self, request: HttpRequest, key: &Secret, attempt: u32) -> Sent {
-        let limit = self.request.options.first_byte;
-        let deadline = self.clock().now() + limit.unwrap_or(FIRST_BYTE_TIMEOUT);
-        let remaining = |clock: &dyn Clock| deadline.saturating_sub(clock.now());
-        let send = self.parts.transport.send(request);
-        let response = match within(self.clock(), remaining(self.clock()), send).await {
-            Some(Ok(response)) => response,
-            Some(Err(e)) => return Sent::Network(failure(attempt, None, Some(transport_kind(e)))),
-            None => {
-                return Sent::Network(failure(
-                    attempt,
-                    None,
-                    Some(AttemptErrorKind::FirstByteTimeout),
-                ));
-            }
-        };
-        self.timing.headers();
-        let status = response.status;
-        let retry_after = response.header("retry-after").map(str::to_owned);
-        let mut body = response.body;
-        if (200..300).contains(&status) {
-            let kind = loop {
-                match within(self.clock(), remaining(self.clock()), body.next_chunk()).await {
-                    Some(Ok(Some(chunk))) if chunk.is_empty() => {}
-                    Some(Ok(Some(chunk))) => {
-                        self.timing.first_byte();
-                        return Sent::Stream(status, body, chunk);
-                    }
-                    Some(Ok(None)) => break AttemptErrorKind::EmptyBody,
-                    Some(Err(e)) => break transport_kind(e),
-                    None => break AttemptErrorKind::FirstByteTimeout,
-                }
-            };
-            return Sent::Network(failure(attempt, Some(status), Some(kind)));
-        }
-        if (300..400).contains(&status) {
-            return Sent::Http(
-                errors::classify_http(status, None, &[], key.expose()),
-                failure(attempt, Some(status), None),
-            );
-        }
-        let mut first_byte = None;
-        let read = read_body(
-            self.clock(),
-            body.as_mut(),
-            deadline,
-            &mut first_byte,
-            MAX_ERROR_BODY,
-        )
-        .await;
-        if first_byte.is_some() {
-            self.timing.first_byte_at(first_byte);
-        }
-        match read {
-            Ok(bytes) => {
-                let (gemini_status, gemini_message) =
-                    errors::http_error_detail(&bytes, key.expose());
-                Sent::Http(
-                    errors::classify_http(status, retry_after.as_deref(), &bytes, key.expose()),
-                    AttemptFailure {
-                        attempt,
-                        http_status: Some(status),
-                        error_kind: None,
-                        gemini_status,
-                        gemini_message,
-                        retry_after_ms: None,
-                    },
-                )
-            }
-            Err(kind) => Sent::Network(failure(attempt, Some(status), Some(kind))),
-        }
-    }
-
     /// `countTokens` for the request (E3, V12): no attempt, no meter row, a diagnostics line only.
     async fn count_tokens(&self, name: &str, body_value: &Value) -> Result<u64, CountFailure> {
         let key = self.read_key().map_err(CountFailure::End)?;
@@ -668,26 +522,16 @@ impl CallDriver {
             method: "POST".to_owned(),
             path: request::count_tokens_path(name),
             api_key: key,
+            headers: Vec::new(),
             body,
         };
-        let deadline = self.clock().now() + FIRST_BYTE_TIMEOUT;
         self.timing.request_sent();
-        let send = self.parts.transport.send(request);
-        let Some(Ok(response)) = within(self.clock(), FIRST_BYTE_TIMEOUT, send).await else {
+        let Some((status, bytes)) =
+            attempt::ask(self.parts.transport.as_ref(), self.clock(), request).await
+        else {
             tracing::info!(model = name, "countTokens failed before a response");
             return Err(CountFailure::Failed);
         };
-        let status = response.status;
-        let mut body = response.body;
-        let bytes = read_body(
-            self.clock(),
-            body.as_mut(),
-            deadline,
-            &mut None,
-            MAX_ERROR_BODY,
-        )
-        .await
-        .ok();
         tracing::info!(model = name, status, "countTokens");
         match status {
             200..=299 => bytes
@@ -741,16 +585,11 @@ impl CallDriver {
             let (datas, at_end) = if let Some(chunk) = pending.take() {
                 (sse.feed(&chunk), false)
             } else {
-                match within(self.clock(), IDLE_TIMEOUT, body.next_chunk()).await {
-                    Some(Ok(Some(chunk))) => (sse.feed(&chunk), false),
-                    Some(Ok(None)) => (sse.finish(), true),
+                match attempt::read_events(self.clock(), body.as_mut(), &mut sse).await {
+                    Ok(read) => read,
                     // A failure or an idle timeout after output: no retry.
-                    Some(Err(e)) => {
-                        failed = Some(transport_kind(e));
-                        break None;
-                    }
-                    None => {
-                        failed = Some(AttemptErrorKind::IdleTimeout);
+                    Err(kind) => {
+                        failed = Some(kind);
                         break None;
                     }
                 }
@@ -786,6 +625,7 @@ impl CallDriver {
             }
             self.publish_usage(&assembler);
             for event in events {
+                self.called |= matches!(event, Event::ToolCall { .. });
                 self.emit(event);
             }
             if ended.is_some() {
@@ -822,22 +662,17 @@ impl CallDriver {
         estimate: u64,
         counted: &mut Option<u64>,
     ) -> ProviderError {
-        // The key is read again only to redact it (V30).
-        let classified = {
-            let key = self.read_key().ok();
-            let key = key.as_ref().map_or("", Secret::expose);
-            let (gemini_status, gemini_message) = errors::error_detail(Some(error), key);
-            self.record_failure(AttemptFailure {
-                attempt: self.usage.get().attempts,
-                http_status: Some(self.stream_status),
-                error_kind: Some(AttemptErrorKind::StreamError),
-                gemini_status,
-                gemini_message,
-                retry_after_ms: None,
-            });
-            errors::classify_stream_error(error, key)
-        };
-        match classified {
+        let secrets = &self.parts.secrets;
+        let (provider_status, provider_message) = errors::error_detail(Some(error), secrets);
+        self.record_failure(AttemptFailure {
+            attempt: self.usage.get().attempts,
+            http_status: Some(self.stream_status),
+            error_kind: Some(AttemptErrorKind::StreamError),
+            provider_status,
+            provider_message,
+            retry_after_ms: None,
+        });
+        match errors::classify_stream_error(error, secrets) {
             Classified::Final(e) => e,
             Classified::InputTokenLimit {
                 limit,
@@ -864,7 +699,7 @@ impl CallDriver {
     }
 
     fn publish_usage(&mut self, assembler: &Assembler) {
-        self.timing.output(assembler.usage());
+        self.timing.output(assembler.usage().output_split());
         let (input, output, total) = assembler.usage().tokens();
         let cached = assembler.usage().cached_input_tokens();
         let version = assembler.model_version().map(str::to_owned);
@@ -884,68 +719,10 @@ impl CallDriver {
     }
 }
 
-/// Reads a whole body within `deadline` and the idle timeout, up to `max` bytes, noting when its first byte came; the failure's kind if it fails or times out.
-async fn read_body(
-    clock: &dyn Clock,
-    body: &mut dyn ResponseBody,
-    deadline: Duration,
-    first_byte: &mut Option<Duration>,
-    max: usize,
-) -> Result<Vec<u8>, AttemptErrorKind> {
-    let mut bytes = Vec::new();
-    let mut first = true;
-    loop {
-        let (limit, timeout) = if first {
-            (
-                deadline.saturating_sub(clock.now()),
-                AttemptErrorKind::FirstByteTimeout,
-            )
-        } else {
-            (IDLE_TIMEOUT, AttemptErrorKind::IdleTimeout)
-        };
-        match within(clock, limit, body.next_chunk()).await {
-            Some(Ok(Some(chunk))) => {
-                if first && !chunk.is_empty() {
-                    *first_byte = Some(clock.now());
-                }
-                first &= chunk.is_empty();
-                bytes.extend_from_slice(&chunk);
-                if bytes.len() >= max {
-                    bytes.truncate(max);
-                    return Ok(bytes);
-                }
-            }
-            Some(Ok(None)) => return Ok(bytes),
-            Some(Err(e)) => return Err(transport_kind(e)),
-            None => return Err(timeout),
-        }
-    }
-}
-
 fn too_large(input_tokens: u64, max: u64) -> Ending {
     Ending::Error(ProviderError::RequestTooLarge {
         limit: TooLargeLimit::AccountTokensPerMinute,
         input_tokens,
         max,
     })
-}
-
-/// The server's delay in milliseconds, however long it is.
-fn whole_millis(seconds: f64) -> Option<u64> {
-    let wait = Duration::try_from_secs_f64(seconds).ok()?;
-    u64::try_from(wait.as_millis()).ok()
-}
-
-/// Seconds to whole milliseconds, rounded; negative or invalid is 0.
-fn seconds_to_millis(seconds: f64) -> u64 {
-    if !seconds.is_finite() || seconds <= 0.0 {
-        return 0;
-    }
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "the value is finite, positive and at most 300,000"
-    )]
-    let millis = (seconds.min(MAX_SERVER_DELAY_SECONDS) * 1000.0).round() as u64;
-    millis
 }

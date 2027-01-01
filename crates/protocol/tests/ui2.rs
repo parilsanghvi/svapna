@@ -42,7 +42,7 @@ fn binding(name: &str) -> String {
 /// U2-82: one step for the whole package, on main's 11.
 #[test]
 fn u82_one_step() {
-    assert_eq!(PROTOCOL_VERSION, 23);
+    assert_eq!(PROTOCOL_VERSION, 24);
 }
 
 /// U2-83 (GC4, FL1, TL1): the changed events load without the new fields, and hold no key for one that is missing.
@@ -101,7 +101,7 @@ fn u83_a_chat() {
             "chatId": "c", "projectId": "p", "folder": "f", "kind": "chat", "state": "idle",
             "createdAt": "2026-12-19T10:00:00Z", "lastSeq": 0, "mode": "ask",
             "pendingAsk": false, "openTask": false, "autoNoticeVersion": null,
-            "autoDegraded": [],
+            "autoDegraded": [], "model": null, "provider": null,
         }),
         &card,
     );

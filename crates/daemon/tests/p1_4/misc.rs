@@ -276,14 +276,31 @@ fn t150_prompt_names() {
     }
 }
 
-/// T-P1.4-151 [S] (G1, H13): the generated event types carry no stored-only field.
+/// T-P1.4-151 [S] (G1, H13): the generated event types carry no stored-only field; `provider` is there twice, as the one called in `retrying` and the one whose key is needed in the `auth` of `error` (Claude C3 W1, K6).
 #[test]
 fn t151_generated_types() {
     let ts = std::fs::read_to_string(repo_root().join("app/src/generated/ChatEvent.ts"))
         .expect("ChatEvent.ts");
-    for f in ["modelCopy", "author", "provider"] {
+    for f in ["modelCopy", "author"] {
         assert!(!ts.contains(f), "{f} in ChatEvent.ts");
     }
+    let code: Vec<&str> = ts.lines().filter(|l| !l.starts_with(" * ")).collect();
+    let with = |word: &str| -> Vec<&str> {
+        let own = code.iter().filter(|l| l.contains(word));
+        own.copied().collect()
+    };
+    let auth = with(": AuthStop");
+    assert_eq!(auth.len(), 1, "{auth:#?}");
+    assert!(auth[0].starts_with("auth?: AuthStop | null"), "{auth:#?}");
+    let stop = std::fs::read_to_string(repo_root().join("app/src/generated/AuthStop.ts"))
+        .expect("AuthStop.ts");
+    assert!(stop.contains("\nprovider: ProviderId | null, };"), "{stop}");
+    let fields = with("provider");
+    assert_eq!(fields.len(), 1, "{fields:#?}");
+    assert!(
+        fields[0].starts_with("provider?: ProviderId | null, } | { \"type\": \"layer1Reask\""),
+        "the last field of `retrying`: {fields:#?}"
+    );
     let part_end = ts
         .split("\"partEnd\"")
         .nth(1)

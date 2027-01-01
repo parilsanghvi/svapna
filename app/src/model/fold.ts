@@ -1,6 +1,7 @@
 // TR1: the display rows built from a view's rows in their own step: runs of tool calls as tool groups (TF1 to TF6), finish summaries as closing messages (TC1, TC2).
 import { type AskRow, type Row, isOutsideTool } from "./chat";
 import { TOOL_GROUP_COPY } from "./copy";
+import { type Ways, providerOf } from "./models";
 import type { UndoState } from "./store";
 
 export type Undos = Readonly<Record<string, UndoState>>;
@@ -23,7 +24,13 @@ export type DisplayRow =
       inGroup: boolean;
       afterAnswer?: true;
       taskAbove?: true;
+      // A short remark of Claude's beside a tool call looks like its notes (Claude C5 C2).
+      asNote?: true;
+      // The wait ended because the chat moved to another model.
+      isLeft?: true;
+      ways?: Ways;
     }
+  | { kind: "ways"; key: string; ways: Ways }
   | { kind: "toolGroup"; key: string; group: ToolGroup; open: boolean }
   | { kind: "closing"; key: string; rowId: string; text: string; at?: string }
   | { kind: "helped"; key: string; row: TaskEndRow };
@@ -187,21 +194,30 @@ function plain(row: Row, inGroup: boolean, afterAnswer = false): DisplayRow {
   };
 }
 
-// TF1 to TF6: one run of tool rows and the ask rows among them.
+const isNote = (row: Row | undefined): boolean =>
+  row?.kind === "agentNote" || row?.kind === "text";
+
+const lineOf = (row: Row, inGroup: boolean): DisplayRow => ({
+  ...plain(row, inGroup),
+  ...(row.kind === "text" && { asNote: true as const }),
+});
+
+// TF1 to TF6: one run of tool rows, the ask rows among them and Claude's notes; the last run of a chat at work keeps its newest note in view.
 function pushGroup(
   out: DisplayRow[],
   run: Row[],
   running: boolean,
+  isLast: boolean,
   open: Readonly<Record<string, true>>,
   undos: Undos,
 ): void {
-  const first = run[0];
+  const first = run.find((row) => row.kind === "tool") ?? run[0];
   if (first === undefined) {
     return;
   }
   if (!hasCounts(toolGroupCounts(run))) {
     for (const row of run) {
-      out.push(plain(row, false));
+      out.push(lineOf(row, false));
     }
     return;
   }
@@ -221,8 +237,13 @@ function pushGroup(
       outside.add(call);
     }
   }
-  const inside = run.filter((r) => !outside.has(r));
   const isOpen = open[first.id] === true;
+  const newest =
+    running && isLast && !isOpen ? run.findLast(isNote) : undefined;
+  if (newest !== undefined) {
+    outside.add(newest);
+  }
+  const inside = run.filter((r) => !outside.has(r));
   out.push({
     kind: "toolGroup",
     key: `g:${first.id}`,
@@ -236,8 +257,11 @@ function pushGroup(
   });
   if (isOpen) {
     for (const row of inside) {
-      out.push(plain(row, true));
+      out.push(lineOf(row, true));
     }
+  }
+  if (newest !== undefined) {
+    out.push(lineOf(newest, false));
   }
   if (pending !== undefined) {
     out.push(plain(pending, false));
@@ -347,13 +371,99 @@ function ruleAbove(rows: Row[], user: number): number {
   return at;
 }
 
+type Part = Extract<Row, { messageId: string | null; partIndex: number }>;
+
+const isPart = (row: Row | undefined): row is Part =>
+  row?.kind === "tool" || row?.kind === "text" || row?.kind === "agentNote";
+
+// Claude C3 T1: notes are stored at their message's end, so the parts of one message go back into their order.
+function inOrder(rows: Row[]): Row[] {
+  if (!rows.some((row) => row.kind === "agentNote")) {
+    return rows;
+  }
+  const out: Row[] = [];
+  for (const row of rows) {
+    let at = out.length;
+    while (row.kind === "agentNote" && at > 0) {
+      const before = out[at - 1];
+      if (
+        !isPart(before) ||
+        before.messageId !== row.messageId ||
+        before.partIndex <= row.partIndex
+      ) {
+        break;
+      }
+      at -= 1;
+    }
+    out.splice(at, 0, row);
+  }
+  return out;
+}
+
+// Claude C5 C2: Claude's texts in a message that also called a tool, told by the model of their time; beside finish_task stands the answer.
+function remarks(rows: Row[], now: string | null): ReadonlySet<Row> {
+  const found = new Set<Row>();
+  const calling = new Set<string>();
+  let model = now;
+  for (const row of rows.toReversed()) {
+    if (row.kind === "model") {
+      model = row.before;
+    } else if (row.kind === "tool" && row.messageId !== null) {
+      if (row.name === FINISH_TASK) {
+        continue;
+      }
+      calling.add(row.messageId);
+    } else if (
+      row.kind === "text" &&
+      calling.has(row.messageId) &&
+      model !== null &&
+      providerOf(model) === "claude"
+    ) {
+      found.add(row);
+    }
+  }
+  return found;
+}
+
+// Claude C5 C3: what the chat's newest stop offers, on its line or below the last change of model after it.
+function putWays(out: DisplayRow[], stopId: string, ways: Ways): void {
+  const at = out.findIndex((d) => d.kind === "row" && d.row.id === stopId);
+  const stop = out[at];
+  if (stop?.kind !== "row") {
+    return;
+  }
+  const change = out.findLastIndex(
+    (d) => d.kind === "row" && d.row.kind === "model",
+  );
+  if (change > at) {
+    out.splice(change + 1, 0, { kind: "ways", key: `w:${stopId}`, ways });
+  } else {
+    out[at] = { ...stop, ways };
+  }
+}
+
+export interface Around {
+  // The chat's model now.
+  model: string | null;
+  stopId: string | null;
+  ways: Ways | null;
+}
+
+const NOTHING_AROUND: Around = { model: null, stopId: null, ways: null };
+
 // TR1: the virtualiser's rows; a closed group is one row, an open one its line and then its rows.
 export function displayRows(
-  rows: Row[],
+  stored: Row[],
   running: boolean,
   open: Readonly<Record<string, true>>,
   undos: Undos = {},
+  around: Around = NOTHING_AROUND,
 ): DisplayRow[] {
+  const small = remarks(stored, around.model);
+  const rows = inOrder(stored).filter(
+    (row) => !(row.kind === "text" && small.has(row) && row.text.trim() === ""),
+  );
+  const joins = (row: Row) => row.kind === "agentNote" || small.has(row);
   const out: DisplayRow[] = [];
   const ruled = new Set<Row>();
   rows.forEach((row, at) => {
@@ -372,7 +482,21 @@ export function displayRows(
     if (row === undefined) {
       break;
     }
-    if (row.kind !== "tool" || isOwnLine(row)) {
+    if (row.kind === "model") {
+      let last = row;
+      for (i += 1; i < rows.length; i += 1) {
+        const next = rows[i];
+        if (next?.kind !== "model") {
+          break;
+        }
+        last = next;
+      }
+      if (last.model !== row.before) {
+        out.push(plain(last, false));
+      }
+      continue;
+    }
+    if ((row.kind !== "tool" && !joins(row)) || isOwnLine(row)) {
       if (row.kind === "taskEnd") {
         afterAnswer = onlyAnswered(rows, i, row);
         if (afterAnswer) {
@@ -398,6 +522,8 @@ export function displayRows(
         ...(!isUser &&
           !afterAnswer &&
           ruled.has(row) && { taskAbove: true as const }),
+        ...(row.kind === "retry" &&
+          rows[i + 1]?.kind === "model" && { isLeft: true as const }),
       });
       if (row.kind === "user" || row.kind === "taskDiscarded") {
         afterAnswer = false;
@@ -408,13 +534,21 @@ export function displayRows(
     let end = i + 1;
     while (end < rows.length) {
       const next = rows[end];
-      if ((next?.kind !== "tool" && next?.kind !== "ask") || isOwnLine(next)) {
+      if (
+        next === undefined ||
+        (next.kind !== "tool" && next.kind !== "ask" && !joins(next)) ||
+        isOwnLine(next)
+      ) {
         break;
       }
       end += 1;
     }
-    pushGroup(out, rows.slice(i, end), running, open, undos);
+    const run = rows.slice(i, end);
+    pushGroup(out, run, running, end === rows.length, open, undos);
     i = end;
+  }
+  if (around.stopId !== null && around.ways !== null) {
+    putWays(out, around.stopId, around.ways);
   }
   return out;
 }

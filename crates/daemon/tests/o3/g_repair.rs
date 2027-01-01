@@ -35,8 +35,8 @@ pub fn stopped_by_restart(g: &G, chat: &Chat) {
 #[tokio::test]
 async fn t53_stop_during_a_check() {
     let mut gone = Vec::new();
-    let g = G::new("t53");
     let look = Look::start();
+    let g = G::new("t53");
     let mut c = g.d.client().await;
     for n in 0..5 {
         let _ = std::fs::remove_file(g.mark("sleeper"));
@@ -263,8 +263,8 @@ async fn t54_a_linked_lock() {
 /// T-O3-55, 59 (R2, R6, N11, P2.3 J3, O3-A15): a crash during a check is repaired to `cutOff` with no check run again, and the resumed task starts run 2.
 #[tokio::test]
 async fn t55_a_crash_during_a_check() {
-    let g = G::with("t55", with_config(NO_RESUME));
     let look = Look::start();
+    let g = G::with("t55", with_config(NO_RESUME));
     let mut c = g.d.client().await;
     let chat = g.chat(&mut c).await;
     let stay = ck(

@@ -38,7 +38,7 @@ fn verdicts() -> Vec<(&'static str, Value)> {
     all
 }
 
-const CAUSES: [&str; 10] = [
+const CAUSES: [&str; 11] = [
     "rateLimited",
     "quotaExhausted",
     "timeout",
@@ -49,6 +49,7 @@ const CAUSES: [&str; 10] = [
     "requestTooLarge",
     "blocked",
     "malformedVerdict",
+    "notReady",
 ];
 
 /// T-O5-84 (P1): each enum's words, and no other.

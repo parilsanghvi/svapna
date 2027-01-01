@@ -21,6 +21,10 @@ inputTokens: number,
  */
 cachedInputTokens: number, 
 /**
+ * The part of the input tokens written to the provider's cache; absent when it never says (Claude C5 U2).
+ */
+cacheWriteTokens?: number | null, 
+/**
  * Output tokens.
  */
 outputTokens: number, };

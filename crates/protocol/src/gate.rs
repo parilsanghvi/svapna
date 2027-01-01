@@ -101,6 +101,8 @@ pub enum CompletionCause {
     Blocked,
     /// No answer in the asked form.
     MalformedVerdict,
+    /// This svapna hasn't tried the check with the model's provider (Claude C3 J5).
+    NotReady,
 }
 
 /// The completion judge's verdict (O5 P1).

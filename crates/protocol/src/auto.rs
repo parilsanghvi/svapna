@@ -88,6 +88,12 @@ pub enum JudgeCause {
     RequestTooLarge,
     /// The action can't fit its caps (A2 I4).
     InputTooLarge,
+    /// This svapna doesn't let the check's model check commands yet (Claude C3 J5).
+    NotReady,
+    /// The check's model hasn't been measured (Claude C3 J6).
+    NotMeasured,
+    /// The check would have to read a message that Claude declined (Claude C3 D7).
+    MessageDeclined,
 }
 
 impl JudgeCause {

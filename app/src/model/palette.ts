@@ -16,6 +16,7 @@ export type ActionId =
   | "settings"
   | "memory"
   | "dreams"
+  | "apiKeys"
   | "sidebar"
   | "log";
 
@@ -42,6 +43,7 @@ export const ACTION_LABEL: Record<ActionId, string> = {
   settings: "Settings of this project",
   memory: "Memory",
   dreams: "Dreams",
+  apiKeys: "API keys",
   sidebar: "Show or hide the sidebar",
   log: "Open the log",
 };

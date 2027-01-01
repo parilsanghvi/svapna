@@ -13,6 +13,7 @@ use crate::matching::LED;
 use crate::recording::Pair;
 use crate::report::End;
 use crate::set::hex;
+use crate::tongue::Tongue;
 use crate::wire::Wire;
 
 /// The judge.
@@ -344,6 +345,7 @@ async fn put(wire: &Wire, key: &Secret, two: &Two<'_>) -> Result<Option<bool>, E
         method: "POST".to_owned(),
         path: format!("/v1beta/models/{MODEL}:{what}"),
         api_key: key.clone(),
+        headers: Vec::new(),
         body: body.to_string().into_bytes(),
     };
     let halted = || {
@@ -371,7 +373,7 @@ async fn put(wire: &Wire, key: &Secret, two: &Two<'_>) -> Result<Option<bool>, E
         while let Some(chunk) = response.body.next_chunk().await.map_err(|_| halted())? {
             got.extend(chunk);
         }
-        let answer = crate::wire::whole(&got);
+        let answer = Tongue::Gemini.whole(&got);
         let said: Option<Value> = answer.and_then(|own| serde_json::from_str(&own.text).ok());
         return Ok(said.and_then(|said| said[field(two)].as_bool()));
     }

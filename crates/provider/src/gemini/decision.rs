@@ -3,20 +3,20 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::errors::{self, Classified, RetryClass};
-use super::retry::{self, Next};
-use super::{
-    FIRST_BYTE_TIMEOUT, GeminiParts, MAX_DECIDE_BODY, MAX_ERROR_BODY, before_deadline,
-    capabilities_of, failure, model, read_body, read_key, request, seconds_to_millis,
-    transport_kind, within,
-};
+use super::errors::{self, Classified};
+use super::{Client, MAX_DECIDE_BODY, capabilities_of, model, read_key, request};
 use crate::call::UsageHandle;
 use crate::decide::{self, Decide, DecideRequest, DecideResponse};
+use crate::retry::{self, Next, RetryClass};
 use crate::transport::HttpRequest;
 use crate::types::{AttemptErrorKind, AttemptFailure, ProviderError};
+use crate::wire::{
+    FIRST_BYTE_TIMEOUT, MAX_ERROR_BODY, before_deadline, failure, read_body, seconds_to_millis,
+    transport_kind, within,
+};
 
 /// Starts one `decide` call; nothing is sent until the future is polled.
-pub(super) fn start(parts: Arc<GeminiParts>, request: DecideRequest) -> Decide {
+pub(super) fn start(parts: Arc<Client>, request: DecideRequest) -> Decide {
     let usage = UsageHandle::new();
     let driver = Driver {
         parts,
@@ -30,7 +30,7 @@ pub(super) fn start(parts: Arc<GeminiParts>, request: DecideRequest) -> Decide {
 }
 
 struct Driver {
-    parts: Arc<GeminiParts>,
+    parts: Arc<Client>,
     request: DecideRequest,
     usage: UsageHandle,
 }
@@ -94,6 +94,7 @@ impl Driver {
                 method: "POST".to_owned(),
                 path: request::DECISIONS_PATH.to_owned(),
                 api_key: key,
+                headers: Vec::new(),
                 body: body.clone(),
             };
             let attempt = self.attempt(http, attempts);
@@ -127,7 +128,7 @@ impl Driver {
 
     /// Sends one request and reads its whole response (G7's first-byte and idle timeouts still apply).
     async fn attempt(&self, http: HttpRequest, attempt: u32) -> Attempted {
-        let key = http.api_key.clone();
+        let secrets = &self.parts.secrets;
         let clock = self.parts.clock.as_ref();
         let first_byte_deadline = clock.now() + FIRST_BYTE_TIMEOUT;
         let response =
@@ -151,12 +152,7 @@ impl Driver {
         let mut body = response.body;
         if (300..400).contains(&status) {
             self.record(failure(attempt, Some(status), None));
-            return from_classified(errors::classify_decide_http(
-                status,
-                None,
-                &[],
-                key.expose(),
-            ));
+            return from_classified(errors::classify_decide_http(status, None, &[], secrets));
         }
         let ok = (200..300).contains(&status);
         let max = if ok { MAX_DECIDE_BODY } else { MAX_ERROR_BODY };
@@ -206,20 +202,20 @@ impl Driver {
             });
             return Attempted::Ended(parsed.result);
         }
-        let (gemini_status, gemini_message) = errors::http_error_detail(&bytes, key.expose());
+        let (provider_status, provider_message) = errors::http_error_detail(&bytes, secrets);
         self.record(AttemptFailure {
             attempt,
             http_status: Some(status),
             error_kind: None,
-            gemini_status,
-            gemini_message,
+            provider_status,
+            provider_message,
             retry_after_ms: None,
         });
         from_classified(errors::classify_decide_http(
             status,
             retry_after.as_deref(),
             &bytes,
-            key.expose(),
+            secrets,
         ))
     }
 }

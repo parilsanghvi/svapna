@@ -21,6 +21,7 @@ import {
   SET_ASK,
   SET_OFF,
   SET_ON,
+  SET_MOVED,
   SET_OTHER,
   TESTS,
   WAIT,
@@ -184,29 +185,35 @@ describe("T-D10b-36 the sidebar's number, and no Windows notification", () => {
 });
 
 describe("T-D10b-37 the page from top to bottom, and the nights", () => {
-  test("its parts in order, with another provider and a paused run", async () => {
-    await openD({
-      world: {
-        settings: SET_OTHER,
-        needs: three(),
-        status: { state: "paused", why: "input", tokens: 9, cap: 150_000 },
-      },
-    });
-    await openDP();
-    const at = [
-      w("CS1.title"),
-      w("DP1.needs"),
-      w("DP4.title"),
-      w("DP1.nights"),
-      w("DP6.title"),
-      w("CS3.title"),
-    ].map((t) => must(heads(main()).find((h) => text(h).startsWith(t))));
-    for (const [i, h] of at.slice(1).entries()) {
-      expect(before(must(at[i]), h), text(h)).toBe(true);
-    }
-    shows(now(), rx("RU3.provider", "other"));
-    expect(hasButton(w("DP5.now"), main())).toBe(false);
-  });
+  test.each([
+    ["the learning side", SET_MOVED, [rx("RU3.provider", "other")]],
+    ["the arguing side", SET_OTHER, [w("DP4.paused"), w("RU3.input")]],
+  ])(
+    "its parts in order, with another provider for %s and a paused run",
+    async (_, settings, words) => {
+      await openD({
+        world: {
+          settings,
+          needs: three(),
+          status: { state: "paused", why: "input", tokens: 9, cap: 150_000 },
+        },
+      });
+      await openDP();
+      const at = [
+        w("CS1.title"),
+        w("DP1.needs"),
+        w("DP4.title"),
+        w("DP1.nights"),
+        w("DP6.title"),
+        w("CS3.title"),
+      ].map((t) => must(heads(main()).find((h) => text(h).startsWith(t))));
+      for (const [i, h] of at.slice(1).entries()) {
+        expect(before(must(at[i]), h), text(h)).toBe(true);
+      }
+      shows(now(), ...words);
+      expect(hasButton(w("DP5.now"), main())).toBe(false);
+    },
+  );
 
   test("with nothing waiting the first two aren't there", async () => {
     await openD();
@@ -281,13 +288,24 @@ describe("T-D10b-37 the page from top to bottom, and the nights", () => {
   test.each([
     ["unanswered", SET_ASK, rx("RU3.off")],
     ["off", SET_OFF, rx("RU3.off")],
-    ["another provider", SET_OTHER, rx("RU3.provider", "other")],
+    ["another provider", SET_MOVED, rx("RU3.provider", "other")],
   ])("under the card, %s", async (_, settings, words) => {
     await openD({ world: { settings, needs: three() } });
     await openDP();
     expect(rowsIn(see(w("DP1.needs"), main()))).toHaveLength(3);
     shows(now(), words);
     expect(hasButton(w("DP5.now"), main())).toBe(false);
+  });
+
+  // Claude C8 X4: the yes to the learning side's provider is enough to dream.
+  test("under the card, another provider for the arguing side alone", async () => {
+    const s = await openD({ world: { settings: SET_OTHER, needs: three() } });
+    await openDP();
+    expect(CARD()).not.toBeNull();
+    shows(now(), w("RU3.idle"));
+    hides(now(), rx("RU3.provider", "other"));
+    await tap(button(w("DP5.now"), now()));
+    expect(sent(s, "dream.now")).toHaveLength(1);
   });
 
   test("two runs of one day are told apart by their time", async () => {
@@ -463,6 +481,11 @@ describe("T-D10b-42 why no dream runs, and the way out", () => {
       { words: [w("RU3.purge")], now: false },
     ],
     [
+      "notReady",
+      { state: "waiting", why: "notReady" },
+      { words: [w("RU3.notReady")], now: false },
+    ],
+    [
       "idle",
       { state: "idle" },
       { words: [w("RU3.idle"), w("RU3.idle.byDay")], now: true },
@@ -490,6 +513,7 @@ describe("T-D10b-42 why no dream runs, and the way out", () => {
     ["memoryHeld", w("RU3.memoryHeld")],
     ["memoryUnavailable", w("RU3.memoryUnavailable")],
     ["purgeWaiting", w("RU3.purge")],
+    ["notReady", w("RU3.notReady")],
     ["capUsed", w("RU3.capUsed")],
   ];
   test.each(REFUSED)("as the answer: %s", async (why, words) => {
@@ -536,7 +560,7 @@ describe("T-D10b-42 why no dream runs, and the way out", () => {
         answer: { "dream.now": () => ({ started: false, why }) },
       });
       await openDP();
-      s.d.settings = why === "providerNotAgreed" ? SET_OTHER : SET_OFF;
+      s.d.settings = why === "providerNotAgreed" ? SET_MOVED : SET_OFF;
       await tap(button(w("DP5.now"), now()));
       expect(theCard().contains(focused())).toBe(true);
       expect(heading(focused())).toBe(true);

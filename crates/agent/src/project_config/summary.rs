@@ -1,7 +1,7 @@
 //! The project settings summary in the agent's context slot (O1 X, I5).
 
 use svapna_protocol::{ProjectCheck, ProjectConfig};
-use svapna_provider::gemini::estimate_tokens;
+use svapna_provider::sizes::text_tokens;
 
 use super::file::lf;
 use crate::context::{PROJECT_SETTINGS_LABEL, slot_heading};
@@ -62,7 +62,7 @@ pub fn project_config_summary(config: &ProjectConfig, budget_tokens: u64) -> Str
     .collect();
     let texts: Vec<&str> = lines.iter().map(Line::text).collect();
     let heading = slot_heading(PROJECT_SETTINGS_LABEL).len();
-    let fits = |len: usize| estimate_tokens(heading + len) <= budget_tokens;
+    let fits = |len: usize| text_tokens(heading + len) <= budget_tokens;
     let whole = texts.join("\n");
     if whole.is_empty() || fits(whole.len()) {
         return whole;

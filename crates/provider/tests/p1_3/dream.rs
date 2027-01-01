@@ -24,6 +24,7 @@ fn dream(tier: Tier) -> CallRequest {
             first_byte: (tier == Tier::Flex).then_some(Duration::from_mins(15)),
             counted_input: Some(3_000),
             answer_schema: None,
+            ..CallOptions::default()
         },
         ..simple()
     }

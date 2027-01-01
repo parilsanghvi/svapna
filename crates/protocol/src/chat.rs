@@ -6,16 +6,18 @@ use ts_rs::TS;
 
 use crate::UserMessageSpan;
 use crate::auto::{
-    AutoAvailability, AutoClass, AutoDegraded, AutoOutcome, AutoStage, PromptStop, ScriptPin,
-    ScriptView, TaskUsage,
+    AutoAvailability, AutoClass, AutoDegraded, AutoOutcome, AutoStage, JudgeCause, PromptStop,
+    ScriptPin, ScriptView, TaskUsage,
 };
 use crate::catch_up::{BranchAt, CatchUpSkipReason, CatchUpTotals, ChatMove, LeftOut};
 use crate::gate::{
     GateCardAnswer, GateChange, GateFailed, GateLayer, GateLayerKind, GateOutput, GatePlan,
     GateResult, PromptGateCheck, TaskGate,
 };
+use crate::models::JobModels;
 use crate::permission::{ChatMode, PermissionAnswer, PermissionReason};
 use crate::project_config::{ProjectConfigProposal, ReviewLevel};
+use crate::provider::{AuthStop, DeclineStop, ProviderId};
 use crate::review::{ReviewAnswer, ReviewCardTask, ReviewReason, ReviewSection, TaskReview};
 use crate::tool_servers::{OutsideAsk, OutsideLine, OutsideResult, OutsideStage};
 use crate::workspace::{TaskFlag, WorkspaceState};
@@ -158,6 +160,15 @@ pub struct ChatInfo {
     /// The pending gate card's id, while one waits (UI-2 GC1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_gate_card_id: Option<String>,
+    /// The model its next request goes to; null while there is none, for want of a key (Claude C3 M1).
+    #[serde(default)]
+    pub model: Option<String>,
+    /// That model's provider.
+    #[serde(default)]
+    pub provider: Option<ProviderId>,
+    /// The model the chat started on, when the menu doesn't have it (Claude C5 W2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_model: Option<String>,
     /// What it waits for besides a card (pol3 CE5); absent for nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits_for: Option<ChatWaitsFor>,
@@ -187,6 +198,9 @@ pub struct ChatListResult {
     /// The shell found for this daemon, live at each call; absent when none was (O7 P2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shell: Option<ShellName>,
+    /// The model each job uses now (Claude C4 J5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub models: Option<JobModels>,
 }
 
 /// Params of `chat.get` (M3).
@@ -382,9 +396,9 @@ pub enum HarnessNoteKind {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum StopReason {
-    /// Gemini's daily quota for the key is used up.
+    /// The provider's quota for the key, or the account's credit, is used up.
     QuotaExhausted,
-    /// Gemini is rate-limiting the key.
+    /// The provider is rate-limiting the key.
     RateLimited,
     /// The request is over the account's per-minute token limit.
     RequestTooLarge,
@@ -394,7 +408,9 @@ pub enum StopReason {
     ModelNotFound,
     /// Gemini blocked the response.
     Blocked,
-    /// Gemini rejected the request.
+    /// Claude declined to answer (Claude C3 D1).
+    Declined,
+    /// The provider rejected the request.
     InvalidRequest,
     /// A temporary provider failure.
     Transient,
@@ -502,6 +518,8 @@ pub enum ResumeCause {
     Restart,
     /// A `chat.resume` after a provider-error stop (P1.6 I8).
     ProviderError,
+    /// A `chat.resume` on another model, after the user's stop or in a chat too long for the model before (Claude C4 S5).
+    Stopped,
 }
 
 /// A message held in a chat's queue (P1.6 Q2).
@@ -618,6 +636,12 @@ pub struct ChatStateChangedParams {
     /// The pending gate card's id, while one waits (UI-2 GC1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_gate_card_id: Option<String>,
+    /// The model its next request goes to, when it was given or changed since the daemon started (Claude C3 M1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// That model's provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<ProviderId>,
     /// What it waits for besides a card (pol3 CE5); absent for nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits_for: Option<ChatWaitsFor>,
@@ -781,6 +805,9 @@ pub enum ChatEvent {
         wait_seconds: f64,
         /// Why.
         reason: RetryingReason,
+        /// The provider called; absent for Gemini (Claude C3 W1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provider: Option<ProviderId>,
     },
     /// The model's turn failed layer 1 and is asked again (V2).
     Layer1Reask {
@@ -805,6 +832,12 @@ pub enum ChatEvent {
         kind: StopReason,
         /// What to tell the user.
         message: String,
+        /// The key it needs, for `authFailed` (Claude C3 K6).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        auth: Option<AuthStop>,
+        /// What was declined, for `declined` (Claude C3 D1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        declined: Option<DeclineStop>,
     },
     /// The user asked to stop (`chat.cancel` or Quit); stored first so a restart sees a user stop (W1).
     CancelRequested {
@@ -927,6 +960,30 @@ pub enum ChatEvent {
     ModeChanged {
         /// The new mode.
         mode: ChatMode,
+    },
+    /// The chat's model changed; no request tells of it (Claude C3 M3).
+    ModelChanged {
+        /// The new model.
+        model: String,
+        /// The one before; absent when the chat had none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<String>,
+    },
+    /// Auto asks the user about each command that svapna's rules don't settle, for as long as the check's model stays; once per chat and model of the chat (Claude C3 J5, J6).
+    AutoCheckOff {
+        /// Why: `notReady` or `notMeasured`.
+        cause: JudgeCause,
+        /// The check's model.
+        model: String,
+    },
+    /// What the model said it does between its tool calls; no part of its answer (Claude C3 T1).
+    AgentNote {
+        /// The message.
+        message_id: String,
+        /// Its place among the message's parts.
+        part_index: u32,
+        /// The note.
+        text: String,
     },
     /// The project's checks start on the task; stored before anything of the run (O3 D2).
     GateStarted {

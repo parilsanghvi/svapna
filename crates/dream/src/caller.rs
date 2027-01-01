@@ -6,10 +6,11 @@ use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use svapna_memory::Date;
-use svapna_provider::gemini::{MAX_SERVER_DELAY_SECONDS, backoff_window};
+use svapna_provider::retry::{MAX_SERVER_DELAY_SECONDS, backoff_window};
 use svapna_provider::{
-    AttemptErrorKind, AttemptFailure, CallOptions, CallRequest, Clock, Event, Jitter, Provider,
-    ProviderError, RetryPolicy, Tier, Usage,
+    AttemptErrorKind, AttemptFailure, CallOptions, CallRequest, Clock, CreditCause, Event,
+    FinishKind, Jitter, ModelCapabilities, Provider, ProviderError, RetryPolicy, Tier, Usage,
+    provider_of,
 };
 use svapna_store::{ChatId, ModelCall, RunId, Store};
 
@@ -28,6 +29,9 @@ const REFUSED_WAITS: [Duration; 2] = [Duration::from_secs(30), Duration::from_se
 
 /// How many other errors in a row stop the run (C7).
 const MAX_ERRORS: u32 = 3;
+
+/// How many declined questions in a row end the night's model steps (Claude C8 X1).
+const MAX_DECLINES: u32 = 3;
 
 /// Who asks (C9).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -99,6 +103,10 @@ pub enum Over {
     Budget,
     /// The provider's quota is used up (B9).
     Quota,
+    /// The account's spend limit was reached or its credit is used up (Claude C8 X2).
+    Credit(CreditCause),
+    /// The provider declined several questions in a row (Claude C8 X1).
+    Declined,
     /// The key is missing or was refused (B9).
     Auth,
     /// The provider doesn't know the model (B9).
@@ -127,6 +135,8 @@ pub enum Asked {
     Good(Map<String, Value>),
     /// An answer came and is paid for, but the step can't use it.
     Bad,
+    /// The provider declined it; it is paid for, and not asked again tonight in any form (Claude C8 X1).
+    Declined,
     /// This question can't be asked as it is (C7).
     Failed,
     /// Nothing more for now.
@@ -140,6 +150,16 @@ pub struct Reply {
     pub text: String,
     /// The provider's own word for how it ended.
     pub finish: String,
+    /// What that word means.
+    pub kind: FinishKind,
+}
+
+impl Reply {
+    /// Whether the answer is whole, so that it may be read (Claude C1 N10).
+    #[must_use]
+    pub fn is_whole(&self) -> bool {
+        self.kind == FinishKind::Answered
+    }
 }
 
 /// One question.
@@ -168,11 +188,12 @@ pub struct Ask<'a> {
 }
 
 impl Ask<'_> {
-    /// What is set aside beside the counted input: the whole answer, and the schema, which is paid for but not counted (B3, D4 CA1).
-    fn beside_input(&self) -> u64 {
-        let schema = self.schema.map_or(0, |schema| schema.len().div_ceil(2));
+    /// What is set aside beside the counted input: the whole answer, and the schema where the count leaves it out though it is paid for (B3, D4 CA1, Claude C8 Q2).
+    fn beside_input(&self, output_limit: u32, is_schema_counted: bool) -> u64 {
+        let schema = self.schema.filter(|_| !is_schema_counted);
+        let schema = schema.map_or(0, |schema| schema.len().div_ceil(2));
         let schema = u64::try_from(schema).unwrap_or(u64::MAX);
-        schema.saturating_add(self.output_limit.into())
+        schema.saturating_add(output_limit.into())
     }
 }
 
@@ -196,6 +217,7 @@ struct Marks {
     no_skeptic: Option<RunId>,
     unwritten: Option<Date>,
     tonight: Option<(Date, u64)>,
+    declined: Option<(Date, u32)>,
 }
 
 impl Standing {
@@ -224,6 +246,25 @@ impl Standing {
         known.map(|(_, spent)| *spent)
     }
 
+    /// Counts a declined question of this night, or that one was answered, and gives how many were declined in a row.
+    fn declines(&self, night: &Date, is_declined: bool) -> u32 {
+        let mut marks = self.marks();
+        let before = marks.declined.take().filter(|(of, _)| of == night);
+        let row = if is_declined {
+            before.map_or(1, |(_, row)| row.saturating_add(1))
+        } else {
+            0
+        };
+        marks.declined = Some((night.clone(), row));
+        row
+    }
+
+    fn is_declined(&self, night: &Date) -> bool {
+        let marks = self.marks();
+        let row = marks.declined.as_ref().filter(|(of, _)| of == night);
+        row.is_some_and(|(_, row)| *row >= MAX_DECLINES)
+    }
+
     fn marks(&self) -> MutexGuard<'_, Marks> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -238,8 +279,6 @@ pub struct Parts {
     pub store: Arc<Store>,
     /// The model provider.
     pub provider: Arc<dyn Provider>,
-    /// Its name in the meter.
-    pub meter: svapna_store::Provider,
     /// The clock of waits.
     pub clock: Arc<dyn Clock>,
     /// The source of random waits.
@@ -261,6 +300,7 @@ pub struct Caller<'a> {
     refused: usize,
     errors: u32,
     bad: Option<String>,
+    is_blocked: bool,
     over: Option<Over>,
 }
 
@@ -270,6 +310,8 @@ enum Sent {
     Good(Map<String, Value>),
     /// A whole answer the step can't use.
     Bad,
+    /// The provider declined to answer.
+    Declined,
     /// No answer; with the failed attempt, when there was one.
     Error(ProviderError, Option<AttemptFailure>),
     /// It wasn't sent.
@@ -297,6 +339,7 @@ impl<'a> Caller<'a> {
             refused: 0,
             errors: 0,
             bad: None,
+            is_blocked: false,
             over: None,
         }
     }
@@ -363,16 +406,22 @@ impl<'a> Caller<'a> {
                 Ok(model) => model,
                 Err(pause) => return Ok(Asked::Stop(Stop::Paused(pause))),
             };
-            if let Some(stop) = self.no_room(ask.phase, ask.beside_input().saturating_add(1))? {
+            let can = self.parts.provider.capabilities(&model);
+            let output_limit = can
+                .max_output_tokens
+                .map_or(ask.output_limit, |most| most.min(ask.output_limit));
+            let is_schema_counted = self.parts.provider.counts_judged(&model);
+            let beside = ask.beside_input(output_limit, is_schema_counted);
+            if let Some(stop) = self.no_room(ask.phase, beside.saturating_add(1))? {
                 return Ok(Asked::Stop(stop));
             }
             let refused = no_flex.as_ref() == Some(&model);
-            let tier = if refused {
+            let tier = if refused || !can.flex {
                 Tier::Standard
             } else {
                 self.tier(&model)
             };
-            let mut request = request(ask, &model, tier);
+            let mut request = request(ask, &model, &can, tier, output_limit);
             let sent = match self.parts.provider.count(request.clone()).await {
                 Err(error) => Sent::Error(error, None),
                 Ok(input) => {
@@ -384,7 +433,7 @@ impl<'a> Caller<'a> {
                         Ok(_) => continue,
                         Err(pause) => return Ok(Asked::Stop(Stop::Paused(pause))),
                     }
-                    let tokens = input.saturating_add(ask.beside_input());
+                    let tokens = input.saturating_add(beside);
                     if let Some(stop) = self.no_room(ask.phase, tokens)? {
                         return Ok(Asked::Stop(stop));
                     }
@@ -403,8 +452,10 @@ impl<'a> Caller<'a> {
                         self.parts.standing.marks().no_flex.insert(model);
                     }
                     (self.refused, self.errors, self.bad) = (0, 0, None);
+                    self.count_declines(matches!(answered, Sent::Declined));
                     return Ok(match answered {
                         Sent::Good(kept) => Asked::Good(kept),
+                        Sent::Declined => Asked::Declined,
                         _ => Asked::Bad,
                     });
                 }
@@ -426,6 +477,22 @@ impl<'a> Caller<'a> {
         }
     }
 
+    /// Whether the last answer was bad because the provider blocked it, not because of its form (Claude C8 X3).
+    pub(crate) const fn was_blocked(&self) -> bool {
+        self.is_blocked
+    }
+
+    /// The model steps are over for this night after several declined questions in a row (Claude C8 X1).
+    fn count_declines(&mut self, is_declined: bool) {
+        let Some((night, _)) = &self.night else {
+            return;
+        };
+        let row = self.parts.standing.declines(night, is_declined);
+        if row >= MAX_DECLINES {
+            self.over = Some(Over::Declined);
+        }
+    }
+
     /// Takes in what the user has set by now, and says whether they stopped the run.
     fn is_stopped(&mut self) -> bool {
         let Some(wanted) = self.parts.pause.wanted() else {
@@ -442,7 +509,7 @@ impl<'a> Caller<'a> {
         wanted.stopped
     }
 
-    /// The model that answers this question, if it may be asked now (C8, D10a CO5).
+    /// The model that answers this question, if it may be asked now; without a yes to the skeptic's provider the dream's model argues too (C8, D10a CO5, Claude C8 X4).
     fn may_send(&self, ask: &Ask<'_>) -> Result<String, Pause> {
         let standing = &self.parts.standing;
         let pause = &self.parts.pause;
@@ -451,11 +518,19 @@ impl<'a> Caller<'a> {
             && self.models.skeptic != self.models.dream
             && !standing.skeptic_replaced(run)
         {
-            pause.check(&self.models.skeptic)?;
-            return Ok(self.models.skeptic.clone());
+            match pause.check(&self.models.skeptic) {
+                Err(Pause::Provider) if self.has_other_skeptic() => {
+                    standing.marks().no_skeptic = Some(run.clone());
+                }
+                checked => return checked.map(|()| self.models.skeptic.clone()),
+            }
         }
         pause.check(&self.models.dream)?;
         Ok(self.models.dream.clone())
+    }
+
+    fn has_other_skeptic(&self) -> bool {
+        provider_of(&self.models.skeptic) != provider_of(&self.models.dream)
     }
 
     fn tier(&self, model: &str) -> Tier {
@@ -476,8 +551,11 @@ impl<'a> Caller<'a> {
             if self.parts.standing.unwritten(&night) {
                 budget.end();
             }
-            if self.over == Some(Over::Budget) {
+            if matches!(self.over, Some(Over::Budget | Over::Declined)) {
                 self.over = None;
+            }
+            if self.parts.standing.is_declined(&night) {
+                self.over = Some(Over::Declined);
             }
             self.night = Some((night, budget));
         }
@@ -560,6 +638,15 @@ impl<'a> Caller<'a> {
         }
     }
 
+    fn may_still_ask(&mut self, model: &str) -> Result<(), Stop> {
+        let wanted = self.parts.pause.wanted();
+        if wanted.is_some_and(|wanted| wanted.stopped) {
+            self.over = Some(Over::Stopped);
+            return Err(Stop::Over(Over::Stopped));
+        }
+        self.parts.pause.check(model).map_err(Stop::Paused)
+    }
+
     /// Sends one request and settles what it cost; `None` when its line of spending couldn't be written, so it wasn't sent.
     async fn send(
         &mut self,
@@ -585,15 +672,7 @@ impl<'a> Caller<'a> {
         self.tell_spent();
         let done = format!("{SPEND}{number}:done");
         // Writing the line took time, and a no in it holds (D10a CO4).
-        let wanted = self.parts.pause.wanted();
-        let held = if wanted.is_some_and(|wanted| wanted.stopped) {
-            self.over = Some(Over::Stopped);
-            Err(Stop::Over(Over::Stopped))
-        } else {
-            let checked = self.parts.pause.check(&request.model);
-            checked.map_err(Stop::Paused)
-        };
-        if let Err(why) = held {
+        if let Err(why) = self.may_still_ask(&request.model) {
             self.note(&done, json!({ "cost": 0 }));
             if let Some((_, budget)) = &mut self.night {
                 budget.settle(ask.phase, reserved, 0);
@@ -610,7 +689,7 @@ impl<'a> Caller<'a> {
         while let Some(event) = call.events.next().await {
             match event {
                 Event::TextDelta { text: more, .. } => text.push_str(&more),
-                Event::Finished { reason } => ending = Ok(reason),
+                Event::Finished { reason, kind } => ending = Ok((reason, kind)),
                 Event::Error(error) => ending = Err(error),
                 _ => {}
             }
@@ -634,18 +713,22 @@ impl<'a> Caller<'a> {
             "a dream call ended"
         );
 
+        self.is_blocked = matches!(ending, Err(ProviderError::Blocked { .. }));
         let mut is_gone = false;
         let sent = match ending {
-            Ok(finish) => match keep(&Reply { text, finish }) {
+            Ok((finish, kind)) => match keep(&Reply { text, finish, kind }) {
                 Some(kept) => {
                     is_gone = !self.is_stored(ask, &kept)?;
                     Sent::Good(kept)
                 }
                 None => Sent::Bad,
             },
-            Err(ProviderError::Blocked { .. } | ProviderError::MalformedToolCall) if answered => {
-                Sent::Bad
-            }
+            Err(ProviderError::Declined { .. }) => Sent::Declined,
+            Err(
+                ProviderError::Blocked { .. }
+                | ProviderError::MalformedToolCall
+                | ProviderError::MalformedAnswer,
+            ) if answered => Sent::Bad,
             Err(error) => Sent::Error(error, usage.failures.last().cloned()),
         };
         self.note(
@@ -680,13 +763,14 @@ impl<'a> Caller<'a> {
             return;
         }
         let row = ModelCall {
-            provider: self.parts.meter,
+            provider: provider_of(model).into(),
             model: model.to_owned(),
             calls: 1,
             attempts: usage.attempts.into(),
             input_tokens: usage.input_tokens,
             output_tokens: usage.output_tokens,
             cached_input_tokens: usage.cached_input_tokens,
+            cache_write_tokens: usage.cache_write_tokens,
             tokens_complete: usage.complete,
             role: role.as_str().to_owned(),
             owner: self.run.id().as_str().to_owned(),
@@ -708,9 +792,14 @@ impl<'a> Caller<'a> {
     ) -> Next {
         let over = match error {
             ProviderError::QuotaExhausted => Over::Quota,
+            ProviderError::CreditExhausted { cause } => Over::Credit(cause),
             ProviderError::AuthFailed { .. } => Over::Auth,
             ProviderError::ModelNotFound => Over::Model,
-            ProviderError::InvalidRequest { .. } | ProviderError::RequestTooLarge { .. } => {
+            ProviderError::InvalidRequest { .. }
+            | ProviderError::RequestTooLarge { .. }
+            | ProviderError::ChatTooLong
+            | ProviderError::ReasoningRejected { .. }
+            | ProviderError::SettingRefused => {
                 let other = self.bad.as_deref().is_some_and(|bad| bad != ask.key);
                 self.bad = Some(ask.key.to_owned());
                 return Next::Done(if other {
@@ -792,7 +881,25 @@ fn cost(usage: &Usage, reserved: u64) -> u64 {
     }
 }
 
-fn request(ask: &Ask<'_>, model: &str, tier: Tier) -> CallRequest {
+/// The question's thinking level; `minimal` is the lowest one of a model that doesn't know it (Claude C8 Q3).
+fn level<'a>(asked: &'a str, can: &ModelCapabilities) -> &'a str {
+    if asked == "minimal"
+        && can.thinking_levels.contains(&"low")
+        && !can.thinking_levels.contains(&asked)
+    {
+        "low"
+    } else {
+        asked
+    }
+}
+
+fn request(
+    ask: &Ask<'_>,
+    model: &str,
+    can: &ModelCapabilities,
+    tier: Tier,
+    output_limit: u32,
+) -> CallRequest {
     CallRequest {
         model: model.to_owned(),
         system: ask.system.to_owned(),
@@ -800,14 +907,15 @@ fn request(ask: &Ask<'_>, model: &str, tier: Tier) -> CallRequest {
         tools: Vec::new(),
         retry: RetryPolicy::None,
         deadline: None,
-        thinking_level: ask.thinking.map(str::to_owned),
+        thinking_level: ask.thinking.map(|asked| level(asked, can).to_owned()),
         no_tool_calls: false,
         options: CallOptions {
             tier,
-            max_output_tokens: Some(ask.output_limit),
+            max_output_tokens: Some(output_limit),
             first_byte: (tier == Tier::Flex).then_some(FLEX_FIRST_BYTE),
             counted_input: None,
             answer_schema: ask.schema,
+            ..CallOptions::default()
         },
     }
 }

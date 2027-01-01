@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages"
+  },
+  "response": {
+    "status": 404,
+    "headers": [
+      [
+        "content-type",
+        "application/json"
+      ],
+      [
+        "x-should-retry",
+        "false"
+      ]
+    ],
+    "chunks": [
+      "{\"type\":\"error\",\"error\":{\"type\":\"not_found_error\",\"message\":\"model: claude-nothing-9\"},\"request_id\":\"req_scrubbed\"}"
+    ]
+  }
+}

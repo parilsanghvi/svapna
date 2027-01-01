@@ -1,6 +1,6 @@
 // Blocking cards: daemon died, connection errors, the key, the project identity question (P1.6 S3, S8, S10, S11).
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { DELETE_COPY, KEY_COPY, connectErrorCopy } from "../model/copy";
+import { useEffect, useId, useLayoutEffect, useRef } from "react";
+import { DELETE_COPY, connectErrorCopy } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
 import type { ErrorDetail } from "../relay/types";
 import { Escaped } from "./AskCard";
@@ -54,6 +54,7 @@ export function Card({
   onClose,
   initialFocus,
   messageId,
+  isRead = false,
 }: {
   title: string;
   heading?: React.ReactNode;
@@ -61,6 +62,8 @@ export function Card({
   onClose?: () => void;
   initialFocus?: React.RefObject<HTMLElement | null>;
   messageId?: string;
+  // The text is read before it is answered, so the title takes the focus and Enter agrees to nothing.
+  isRead?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const headingId = useId();
@@ -85,6 +88,8 @@ export function Card({
     openCards.push(dialog);
     (
       initialFocus?.current ??
+      dialog.querySelector<HTMLElement>("h2[tabindex]") ??
+      dialog.querySelector<HTMLElement>("input.key-input") ??
       dialog.querySelector<HTMLElement>("input") ??
       dialog.querySelector<HTMLElement>("button")
     )?.focus();
@@ -153,7 +158,9 @@ export function Card({
         messageId === undefined ? undefined : `${headingId} ${messageId}`
       }
     >
-      <h2 id={headingId}>{heading ?? title}</h2>
+      <h2 id={headingId} tabIndex={isRead ? -1 : undefined}>
+        {heading ?? title}
+      </h2>
       {children}
     </dialog>
   );
@@ -241,111 +248,6 @@ export function ConnectionCards({ store }: { store: AppStore }) {
     );
   }
   return null;
-}
-
-// S8, N3: an uncontrolled password field; the value goes to set_key and the field is cleared at once.
-export function KeyCard({ store }: { store: AppStore }) {
-  const open = useAppState(store, () => store.keyCardOpen());
-  const saved = useAppState(store, (s) => s.keySaved);
-  const input = useRef<HTMLInputElement>(null);
-  const field = useId();
-  const [empty, setEmpty] = useState(false);
-  if (!open) {
-    return null;
-  }
-  const save = () => {
-    const el = input.current;
-    if (el === null || el.value.trim() === "") {
-      setEmpty(true);
-      el?.focus();
-      return;
-    }
-    setEmpty(false);
-    const key = el.value;
-    el.value = "";
-    void store.setKey(key);
-  };
-  return (
-    <Card
-      title="Gemini key"
-      onClose={() => {
-        store.closeKeyCard();
-      }}
-    >
-      {saved ? (
-        <>
-          <p>The key is saved.</p>
-          <div className="actions">
-            <Button
-              kind="primary"
-              onClick={() => {
-                void store.continueAfterKey();
-              }}
-            >
-              Continue
-            </Button>
-          </div>
-        </>
-      ) : (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            save();
-          }}
-        >
-          <p>
-            svapna needs a Gemini API key. It is kept in Windows Credential
-            Manager.{" "}
-            <a
-              className="md-link"
-              role="link"
-              tabIndex={0}
-              title={KEY_COPY.getKeyUrl}
-              onClick={(e) => {
-                e.preventDefault();
-                store.openUrl(KEY_COPY.getKeyUrl);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  store.openUrl(KEY_COPY.getKeyUrl);
-                }
-              }}
-            >
-              {KEY_COPY.getKey}
-            </a>
-          </p>
-          <label className="field-label" htmlFor={field}>
-            {KEY_COPY.label}
-          </label>
-          <input
-            ref={input}
-            id={field}
-            className="key-input"
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={empty}
-            onInput={() => {
-              setEmpty(false);
-            }}
-          />
-          {empty && <div className="field-error">{KEY_COPY.empty}</div>}
-          <div className="actions">
-            <Button submit kind="primary">
-              Save key
-            </Button>
-            <Button
-              onClick={() => {
-                store.closeKeyCard();
-              }}
-            >
-              Not now
-            </Button>
-          </div>
-        </form>
-      )}
-    </Card>
-  );
 }
 
 // X1, Q22: Delete chat confirms once; Esc closes it; the confirm button waits while disconnected.

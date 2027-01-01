@@ -11,6 +11,7 @@ mod ids;
 mod jsonl;
 pub mod layout;
 pub mod memory_state;
+mod model_state;
 mod project;
 mod queue;
 #[cfg(feature = "test-support")]
@@ -22,8 +23,8 @@ mod workspace;
 pub use auto::MAX_SCRIPT_COPY;
 pub use chat::{
     Appended, ChatMeta, ChatOrigin, ChatShape, ChatState, DELETED_TASKS_RETENTION, DeletedChat,
-    LoadedChat, Purge, QUEUE_ID_FIELD, RecordHead, STORED_AT_FIELD, TITLE_CHARS, USER_MESSAGE_TYPE,
-    UserMessageError, title_of, user_message_from_wire,
+    LoadedChat, Purge, QUEUE_ID_FIELD, RecordHead, STORED_AT_FIELD, StartModel, TITLE_CHARS,
+    USER_MESSAGE_TYPE, UserMessageError, title_of, user_message_from_wire,
 };
 pub use clock::{Clock, SystemClock, parse_rfc3339, rfc3339_utc, rfc3339_utc_seconds, utc_months};
 pub use config::{
@@ -41,6 +42,7 @@ pub use fsx::{
 pub use git::{GitLocatorInputs, git_candidates, locate_git};
 pub use ids::{ChatId, IdKind, InvalidId, ProjectId, Provider, RunId, is_lowercase_uuid};
 pub use jsonl::{JsonlLine, SCHEMA_VERSION, Streamed, Tail, append_lines, read_lines, torn_path};
+pub use model_state::{KeptDreams, KeptModels, read_kept_models, write_kept_models};
 pub use project::{
     AnswerError, Ask, Candidate, GitStatus, NEW_PROJECT_CHOICE, Owner, Planned, Project,
     ProjectResolver, Resolution, ResolveError, Unwritten, canonical_path,

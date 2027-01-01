@@ -362,6 +362,8 @@ async fn t102_capabilities() {
         input_tpm: None,
         decide: false,
         chat: true,
+        flex: true,
+        max_output_tokens: None,
         thinking_levels: &[],
         default_thinking_level: None,
     };
@@ -375,6 +377,8 @@ async fn t102_capabilities() {
         input_tpm: None,
         decide: false,
         chat: true,
+        flex: true,
+        max_output_tokens: None,
         thinking_levels: &["minimal", "low", "medium", "high", "xhigh"],
         default_thinking_level: Some("high"),
     };

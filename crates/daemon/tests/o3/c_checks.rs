@@ -92,8 +92,8 @@ async fn t11_config_order_then_the_constraints() {
 /// T-O3-12 a, b, c, d, f (C2; P2.3 X3, X6, X7, X11): no input, one output pipe, the command's exact text, leftovers stopped, a fresh shell each.
 #[tokio::test]
 async fn t12_as_an_agent_command() {
-    let g = G::new("t12");
     let look = Look::start();
+    let g = G::new("t12");
     let mut c = g.d.client().await;
     let chat = g.chat(&mut c).await;
     let config = cfg(
@@ -426,8 +426,8 @@ async fn t16_the_limit_is_not_the_shells() {
 #[tokio::test]
 #[ignore = "o3_heavy: runs a check for a whole minute"]
 async fn t16_o3_heavy_a_real_timeout() {
-    let g = G::new("t16h");
     let look = Look::start();
+    let g = G::new("t16h");
     let mut c = g.d.client().await;
     let chat = g.chat(&mut c).await;
     let mut slow = ck(

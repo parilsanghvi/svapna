@@ -349,7 +349,31 @@ fn recorded() -> Recording {
 /// The look at all chats out of the recording; its further looks are replayed once a day.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn t18_the_recording_still_fits() {
-    let (set, recording) = (real(), recorded());
+    let recording = recorded();
+    assert_eq!(recording.made.dream, DREAM);
+    fits(&recording, "t18-real").await;
+}
+
+/// Claude's own recording, once there is one, fits as Gemini's does; without it no result may say that Claude passed (T-C8-31).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn c8_t31_claudes_recording_still_fits() {
+    let folder = golden().join("recording-claude");
+    if !folder.exists() {
+        let results = fs::read_dir(golden().join("results-claude"));
+        for file in results.into_iter().flatten().flatten() {
+            let text = fs::read_to_string(file.path()).expect("a result");
+            let result: Value = serde_json::from_str(&text).expect("JSON");
+            assert_ne!(result["exitCode"], 0, "it passed without a recording");
+        }
+        return;
+    }
+    let recording = Recording::read(&folder).expect("Claude's recording isn't whole");
+    assert!(recording.made.dream.starts_with("claude-"));
+    fits(&recording, "c8-t31-real").await;
+}
+
+async fn fits(recording: &Recording, name: &str) {
+    let set = real();
     assert_eq!(recording.made.logic, run::logic(), "a live run is due");
     let judge = Judge::new(&recording.pairs);
     let calls = recording.calls.iter().filter(|call| call.look == "main");
@@ -364,9 +388,9 @@ async fn t18_the_recording_still_fits() {
         set: &set,
         reads: set.chats.iter().map(|chat| chat.id.as_str()).collect(),
         name: "main".to_owned(),
-        models: (DREAM, DREAM),
+        models: (&recording.made.dream, &recording.made.skeptic),
     };
-    let place = Place::new("t18-real");
+    let place = Place::new(name);
     let played = play(&own, &outside, &place.lab(), &ByJudge(&set, &judge)).await;
     wire.finish();
     assert_eq!(wire.halted(), None, "a live run is due");

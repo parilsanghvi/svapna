@@ -193,6 +193,41 @@ input[type="checkbox"] {
   margin-top: var(--space-1);
 }
 
+.key-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) 0;
+}
+
+.key-row + .key-row {
+  border-top: 1px solid var(--border);
+}
+
+.key-row p {
+  margin: 0;
+}
+
+.key-row .quiet {
+  margin-top: var(--space-0-5);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.key-row > .actions {
+  margin-top: 0;
+}
+
+.key-row > .key-ask {
+  grid-column: 1 / -1;
+}
+
+.memory-dialog-body > .field-label {
+  display: block;
+  margin-top: var(--space-3);
+}
+
 .field-hidden {
   color: var(--muted);
   font-size: var(--text-xs);
@@ -528,6 +563,12 @@ input[type="checkbox"] {
   text-align: left;
 }
 
+.menu-hint {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
 .menu .apart {
   margin-top: var(--space-1);
   border-top-color: var(--border);
@@ -536,7 +577,7 @@ input[type="checkbox"] {
 
 .menu [role="menuitemradio"] {
   position: relative;
-  padding-left: var(--space-6);
+  padding-left: calc(1.143rem + 2 * var(--space-1));
 }
 
 .menu [aria-checked="true"] > .icon {
@@ -1455,6 +1496,31 @@ input[type="checkbox"] {
   overflow-wrap: anywhere;
 }
 
+.row.stop.is-solved .stop-text {
+  color: var(--muted);
+}
+
+.row.agent-note {
+  padding-left: calc(1.143rem + var(--space-1));
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.long-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.long-text.is-cut {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+}
+
+.is-finding .long-text.is-cut {
+  display: inline;
+}
+
 .tool-detail pre {
   background: var(--panel);
   border: 1px solid var(--border);
@@ -1661,6 +1727,27 @@ input[type="checkbox"] {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: var(--space-2);
+}
+
+.composer-bar > :last-child {
+  flex: none;
+}
+
+.composer-set {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.model-anchor {
+  anchor-name: --model;
+  min-width: 0;
+}
+
+.composer .mode {
+  white-space: nowrap;
 }
 
 .composer-text {
@@ -1767,6 +1854,21 @@ input[type="checkbox"] {
   flex-shrink: 10000000000;
 }
 
+.status-line > .usage:has(> span) {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  height: 1lh;
+  overflow: hidden;
+}
+
+.usage > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .status-line > .version {
   flex-shrink: 100000;
 }
@@ -1839,6 +1941,10 @@ input[type="checkbox"] {
 .card h2 {
   font-size: var(--text-lg);
   margin: 0 0 var(--space-2);
+}
+
+.card > h2:focus {
+  outline: none;
 }
 
 .actions,
@@ -2397,6 +2503,73 @@ hr.task-start {
 
 .no-sidebar .mode-menu {
   max-width: calc(100vw - 4 * var(--space-4));
+}
+
+.model-menu {
+  --menu-text: calc(1.143rem + 2 * var(--space-1));
+
+  position: fixed;
+  left: anchor(--model left);
+  top: var(--space-2);
+  bottom: calc(anchor(--box top) + var(--space-1));
+  align-self: end;
+  width: 23rem;
+  max-width: calc(100vw - var(--sidebar-width) - 4 * var(--space-4));
+  max-height: stretch;
+}
+
+.no-sidebar .model-menu {
+  left: var(--space-4);
+  max-width: calc(100vw - 2 * var(--space-4));
+}
+
+.menu-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.menu-group + .menu-group {
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--border);
+}
+
+.menu-head {
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--menu-text);
+  font-size: var(--title-group);
+  font-weight: 700;
+}
+
+.menu-note {
+  margin: 0;
+  padding: var(--space-0-5) var(--space-2) var(--space-1) var(--menu-text);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.model-menu .menu-line {
+  position: relative;
+  padding-left: calc(var(--menu-text) - 1px);
+  overflow-wrap: anywhere;
+}
+
+.model-menu .opens {
+  padding-right: var(--menu-text);
+}
+
+.model-menu .opens > .icon {
+  position: absolute;
+  right: var(--space-1);
+  top: var(--space-1);
+}
+
+.model-menu .menu-back > .icon {
+  position: absolute;
+  left: var(--space-1);
+}
+
+.model-menu .menu-back {
+  font-weight: 700;
 }
 
 .composer .mode.pending {
@@ -3984,6 +4157,7 @@ dialog.card h3 {
 }
 
 .composer-box {
+  anchor-name: --box;
   position: relative;
 }
 .dream-head {

@@ -1034,8 +1034,8 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 **T-M4-134 The list is built fresh each time**
 - Verifies: SL1, SL3, P-S24.
-- Steps, with no restart: save a memory whose body holds a word W; set a variable `X_TOKEN` to W (SEAM-ENV); edit another memory; edit the first; unset it; edit the first again. Save a key whose value is in a draft, then send the draft; delete the key, send it again. Change a key's value between two saves. Change SEAM-ENV while a save gathers its code references.
-- Expect: the edit of another memory passes; the edit of the first is refused; once unset it passes. The draft is refused, then passes. Each save uses the values at its own step 5. MKS is read once per write, per `acknowledge`, per `checkOutside` and per `outsideChange`, and not at start, for a read, or for a write refused earlier.
+- Steps, with no restart but the one named: save a memory whose body holds a word W; set a variable `X_TOKEN` to W (SEAM-ENV); edit another memory; edit the first; unset it; edit the first again. Save a key whose value is in a draft, then send the draft; delete the key, send it again; restart, send it again. Change a key's value between two saves. Change SEAM-ENV while a save gathers its code references.
+- Expect: the edit of another memory passes; the edit of the first is refused; once unset it passes. The draft is refused, also once the key is deleted, since a key held in this run stays on the list (Claude C1 N5), and passes after the restart. Each save uses the values at its own step 5. MKS is read once per write, per `acknowledge`, per `checkOutside` and per `outsideChange`, and not at start, for a read, or for a write refused earlier.
 - Runs: [I], PR2; the `outsideChange` row PR1.
 
 **T-M4-135 When the key store can't be read**

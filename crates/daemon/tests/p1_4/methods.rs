@@ -68,10 +68,12 @@ async fn t113_t121_create_and_list() {
             "lastActivityAt",
             "lastSeq",
             "mode",
+            "model",
             "openTask",
             "pendingAsk",
             "projectId",
             "projectPath",
+            "provider",
             "state",
             "workspaceState"
         ],

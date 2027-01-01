@@ -1,10 +1,13 @@
-//! Where the Gemini key lives (K1 to K5, D2, V17); errors never carry the key or anything read.
+//! Where the providers' keys live (K1 to K5, D2, V17); errors never carry the key or anything read.
 
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use svapna_protocol::Secret;
+use svapna_protocol::{ProviderId, Secret};
+
+use crate::secrets::Secrets;
+use crate::types::{AuthCause, ProviderError};
 
 /// The keychain service name of every svapna entry (K1).
 pub const SERVICE: &str = "svapna";
@@ -38,6 +41,40 @@ impl KeyEntry {
     #[must_use]
     pub fn gemini(home_hash: &str) -> Self {
         Self::new(SERVICE, &format!("gemini-{home_hash}"))
+    }
+
+    /// The Claude key's entry for a svapna home (Claude C3 K1): service `svapna`, user `claude-<home_hash>`.
+    #[must_use]
+    pub fn claude(home_hash: &str) -> Self {
+        Self::new(SERVICE, &format!("claude-{home_hash}"))
+    }
+}
+
+/// Reads a provider's key for one request (K3, K4) and hides it from then on; a store failure is logged, and for Gemini treated as no key.
+pub(crate) fn read_key(
+    provider: ProviderId,
+    keys: &dyn KeyStore,
+    entry: &KeyEntry,
+    secrets: &Secrets,
+) -> Result<Secret, ProviderError> {
+    let missing = ProviderError::AuthFailed {
+        cause: AuthCause::KeyMissing,
+    };
+    match keys.get(entry) {
+        Ok(Some(key)) if !key.expose().is_empty() => {
+            secrets.add(&key);
+            Ok(key)
+        }
+        Ok(_) => Err(missing),
+        Err(e) => {
+            tracing::warn!(error = %e, "the {} key could not be read", provider.name());
+            Err(match provider {
+                ProviderId::Gemini => missing,
+                ProviderId::Claude => ProviderError::AuthFailed {
+                    cause: AuthCause::KeyUnreadable,
+                },
+            })
+        }
     }
 }
 
@@ -245,4 +282,31 @@ pub fn validate_key(raw: &str) -> Result<Secret, KeyRejection> {
         return Err(KeyRejection::TooLong);
     }
     Ok(Secret::new(key.to_owned()))
+}
+
+/// Why a usable text isn't this provider's API key (Claude C3 K3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WrongKey {
+    /// An admin key or a login token of Claude's maker.
+    NotAnApiKey,
+    /// A Claude key given for Gemini.
+    WrongProvider,
+    /// Anything but a Claude key given for Claude.
+    NotAClaudeKey,
+}
+
+/// Whether `key` can be `provider`'s API key, by its beginning alone (Claude C3 K3).
+/// # Errors
+/// Returns why it can't.
+pub fn check_key(provider: ProviderId, key: &Secret) -> Result<(), WrongKey> {
+    const NO_API_KEYS: [&str; 2] = ["sk-ant-admin", "sk-ant-oat"];
+    let key = key.expose();
+    if NO_API_KEYS.iter().any(|start| key.starts_with(start)) {
+        return Err(WrongKey::NotAnApiKey);
+    }
+    match (provider, key.starts_with("sk-ant-")) {
+        (ProviderId::Gemini, true) => Err(WrongKey::WrongProvider),
+        (ProviderId::Claude, false) => Err(WrongKey::NotAClaudeKey),
+        (ProviderId::Gemini, false) | (ProviderId::Claude, true) => Ok(()),
+    }
 }

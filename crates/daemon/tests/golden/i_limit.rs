@@ -13,6 +13,7 @@ use crate::recording::{Answer, Used};
 use crate::report::{End, grouped};
 use crate::rig::{Place, label, last, run, said};
 use crate::stub::Stub;
+use crate::tongue::Tongue;
 use crate::wire::{self, Limit, Price, Wire};
 
 /// What comes back for one question.
@@ -73,7 +74,7 @@ impl Transport for Provider {
                 input: self.counts.min(used),
                 output: used.saturating_sub(self.counts),
             };
-            wire::stream(&Answer {
+            Tongue::Gemini.stream(&Answer {
                 text: "{}".to_owned(),
                 finish: "STOP".to_owned(),
                 used,
@@ -105,6 +106,7 @@ fn request(what: &str, body: &Value) -> HttpRequest {
         method: "POST".to_owned(),
         path: format!("/v1beta/models/gemini-helium:{what}"),
         api_key: Secret::new(String::new()),
+        headers: Vec::new(),
         body: body.to_string().into_bytes(),
     }
 }

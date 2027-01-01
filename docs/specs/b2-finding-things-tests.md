@@ -79,7 +79,7 @@ D-FIND and D-SEARCH may become one daemon if their run times stay small. No test
 
 | Row | State | There | Not there |
 | --- | --- | --- | --- |
-| a | no chat open, none waits | New chat, Memory if TODAY's button is there, Dreams, sidebar, log | everything about a chat, a task or a mode; Settings of this project |
+| a | no chat open, none waits | New chat, Memory if TODAY's button is there, Dreams, API keys, sidebar, log | everything about a chat, a task or a mode; Settings of this project |
 | b | a chat with no open task | New chat in this folder, the other modes, Settings of this project | Mark done, Close, Discard; the mode it is in |
 | c | an open task, idle | Mark done, Close, Discard | |
 | d | a running task | the task actions whose button TODAY can be pressed then | the others |
@@ -148,7 +148,7 @@ D-FIND and D-SEARCH may become one daemon if their run times stay small. No test
 - Expected: the dialog lies inside the window, the list scrolls inside it, and the box and the first two rows are in view at 720x480 with double text. There folder and time stand on a second line. The marked row has its bar and its ground, also in high contrast (once). The accessibility check passes on each state.
 
 **T-B2-15 The rows that are left out** [app] (PA10)
-- Expected: no Replace API key and no Rename a chat, in the list or when their words are typed.
+- Expected: no Replace API key and no Rename a chat, in the list or when their words are typed. "API key" finds only "API keys", which opens the list of keys (T-C5-33).
 
 **T-B2-16 The rows with no button today** [app] and [hand] (PA2)
 - Steps [app]: Open the chat that waits longest, with two waiting; with the open chat as the only one.

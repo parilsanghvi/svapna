@@ -101,6 +101,7 @@ async fn send(wire: &Wire, path: &str, body: &str) -> bool {
         method: "POST".to_owned(),
         path: path.to_owned(),
         api_key: Secret::new(String::new()),
+        headers: Vec::new(),
         body: body.as_bytes().to_vec(),
     };
     wire.send(request).await.is_ok()

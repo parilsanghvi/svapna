@@ -34,6 +34,8 @@ pub struct ModelCall {
     pub output_tokens: Option<u64>,
     /// Cached input tokens, or `None` when unknown (P1.5 C2).
     pub cached_input_tokens: Option<u64>,
+    /// Input tokens written to the cache, `None` where the provider reports none (Claude C1 N12).
+    pub cache_write_tokens: Option<u64>,
     /// False when the stream was dropped before final usage (S40).
     pub tokens_complete: bool,
     /// The role the model played, for example `wake`.
@@ -71,6 +73,9 @@ pub struct MeterRow {
     /// Null when unknown, including older rows (P1.5 C2).
     #[serde(default)]
     pub cached_input_tokens: Option<u64>,
+    /// Absent where the provider reports none (Claude C1 N12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_tokens: Option<u64>,
     /// False when the stream was dropped before final usage.
     pub tokens_complete: bool,
     /// The role.
@@ -100,6 +105,9 @@ pub struct RoleTotals {
     /// Cached input tokens; unknown counts count as 0 (P1.5 C2).
     #[serde(default)]
     pub cached_input_tokens: u64,
+    /// Input tokens written to the provider's cache; absent when no call said (Claude C5 U2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_tokens: Option<u64>,
     /// Calls whose input or output tokens are unknown (S40).
     pub unknown_token_calls: u64,
 }
@@ -146,11 +154,17 @@ impl UsageTotals {
         t.input_tokens += row.input_tokens.unwrap_or(0);
         t.output_tokens += row.output_tokens.unwrap_or(0);
         t.cached_input_tokens += row.cached_input_tokens.unwrap_or(0);
+        t.cache_write_tokens = both(t.cache_write_tokens, row.cache_write_tokens);
         if row.input_tokens.is_none() || row.output_tokens.is_none() {
             t.unknown_token_calls += row.calls;
         }
         self.last_row_id = Some(row.id.clone());
     }
+}
+
+/// The sum of two counts, absent only when both are.
+fn both(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    a.zip(b).map(|(a, b)| a + b).or(a).or(b)
 }
 
 /// Every meter file, oldest month first.
@@ -278,8 +292,11 @@ impl Store {
                 }
             },
         };
+        let last = self.last_row_id(provider)?;
         match stored {
-            Some(totals) if totals.last_row_id == self.last_row_id(provider)? => Ok(totals),
+            Some(totals) if totals.last_row_id == last => Ok(totals),
+            // A provider never called has no file (Claude C1 NN3).
+            None if last.is_none() && !file.exists() => Ok(UsageTotals::empty()),
             _ => self.rebuild_totals(provider),
         }
     }
@@ -318,6 +335,7 @@ impl Store {
             input_tokens: call.input_tokens,
             output_tokens: call.output_tokens,
             cached_input_tokens: call.cached_input_tokens,
+            cache_write_tokens: call.cache_write_tokens,
             tokens_complete: call.tokens_complete,
             role: call.role.clone(),
             owner: call.owner.clone(),
@@ -374,6 +392,7 @@ impl Store {
                 sum.input_tokens += t.input_tokens;
                 sum.output_tokens += t.output_tokens;
                 sum.cached_input_tokens += t.cached_input_tokens;
+                sum.cache_write_tokens = both(sum.cache_write_tokens, t.cache_write_tokens);
                 sum.unknown_token_calls += t.unknown_token_calls;
             }
             out.push((provider, sum));

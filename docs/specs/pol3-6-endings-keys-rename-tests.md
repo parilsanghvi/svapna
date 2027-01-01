@@ -38,7 +38,7 @@ Texts are typed in the tests, never imported. **NEWLINE** = "Mark done puts the 
 
 ## CE4 Resume (A)
 
-- **T-POL3-17** [C] `interruptedByRestart`: a button "Resume" on the stop line and no "Try again". `transient` and `rateLimited`: "Try again" and no "Resume". Every other stop: neither.
+- **T-POL3-17** [C] `interruptedByRestart`: a button "Resume" on the stop line and no "Try again". `transient` and `rateLimited`: "Try again" and no "Resume". Every other stop: neither; `declined` has its own words and "Write a new message" (T-C5-21).
 - **T-POL3-18** [C] One press, a double click and a held Enter each send one `chat.resume` with the chat's id; the button is off until the chat runs, and keeps the focus.
 - **T-POL3-19** [C] A refusal shows in the chat's error line and the button is on again; `notResumable` shows nothing; a dropped connection turns it off and it is on after the next one.
 - **T-POL3-20** [C] Only on the newest stop; gone when the task runs, is closed, finished or discarded; there again after a reload.

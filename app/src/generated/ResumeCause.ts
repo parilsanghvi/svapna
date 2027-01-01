@@ -3,4 +3,4 @@
 /**
  * Why a task resumed (P1.6 I8); absent on a resume after a restart.
  */
-export type ResumeCause = "restart" | "providerError";
+export type ResumeCause = "restart" | "providerError" | "stopped";

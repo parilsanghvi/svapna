@@ -145,8 +145,8 @@ pub struct AutoHub {
     acknowledged: Mutex<HashMap<ProjectId, u32>>,
     /// The causes last sent or shown per chat, so `chat.autoDegraded` goes out only on a change (D3).
     shown: Mutex<HashMap<ChatId, Vec<AutoDegraded>>>,
-    /// The judge every run uses.
-    pub judge: Arc<dyn AutoJudge>,
+    /// The test's judge, in place of each chat's own.
+    pub judge: Option<Arc<dyn AutoJudge>>,
     /// The flow's test-only seams.
     pub seams: AutoSeams,
 }
@@ -174,7 +174,7 @@ fn read_elevation(reads: Option<&AtomicU64>) -> bool {
 impl AutoHub {
     /// The state at daemon start: elevation read once (D2) and every acknowledgement read once (M4). Blocking.
     #[must_use]
-    pub fn new(setup: AutoSetup, store: &Store, judge: Arc<dyn AutoJudge>) -> Self {
+    pub fn new(setup: AutoSetup, store: &Store) -> Self {
         let elevated = setup
             .elevated
             .unwrap_or_else(|| read_elevation(setup.elevation_reads.as_deref()));
@@ -186,7 +186,7 @@ impl AutoHub {
             }),
             acknowledged: Mutex::new(store.read_auto_notices().into_iter().collect()),
             shown: Mutex::new(HashMap::new()),
-            judge,
+            judge: setup.judge,
             seams: setup.seams,
         }
     }

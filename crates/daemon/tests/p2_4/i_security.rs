@@ -14,6 +14,9 @@ async fn t87_file_path_tricks() {
     let d = start(&w, "t87", &Opts::default());
     let mut c = d.client().await;
     let (chat, project, clone) = clone_chat(&d, &mut c, &w).await;
+    // The first paid call makes the meter's folder.
+    d.tt.push(say("ok"));
+    let _ = run_with(&d, &mut c, &chat, always("deny")).await;
     let home = long(d.still_home());
     let rel = |p: &Path| p.strip_prefix(&w.base).expect("rel").display().to_string();
     let vj = rel(&clone.join("vj"));

@@ -405,12 +405,14 @@ async fn t15_the_field_golden() {
     );
 }
 
-/// The keys of every object in a value.
+/// The keys of every object in a value; a job's `offered` lists models, and only Memory's is a yes or no.
 fn keys(value: &Value, out: &mut Vec<String>) {
     match value {
         Value::Object(fields) => {
             for (key, value) in fields {
-                out.push(key.clone());
+                if key != "offered" || value.is_boolean() {
+                    out.push(key.clone());
+                }
                 keys(value, out);
             }
         }

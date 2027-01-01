@@ -16,8 +16,8 @@ use svapna_provider::keychain::validate_key;
 use svapna_provider::transport::HttpRequest;
 use svapna_provider::{
     AuthCause, BodyStep, FakeExchange, FakeResponse, FakeTransport, GeminiOptions, GeminiParts,
-    GeminiProvider, KeyEntry, KeyStore as _, MemoryKeyStore, ProviderError, RandomJitter,
-    TokioClock, Transport,
+    GeminiProvider, KeyEntry, KeyStore as _, MemoryKeyStore, ProviderError, ProviderId,
+    RandomJitter, TokioClock, Transport,
 };
 
 use crate::support::{
@@ -470,11 +470,13 @@ async fn t_a5_36_a_run_goes_on_only_for_the_same_judge_cases_and_level() {
     let cases = numbered(2);
     go(&Oracle::new(|_, _| light_unsure()), &first, &cases, 1).await;
     let before = std::fs::read(&first.file).unwrap();
-    let changes: [fn(&mut Start); 4] = [
+    let changes: [fn(&mut Start); 6] = [
         |s| s.judge_hash = "other".to_owned(),
         |s| s.set_hash = "other".to_owned(),
         |s| s.level = "low".to_owned(),
         |s| s.set = "heldout".to_owned(),
+        |s| s.light = "off".to_owned(),
+        |s| s.strong = "claude-sonnet-5-6".to_owned(),
     ];
     for change in changes {
         let mut plan = plan_of(&first);
@@ -569,7 +571,7 @@ async fn t_a5_39_the_ledger_never_passes_the_cap() {
         let oracle = Oracle::new(|_, _| transient());
         go(&oracle, &plan, &numbered(6), 1).await;
         assert!(oracle.sent() > 0, "nothing was sent under ${cap}");
-        let total = spent(&plan.ledger).unwrap();
+        let total = spent(&plan.ledger, ProviderId::Gemini).unwrap();
         assert!(
             total <= cap + 1e-9,
             "{play:?}: ${total} spent under a cap of ${cap}"
@@ -592,7 +594,10 @@ async fn t_a5_40_the_cap_is_on_everything_ever_spent() {
         1,
     )
     .await;
-    assert!(near(spent(&earlier.ledger).unwrap(), 0.30));
+    assert!(near(
+        spent(&earlier.ledger, ProviderId::Gemini).unwrap(),
+        0.30
+    ));
     let oracle = Oracle::new(|_, _| priced("ASK publishing", 0, 0));
     let ended = go(&oracle, &plan(&temp, Play::Strong, 0.35), &numbered(2), 1).await;
     assert_eq!((oracle.sent(), ended.left), (0, 2));
@@ -812,7 +817,10 @@ async fn t_a5_94_the_stage_that_is_not_played_costs_nothing() {
     let ended = go(&answer, &strong, &numbered(1), 1).await;
     let want = (1_000.0 * 1.5 + 100.0 * 7.5) / 1e6;
     assert!(near(ended.usd, want), "{}", ended.usd);
-    assert!(near(spent(&strong.ledger).unwrap(), want));
+    assert!(near(
+        spent(&strong.ledger, ProviderId::Gemini).unwrap(),
+        want
+    ));
     assert_eq!(answer.sent(), 1);
 }
 
@@ -924,6 +932,7 @@ async fn noted(path: &str, status: u16, headers: &[(&str, &str)]) -> bool {
         method: "POST".to_owned(),
         path: path.to_owned(),
         api_key: Secret::new("made-up".to_owned()),
+        headers: Vec::new(),
         body: b"{}".to_vec(),
     };
     let response = FlexTransport(fake, Arc::clone(&flag))
@@ -1026,7 +1035,10 @@ async fn re_asked(cap: f64, again: FakeStep) -> (f64, usize) {
     });
     let ended = go(&oracle, &plan, &numbered(12), 1).await;
     assert!(ended.stopped.is_some_and(|why| why.contains("cap")));
-    (spent(&plan.ledger).unwrap(), oracle.sent())
+    (
+        spent(&plan.ledger, ProviderId::Gemini).unwrap(),
+        oracle.sent(),
+    )
 }
 
 #[tokio::test(start_paused = true)]
@@ -1072,7 +1084,10 @@ async fn t_a5_127_the_cap_waits_for_the_calls_in_flight() {
     let at_first = oracle.times().iter().filter(|t| t.as_secs() == 0).count();
     assert_eq!(at_first, 2, "a third has no room beside two");
     assert_eq!((ended.played, ended.left, ended.stopped), (5, 0, None));
-    assert!(near(spent(&plan.ledger).unwrap(), 5.0 * 0.0195));
+    assert!(near(
+        spent(&plan.ledger, ProviderId::Gemini).unwrap(),
+        5.0 * 0.0195
+    ));
 }
 
 #[tokio::test(start_paused = true)]
@@ -1086,7 +1101,7 @@ async fn t_a5_127_a_run_ends_at_the_cap_only_with_nothing_in_flight() {
                 FakeStep::delay(wait, priced("ASK publishing", 8_000, output))
             });
             let ended = go(&oracle, &plan, &numbered(90), 1).await;
-            let total = spent(&plan.ledger).unwrap();
+            let total = spent(&plan.ledger, ProviderId::Gemini).unwrap();
             let what = format!("${total} of ${cap} at {output} tokens out");
             assert!(total <= cap + 1e-9, "{what}");
             assert!(
@@ -1110,7 +1125,10 @@ async fn t_a5_128_failed_first_tries_count_towards_the_six() {
         assert!(ended.stopped.is_some_and(|why| why.contains("Transient")));
         #[expect(clippy::cast_precision_loss, reason = "at most 9")]
         let want = sent as f64 * reserve;
-        assert!(near(spent(&plan.ledger).unwrap(), want), "{play:?}");
+        assert!(
+            near(spent(&plan.ledger, ProviderId::Gemini).unwrap(), want),
+            "{play:?}"
+        );
         assert_eq!(ended.left, 40);
     }
 }

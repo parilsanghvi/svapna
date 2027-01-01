@@ -8,9 +8,10 @@ use std::time::Duration;
 use serde_json::Value;
 use svapna_policy::Change;
 use svapna_provider::clock::BoxFuture;
-use svapna_provider::gemini::estimate_tokens;
+use svapna_provider::sizes::text_tokens;
 use svapna_provider::{
     CallRequest, Clock, Event, Message, Part, Provider, ProviderError, RetryPolicy, Role, Usage,
+    provider_of,
 };
 
 pub use crate::completion_input::{
@@ -22,7 +23,7 @@ pub use crate::completion_input::{
 use crate::completion_input;
 use crate::config::{ConfigWarning, DEFAULT_JUDGE_STRONG, role};
 use crate::meter::{MeterHandle, Metered};
-use crate::outcome::JudgeRole;
+use crate::outcome::{JudgeRole, whole};
 use crate::render::cut;
 
 /// The fixed prompt, the system instruction byte for byte (L3, K1).
@@ -31,14 +32,14 @@ pub const COMPLETION_PROMPT: &str = include_str!("../data/completion-prompt.txt"
 pub const COMPLETION_JUDGE_KEY: &str = "models.completionJudge";
 /// The thinking level (R6), sent whenever the model lists it.
 pub const COMPLETION_THINKING_LEVEL: &str = "medium";
-/// The provider whose quota the call counts against (K10).
-pub const COMPLETION_PROVIDER: &str = "gemini";
 /// The deadline per attempt (K2).
 pub const COMPLETION_DEADLINE: Duration = Duration::from_secs(60);
 /// The re-ask's note (K6).
 pub const COMPLETION_REASK_NOTE: &str = "[svapna harness note] Answer with exactly one line: DONE, or NOT_DONE followed by one space and your reasons, or UNSURE.";
 /// The most estimated input tokens one request may have, whatever the model takes (K9).
 pub const COMPLETION_INPUT_CEILING: u64 = 100_000;
+/// How far over the limit svapna's own estimate must be before a provider that counts isn't asked (Claude C1 N11).
+const SURELY_OVER: usize = 4;
 /// The longest reasons kept, in Unicode scalar values (V3).
 pub const REASONS_CAP: usize = 1_000;
 /// The longest answer text kept for the call log (D3).
@@ -97,23 +98,31 @@ pub enum CompletionCause {
     Blocked,
     /// Two malformed answers, a tool call, or an answer with no parts.
     MalformedVerdict,
+    /// This build doesn't let the model do this check (Claude C3 J5).
+    NotReady,
 }
 
 impl CompletionCause {
     const fn from_error(error: &ProviderError) -> Self {
         match error {
             ProviderError::RateLimited { .. } => Self::RateLimited,
-            ProviderError::QuotaExhausted => Self::QuotaExhausted,
-            ProviderError::RequestTooLarge { .. } => Self::RequestTooLarge,
+            ProviderError::QuotaExhausted | ProviderError::CreditExhausted { .. } => {
+                Self::QuotaExhausted
+            }
+            ProviderError::RequestTooLarge { .. } | ProviderError::ChatTooLong => {
+                Self::RequestTooLarge
+            }
             ProviderError::Transient | ProviderError::Overloaded => Self::Transient,
-            ProviderError::InvalidRequest { .. } => Self::InvalidRequest,
+            ProviderError::InvalidRequest { .. }
+            | ProviderError::ReasoningRejected { .. }
+            | ProviderError::SettingRefused => Self::InvalidRequest,
             ProviderError::AuthFailed { .. } => Self::AuthFailed,
-            ProviderError::Blocked { .. } => Self::Blocked,
+            ProviderError::Blocked { .. } | ProviderError::Declined { .. } => Self::Blocked,
             ProviderError::ModelNotFound => Self::ModelNotFound,
             ProviderError::Timeout => Self::Timeout,
-            ProviderError::MalformedToolCall | ProviderError::MalformedDecision => {
-                Self::MalformedVerdict
-            }
+            ProviderError::MalformedToolCall
+            | ProviderError::MalformedDecision
+            | ProviderError::MalformedAnswer => Self::MalformedVerdict,
         }
     }
 }
@@ -193,13 +202,16 @@ struct Answer {
     bytes: usize,
 }
 
-/// The completion judge, built once when the daemon starts (R4).
+/// The completion judge, with its model fixed for its life (R4).
+#[derive(Clone)]
 pub struct CompletionJudge {
     provider: Arc<dyn Provider>,
     clock: Arc<dyn Clock>,
     model: String,
     thinking_level: Option<String>,
     input_limit: u64,
+    /// Whether it may ask at all (Claude C3 J5).
+    is_ready: bool,
 }
 
 impl fmt::Debug for CompletionJudge {
@@ -347,8 +359,19 @@ impl CompletionJudge {
             });
             DEFAULT_JUDGE_STRONG.clone_into(&mut model);
         }
+        (Self::of(model, true, provider, clock), warnings)
+    }
+
+    /// The judge that asks `model`; one that isn't ready never does (Claude C3 J1, J5).
+    #[must_use]
+    pub fn of(
+        model: String,
+        is_ready: bool,
+        provider: Arc<dyn Provider>,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
         let capabilities = provider.capabilities(&model);
-        let judge = Self {
+        Self {
             thinking_level: capabilities
                 .thinking_levels
                 .contains(&COMPLETION_THINKING_LEVEL)
@@ -361,8 +384,8 @@ impl CompletionJudge {
             provider,
             clock,
             model,
-        };
-        (judge, warnings)
+            is_ready,
+        }
     }
 
     /// The model the judge asks (R2).
@@ -371,13 +394,16 @@ impl CompletionJudge {
         &self.model
     }
 
-    /// K9's early check, before any blob is read: the outcome when even the bare file list can't fit.
+    /// K9's early check, before any blob is read: the outcome when the model may not be asked, or even the bare file list can't fit.
     #[must_use]
     pub fn too_large_early(
         &self,
         task: &CompletionTask,
         changes: &[Change],
     ) -> Option<CompletionOutcome> {
+        if !self.is_ready {
+            return Some(self.could_not_run(CompletionCause::NotReady));
+        }
         self.over_limit(COMPLETION_PROMPT.len() + completion_input::least_bytes(task, changes))
             .then(|| self.could_not_run(CompletionCause::RequestTooLarge))
     }
@@ -432,8 +458,14 @@ impl CompletionJudge {
             .unwrap_or_else(|cause| CompletionVerdict::CouldNotRun { cause })
     }
 
+    /// Whether this much text is over the limit without asking: for a provider that is asked for its count, only when it surely is.
     fn over_limit(&self, bytes: usize) -> bool {
-        estimate_tokens(bytes) > self.input_limit
+        let least = if self.provider.counts_judged(&self.model) {
+            bytes / SURELY_OVER
+        } else {
+            bytes
+        };
+        text_tokens(least) > self.input_limit
     }
 
     /// The call and its one re-ask (K6), each checked for size and quota first (K9, K10).
@@ -444,19 +476,30 @@ impl CompletionJudge {
         quota: &dyn CompletionQuota,
         calls: &mut dyn CompletionCalls,
     ) -> Result<CompletionVerdict, CompletionCause> {
+        if !self.is_ready {
+            return Err(CompletionCause::NotReady);
+        }
         let mut messages = vec![user(content)];
         let mut bytes = COMPLETION_PROMPT.len() + content.len();
         for re_ask in [false, true] {
             if self.over_limit(bytes) {
                 return Err(CompletionCause::RequestTooLarge);
             }
-            match quota.check(COMPLETION_PROVIDER).await {
+            match quota.check(provider_of(&self.model).as_str()).await {
                 QuotaState::Open => {}
                 QuotaState::UsedUp => return Err(CompletionCause::QuotaExhausted),
                 QuotaState::Unreadable => return Err(CompletionCause::Transient),
             }
+            let request = self.request(messages.clone());
+            if self.provider.counts_judged(&self.model) {
+                let counted = self.provider.count(request.clone()).await;
+                let input = counted.map_err(|error| CompletionCause::from_error(&error))?;
+                if input > self.input_limit {
+                    return Err(CompletionCause::RequestTooLarge);
+                }
+            }
             let answer = self
-                .call(messages.clone(), re_ask, meter, calls)
+                .call(request, re_ask, meter, calls)
                 .await
                 .map_err(|error| CompletionCause::from_error(&error))?;
             if let Some(verdict) = parse(&answer.text) {
@@ -472,16 +515,8 @@ impl CompletionJudge {
         Err(CompletionCause::MalformedVerdict)
     }
 
-    /// One provider call, metered and listed (K1, K2, U1).
-    async fn call(
-        &self,
-        messages: Vec<Message>,
-        re_ask: bool,
-        meter: &MeterHandle,
-        calls: &mut dyn CompletionCalls,
-    ) -> Result<Answer, ProviderError> {
-        let start = self.clock.now();
-        let mut call = self.provider.call(CallRequest {
+    fn request(&self, messages: Vec<Message>) -> CallRequest {
+        CallRequest {
             model: self.model.clone(),
             system: COMPLETION_PROMPT.to_owned(),
             messages,
@@ -491,7 +526,19 @@ impl CompletionJudge {
             thinking_level: self.thinking_level.clone(),
             no_tool_calls: false,
             options: svapna_provider::CallOptions::default(),
-        });
+        }
+    }
+
+    /// One provider call, metered and listed (K1, K2, U1).
+    async fn call(
+        &self,
+        request: CallRequest,
+        re_ask: bool,
+        meter: &MeterHandle,
+        calls: &mut dyn CompletionCalls,
+    ) -> Result<Answer, ProviderError> {
+        let start = self.clock.now();
+        let mut call = self.provider.call(request);
         let metered = Metered {
             handle: meter,
             role: JudgeRole::CompletionJudge,
@@ -510,11 +557,11 @@ impl CompletionJudge {
                     provider,
                 } => parts.entry(part_index).or_default().1 = provider,
                 Event::ToolCall { .. } => ending = Some(Err(ProviderError::MalformedToolCall)),
-                Event::Finished { .. } => {
-                    ending.get_or_insert(Ok(()));
+                Event::Finished { kind, .. } => {
+                    ending.get_or_insert(whole(kind));
                 }
                 Event::Error(error) => ending = Some(Err(error)),
-                Event::Retrying { .. } | Event::Usage(_) => {}
+                Event::Note { .. } | Event::Retrying { .. } | Event::Usage(_) => {}
             }
         }
         drop(call);

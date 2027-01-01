@@ -32,7 +32,7 @@ fn t84_waits_for() {
         "chatId": "c", "projectId": "p", "folder": "f", "kind": "chat", "state": "idle",
         "createdAt": "2026-12-31T10:00:00Z", "lastSeq": 0, "mode": "ask",
         "pendingAsk": false, "openTask": false, "autoNoticeVersion": null,
-        "autoDegraded": [],
+        "autoDegraded": [], "model": null, "provider": null,
     });
     let change = json!({ "chatId": "c", "state": "idle", "lastSeq": 4, "pendingAsk": false });
     assert_eq!(same::<ChatInfo>(&entry).waits_for, None);

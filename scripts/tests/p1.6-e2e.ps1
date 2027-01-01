@@ -179,11 +179,11 @@ Test-E2e 'T-P1.6-25' 'the key card stores the key; it appears nowhere afterwards
     (Say 'resumed answer')
 ) @{ NoKey = $true } {
     param($run)
-    Wait-Until $run 10 'the key card shows' { (Get-CardTitle $run) -ceq 'Gemini key' }
+    Wait-Until $run 10 'the key card shows' { (Get-CardTitle $run) -ceq 'Your API key' }
     Exec $run 'document.querySelector("[role=dialog] button[type=button]").click(); return true' | Out-Null
     New-ChatOnFolder $run
     Send-Message $run 'hi'
-    Wait-Until $run 20 'the key card shows again' { (Get-CardTitle $run) -ceq 'Gemini key' }
+    Wait-Until $run 20 'the key card shows again' { (Get-CardTitle $run) -ceq 'Your API key' }
     Send-Keys $run '[role=dialog] input[type=password]' $canaryKey
     Exec $run 'document.querySelector("[role=dialog] button[type=submit]").click(); return true' | Out-Null
     Wait-Until $run 10 'Continue shows' { (Exec $run 'return [...document.querySelectorAll("[role=dialog] button")].some(b => b.textContent === "Continue")') -eq $true }

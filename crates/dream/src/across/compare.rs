@@ -24,7 +24,7 @@ use crate::run::Trace;
 pub const LOGIC: &str = "1";
 
 const TEXT: &str = include_str!("../../prompts/compare.md");
-const SCHEMA: &str = include_str!("../../prompts/compare-schema.json");
+pub(crate) const SCHEMA: &str = include_str!("../../prompts/compare-schema.json");
 const THINKING: &str = "low";
 
 /// Something one project knows of the user.

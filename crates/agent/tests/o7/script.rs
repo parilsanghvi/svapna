@@ -158,7 +158,7 @@ fn chunk(parts: &[Value], finish: Option<&str>) -> Value {
     chunk
 }
 
-fn turn(parts: &[Value], finish: &str) -> Reply {
+pub fn turn(parts: &[Value], finish: &str) -> Reply {
     let mut values: Vec<Value> = parts
         .iter()
         .map(|p| chunk(std::slice::from_ref(p), None))
@@ -213,7 +213,7 @@ pub fn malformed() -> Reply {
     turn(&[], "MALFORMED_FUNCTION_CALL")
 }
 
-fn api_error(status: u16, name: &str, details: &Value) -> Reply {
+pub fn api_error(status: u16, name: &str, details: &Value) -> Reply {
     Reply::error(
         status,
         &json!({ "error": { "code": status, "status": name, "message": "scripted", "details": details } }),
