@@ -4622,7 +4622,8 @@ dialog.card h3 {
   color: var(--danger);
 }
 
-.change-line[data-at] {
+.change-line[data-at],
+.change-lines .note :is(button, textarea) {
   scroll-margin: 6rem 0 var(--space-3);
 }
 
