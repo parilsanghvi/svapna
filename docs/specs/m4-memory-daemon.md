@@ -313,7 +313,7 @@ A `parent` is `root` or the id of a memory in the same scope. A parent in anothe
 
 ## The secret list (SL), PR1
 
-- **SL1 The list** (Q21 (a), A17, P-S24; M2 SE3). Built for each write, each acknowledge and each `memory.checkOutside`, and for the titles in `memory.outsideChange` (OC1), from the daemon's environment and the key store as they are then. It is P2.3 E3's list, from the same function that builds a command's: `svapna-agent` gives it a public form, so the two can't drift apart.
+- **SL1 The list** (Q21 (a), A17, P-S24; M2 SE3). Built for each write, each acknowledge and each `memory.checkOutside`, and for the titles in `memory.outsideChange` (OC1), from the daemon's environment and the key store as they are then; a key stored before in this run stays on the list until svapna restarts (Claude C1 N5). It is P2.3 E3's list, from the same function that builds a command's: `svapna-agent` gives it a public form, so the two can't drift apart.
 - **SL2 If it can't be built** (the key store can't be read), the action is refused with `secretsUnavailable`. OC1 isn't refused; it sends no titles. A shorter list is never used. Revert, start fresh and check again don't need it.
 - **SL3 Held only for the call.** It isn't kept, logged, sent or put in an error. A refusal names the variable, never the value (M2 SE1).
 

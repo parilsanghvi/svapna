@@ -1,4 +1,4 @@
-//! Claude C3 dream tests (T-C3-30, 40), written by the test agent from claude3-agent-tests.md: the real caller and reading over a scripted transport, no network and no paid call.
+//! Claude C3 dream tests (T-C3-30, 34, 40), written by the test agent from claude3-agent-tests.md: the real caller and reading over a scripted transport, no network and no paid call.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_collect,

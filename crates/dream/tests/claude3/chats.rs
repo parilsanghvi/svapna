@@ -135,3 +135,55 @@ async fn t30_a_dream_reads_no_reasoning_and_no_note() {
     }
     tonight.run.drop_run(EndReason::Cancelled).expect("drop");
 }
+
+/// An answer of the agent's in these parts, and how it ended.
+fn answered(script: Script, id: &str, parts: &[&str], end: &str) -> Script {
+    let started =
+        json!({ "type": "messageStarted", "messageId": id, "model": "claude-sonnet-5-6" });
+    let parts = parts.iter().enumerate();
+    let script = parts.fold(script.raw(started), |script, (index, text)| {
+        script.raw(json!({ "type": "partEnd", "messageId": id, "partIndex": index, "text": text }))
+    });
+    script.raw(json!({ "type": "messageEnded", "messageId": id, "finishReason": end }))
+}
+
+/// What Claude had said before it declined is in no question of a dream; everything around it is, and so is an answer that was only cut off.
+#[tokio::test(start_paused = true)]
+async fn t34_a_dream_reads_nothing_of_a_declined_answer() {
+    for declined in [&["GONE-1"][..], &["GONE-1", "GONE-2"]] {
+        let rig = Rig::new("c3d34");
+        let script = Script::new().typed(&format!("alpha: {RULE}."));
+        let script = answered(script, "first", &["I looked first."], "end_turn");
+        let script = script.typed("Now the second thing.");
+        let script = answered(script, "declined", declined, "declined");
+        let script = script.typed("Try it another way.");
+        let script = answered(script, "cut", &["I was halfway"], "interruptedByUser");
+        let script = answered(
+            script.typed("Go on."),
+            "last",
+            &["I used pnpm."],
+            "end_turn",
+        );
+        rig.chat("alpha", 0, &script.close());
+        rig.at(0);
+        rig.sc.wild(|_| A::Ok(learned("m1", PNPM)));
+        let tonight = rig.read().await;
+        assert_eq!(claims(&tonight.read), [PNPM]);
+        let sent = rig.sc.take();
+        assert!(!sent.is_empty());
+        for one in sent {
+            let body = one.body.to_string();
+            assert!(!body.contains("GONE"), "{declined:?}: {body}");
+            for kept in [
+                "I looked first.",
+                "Now the second thing.",
+                "Try it another way.",
+                "I was halfway",
+                "I used pnpm.",
+            ] {
+                assert!(body.contains(kept), "{kept}: {body}");
+            }
+        }
+        tonight.run.drop_run(EndReason::Cancelled).expect("drop");
+    }
+}

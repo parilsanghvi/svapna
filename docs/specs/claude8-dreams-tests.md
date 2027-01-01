@@ -35,7 +35,7 @@ Test agent, 29 Dec 2026, changed 31 Dec 2026 after step 0. Source: `specs/c8-dre
 
 **T-C8-04 Which provider the first card asks for**
 - Covers M2, P1. Rows: only KEY-G; only KEY-C; both; none, then KEY-C; KEY-C, and KEY-G is stored while the card is open; the card for Claude is open and KEY-C is removed.
-- Expect: Gemini, Claude, Gemini; no card, then Claude; the open card keeps the provider it names, and a yes counts for that one only; a yes without its key is stored and dreams wait for the key. Nothing is sent before the answer.
+- Expect: Gemini, Claude, Gemini; no card, then Claude; the open card keeps the provider it names, and a yes counts for that one only; a yes without its key is stored: the night ends with `authFailed` in its note (D6 B9), and the chats are read once the key is there. Nothing is sent before the answer.
 - Runs: [F].
 
 **T-C8-05 The arguing side on its own model**
