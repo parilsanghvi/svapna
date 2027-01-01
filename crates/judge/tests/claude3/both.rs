@@ -47,6 +47,14 @@ impl Provider for Both {
     fn count(&self, request: CallRequest) -> Counted {
         self.of(&request.model).count(request)
     }
+
+    fn estimate(&self, request: &CallRequest) -> u64 {
+        self.of(&request.model).estimate(request)
+    }
+
+    fn counts_judged(&self, model: &str) -> bool {
+        self.of(model).counts_judged(model)
+    }
 }
 
 /// A key of Claude's shape, made at run time so that no source holds one.

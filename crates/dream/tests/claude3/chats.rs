@@ -51,6 +51,14 @@ impl Provider for Declining {
     fn count(&self, request: CallRequest) -> Counted {
         self.0.count(request)
     }
+
+    fn estimate(&self, request: &CallRequest) -> u64 {
+        self.0.estimate(request)
+    }
+
+    fn counts_judged(&self, model: &str) -> bool {
+        self.0.counts_judged(model)
+    }
 }
 
 /// The questions about two chats, what was learned, and which parts failed; the first chat is blocked or declined.

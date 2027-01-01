@@ -497,6 +497,14 @@ impl Provider for Oracle {
     fn count(&self, request: CallRequest) -> svapna_provider::Counted {
         self.fake.count(request)
     }
+
+    fn estimate(&self, request: &CallRequest) -> u64 {
+        self.fake.estimate(request)
+    }
+
+    fn counts_judged(&self, model: &str) -> bool {
+        self.fake.counts_judged(model)
+    }
 }
 
 pub fn start() -> Start {
