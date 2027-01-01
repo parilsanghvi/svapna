@@ -1018,7 +1018,7 @@ const LOOK: &str = r#"while ($null -ne ($id = [Console]::In.ReadLine())) {
 /// The file clock may run this far behind the process clock, in 100 ns steps.
 const CLOCK_SLACK: u64 = 500_000;
 
-/// Tells a marked process from a later one with its id; started before the check, so that looking takes no time.
+/// Tells a marked process from a later one with its id; started before the check, so that looking takes no time. Started before the daemon: PowerShell takes over every handle that is open then, and one of a git call kept memory's start waiting for good.
 pub struct Look(Mutex<(Child, BufReader<ChildStdout>)>);
 
 impl Look {
