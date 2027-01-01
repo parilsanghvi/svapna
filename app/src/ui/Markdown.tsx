@@ -2,7 +2,9 @@
 import { memo } from "react";
 import Markdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { type AnswerFiles, markFiles } from "../model/fileNames";
 import { colourCode } from "../model/highlight";
+import { Button } from "./parts/Button";
 import { CopyButton } from "./Workspace";
 
 type PluggableList = NonNullable<Options["rehypePlugins"]>;
@@ -35,10 +37,14 @@ export const MarkdownText = memo(function MarkdownText({
   text,
   done,
   onLink,
+  files = null,
+  onFile,
 }: {
   text: string;
   done: boolean;
   onLink: (url: string) => void;
+  files?: AnswerFiles | null;
+  onFile?: (files: AnswerFiles, path: string, key: string) => void;
 }) {
   const components: Components = {
     ...HEADINGS,
@@ -71,6 +77,25 @@ export const MarkdownText = memo(function MarkdownText({
         />
       </div>
     ),
+    code: ({ node, children, ...rest }) => {
+      const path = node?.properties.dataFile;
+      if (files === null || typeof path !== "string") {
+        return <code {...rest}>{children}</code>;
+      }
+      const key = `change:in:${files.taskId}:${path}`;
+      return (
+        <Button
+          kind="ghost"
+          className="file-name"
+          data-from={key}
+          onClick={() => {
+            onFile?.(files, path, key);
+          }}
+        >
+          <code>{children}</code>
+        </Button>
+      );
+    },
     img: ({ alt }) => <span className="md-img">{alt ?? ""}</span>,
     table: ({ children }) => (
       <div className="md-table">
@@ -78,11 +103,15 @@ export const MarkdownText = memo(function MarkdownText({
       </div>
     ),
   };
+  const plugged = [
+    ...(files === null ? [] : [[markFiles, files] as const]),
+    ...(done ? FINISHED : WRITING),
+  ] as PluggableList;
   return (
     <div className="md">
       <Markdown
         remarkPlugins={plugins}
-        rehypePlugins={done ? FINISHED : WRITING}
+        rehypePlugins={plugged}
         skipHtml
         components={components}
       >

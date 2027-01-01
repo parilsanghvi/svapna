@@ -126,6 +126,12 @@ const busy =
     "long-content",
     "stage1-running",
   ].includes(scenario) || scenario.startsWith("ask-tall");
+const NOTES_IN = {
+  "changes-note": 1,
+  "changes-notes": 3,
+  "changes-leave": 3,
+  "changes-moved": 3,
+}[scenario];
 // b4: the changes page of a held task; every other one but "changes-card" shows a finished task.
 const HELD_CHANGES = ["changes-held", "changes-over"];
 const gateCardWaits =
@@ -599,7 +605,14 @@ function gateEvents(): ChatEvent[] {
 }
 
 // UI-2 stage 1: times, file lists, labels, a call without counts, and a gate card with its check's output or the judge's reasons.
+// Notes go on the newest task only, so the one after it is left out.
 function stage1(): [string, ChatEvent][] {
+  const all = stage1Tasks();
+  const end = all.findIndex(([, event]) => event.type === "taskFinished");
+  return NOTES_IN === undefined ? all : all.slice(0, end + 1);
+}
+
+function stage1Tasks(): [string, ChatEvent][] {
   const tall = scenario === "stage1-tall";
   const judge = scenario === "stage1-judge";
   const settled =
@@ -747,7 +760,7 @@ function stage1(): [string, ChatEvent][] {
     ...answer(
       "2026-12-22T11:43:10Z",
       "m1",
-      "The backoff now waits for as long as `Retry-After` says, and falls back to the old steps without it.",
+      `The backoff now waits for as long as \`Retry-After\` says, and falls back to the old steps without it.${settled ? " It is in `src/backoff.rs`." : ""}`,
     ),
     [
       "2026-12-22T11:44:00Z",
@@ -2424,6 +2437,9 @@ class MockRelay implements Relay {
     return Promise.resolve();
   }
 
+  holdClose(): Promise<void> {
+    return Promise.resolve();
+  }
   notifyWaiting(): Promise<void> {
     return Promise.resolve();
   }
@@ -2699,6 +2715,44 @@ if (scenario.startsWith("changes")) {
       first ?? "src/backoff.rs",
       null,
     );
+  });
+}
+// The notes live in the page, so they are written as the user would.
+if (NOTES_IN !== undefined) {
+  soon(1300, () => {
+    const write = (n: number) => {
+      document.querySelectorAll<HTMLElement>("[data-at]")[n + 6]?.click();
+      window.setTimeout(() => {
+        const box =
+          document.querySelector<HTMLTextAreaElement>(".note textarea");
+        if (box === null) {
+          return;
+        }
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          "value",
+        )?.set?.call(box, "Cap this at 60 seconds.");
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+        if (scenario === "changes-note") {
+          return;
+        }
+        box.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Enter",
+            ctrlKey: true,
+            bubbles: true,
+          }),
+        );
+        if (n + 1 < NOTES_IN) {
+          window.setTimeout(write, 30, n + 1);
+        } else if (scenario === "changes-leave") {
+          store.leaveChanges();
+        } else if (scenario === "changes-moved") {
+          relay.add([{ type: "taskState", taskId: "t9", state: "running" }]);
+        }
+      }, 30);
+    };
+    write(0);
   });
 }
 if (scenario.startsWith("find")) {

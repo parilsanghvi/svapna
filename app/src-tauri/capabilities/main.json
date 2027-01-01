@@ -14,6 +14,7 @@
     "allow-open-diagnostics-log",
     "allow-pick-folder",
     "allow-open-url",
-    "allow-notify-waiting"
+    "allow-notify-waiting",
+    "allow-hold-close"
   ]
 }

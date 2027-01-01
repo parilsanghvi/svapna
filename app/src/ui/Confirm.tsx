@@ -8,6 +8,7 @@ export function Confirm({
   text,
   confirm,
   cancel,
+  first,
   disabled,
   onConfirm,
   onClose,
@@ -16,6 +17,8 @@ export function Confirm({
   text: ReactNode;
   confirm: string;
   cancel: string;
+  // A way on that loses nothing, before the one that does.
+  first?: { text: string; onClick: () => void };
   disabled: boolean;
   onConfirm: () => void;
   onClose: () => void;
@@ -65,6 +68,11 @@ export function Confirm({
     >
       <p>{text}</p>
       <div className="actions">
+        {first !== undefined && (
+          <Button kind="primary" onClick={first.onClick}>
+            {first.text}
+          </Button>
+        )}
         <Button kind="danger" disabled={disabled} onClick={onConfirm}>
           {confirm}
         </Button>

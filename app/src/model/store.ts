@@ -139,7 +139,9 @@ import { MemoryPages } from "./memoryPages";
 import { NO_SERVERS, ServersBook, type ServersState } from "./servers";
 import { DreamPages, type PagesHost } from "./dreamPages";
 import { type Target, learningPage } from "./dreamNote";
+import type { AnswerFiles } from "./fileNames";
 import { NotedThings } from "./noted";
+import { NOTES_COPY, notesOff } from "./notes";
 import {
   type ActionId,
   modeOfAction,
@@ -739,6 +741,7 @@ export class AppStore {
   // An open form with unsaved input; it asks before anything takes its place (V2.6 MCP5).
   private hold: ((go: () => unknown) => void) | null = null;
   private isLeaving = false;
+  private askClose: ((go: () => void) => void) | null = null;
 
   constructor(
     readonly relay: Relay,
@@ -980,6 +983,8 @@ export class AppStore {
       this.openWaitingAsk(item.pendingAskId);
     } else if (item.kind === "folderDrag") {
       this.set({ folderDrag: item.over && this.takesDrop() });
+    } else if (item.kind === "closeHeld") {
+      this.closeAsked();
     } else if (item.kind === "folderDropped") {
       this.folderDropped(item.path, item.slow);
     } else {
@@ -3997,6 +4002,19 @@ export class AppStore {
     return true;
   }
 
+  // FN1: from a file's name in an answer.
+  openNamed = (files: AnswerFiles, path: string, key: string): void => {
+    const { taskId, row } = files;
+    const chatId = this.state.openChatId;
+    if (chatId !== null) {
+      this.openChanges(chatId, { kind: "finished", taskId }, path, {
+        chatId,
+        row,
+        key,
+      });
+    }
+  };
+
   private setChanges(key: number, patch: Partial<ChangesState>): boolean {
     const { changes } = this.state;
     if (changes?.key !== key) {
@@ -4144,11 +4162,85 @@ export class AppStore {
     }
   }
 
-  // CV7.
-  leaveChanges(): void {
+  // NT4: the window asks before it closes while `ask` is set; `go` is what closes it after all.
+  holdClosing(ask: ((go: () => void) => void) | null): void {
+    this.askClose = ask;
+    void this.relay
+      .holdClose(ask === null ? "free" : "hold")
+      .catch(() => undefined);
+  }
+
+  private closeAsked(): void {
+    const close = () => {
+      void this.relay.holdClose("close").catch(() => undefined);
+    };
+    if (this.askClose === null) {
+      close();
+    } else {
+      this.askClose(close);
+    }
+  }
+
+  notesOff(): string | null {
+    const { changes, views, connection } = this.state;
+    return changes === null
+      ? null
+      : notesOff(
+          views[changes.chatId],
+          this.chatState(changes.chatId),
+          changes.of,
+          connection === "connected",
+        );
+  }
+
+  // NT2, NT3: the notes as one pasted message; why it couldn't go out, or null once it has.
+  async sendNotes(text: string): Promise<string | null> {
+    const { chatId } = this.state.changes ?? {};
+    const off = this.notesOff();
+    if (chatId === undefined || off !== null) {
+      return off ?? NOTES_COPY.notSent;
+    }
+    if (this.state.leaving[chatId] === true || this.sending.has(chatId)) {
+      return NOTES_COPY.notSent;
+    }
+    const runs = this.runsOf(chatId);
+    this.sending.add(chatId);
+    try {
+      await this.req("chat.send", {
+        chatId,
+        message: [{ text, origin: "pasted" }],
+      });
+    } catch (e) {
+      if (!this.hasArrived(chatId, e, runs)) {
+        return reasonOf(e) === "chatBusy"
+          ? NOTES_COPY.movedOn
+          : requestErrorCopy(e);
+      }
+    } finally {
+      this.sending.delete(chatId);
+      this.checkHeld(chatId);
+    }
+    return null;
+  }
+
+  // CV7; NT8: at the chat's newest message once notes were sent.
+  leaveChanges(toNewest = false): void {
+    if (
+      this.isHeldBack(() => {
+        this.leaveChanges(toNewest);
+      })
+    ) {
+      return;
+    }
     const { changes } = this.state;
     if (changes !== null) {
-      this.leaveMemory({ kind: "chat", place: changes.place });
+      this.leaveMemory({
+        kind: "chat",
+        place: toNewest ? null : changes.place,
+      });
+    }
+    if (toNewest) {
+      this.focusMessageBox();
     }
   }
 

@@ -21,7 +21,8 @@ import {
   runStart,
   waitingGate,
 } from "../model/chat";
-import { type DisplayRow, displayRows } from "../model/fold";
+import type { AnswerFiles } from "../model/fileNames";
+import { type DisplayRow, answerFiles, displayRows } from "../model/fold";
 import { appKeyOf } from "../model/keys";
 import { datesAbove } from "../model/times";
 import {
@@ -289,6 +290,7 @@ const RowView = memo(function RowView({
   live,
   afterAnswer,
   copy,
+  files,
   chatId,
   store,
 }: {
@@ -296,6 +298,7 @@ const RowView = memo(function RowView({
   live: boolean;
   afterAnswer: boolean;
   copy: boolean;
+  files: AnswerFiles | null;
   chatId: string;
   store: AppStore;
 }) {
@@ -328,6 +331,8 @@ const RowView = memo(function RowView({
               text={row.text}
               done={row.done}
               onLink={store.openUrl}
+              files={files}
+              onFile={store.openNamed}
             />
           </div>
           {copy && <CopyButton text={row.text} />}
@@ -380,17 +385,25 @@ const Closing = memo(function Closing({
   text,
   at,
   copy,
+  files,
   store,
 }: {
   text: string;
   at: string | undefined;
   copy: boolean;
+  files: AnswerFiles | null;
   store: AppStore;
 }) {
   return (
     <div className="answer">
       <div className="row model">
-        <MarkdownText text={text} done onLink={store.openUrl} />
+        <MarkdownText
+          text={text}
+          done
+          onLink={store.openUrl}
+          files={files}
+          onFile={store.openNamed}
+        />
       </div>
       {copy && <CopyButton text={text} />}
       <RowTime at={at} onHover />
@@ -403,6 +416,7 @@ function ShownRow({
   shown,
   live,
   copy,
+  files,
   chatId,
   store,
   onToggleGroup,
@@ -410,6 +424,7 @@ function ShownRow({
   shown: DisplayRow;
   live: boolean;
   copy: boolean;
+  files: AnswerFiles | null;
   chatId: string;
   store: AppStore;
   onToggleGroup: (groupId: string) => void;
@@ -425,7 +440,13 @@ function ShownRow({
       );
     case "closing":
       return (
-        <Closing text={shown.text} at={shown.at} copy={copy} store={store} />
+        <Closing
+          text={shown.text}
+          at={shown.at}
+          copy={copy}
+          files={files}
+          store={store}
+        />
       );
     case "helped":
       return (
@@ -446,6 +467,7 @@ function ShownRow({
           live={live}
           afterAnswer={shown.afterAnswer === true}
           copy={copy}
+          files={files}
           chatId={chatId}
           store={store}
         />
@@ -973,11 +995,13 @@ export function ChatRows({
     };
   }, [wanted, items, store, virtualizer]);
   const lastSeq = view?.lastSeq ?? 0;
+  const links = answerFiles(view?.rows ?? NO_ROWS);
   const drawn = (shown: DisplayRow, live: boolean, copy: boolean) => (
     <ShownRow
       shown={shown}
       live={live}
       copy={copy}
+      files={links?.key === shown.key ? links : null}
       chatId={chatId}
       store={store}
       onToggleGroup={toggleGroup}

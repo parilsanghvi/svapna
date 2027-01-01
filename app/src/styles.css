@@ -367,6 +367,27 @@ input[type="checkbox"] {
   padding: 0;
 }
 
+.fold.wide {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0 var(--space-2);
+  align-items: baseline;
+  width: 100%;
+  padding: var(--space-2) 0;
+  text-align: left;
+}
+
+.fold.wide > svg {
+  align-self: start;
+  margin-top: 0.2lh;
+}
+
+@container main (width < 30rem) {
+  .fold.wide {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+}
+
 .row.tool.error .fold,
 .row.tool.notRun .fold {
   color: var(--danger);
@@ -4310,6 +4331,19 @@ dialog.card h3 {
 }
 
 /* b4: what a task changed. */
+.file-name {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  font-size: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.file-name:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+
 .file-link {
   min-height: 0;
   padding: 0;
@@ -4344,21 +4378,6 @@ dialog.card h3 {
   position: sticky;
   top: calc(-1 * var(--space-2));
   z-index: 1;
-}
-
-.change-head > .fold {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 0 var(--space-2);
-  align-items: baseline;
-  width: 100%;
-  padding: var(--space-2) 0;
-  text-align: left;
-}
-
-.change-head > .fold > svg {
-  align-self: start;
-  margin-top: 0.2lh;
 }
 
 .change-head code {
@@ -4429,6 +4448,54 @@ dialog.card h3 {
   color: var(--danger);
 }
 
+.change-line[data-at] {
+  scroll-margin: 6rem 0 var(--space-3);
+}
+
+.change-line.can-note {
+  cursor: pointer;
+}
+
+.change-line.can-note:hover,
+.change-line.noted {
+  background: var(--selected);
+}
+
+.change-line.noted {
+  box-shadow: inset 3px 0 0 var(--text);
+}
+
+.change-lines .note {
+  padding: var(--space-2) var(--space-2) var(--space-2)
+    calc(8ch + var(--space-2));
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+}
+
+.change-lines .note p {
+  margin: 0 0 var(--space-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.change-lines .note .actions {
+  align-items: center;
+  margin-top: 0;
+}
+
+.note-says {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.notes-bar .note-says {
+  flex: 1 1 18rem;
+}
+
+.notes-bar .apart {
+  margin-right: var(--space-3);
+}
+
 .change-note,
 .change-over {
   margin: var(--space-2) 0 var(--space-3);
@@ -4441,12 +4508,12 @@ dialog.card h3 {
 }
 
 @container main (width < 30rem) {
-  .change-head > .fold {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
   .change-says {
     grid-column: 2;
+  }
+
+  .notes-bar .note-says {
+    flex-basis: 100%;
   }
 }
 

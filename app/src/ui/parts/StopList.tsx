@@ -9,13 +9,15 @@ import {
 import { STOP_LIST_COPY } from "../../model/copy";
 
 const CONTROLS = "button, a[href], input";
+// What keeps Tab stops of its own inside a row.
+const APART = '[role="menu"], [data-own-stops]';
 
 const lists = new Set<() => void>();
 const heirs = new WeakMap<Element, () => HTMLElement | null>();
 
 function controlsOf(box: HTMLElement | undefined): HTMLElement[] {
   return [...(box?.querySelectorAll<HTMLElement>(CONTROLS) ?? [])].filter(
-    (el) => el.closest('[role="menu"]') === null && !el.matches(":disabled"),
+    (el) => el.closest(APART) === null && !el.matches(":disabled"),
   );
 }
 
@@ -90,6 +92,7 @@ export function StopList({
       active instanceof HTMLElement &&
       ul.contains(active) &&
       active.matches(CONTROLS) &&
+      active.closest(APART) === null &&
       !active.matches(":disabled")
         ? active
         : (latest.current.home
@@ -102,7 +105,7 @@ export function StopList({
     for (const el of ul.querySelectorAll<HTMLElement>(CONTROLS)) {
       const tab = el === stop ? 0 : -1;
       if (
-        el.closest('[role="menu"]') === null &&
+        el.closest(APART) === null &&
         (tab === -1) !== (el.getAttribute("tabindex") === "-1")
       ) {
         el.tabIndex = tab;

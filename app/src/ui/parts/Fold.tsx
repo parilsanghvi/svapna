@@ -26,6 +26,7 @@ export function Fold({
   line,
   open,
   inline = false,
+  wide = false,
   onToggle,
   between,
   children,
@@ -33,6 +34,8 @@ export function Fold({
   line: ReactNode;
   open: boolean;
   inline?: boolean;
+  // A whole row: the line's first part, and its second at the end.
+  wide?: boolean;
   onToggle: () => void;
   between?: ReactNode;
   children?: ReactNode;
@@ -49,7 +52,7 @@ export function Fold({
     <>
       <Button
         kind="ghost"
-        className={inline ? "fold inline" : "fold"}
+        className={`fold${inline ? " inline" : ""}${wide ? " wide" : ""}`}
         aria-expanded={open}
         onClick={onToggle}
       >

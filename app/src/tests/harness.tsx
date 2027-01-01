@@ -21,6 +21,7 @@ import type {
   ConnectionItem,
   DaemonStatus,
   EventBatch,
+  HoldClose,
   Relay,
   RelayError,
 } from "../relay/types";
@@ -325,6 +326,11 @@ export class FakeRelay implements Relay {
 
   openUrl(url: string): Promise<void> {
     this.calls.push({ cmd: "open_url", params: { url } });
+    return Promise.resolve();
+  }
+
+  holdClose(hold: HoldClose): Promise<void> {
+    this.calls.push({ cmd: "hold_close", params: { hold } });
     return Promise.resolve();
   }
 
