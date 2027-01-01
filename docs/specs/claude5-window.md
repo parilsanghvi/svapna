@@ -77,4 +77,4 @@
 - **C3 J5** That the check at a task's end didn't run is said once until the chat's model changes.
 - **U2** `usage.totals` carries `cacheWriteTokens`; it is absent when no call said, and the line then leaves it out.
 - **Dreams' prices** are texts for Gemini Helium and Claude Sonnet 5.6; step 8 makes them data.
-- Protocol 22 (raised in step 3).
+- Protocol 24 (raised in step 3).
