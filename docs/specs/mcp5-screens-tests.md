@@ -424,6 +424,28 @@ Written with part 5c, from D4 to D8, B2, B4, B10, B11, the walk through the jobs
 - Expect: the sentence only in the first and, once turned on, the fifth. Otherwise today's text.
 - Plant: a program that is on brings the sentence.
 
+## Added on 1 Jan 2027
+
+Written from the behaviour that was asked for, before the code of the fixes was read.
+
+**T-MCP5-86 The old tools leave the page**
+- B10, T-MCP5-67.
+- Do: open a service's tools; its entry is changed and has no list yet; `toolServers.changed`.
+- Expect: its tools are asked for again, and the old ones are gone.
+- Plant: only the list is read again.
+
+**T-MCP5-87 Only what the page had loaded is asked for again**
+- B10, T-MCP5-49.
+- Rows, at `toolServers.changed`: two servers opened and one never opened; an opened one that is gone from the list; the page was left for the settings, for the chat, and while the list was being read.
+- Expect: one request for each opened server that is still there. None for the one never opened, for the one that is gone, or after the page was left.
+- Plant: every server's tools are read at each change.
+
+**T-MCP5-88 svapna's check isn't the server's message**
+- D5, T-MCP5-32. Promise 2.
+- Rows, each a failed call, opened: nothing was sent, since the input doesn't fit the tool's description; the same with odd letters in the server's name; the server answered with an error; it didn't start and wrote why.
+- Expect: the first two have the words of the check under "svapna's check against {server}'s description found this, partly in {server}'s words:", with the name coded, and nowhere "{server} wrote this:". The last two have "{server} wrote this:" and not the check's heading.
+- Plant: every text of a failure stands under "{server} wrote this:".
+
 ---
 
 ## From the spec to the cases
@@ -436,7 +458,7 @@ Written with part 5c, from D4 to D8, B2, B4, B10, B11, the walk through the jobs
 | D3 | 36, 76 |
 | D4 | 25 to 31, 34, 79 |
 | D4a | 35, 81 |
-| D5 | 32, 33, 34, 80 |
+| D5 | 32, 33, 34, 80, 88 |
 | D6 | 29, 82 |
 | D7 | 39, 83 |
 | D8 | 40, 43, 84 |
@@ -451,5 +473,5 @@ Written with part 5c, from D4 to D8, B2, B4, B10, B11, the walk through the jobs
 | B7 | 44 |
 | B8 | 53, 54, 60 |
 | B9 | 46, 59 |
-| B10 | 65 to 67, 83 |
+| B10 | 65 to 67, 83, 86, 87 |
 | B11 | 85 |
