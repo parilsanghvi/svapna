@@ -310,7 +310,11 @@ function FullEnd({
             <Icon name="check" />{" "}
           </>
         )}
-        {taskTitle(row.by, row.closedAs)}
+        {taskTitle(
+          row.by,
+          row.closedAs,
+          row.bringBack !== null && row.bringBack.state !== "brought",
+        )}
       </h2>
       <div className="task-meta">
         {listed ? (
