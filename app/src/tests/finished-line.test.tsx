@@ -737,13 +737,23 @@ describe.each<[string, Finished, ChatEvent[]]>([
 describe("T-FL-14 abandoned and discarded", () => {
   const ABANDONED: Finished = { by: "user", closedAs: "abandoned" };
 
-  test.each<[string, ChatEvent[], number]>([
-    ["no changes", [end({ ...ABANDONED, ...NO_CHANGES })], 0],
-    ["changes", [end(ABANDONED)], 1],
-    ["changes brought back", [end(ABANDONED), BROUGHT], 0],
-  ])("abandoned, %s", async (_, events, nows) => {
+  test.each<[string, string, ChatEvent[], number]>([
+    [
+      "no changes",
+      "Closed as abandoned",
+      [end({ ...ABANDONED, ...NO_CHANGES })],
+      0,
+    ],
+    ["changes", "Closed, edits kept in the private copy", [end(ABANDONED)], 1],
+    [
+      "changes brought back",
+      "Closed as abandoned",
+      [end(ABANDONED), BROUGHT],
+      0,
+    ],
+  ])("abandoned, %s", async (_, title, events, nows) => {
     await openC3([...START, ...events]);
-    inFull("Closed as abandoned");
+    inFull(title);
     expect(buttons(divider(), NOW)).toHaveLength(nows);
     expect(text(divider()).includes("Not brought back")).toBe(nows === 1);
   });

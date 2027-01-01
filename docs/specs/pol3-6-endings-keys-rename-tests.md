@@ -122,6 +122,20 @@ Texts are typed in the tests, never imported. **NEWLINE** = "Mark done puts the 
 - **T-POL3-80** [D] RN9: no log line and no model request has the name.
 - **T-POL3-81** [B] The field at 720x480 with double text, light and dark; a name of 80 wide characters, right-to-left text, one unbroken word.
 
+## CE8 The heading of a task ended with Close task (p2.6-app T1, 1 Jan 2027)
+
+**KEPT** = the heading "Closed, edits kept in the private copy". **ABANDONED** = the heading "Closed as abandoned". Each case also expects the other one to be nowhere.
+
+- **T-POL3-92** [C] Closed with changes, nothing said yet about the folder: KEPT, with "Not brought back" and Bring back now. Closed with no changes: ABANDONED.
+- **T-POL3-93** [C] Closed with changes and held, for each reason there is, also `clash` and `otherBranch`: KEPT.
+- **T-POL3-94** [C] A review card waits for it, its answer was Keep in the private copy, or its answer was Bring back and the files aren't there yet: KEPT.
+- **T-POL3-95** [C] Brought back straight away, after a hold, and after Keep in the private copy: KEPT before, ABANDONED after, live. Brought back with the user's own version of a file kept, or of every file (it counts as brought back, K9): ABANDONED.
+- **T-POL3-96** [C] Two closed tasks, one brought back: each has its own heading.
+- **T-POL3-97** [C] "Task finished", "Marked done", the folded "Finished" line and "Changes discarded" read as before with the changes not brought back, held, kept and brought back; KEPT is nowhere.
+- **T-POL3-98** [C] No tick beside KEPT or ABANDONED, also with passed checks.
+- **T-POL3-99** [C] The chat loaded again from its records shows the heading it had live: not brought back, held, kept, brought back.
+- **T-POL3-100** [B] KEPT at 720x480 with double text: whole and uncut.
+
 ## Preview states [B] (acceptance 9)
 
 - **T-POL3-82** A: `stopped-restart` (NEWLINE, Resume), `newest` (JUMP), `keys` (the list), a cut path; each at the normal size and at 720x480 with double text, dark.
