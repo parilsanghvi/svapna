@@ -63,7 +63,7 @@ fn c6_t19_a_run_on_claude_takes_no_key() {
         assert!(!text.contains("made-up-key"), "{text}");
         assert_eq!(text.trim().lines().count(), 1, "one sentence: {text}");
         is_untouched(&lab);
-        assert!(lab.holding("made-up-key").is_empty());
+        assert_eq!(lab.holding("made-up-key"), [] as [std::string::String; 0]);
     }
 }
 

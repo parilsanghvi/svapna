@@ -134,7 +134,7 @@ async fn t08_no_key_nothing_lost() {
         let events = t.say(&mut c, &chat, "the first message").await;
         no_key(&events, &json!("claude"));
         assert_eq!(of_type(&events, "messageStarted").len(), 0);
-        assert!(t.meter().is_empty());
+        assert_eq!(t.meter(), [] as [serde_json::Value; 0]);
         if restarts {
             drop(c);
             t = t.restart(&how).await;

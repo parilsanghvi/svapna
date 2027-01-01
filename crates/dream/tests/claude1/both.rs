@@ -170,7 +170,9 @@ impl Two {
         let asked = seen.filter(|seen| seen.path == MESSAGES);
         let at: Vec<Duration> = asked.map(|seen| seen.at).collect();
         let pairs = at.windows(2);
-        pairs.map(|two| (two[1] - two[0]).as_secs()).collect()
+        pairs
+            .map(|two| two[1].saturating_sub(two[0]).as_secs())
+            .collect()
     }
 
     pub fn spent(&self) -> u64 {

@@ -2,7 +2,9 @@
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_push_string,
-    reason = "the shared P1.4 fixture builds its text with plain formatting"
+    clippy::similar_names,
+    clippy::type_complexity,
+    reason = "the cases favour short names and rows kept together, the shared P1.4 fixture plain formatting"
 )]
 
 #[expect(dead_code, reason = "the C2 target uses the rest of the stand-in")]

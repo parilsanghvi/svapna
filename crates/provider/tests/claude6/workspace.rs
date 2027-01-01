@@ -27,7 +27,7 @@ async fn c6_t34_the_free_request() {
     assert_eq!((&*first.method, &*first.path), ("GET", FREE));
     let beta = ("anthropic-beta".to_owned(), "oauth-2025-04-20".to_owned());
     assert_eq!(first.headers, [beta]);
-    assert!(first.body.is_empty());
+    assert_eq!(first.body, [] as [u8; 0]);
     assert_eq!(sent.len(), 6, "asked once a run");
     for paid in &sent[1..] {
         assert_eq!(paid.method, "POST");

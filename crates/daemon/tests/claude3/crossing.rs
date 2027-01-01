@@ -172,7 +172,7 @@ async fn t42_nothing_crosses_over() {
             ProviderId::Gemini
         };
         let rows = t.meter();
-        assert!(!rows.is_empty());
+        assert_ne!(rows, [] as [serde_json::Value; 0]);
         for row in rows {
             assert_eq!(row["provider"], provider.as_str(), "{row}");
         }

@@ -2382,6 +2382,23 @@ impl Loop {
     }
 }
 
+/// The seq of a task's request and of the one before it, and the memory it started with. Any of them may be missing.
+async fn starts_of(
+    store: Arc<Store>,
+    chat: ChatId,
+    task: String,
+) -> (Option<u64>, Option<u64>, Option<Box<StartMemory>>) {
+    let starts = blocking(move || {
+        let tasks = store.read_tasks(&chat).unwrap_or_default();
+        (
+            task::request_seq_of(&tasks, &task),
+            task::previous_request_seq(&tasks, &task),
+            task::start_memory_of(&tasks, &task).map(Box::new),
+        )
+    });
+    starts.await.unwrap_or_default()
+}
+
 /// Runs one task's loop to its end (L1); the caller has already set the chat `running` (P1.5 M2).
 pub async fn run_task(run: TaskRun) -> RunEnd {
     let TaskRun {
@@ -2419,21 +2436,8 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
             }
         }
     };
-    let (task_start, previous_start, start_memory) = {
-        let store = Arc::clone(&store);
-        let chat = chat_id.clone();
-        let task = task_id.clone();
-        blocking(move || {
-            let tasks = store.read_tasks(&chat).unwrap_or_default();
-            (
-                task::request_seq_of(&tasks, &task),
-                task::previous_request_seq(&tasks, &task),
-                task::start_memory_of(&tasks, &task).map(Box::new),
-            )
-        })
-        .await
-        .unwrap_or_default()
-    };
+    let (task_start, previous_start, start_memory) =
+        starts_of(Arc::clone(&store), chat_id.clone(), task_id.clone()).await;
     let picked = sink.model_watch(&chat_id);
     let rec = Recorder {
         store: Arc::clone(&store),

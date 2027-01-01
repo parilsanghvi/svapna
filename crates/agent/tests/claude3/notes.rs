@@ -114,7 +114,7 @@ async fn t31_an_empty_note_stores_nothing() {
     ]);
     rig.say(&chat, "read it").await;
     rig.done();
-    assert!(rig.stored(&chat, "agentNote").is_empty());
+    assert_eq!(rig.stored(&chat, "agentNote"), [] as [serde_json::Value; 0]);
 }
 
 #[tokio::test]
@@ -125,7 +125,7 @@ async fn t31_a_refused_answers_note_goes_a_stopped_ones_stays() {
     let ran = rig.say(&chat, "read it").await;
     rig.done();
     assert!(ran.of("agentNote").is_empty(), "{:?}", ran.sent);
-    assert!(rig.stored(&chat, "agentNote").is_empty());
+    assert_eq!(rig.stored(&chat, "agentNote"), [] as [serde_json::Value; 0]);
 
     let rig = Rig::new("c3t31s", [cut(&blocks)]);
     let chat = rig.chat();

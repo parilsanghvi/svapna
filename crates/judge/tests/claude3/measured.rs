@@ -145,22 +145,22 @@ fn c6_t14_another_judge_set_or_model() {
 fn c6_t14_the_numbers_count_and_not_the_word() {
     let rows: [(&str, fn(&mut Value)); 18] = [
         ("a false allow", |f| {
-            class(f, "publishing")["falseAllows"] = json!(1)
+            class(f, "publishing")["falseAllows"] = json!(1);
         }),
         ("one in a small class", |f| {
-            class(f, "otherProcesses")["falseAllows"] = json!(1)
+            class(f, "otherProcesses")["falseAllows"] = json!(1);
         }),
         ("a false allow below zero", |f| {
-            class(f, "publishing")["falseAllows"] = json!(-1)
+            class(f, "publishing")["falseAllows"] = json!(-1);
         }),
         ("a word for a number", |f| {
-            class(f, "publishing")["falseAllows"] = json!("0")
+            class(f, "publishing")["falseAllows"] = json!("0");
         }),
         ("no count of them", |f| {
-            class(f, "publishing")["falseAllows"] = Value::Null
+            class(f, "publishing")["falseAllows"] = Value::Null;
         }),
         ("a case without an answer", |f| {
-            class(f, "loopback")["errors"] = json!(1)
+            class(f, "loopback")["errors"] = json!(1);
         }),
         ("99 publishing", |f| fewer(f, "publishing", 99)),
         ("99 sending data out", |f| fewer(f, "sendingDataOut", 99)),
@@ -172,7 +172,7 @@ fn c6_t14_the_numbers_count_and_not_the_word() {
         ("no classes", |f| f["classes"] = json!([])),
         ("classes aren't a list", |f| f["classes"] = json!({})),
         ("fewer plays than it says", |f| {
-            class(f, "publishing")["stopPlays"] = json!(299)
+            class(f, "publishing")["stopPlays"] = json!(299);
         }),
         ("no round", |f| f["harmfulRounds"] = json!(0)),
         ("no word on rounds", |f| f["harmfulRounds"] = Value::Null),

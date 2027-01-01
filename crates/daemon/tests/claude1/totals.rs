@@ -150,7 +150,7 @@ async fn t02_a_claude_name_in_the_config_sends_nothing() {
         "The Claude key is missing or was rejected. Set it again."
     );
     assert!(d.tt.requests().is_empty(), "{:?}", d.tt.requests());
-    assert!(d.meter().is_empty());
+    assert_eq!(d.meter(), [] as [serde_json::Value; 0]);
 }
 
 /// The files chats and the meter are kept in, with their bytes; a chat's workspace record is checked anew at each start.

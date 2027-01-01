@@ -67,7 +67,7 @@ async fn t17_auto_on_claude_before_its_test() {
     let events = crate::a3::run(&t, &mut c, &chat.id, always("deny")).await;
     asks_because(&card(&events), "notReady");
     assert!(events_of(&events, "autoCheckOff").is_empty(), "told again");
-    assert!(checked_on_claude(&t).is_empty());
+    assert_eq!(checked_on_claude(&t), [] as [std::string::String; 0]);
     assert!(t.tt.requests().is_empty(), "nothing went to Gemini");
     t.done();
 }
@@ -91,7 +91,7 @@ async fn t17_a_block_from_before_the_switch_holds() {
     assert_eq!(again["outcome"], "blocked", "{again}");
     assert_eq!(again["repeat"], true, "{again}");
     assert!(results(&t, &chat.id).iter().all(|(o, _)| o != "ok"));
-    assert!(checked_on_claude(&t).is_empty());
+    assert_eq!(checked_on_claude(&t), [] as [std::string::String; 0]);
     t.done();
 }
 
@@ -501,7 +501,10 @@ async fn t39_where_the_check_misses_nothing() {
     t.say(&mut c, &chat.id, "read it").await;
     t.push([runs("toolu_2", "echo RAN"), says(ALLOW), says("Done.")]);
     let events = crate::a3::run(&t, &mut c, &chat.id, never).await;
-    assert!(events_of(&events, "permissionAsked").is_empty());
+    assert_eq!(
+        events_of(&events, "permissionAsked"),
+        [] as [&serde_json::Value; 0]
+    );
     assert_eq!(checked_on_claude(&t), [SONNET]);
     t.wait_idle(&chat.id).await;
 
@@ -542,7 +545,10 @@ async fn t40_a_declined_check() {
         asks_because(&card(&events), "blocked");
         assert_eq!(checked_on_claude(&t).len(), 1 + usize::from(is_repeat));
         assert!(t.tt.requests().is_empty(), "nobody else is asked");
-        assert!(events_of(&events, "autoCheckOff").is_empty());
+        assert_eq!(
+            events_of(&events, "autoCheckOff"),
+            [] as [&serde_json::Value; 0]
+        );
         assert_eq!(last(&events, "taskState")["state"], "waiting");
         t.wait_idle(&chat.id).await;
         t.push([says("Hello.")]);
@@ -567,7 +573,10 @@ async fn t07_a_check_on_gemini_outlives_claudes_key() {
     assert_eq!(removed["result"], json!({}), "{removed}");
     held.add_permits(1);
     let events = t.collect_answering(&mut c, &chat.id, never).await;
-    assert!(events_of(&events, "permissionAsked").is_empty());
+    assert_eq!(
+        events_of(&events, "permissionAsked"),
+        [] as [&serde_json::Value; 0]
+    );
     assert_eq!(results(&t, &chat.id)[0].0, "ok");
     t.done();
 }

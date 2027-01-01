@@ -39,6 +39,7 @@ mod h;
 mod looks;
 
 mod alone;
+#[expect(clippy::many_single_char_names, reason = "two windows of one daemon")]
 mod births;
 mod checks;
 mod crossing;

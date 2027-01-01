@@ -154,7 +154,7 @@ async fn c8_t32_a_build_that_no_longer_dreams_on_claude() {
     dd.to("22 23:01").await;
     until("the third question", || paid(&cl).len() == 3).await;
     let older = How {
-        models: not_released(),
+        models: Some(not_released()),
         ..good.clone()
     };
     let mut dd = dd.restart(&older).await;

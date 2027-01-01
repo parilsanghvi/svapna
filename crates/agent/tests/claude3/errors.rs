@@ -255,7 +255,7 @@ async fn t44_claudes_calls_count_like_geminis() {
                 asked[0]["error"],
                 "malformed tool call: Claude could not read the call's name or arguments (for example, the arguments were not a JSON object)"
             );
-            assert!(rig.stored(&chat, "toolCall").is_empty());
+            assert_eq!(rig.stored(&chat, "toolCall"), [] as [serde_json::Value; 0]);
         }
     }
 }

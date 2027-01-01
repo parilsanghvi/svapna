@@ -35,7 +35,7 @@ async fn t28_nothing_is_counted_where_the_provider_does_not_ask_for_it() {
     let h = Ch::new();
     h.push([chat("done"), chat("DONE")]);
     assert_eq!(h.ci1().await.verdict, CompletionVerdict::Done);
-    assert!(h.fp().counted().is_empty());
+    assert_eq!(h.fp().counted(), [] as [svapna_provider::CallRequest; 0]);
 }
 
 #[tokio::test(start_paused = true)]

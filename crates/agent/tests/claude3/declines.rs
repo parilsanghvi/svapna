@@ -85,7 +85,7 @@ async fn t34_a_declined_message() {
         rig.done();
         assert_eq!(ran.outcome, DECLINED);
         assert_eq!(ran.stop(), ("declined".to_owned(), want));
-        assert!(rig.stored(&chat, "toolCall").is_empty());
+        assert_eq!(rig.stored(&chat, "toolCall"), [] as [serde_json::Value; 0]);
         let shown: String = ran
             .of("textDelta")
             .iter()

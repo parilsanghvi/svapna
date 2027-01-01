@@ -198,7 +198,7 @@ async fn t02_a_claude_name_ends_the_dreams_questions_and_sends_nothing() {
         assert_eq!(asked, Asked::Stop(Stop::Over(Over::Model)), "{key}");
     }
     assert!(rig.tf.all().is_empty(), "{:?}", rig.tf.all());
-    assert!(rig.meter().is_empty());
+    assert_eq!(rig.meter(), [] as [serde_json::Value; 0]);
     assert_eq!(rig.spent(N22), 0);
 }
 

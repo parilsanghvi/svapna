@@ -638,6 +638,15 @@ impl<'a> Caller<'a> {
         }
     }
 
+    fn may_still_ask(&mut self, model: &str) -> Result<(), Stop> {
+        let wanted = self.parts.pause.wanted();
+        if wanted.is_some_and(|wanted| wanted.stopped) {
+            self.over = Some(Over::Stopped);
+            return Err(Stop::Over(Over::Stopped));
+        }
+        self.parts.pause.check(model).map_err(Stop::Paused)
+    }
+
     /// Sends one request and settles what it cost; `None` when its line of spending couldn't be written, so it wasn't sent.
     async fn send(
         &mut self,
@@ -663,15 +672,7 @@ impl<'a> Caller<'a> {
         self.tell_spent();
         let done = format!("{SPEND}{number}:done");
         // Writing the line took time, and a no in it holds (D10a CO4).
-        let wanted = self.parts.pause.wanted();
-        let held = if wanted.is_some_and(|wanted| wanted.stopped) {
-            self.over = Some(Over::Stopped);
-            Err(Stop::Over(Over::Stopped))
-        } else {
-            let checked = self.parts.pause.check(&request.model);
-            checked.map_err(Stop::Paused)
-        };
-        if let Err(why) = held {
+        if let Err(why) = self.may_still_ask(&request.model) {
             self.note(&done, json!({ "cost": 0 }));
             if let Some((_, budget)) = &mut self.night {
                 budget.settle(ask.phase, reserved, 0);

@@ -112,7 +112,7 @@ async fn c8_t25_a_declined_grouping() {
     let out = rig.night(0, &read()).await;
     assert_eq!((&*out.asked(), out.stop), ("G", None), "no second try");
     let waiting = rig.all();
-    assert!(!waiting.is_empty());
+    assert_ne!(waiting, [] as [std::string::String; 0]);
     assert!(
         waiting.iter().all(|line| line.ends_with(" failed 1")),
         "{waiting:?}"

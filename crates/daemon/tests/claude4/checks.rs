@@ -47,7 +47,10 @@ fn unsure_behind_a_door(t: &T) -> Arc<Semaphore> {
 
 async fn ends_well(t: &T, c: &mut Client, chat: &Chat, commands: usize) {
     let events = t.collect_answering(c, &chat.id, never).await;
-    assert!(events_of(&events, "permissionAsked").is_empty());
+    assert_eq!(
+        events_of(&events, "permissionAsked"),
+        [] as [&serde_json::Value; 0]
+    );
     let done = results(t, &chat.id);
     assert_eq!(done.len(), commands, "{done:?}");
     assert!(done.iter().all(|(outcome, _)| outcome == "ok"), "{done:?}");
@@ -136,7 +139,10 @@ async fn t24_a_block_lives_through_a_change() {
     picks(&mut c, &chat.id, SONNET).await;
     door.add_permits(1);
     let events = t.collect_answering(&mut c, &chat.id, never).await;
-    assert!(events_of(&events, "permissionAsked").is_empty());
+    assert_eq!(
+        events_of(&events, "permissionAsked"),
+        [] as [&serde_json::Value; 0]
+    );
     let done: Vec<String> = results(&t, &chat.id).into_iter().map(|one| one.0).collect();
     assert_eq!(done, ["error", "ok", "error"]);
     let again = last(&events, "autoVerdict");

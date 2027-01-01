@@ -288,7 +288,10 @@ async fn c6_t04_each_answer_reaches_its_own_command() {
     t.push([says("Done.")]);
     t.door.open();
     let events = t.collect_answering(&mut c, &first.id, never).await;
-    assert!(events_of(&events, "permissionAsked").is_empty());
+    assert_eq!(
+        events_of(&events, "permissionAsked"),
+        [] as [&serde_json::Value; 0]
+    );
     assert_eq!(results(&t, &first.id)[0].0, "ok");
     assert!(
         results(&t, &second.id)

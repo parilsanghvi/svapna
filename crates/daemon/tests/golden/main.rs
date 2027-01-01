@@ -44,4 +44,8 @@ mod f_rows;
 mod g_real;
 mod h_live;
 mod i_limit;
+#[expect(
+    clippy::type_complexity,
+    reason = "a case's rows stay together, as in its table"
+)]
 mod j_claude;

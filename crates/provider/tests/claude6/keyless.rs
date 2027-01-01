@@ -118,7 +118,7 @@ fn c6_t31_where_the_sign_in_is_named() {
         passed(&child(name, std::slice::from_ref(&profile)));
         let ant = ("SVAPNA_TEST_ANT", "C:/none/ant.exe".to_owned());
         passed(&child(name, &[profile, ant]));
-        assert!(names(&home.0).is_empty());
+        assert_eq!(names(&home.0), [] as [std::string::String; 0]);
         return;
     }
     if std::env::var_os("SVAPNA_TEST_ANT").is_none() {

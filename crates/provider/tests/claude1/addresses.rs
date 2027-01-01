@@ -227,7 +227,7 @@ async fn t23_no_request_to_gemini_gained_a_header() {
         assert!(request.headers.is_empty(), "{request:?}");
         assert_eq!(request.method, "POST");
     }
-    assert!(ENDPOINT.headers.is_empty());
+    assert_eq!(ENDPOINT.headers, []);
     assert_eq!(ENDPOINT.key_header, "x-goog-api-key");
 }
 

@@ -144,7 +144,10 @@ async fn t08_no_error_and_no_log_line_shows_one() {
     let said = format!("bad {} and {other} and {shaped}", h.key);
     let error = json!({ "error": { "code": 400, "status": said, "message": said } });
     let mut all = String::new();
-    for answer in [raw(400, &[&error.to_string()]), sse(&[error.clone()])] {
+    for answer in [
+        raw(400, &[&error.to_string()]),
+        sse(std::slice::from_ref(&error)),
+    ] {
         h.fake.push(answer);
         let (events, usage) = h.run_simple().await;
         assert_eq!(
@@ -335,6 +338,6 @@ async fn t27_the_other_providers_client_is_not_touched() {
         matches!(last(&events), Event::Finished { .. }),
         "{events:?}"
     );
-    assert_eq!(sent_keys(&claude), [claude.key.clone()]);
+    assert_eq!(sent_keys(&claude), std::slice::from_ref(&claude.key));
     assert!(gemini.requests().is_empty());
 }

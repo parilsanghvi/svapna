@@ -2,7 +2,9 @@
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_collect,
-    reason = "the shared D4 harness builds its text with plain formatting"
+    clippy::single_range_in_vec_init,
+    clippy::type_complexity,
+    reason = "the shared D2 and D4 harnesses favour plain formatting and short declarations"
 )]
 
 #[path = "../../../memory/tests/m1/h.rs"]

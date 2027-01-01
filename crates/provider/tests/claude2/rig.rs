@@ -103,7 +103,7 @@ impl R {
     /// The seconds between the requests.
     pub fn gaps(&self) -> Vec<f64> {
         let seen = self.cl.seen();
-        let gap = |two: &[crate::cl::Seen]| (two[1].at - two[0].at).as_secs_f64();
+        let gap = |two: &[crate::cl::Seen]| two[1].at.saturating_sub(two[0].at).as_secs_f64();
         seen.windows(2).map(gap).collect()
     }
 }

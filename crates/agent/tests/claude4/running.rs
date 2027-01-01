@@ -234,7 +234,10 @@ async fn t06_a_decline_still_stops() {
         .run(true, picks(&play, "messageStarted", 2, HELIUM))
         .await;
     assert_eq!(ran.outcome, RunOutcome::Stopped(StopReason::Declined));
-    assert!(play.rig.gm.raw().is_empty());
+    assert_eq!(
+        play.rig.gm.raw(),
+        [] as [(std::string::String, std::vec::Vec<u8>); 0]
+    );
     let next = play.goes_on(&[(HELIUM, Answer::Says)]).await;
     play.rig.done();
     assert_eq!(next, RunOutcome::Finished);
@@ -269,7 +272,9 @@ async fn t07_there_and_back_in_one_wait() {
     play.answers(OPUS, Answer::Says);
     let menu = play.rig.menu(&play.chat);
     let all = at("retrying", 1, move |_| {
-        models.iter().for_each(|model| menu.pick(model));
+        for model in models {
+            menu.pick(model);
+        }
     });
     let start = Instant::now();
     let ran = play.run(true, all).await;
@@ -277,7 +282,10 @@ async fn t07_there_and_back_in_one_wait() {
     play.rig.done();
     assert_eq!(ran.outcome, RunOutcome::Finished);
     assert_eq!(play.asked(), [SONNET, OPUS]);
-    assert!(play.rig.gm.raw().is_empty());
+    assert_eq!(
+        play.rig.gm.raw(),
+        [] as [(std::string::String, std::vec::Vec<u8>); 0]
+    );
     let stored = play.rig.stored(&play.chat, "modelChanged");
     let stored: Vec<&Value> = stored.iter().map(|record| &record["model"]).collect();
     assert_eq!(stored, models);

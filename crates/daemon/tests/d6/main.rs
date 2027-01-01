@@ -3,7 +3,8 @@
 #![expect(
     clippy::format_collect,
     clippy::format_push_string,
-    reason = "the shared harness favours plain formatting"
+    clippy::type_complexity,
+    reason = "the shared harness favours plain formatting, and a case's rows stay together"
 )]
 
 #[expect(

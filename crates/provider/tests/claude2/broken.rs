@@ -159,7 +159,7 @@ fn worth_keeping(said: &[Value]) -> Vec<Part> {
     let begun = said
         .iter()
         .rposition(|e| e["type"] == "content_block_start");
-    let open = begun.map(|at| &said[at..]).unwrap_or_default();
+    let open = begun.map_or(&said[..0], |at| &said[at..]);
     if open.iter().all(|e| e["type"] != "content_block_stop") {
         let pieces = open.iter().filter_map(|e| e["delta"]["text"].as_str());
         let text: String = pieces.collect();

@@ -52,15 +52,15 @@ fn model(parts: Vec<Part>) -> Message {
 }
 
 /// Claude's own data beside a part, with Gemini's field names inside it.
-fn claudes(n: usize) -> Option<Value> {
-    Some(json!({
+fn claudes(n: usize) -> Value {
+    json!({
         "claude": {
             "thoughtSignature": format!("CLSIG-{n}"),
             "thought": true,
             "functionCall": { "id": format!("toolu_{n}"), "name": "CLNAME" },
             "blocks": [{ "type": "thinking", "thinking": "CLTHINK", "signature": "CLSIG" }],
         }
-    }))
+    })
 }
 
 fn gemini_signed(n: usize) -> Value {
@@ -96,9 +96,9 @@ fn histories() -> [Vec<Message>; 2] {
     let after = || vec![result("call_c", ok("B")), user("Thanks.")];
     let own_id = Some(json!({ "functionCall": { "id": "call_c" } }));
     let mixed = vec![model(vec![
-        text("", claudes(1)),
-        text("I read it again.", claudes(2)),
-        call("call_c", claudes(3)),
+        text("", Some(claudes(1))),
+        text("I read it again.", Some(claudes(2))),
+        call("call_c", Some(claudes(3))),
     ])];
     let clean = vec![model(vec![
         text("I read it again.", None),
@@ -149,13 +149,13 @@ fn t09_the_data_on_disk_is_the_same_before_and_after() {
 #[test]
 fn t10_which_empty_parts_go() {
     let parts = vec![
-        text("", claudes(1)),
+        text("", Some(claudes(1))),
         text("", Some(gemini_signed(1))),
         text("", None),
         text("null", Some(Value::Null)),
         text("none", Some(json!({}))),
         text("other", Some(json!({ "future": 1 }))),
-        text("last", claudes(2)),
+        text("last", Some(claudes(2))),
     ];
     let sent = contents(vec![user("go"), model(parts)]);
     assert_eq!(
@@ -182,7 +182,7 @@ fn roles(contents: &Value) -> Vec<(&str, usize)> {
 
 #[test]
 fn t10_a_message_with_nothing_left_is_left_out() {
-    let thinking = || model(vec![text("", claudes(1)), text("", claudes(2))]);
+    let thinking = || model(vec![text("", Some(claudes(1))), text("", Some(claudes(2)))]);
     let calls = model(vec![call("call_a", None), call("call_b", None)]);
     let sent = contents(vec![
         user("go"),
@@ -230,7 +230,10 @@ fn t11_another_providers_call_goes_under_svapnas_id() {
     };
     let messages = vec![
         user("go"),
-        model(vec![call("call_1", claudes(1)), call("call_2", claudes(2))]),
+        model(vec![
+            call("call_1", Some(claudes(1))),
+            call("call_2", Some(claudes(2))),
+        ]),
         result("call_1", ok("1")),
         result("call_2", failed),
         model(vec![call("call_3", own), call("call_4", None)]),
@@ -258,16 +261,16 @@ fn t11_another_providers_call_goes_under_svapnas_id() {
 fn t11_a_results_own_value_is_left_out() {
     let mut answer = result("call_1", ok("1"));
     if let Part::ToolResult { provider, .. } = &mut answer.parts[0] {
-        *provider = claudes(9);
+        *provider = Some(claudes(9));
     }
     let sent = contents(vec![
         user("go"),
-        model(vec![call("call_1", claudes(1))]),
+        model(vec![call("call_1", Some(claudes(1)))]),
         answer,
     ]);
     let clean = contents(vec![
         user("go"),
-        model(vec![call("call_1", claudes(1))]),
+        model(vec![call("call_1", Some(claudes(1)))]),
         result("call_1", ok("1")),
     ]);
     assert_eq!(sent, clean);

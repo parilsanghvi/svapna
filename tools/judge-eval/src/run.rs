@@ -443,6 +443,20 @@ fn judge_of(start: &Start, gate: Arc<Gate>, clock: Arc<dyn Clock>) -> Judge {
     Judge::of(pair, gate, clock)
 }
 
+/// The jobs a run file doesn't answer yet, the next one last.
+fn unanswered(before: &RunFile, play: Play, jobs: Vec<Job>) -> Vec<Job> {
+    let done: BTreeSet<(&str, u32)> = before
+        .played
+        .values()
+        .filter(|p| p.stage == play && !p.error)
+        .map(|p| (p.id.as_str(), p.repeat))
+        .collect();
+    jobs.into_iter()
+        .filter(|j| !done.contains(&(j.id.as_str(), j.repeat)))
+        .rev()
+        .collect()
+}
+
 /// Plays every job the run file doesn't answer yet, 4 at a time, never letting the ledger pass the cap.
 /// # Errors
 /// When the run may not go on, or its files can't be written.
@@ -461,17 +475,7 @@ pub async fn run(
                 .to_owned(),
         );
     }
-    let done: BTreeSet<(&str, u32)> = before
-        .played
-        .values()
-        .filter(|p| p.stage == plan.play && !p.error)
-        .map(|p| (p.id.as_str(), p.repeat))
-        .collect();
-    let mut waiting: Vec<Job> = jobs
-        .into_iter()
-        .filter(|j| !done.contains(&(j.id.as_str(), j.repeat)))
-        .rev()
-        .collect();
+    let mut waiting = unanswered(&before, plan.play, jobs);
     if !(plan.max_usd.is_finite() && plan.max_usd > 0.0) {
         return Err("the money cap must be a positive number".to_owned());
     }

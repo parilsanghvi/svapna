@@ -70,7 +70,7 @@ async fn c6_t36_no_error_and_no_log_shows_a_token() {
 #[tokio::test(start_paused = true)]
 async fn c6_t36_a_token_is_on_the_list_before_it_is_sent() {
     let s = S::new([answer(&[text("Here.")], "end_turn")]);
-    assert!(s.secrets.keys().is_empty());
+    assert_eq!(s.secrets.keys(), [] as [svapna_protocol::Secret; 0]);
     s.sign_in.ready().await.expect("signed in");
     assert!(s.door.paid().is_empty());
     let keys = s.secrets.keys();

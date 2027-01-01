@@ -86,12 +86,12 @@ fn updated(off: &Off) {
 }
 
 /// A build in which Claude hasn't passed, whatever golden result the repository holds.
-pub const fn not_released() -> Option<ModelSeams> {
-    Some(ModelSeams {
+pub const fn not_released() -> ModelSeams {
+    ModelSeams {
         checks_on_claude: None,
         dreams_on_claude: Some(false),
         measured: None,
-    })
+    }
 }
 
 /// The nights with a dream, all else in its favour.
@@ -211,7 +211,7 @@ async fn t19_dreams_wait_for_the_build() {
             config: Some(config),
             keyless: !has_gemini,
             claude: claude.clone(),
-            models: not_released(),
+            models: Some(not_released()),
             ..How::default()
         };
         let mut dd = off.start(&how).await;
@@ -259,7 +259,7 @@ async fn t23_a_home_with_only_a_claude_key() {
         config: None,
         keyless: true,
         claude,
-        models: not_released(),
+        models: Some(not_released()),
         ..How::default()
     };
     let mut dd = off.start(&how).await;

@@ -570,6 +570,30 @@ impl ChatHistory {
         }
     }
 
+    fn apply_tool_result(&mut self, record: &Map<String, Value>) {
+        let text = |key: &str| record.get(key).and_then(Value::as_str).map(str::to_owned);
+        let outcome = record
+            .get(MODEL_COPY_FIELD)
+            .cloned()
+            .and_then(|v| serde_json::from_value::<ToolOutcome>(v).ok());
+        if let (Some(call_id), Some(display)) = (text("callId"), text("display")) {
+            self.displays.insert(call_id, display);
+        }
+        if holds_memory(record) {
+            self.opened_memories.extend(text("callId"));
+        }
+        if let (Some(call_id), Some(name), Some(outcome)) = (text("callId"), text("name"), outcome)
+        {
+            self.declines.tool_result(&call_id);
+            self.push_tool_result(Part::ToolResult {
+                call_id,
+                name,
+                outcome,
+                provider: None,
+            });
+        }
+    }
+
     /// Applies one stored record (with or without `v` and `seq`).
     pub fn apply(&mut self, record: &Map<String, Value>) {
         self.tail.apply(record);
@@ -640,29 +664,7 @@ impl ChatHistory {
                 }
                 self.close_model();
             }
-            Some("toolResult") => {
-                let outcome = record
-                    .get(MODEL_COPY_FIELD)
-                    .cloned()
-                    .and_then(|v| serde_json::from_value::<ToolOutcome>(v).ok());
-                if let (Some(call_id), Some(display)) = (text("callId"), text("display")) {
-                    self.displays.insert(call_id, display);
-                }
-                if holds_memory(record) {
-                    self.opened_memories.extend(text("callId"));
-                }
-                if let (Some(call_id), Some(name), Some(outcome)) =
-                    (text("callId"), text("name"), outcome)
-                {
-                    self.declines.tool_result(&call_id);
-                    self.push_tool_result(Part::ToolResult {
-                        call_id,
-                        name,
-                        outcome,
-                        provider: None,
-                    });
-                }
-            }
+            Some("toolResult") => self.apply_tool_result(record),
             Some("harnessNote") => {
                 self.push_user_text(text("text").unwrap_or_default());
             }

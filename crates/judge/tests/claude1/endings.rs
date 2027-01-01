@@ -126,7 +126,7 @@ async fn t02_a_claude_name_allows_nothing_while_there_is_no_client() {
     let (task, diff) = o5::ci1();
     let outcome = judge.judge(&task, &diff, &meter, &o5::Fq::default()).await;
     assert_eq!(outcome.verdict, o5::cnr(CompletionCause::ModelNotFound));
-    assert!(outcome.calls.is_empty());
+    assert_eq!(outcome.calls, [] as [svapna_judge::CompletionCall; 0]);
     assert!(transport.requests().is_empty() && end_transport.requests().is_empty());
     assert!(
         rows.all().is_empty(),
