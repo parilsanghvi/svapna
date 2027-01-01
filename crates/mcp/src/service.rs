@@ -34,8 +34,8 @@ use crate::tools::has_bad_header_note;
 const FIRST_EVENT: Duration = Duration::from_secs(5);
 /// How many redirects one connection follows (S2).
 const MAX_MOVES: usize = 3;
-/// Stands in the data of a call's error that named no request; only svapna reads it.
-const NAMELESS: &str = "svapna: this error named no request";
+/// Stands in the data of an error that didn't name the call it ended; only svapna reads it.
+const NAMELESS: &str = "svapna: this error didn't name its call";
 
 type Headers = HashMap<HeaderName, HeaderValue>;
 type Outcome<T> = Result<T, StreamableHttpError<HttpError>>;
@@ -232,7 +232,9 @@ impl ServiceClient {
         match answer {
             StreamableHttpPostResponse::Json(mut message, session) => {
                 if let (ServerJsonRpcMessage::Error(error), Some(asked)) = (&mut message, asked) {
-                    let is_nameless = !error.id.as_ref().is_some_and(is_of_svapna);
+                    let id = error.id.as_ref();
+                    let is_nameless = !id.is_some_and(is_of_svapna);
+                    let names_another = id.map(ToString::to_string) != Some(asked.id.to_string());
                     // Many services refuse a lost session this way instead of with a 404; one that failed inside may still know it (S6).
                     if is_nameless
                         && asked.has_session
@@ -240,7 +242,7 @@ impl ServiceClient {
                     {
                         self.forgotten.store(true, Ordering::Relaxed);
                     }
-                    asked.claim(error, is_nameless);
+                    asked.claim(error, names_another);
                 }
                 if drops_tools {
                     let bad = bad_notes_in(&message);
@@ -288,9 +290,9 @@ struct Asked {
 
 impl Asked {
     /// Makes an error the answer to this request (S7).
-    fn claim(&self, error: &mut JsonRpcError, is_nameless: bool) {
+    fn claim(&self, error: &mut JsonRpcError, names_another: bool) {
         error.id = Some(self.id.clone());
-        if is_nameless && self.is_call {
+        if names_another && self.is_call {
             error.error.data = Some(NAMELESS.into());
         }
     }
