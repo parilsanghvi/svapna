@@ -733,11 +733,15 @@ export function nestedCopy(n: number): readonly [string, string] {
 
 export const TASK_COPY = {
   inCopy: "Edits are in the private copy, not yet in your folder.",
+  bringsIn: "Mark done puts the private copy's edits in your folder.",
   noChecks: "No checks ran",
   commit: "Commit",
   markDone: "Mark done",
   close: "Close task",
   discard: "Discard",
+  markDoneTip: "Ends the task and brings any edits into your folder.",
+  closeTip: "Ends the task; any edits stay in the private copy.",
+  discardTip: "Deletes any edits from this task, after you confirm.",
   cancel: "Cancel",
   confirmDiscard:
     "Discard this task's changes? Files go back to how they were when the task started, and files it created are deleted.",

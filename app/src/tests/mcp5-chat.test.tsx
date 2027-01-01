@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// V2.6 MCP5 5d: the chat's lines, Discard, the rules list and the notices (docs/specs/mcp5-screens-tests.md, T-MCP5-79 to T-MCP5-85).
+// V2.6 MCP5 5d: the chat's lines, Discard, the rules list and the notices (docs/specs/mcp5-screens-tests.md, T-MCP5-79 to T-MCP5-85, and 88).
 import { describe, expect, test, vi } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { OutsideLine } from "../generated/OutsideLine";
@@ -730,5 +730,37 @@ describe("T-MCP5-81 a chat that ends", () => {
     await turned(s, "idle");
     expect(linesNow()).toEqual([t("line.restart", ON)]);
     expect(has("Undo", chatPane())).toBe(false);
+  });
+});
+
+describe("T-MCP5-88 svapna's check isn't the server's message", () => {
+  const headingFor = async (patch: Partial<OutsideLine>): Promise<string> => {
+    const s = await openWith(line(patch));
+    knows(s, { input: {}, fault: "It failed.", serverText: "THE-WORDS" });
+    await openLine();
+    const theirs = words(toolLines()[0]?.querySelector(".theirs") ?? null);
+    expect(theirs).toMatch(/THE-WORDS$/);
+    next();
+    return theirs.replace("THE-WORDS", "");
+  };
+
+  test("an input that doesn't fit has svapna's heading, with the server's name coded", async () => {
+    for (const [server, shown] of [
+      ["Tracker", "Tracker"],
+      ["Git\u202EHub", "Git<U+202E>Hub"],
+    ] as const) {
+      expect(await headingFor({ how: "failed", server, ...unsent })).toBe(
+        `svapna's check against ${shown}'s description found this, partly in ${shown}'s words:`,
+      );
+    }
+  });
+
+  test("an error the server wrote keeps its own heading, sent or not started", async () => {
+    for (const patch of [
+      { how: "failed" },
+      { how: "notStarted", ...unsent },
+    ] as const) {
+      expect(await headingFor(patch), patch.how).toBe("Tracker wrote this:");
+    }
   });
 });

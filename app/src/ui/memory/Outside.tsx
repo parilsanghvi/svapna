@@ -41,6 +41,7 @@ import { Card } from "../Cards";
 import { Button } from "../parts/Button";
 import { Fold } from "../parts/Fold";
 import { Panel } from "../parts/Panel";
+import { StopList } from "../parts/StopList";
 import { CutList, Path, ScopeName, Sentence, StandIn, Title } from "./Bits";
 import { FreshButton, FreshRefused } from "./Broken";
 import { HELD_ID, refersTo, useOffline } from "./Writes";
@@ -250,26 +251,28 @@ function Changes({ store, card }: { store: AppStore; card: OutsideCard }) {
   const offline = useOffline(store);
   return (
     <>
-      {changeGroups(card.files).map((group, i) => (
-        <section key={i} className="memory-change-group">
-          {group.scope !== null && (
-            <h3>
-              <ScopeName store={store} scope={group.scope} />
-            </h3>
-          )}
-          {group.rows.map(({ at, file }) => (
-            <Change
-              key={at}
-              store={store}
-              at={at}
-              file={file}
-              diff={card.diffs.get(at) ?? UNREAD}
-              connected={connected}
-              offline={offline}
-            />
-          ))}
-        </section>
-      ))}
+      <StopList rows=".memory-change" className="memory-plain">
+        {changeGroups(card.files).map((group, i) => (
+          <li key={i} className="memory-change-group">
+            {group.scope !== null && (
+              <h3>
+                <ScopeName store={store} scope={group.scope} />
+              </h3>
+            )}
+            {group.rows.map(({ at, file }) => (
+              <Change
+                key={at}
+                store={store}
+                at={at}
+                file={file}
+                diff={card.diffs.get(at) ?? UNREAD}
+                connected={connected}
+                offline={offline}
+              />
+            ))}
+          </li>
+        ))}
+      </StopList>
       {card.more > 0 && (
         <div className="memory-bar">
           {card.part === "failed" && LOAD_COPY.notNow}

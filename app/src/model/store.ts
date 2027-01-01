@@ -709,6 +709,7 @@ export class AppStore {
       this.set({ servers });
     },
     shown: () => this.serversProject() ?? this.settingsProject(),
+    page: () => this.serversProject(),
     chat: () => this.heldShown(),
   });
   // An open form with unsaved input; it asks before anything takes its place (V2.6 MCP5).

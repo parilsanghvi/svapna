@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Clearer endings (pol3-6-endings-keys-rename-tests.md T-POL3-01 to 38, the A cases marked [C]).
-import { act, fireEvent } from "@testing-library/react";
+// Clearer endings (pol3-6-endings-keys-rename-tests.md T-POL3-01 to 38 and 87 to 91, the A cases marked [C]).
+import { act, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, test } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatInfo } from "../generated/ChatInfo";
@@ -38,6 +38,7 @@ import {
   REVIEW,
   answer,
   failedRun,
+  gate,
   gateCard,
   stateNote,
   taskActions,
@@ -51,6 +52,12 @@ beforeEach(() => {
 });
 
 const IN_COPY = "Edits are in the private copy, not yet in your folder.";
+const BRINGS_IN = "Mark done puts the private copy's edits in your folder.";
+const TIPS = {
+  "Mark done": "Ends the task and brings any edits into your folder.",
+  "Close task": "Ends the task; any edits stay in the private copy.",
+  Discard: "Deletes any edits from this task, after you confirm.",
+};
 
 const used = (
   name: string,
@@ -102,16 +109,21 @@ async function tell(
 
 function lines(): HTMLElement[] {
   return Array.from(chatPane().querySelectorAll<HTMLElement>("p")).filter(
-    (p) => text(p) === IN_COPY,
+    (p) => text(p) === IN_COPY || text(p) === BRINGS_IN,
   );
 }
-const isSaid = (): boolean => {
-  expect(lines().length).toBeLessThan(2);
-  expect(chatPane().textContent.split(IN_COPY)).toHaveLength(
-    lines().length + 1,
-  );
-  return lines().length === 1;
+const lineSaid = (): string | null => {
+  const all = lines().map(text);
+  expect(all.length).toBeLessThan(2);
+  for (const words of [IN_COPY, BRINGS_IN]) {
+    expect(chatPane().textContent.split(words)).toHaveLength(
+      all.includes(words) ? 2 : 1,
+    );
+  }
+  return all[0] ?? null;
 };
+const tips = (): Record<string, string> =>
+  Object.fromEntries(taskActions().map((b) => [text(b), b.title]));
 
 const ENDINGS: [string, ChatEvent[], ChatInfo["state"], Partial<ChatInfo>][] = [
   ["the user pressed Stop", stops("userStopped"), "stopped", {}],
@@ -124,26 +136,22 @@ const ENDINGS: [string, ChatEvent[], ChatInfo["state"], Partial<ChatInfo>][] = [
     "idle",
     {},
   ],
-  [
-    "a gate card that waits",
-    [failedRun(), gateCard(), WAITS],
-    "idle",
-    { pendingGateCardId: "g1" },
-  ],
 ];
+const CARD = [failedRun(), gateCard(), WAITS];
+const HELD = { pendingGateCardId: "g1" };
 
 describe("CE1 where the edited files are", () => {
   test.each(ENDINGS)("T-POL3-01 %s", async (_, end, state, info) => {
     await openA([...START, ...EDIT, ...end], state, info);
-    expect(taskActions().length).toBeGreaterThan(1);
-    expect(isSaid()).toBe(true);
+    expect(taskActions().map(text)).toEqual(Object.keys(TIPS));
+    expect(lineSaid()).toBe(BRINGS_IN);
   });
 
   test.each(ENDINGS)("T-POL3-01 live: %s", async (_, end, state, info) => {
     const s = await openA([...START, ...EDIT], "running");
-    expect(isSaid()).toBe(false);
+    expect(lineSaid()).toBeNull();
     await tell(s, end, state, info);
-    expect(isSaid()).toBe(true);
+    expect(lineSaid()).toBe(BRINGS_IN);
   });
 
   test("T-POL3-02 write_file alone", async () => {
@@ -151,7 +159,7 @@ describe("CE1 where the edited files are", () => {
       [...START, ...used("write_file"), ...stops("userStopped")],
       "stopped",
     );
-    expect(isSaid()).toBe(true);
+    expect(lineSaid()).toBe(BRINGS_IN);
   });
 
   test("T-POL3-01 an edit, then a shell command and an edit that failed", async () => {
@@ -165,7 +173,7 @@ describe("CE1 where the edited files are", () => {
       ],
       "stopped",
     );
-    expect(isSaid()).toBe(true);
+    expect(lineSaid()).toBe(BRINGS_IN);
   });
 
   test.each<[string, ChatEvent[]]>([
@@ -178,7 +186,7 @@ describe("CE1 where the edited files are", () => {
   ])("T-POL3-03 not said: %s", async (_, events) => {
     await openA([...START, ...events, ...stops("userStopped")], "stopped");
     expect(taskActions()).toHaveLength(3);
-    expect(isSaid()).toBe(false);
+    expect(lineSaid()).toBeNull();
   });
 
   test.each(["failed", "damaged", "readOnly", null] as const)(
@@ -187,7 +195,7 @@ describe("CE1 where the edited files are", () => {
       await openA([...START, ...EDIT, ...stops("userStopped")], "stopped", {
         workspaceState,
       });
-      expect(isSaid()).toBe(false);
+      expect(lineSaid()).toBeNull();
     },
   );
 
@@ -197,15 +205,15 @@ describe("CE1 where the edited files are", () => {
       "stopped",
     );
     await tell(s, [RUNS], "running");
-    expect(isSaid()).toBe(false);
+    expect(lineSaid()).toBeNull();
     await tell(s, stops("userStopped"), "stopped");
-    expect(isSaid()).toBe(true);
+    expect(lineSaid()).toBe(BRINGS_IN);
   });
 
   test("T-POL3-04 not said while the checks run, though Mark done shows", async () => {
     await openA([...START, ...EDIT, gStarted()], "running");
     expect(taskActions().map(text)).toEqual(["Mark done"]);
-    expect(isSaid()).toBe(false);
+    expect(lineSaid()).toBeNull();
   });
 
   test.each<[string, ChatEvent[]]>([
@@ -234,14 +242,14 @@ describe("CE1 where the edited files are", () => {
     ],
   ])("T-POL3-04 not said for a task that is %s", async (_, end) => {
     await openA([...START, ...EDIT, ...end], "idle", { openTask: false });
-    expect(isSaid()).toBe(false);
+    expect(lineSaid()).toBeNull();
   });
 
   test("T-POL3-04 not said while a permission waits", async () => {
     await openA([...START, ...EDIT, CALL, ASK], "running", {
       pendingAsk: true,
     });
-    expect(isSaid()).toBe(false);
+    expect(lineSaid()).toBeNull();
   });
 
   test("T-POL3-05 an edit of the task before doesn't count", async () => {
@@ -261,24 +269,33 @@ describe("CE1 where the edited files are", () => {
       "stopped",
     );
     expect(taskActions()).toHaveLength(3);
-    expect(isSaid()).toBe(false);
+    expect(lineSaid()).toBeNull();
     await tell(s, used("edit_file", "ok", "k7"), "stopped");
-    expect(isSaid()).toBe(true);
+    expect(lineSaid()).toBe(BRINGS_IN);
   });
 
-  test("T-POL3-06 before the buttons, in no live region", async () => {
-    await openA([...START, ...EDIT, ...stops("userStopped")], "stopped");
-    const line = must(lines()[0]);
-    const first = must(taskActions()[0]);
-    expect(text(first)).toBe("Mark done");
-    expect(
-      line.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(line.closest("[aria-live], [role]")).toBeNull();
-    for (const region of document.querySelectorAll("[aria-live]")) {
-      expect(region.textContent).not.toContain(IN_COPY);
-    }
-  });
+  test.each<
+    [string, string, ChatEvent[], ChatInfo["state"], Partial<ChatInfo>]
+  >([
+    [BRINGS_IN, "Mark done", stops("userStopped"), "stopped", {}],
+    [IN_COPY, "Close task", CARD, "idle", HELD],
+  ])(
+    "T-POL3-06 %s before %s, in no live region",
+    async (words, name, end, state, info) => {
+      await openA([...START, ...EDIT, ...end], state, info);
+      const line = must(lines()[0]);
+      const first = must(taskActions()[0]);
+      expect(text(line)).toBe(words);
+      expect(text(first)).toBe(name);
+      expect(
+        line.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(line.closest("[aria-live], [role]")).toBeNull();
+      for (const region of document.querySelectorAll("[aria-live]")) {
+        expect(region.textContent).not.toContain(words);
+      }
+    },
+  );
 
   test("T-POL3-07 the same after another chat and back, and after the daemon is back", async () => {
     const s = await openA(
@@ -286,12 +303,86 @@ describe("CE1 where the edited files are", () => {
       "stopped",
     );
     await openChat(s, "B");
-    expect(isSaid()).toBe(false);
+    expect(lineSaid()).toBeNull();
     await openChat(s, "A");
-    expect(isSaid()).toBe(true);
+    expect(lineSaid()).toBe(BRINGS_IN);
     await drop(s);
     await reconnect(s);
-    expect(isSaid()).toBe(true);
+    expect(lineSaid()).toBe(BRINGS_IN);
+  });
+
+  test("T-POL3-07 the same while a failed check's card waits", async () => {
+    const s = await openA([...START, ...EDIT, ...CARD], "idle", HELD);
+    await openChat(s, "B");
+    expect(lineSaid()).toBeNull();
+    await openChat(s, "A");
+    expect(lineSaid()).toBe(IN_COPY);
+    await drop(s);
+    await reconnect(s);
+    expect(lineSaid()).toBe(IN_COPY);
+  });
+
+  test.each([
+    ["stored", true, IN_COPY],
+    ["live", false, IN_COPY],
+    ["stored, no edit", true, null],
+    ["live, no edit", false, null],
+  ])("T-POL3-87 a failed check's card waits: %s", async (_, stored, words) => {
+    const before = [...START, ...(words === null ? [] : EDIT)];
+    if (stored) {
+      await openA([...before, ...CARD], "idle", HELD);
+    } else {
+      await tell(await openA(before, "running"), CARD, "idle", HELD);
+    }
+    expect(lineSaid()).toBe(words);
+    expect(buttons(gate(), "Mark done anyway")).toHaveLength(1);
+    expect(taskActions().map(text)).toEqual(["Close task", "Discard"]);
+  });
+
+  test.each(["keepWorking", "tryAgain"] as const)(
+    "T-POL3-88 the card answered with %s",
+    async (answered) => {
+      const s = await openA([...START, ...EDIT, ...CARD], "idle", HELD);
+      const over = { pendingGateCardId: null };
+      await tell(
+        s,
+        [{ type: "gateCardAnswered", cardId: "g1", answer: answered }, RUNS],
+        "running",
+        over,
+      );
+      expect(lineSaid()).toBeNull();
+      await tell(s, stops("userStopped"), "stopped", over);
+      expect(lineSaid()).toBe(BRINGS_IN);
+      expect(taskActions().map(text)).toEqual(Object.keys(TIPS));
+    },
+  );
+
+  test.each([
+    ["an edit", EDIT],
+    ["no edit", []],
+  ])("T-POL3-89, 90 the buttons' tooltips and names: %s", async (_, edit) => {
+    await openA([...START, ...edit, ...stops("userStopped")], "stopped");
+    expect(tips()).toEqual(TIPS);
+    for (const [name, tip] of Object.entries(TIPS)) {
+      expect(screen.getByRole("button", { name }).title).toBe(tip);
+    }
+  });
+
+  test.each([
+    ["an edit", EDIT],
+    ["no edit", []],
+  ])("T-POL3-89 the two tooltips while a card waits: %s", async (_, edit) => {
+    await openA([...START, ...edit, ...CARD], "idle", HELD);
+    expect(tips()).toEqual({
+      "Close task": TIPS["Close task"],
+      Discard: TIPS.Discard,
+    });
+  });
+
+  test("T-POL3-91 the line is at most 56 characters", async () => {
+    await openA([...START, ...EDIT, ...stops("userStopped")], "stopped");
+    expect(lineSaid()).toBe(BRINGS_IN);
+    expect(must(lines()[0]).textContent.length).toBeLessThanOrEqual(56);
   });
 });
 

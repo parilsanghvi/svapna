@@ -281,6 +281,8 @@ function Detail({
   const server = line.server ?? "";
   const { input, fault, serverText: theirs, kept } = result ?? {};
   const named = { server: <Named text={server} /> };
+  // Of the calls that failed unsent, only an input that doesn't fit has words besides svapna's sentence.
+  const isMisfit = how === "failed" && !sent;
   if (!isUse(how) || result === undefined) {
     return (
       <pre data-tool-result="">
@@ -304,7 +306,7 @@ function Detail({
         </p>
       )}
       {theirs != null && theirs !== "" && (
-        <Theirs server={server} k="line.wrote">
+        <Theirs server={server} k={isMisfit ? "line.misfit" : "line.wrote"}>
           <pre data-tool-result="">
             <Named text={theirs} lines />
           </pre>

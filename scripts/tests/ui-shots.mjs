@@ -727,7 +727,7 @@ async function sectionLinks(page) {
   }
   const links = page.locator(".section-links [role=link]");
   const count = await links.count();
-  if (count !== 5) {
+  if (count !== 6) {
     wrong.push(`${count} links`);
   }
   for (let i = 0; i < count; i += 1) {
@@ -2767,8 +2767,11 @@ async function sidebarKeys(page) {
           ),
         );
       }
-      const stops = await page.locator(".sidebar button:enabled").count();
-      if (at.size < Math.min(stops, s === "table" ? stops : 100)) {
+      // The chats are one stop (b2 TB1).
+      const stops = await page
+        .locator('.sidebar button:enabled:not([tabindex="-1"])')
+        .count();
+      if (at.size < stops) {
         wrong.push(`${s}: ${key} met ${at.size} of ${stops}`);
       }
     }
@@ -4005,7 +4008,7 @@ const goOnAgain = (states) => async (page) => {
       );
       wrong.push(...say(at, got));
       if (state === "stopped-restart") {
-        wrong.push(...say(at, await page.evaluate(notYetShows)));
+        wrong.push(...say(at, await page.evaluate(bringsInShows)));
       }
       if (state === "stopped-rate") {
         const errors = await page.locator(".composer-error").count();
@@ -4048,19 +4051,23 @@ const goOnAgain = (states) => async (page) => {
   return wrong;
 };
 
-// pol3 CE1 (T-POL3-08): its line and the task's buttons are whole and in view, the line above them.
-function notYetShows() {
+// pol3 CE1 (T-POL3-08): its line, one line high, and the task's buttons are whole and in view, the line above them.
+function bringsInShows() {
   const line = document.querySelector(".task-actions > p");
   const buttons = [
     ...document.querySelectorAll(".task-actions > .actions button"),
   ];
   const under = line?.getBoundingClientRect().bottom ?? 0;
+  const range = document.createRange();
+  range.selectNodeContents(line ?? document.body);
+  const rows = new Set([...range.getClientRects()].map((r) => r.top)).size;
   return [
     ...(line?.textContent ===
-    "Edits are in the private copy, not yet in your folder."
+    "Mark done puts the private copy's edits in your folder."
       ? []
       : [`the line says ${line?.textContent}`]),
     ...window.seen(line, "the line"),
+    ...(rows === 1 ? [] : [`the line takes ${rows} lines`]),
     ...(buttons.length === 3 ? [] : [`${buttons.length} buttons`]),
     ...buttons.flatMap((b) => [
       ...window.seen(b, b.textContent),
@@ -4486,7 +4493,7 @@ async function renameChat(page) {
     await row.click({ button: "right" });
     await page.waitForTimeout(200);
     if (by === "mouse") {
-      await page.getByRole("menuitem").first().click();
+      await page.getByRole("menuitem", { name: "Rename" }).click();
     } else {
       await page.keyboard.press("Enter");
     }

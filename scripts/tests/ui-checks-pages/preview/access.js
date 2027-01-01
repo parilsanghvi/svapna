@@ -518,14 +518,15 @@ export function access({ $, add, later, log, again }) {
   // Rows drawn only near the view, each with a button; `skipped` is one that Tab jumps over.
   function virtual(skipped) {
     const HIGH = 40;
+    const ROWS = 120;
     const list = spot();
     list.className = "drawn-late";
-    list.style.height = `${200 * HIGH}px`;
+    list.style.height = `${ROWS * HIGH}px`;
     const drawn = new Map();
     const draw = () => {
       const at = Math.floor($(".rows").scrollTop / HIGH);
       const last = at + Math.ceil($(".rows").clientHeight / HIGH) + 2;
-      for (let i = 0; i < 200; i++) {
+      for (let i = 0; i < ROWS; i++) {
         const near = i >= at - 3 && i <= last;
         const has = drawn.get(i);
         if (near && !has) {

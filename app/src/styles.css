@@ -3231,6 +3231,10 @@ hr.task-start {
   padding: var(--space-1) 0;
 }
 
+.memory-plain > .memory-change-group {
+  padding: 0 0 var(--space-3);
+}
+
 .memory-deleted > li + li {
   border-top: 1px solid var(--border);
 }
@@ -3686,6 +3690,7 @@ hr.task-start {
     flex: 0 1 auto;
     min-height: 2lh;
     overflow-y: auto;
+    scroll-margin-bottom: 3.5rem;
   }
 
   .held-config > .held-changes {

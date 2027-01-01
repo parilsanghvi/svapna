@@ -957,7 +957,7 @@ What the A3 test targets (`crates/agent/tests/a3`, `crates/daemon/tests/a3`) don
 
 - **[R] parts**, done by hand for good: T-A3-65 (the app shows control characters as `<U+XXXX>`), 75 (Paril's review of the prompt), 88 (the PR's doc text).
 - **T-A3-04**, done by hand for good: `PROTOCOL_VERSION` raised by one against the merge base is a PR-scoped diff check, which cargo tests don't hold (Paril, 11 Dec).
-- **T-A3-69's `mcpNoEvidence` row**: waits for V2.6, which brings MCP calls.
+- **T-A3-69's `mcpNoEvidence` row**: has nothing to check. Since V2.6 such a prompt only ever covers an MCP tool call, which runs no command in svapna's shell, so there are no Git variables to look at (`crates/agent/src/run/outside.rs`, `git_login_off: None`).
 
 ## Spec questions
 
