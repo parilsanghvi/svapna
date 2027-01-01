@@ -537,6 +537,7 @@ describe("CE4 Resume", () => {
     authFailed: null,
     modelNotFound: null,
     blocked: null,
+    declined: null,
     invalidRequest: null,
     layer1RetriesExhausted: null,
     contextLimit: null,
@@ -552,7 +553,11 @@ describe("CE4 Resume", () => {
       const line = must(document.querySelector(".row.stop"));
       const has = ["Try again", "Resume"].filter((n) => named(n).length === 1);
       expect(has).toEqual(label === null ? [] : [label]);
-      expect(text(line)).toBe(`Its words.${label ?? ""}`);
+      expect(text(line)).toBe(
+        reason === "declined"
+          ? "Claude declined this request.Write a new message"
+          : `Its words.${label ?? ""}`,
+      );
       if (label !== null) {
         expect(must(named(label)[0]).classList.contains("primary")).toBe(false);
       }
