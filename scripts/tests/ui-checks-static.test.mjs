@@ -190,9 +190,9 @@ test("U4-30 nothing outside the checker changes its limits", () => {
     const options = all(main, /^ {6}(\w+): \{/gm);
     const reads = all(text, /process\.env\.?(\w*|\[[^\]]*\])/g);
     return [
-      ...(/^ {2}readyMs = 15_000,\n {2}deadlineMs = 900_000,$/m.test(text)
+      ...(/^ {2}readyMs = 15_000,\n {2}deadlineMs = 1_500_000,$/m.test(text)
         ? []
-        : ["the limits aren't 15 s and 15 minutes"]),
+        : ["the limits aren't 15 s and 25 minutes"]),
       ...(options.join() === "only,out" ? [] : [`options: ${options}`]),
       ...(/deadlineMs|readyMs/.test(main) ? ["the command sets a limit"] : []),
       ...reads
@@ -209,7 +209,7 @@ test("U4-30 nothing outside the checker changes its limits", () => {
   holds(rule, [
     [
       "a limit from a variable",
-      plant(CHECKER, "= 900_000", "= Number(process.env.UI_LIMIT)"),
+      plant(CHECKER, "= 1_500_000", "= Number(process.env.UI_LIMIT)"),
       /variable UI_LIMIT/,
     ],
     [

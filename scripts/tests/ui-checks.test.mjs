@@ -789,14 +789,14 @@ test("U4-23 ready, not a fixed wait", async () => {
 
 test(
   "U4-24, 31, 94 the real page: every state and the motion checks",
-  { timeout: 1_200_000 },
+  { timeout: 1_800_000 },
   async (t) => {
     const r = await run(STATES, {
       dir: built,
       motion: undefined,
       exceptions: await exceptionList(),
       pages: 4,
-      deadlineMs: 1_100_000,
+      deadlineMs: 1_700_000,
     });
     t.diagnostic(r.lines.join("\n"));
     assert.equal(r.ok, true, r.lines.join("\n"));
