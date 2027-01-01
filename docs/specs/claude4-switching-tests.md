@@ -236,7 +236,7 @@ Test agent, 29 Dec 2026, changed 31 Dec 2026 after step 0. Source: `specs/c4-swi
 - Runs: [C].
 
 **T-C4-37 Every window knows every job's model**
-- Covers J5. Do: `models.set` in A, SWITCH in A with "same provider", a key removed; B is connected, C connects later.
+- Covers J5. Do: `models.set` in A, SWITCH in A with "same provider", a key removed and stored again; B is connected, C connects later.
 - Expect: A, B and C show the same model for each job as NET shows for its next request; a slow window gets the newest state, not every step.
 - Runs: [F].
 
