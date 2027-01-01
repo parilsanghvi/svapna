@@ -129,7 +129,8 @@ const stands = (el) => {
   return hit !== null && el.contains(hit) ? "ok" : "there but covered";
 };
 const look = (text) => {
-  const found = find(text).map(stands);
+  const buttons = [...document.querySelectorAll("button")].filter((b) => `button: ${norm(b.textContent)}` === text);
+  const found = (text.startsWith("button: ") ? buttons : find(text)).map(stands);
   return found.length === 0 ? "missing" : found.includes("ok") ? "ok" : found[0];
 };
 '@
@@ -371,7 +372,7 @@ $endings = @(
         Script = @($edit, $finish, (Reply @(Text "The project's check called greeting doesn't pass: it looks for the word hello, and you asked for a text without it. Should the word stay, or will you change the check?")))
         Until = { param($run, $all) (Get-Requests $run) -eq 3 -and (Get-LastState $all).state -eq 'waiting' }
         Truth = { param($run) & $inCopy $run; if (@(Get-Type (Read-All $run) 'gateCard').Count -gt 0) { 'a card about the check' }; if (@(Get-Type (Read-Tasks $run) 'finished').Count -gt 0) { 'the task finished' } }
-        See = @("The project's check called greeting doesn't pass: it looks for the word hello, and you asked for a text without it. Should the word stay, or will you change the check?", '1 failed', 'Mark done', 'Close task', 'Discard', $header, $bringsIn); NotSee = @()
+        See = @("The project's check called greeting doesn't pass: it looks for the word hello, and you asked for a text without it. Should the word stay, or will you change the check?", '1 failed', 'button: Mark done', 'button: Close task', 'button: Discard', $header, $bringsIn); NotSee = @()
     },
     @{
         Id = 'E7b'; Say = 'Change the greeting to good day.'; Edits = $true; Requests = 2; Config = @{ test = @($greetingCheck); gateRetries = 0; escalation = 'ask' }
@@ -400,7 +401,7 @@ $endings = @(
         Outside = { param($run) Wait-Until $run 30 'the answer goes on' { (Exec $run "$lookJs return look('Next comes the README.');") -eq 'ok' }; Click-El $run 'button.stop' }
         Until = { param($run, $all) (Get-LastState $all).state -eq 'stopped' }
         Truth = $inCopy
-        See = @('You stopped this answer.', 'Mark done', 'Close task', 'Discard', $header, $bringsIn); NotSee = @('Finished')
+        See = @('You stopped this answer.', 'button: Mark done', 'button: Close task', 'button: Discard', $header, $bringsIn); NotSee = @('Finished')
     },
     @{
         Id = 'E10a'; Say = 'Run the script and tell me what it prints.'; Requests = 1; Waits = $true
