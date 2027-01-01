@@ -107,7 +107,7 @@ fn edges(examples: &Value) -> (String, usize) {
     (all.into_iter().filter_map(char::from_u32).collect(), hidden)
 }
 
-async fn counts(w: &mut Win, chat: &str, query: &str) -> Vec<(u64, u64)> {
+pub async fn counts(w: &mut Win, chat: &str, query: &str) -> Vec<(u64, u64)> {
     let found = w
         .good("chat.find", json!({ "chatId": chat, "query": query }))
         .await;

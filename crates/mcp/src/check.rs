@@ -1,6 +1,11 @@
 //! What a server's fields may hold (MCP1 C1 to C5), the same on entry and in the list file.
 
-use icu_properties::props::{DefaultIgnorableCodePoint, GeneralCategory, Script};
+use std::borrow::Cow;
+use std::fmt::Write as _;
+
+use icu_properties::props::{
+    DefaultIgnorableCodePoint, GeneralCategory, GeneralCategoryGroup, Script,
+};
 use icu_properties::{CodePointMapData, CodePointSetData};
 use svapna_protocol::ToolServerProblem as Problem;
 use url::{Host, Url};
@@ -112,22 +117,62 @@ fn is_styled(c: char) -> bool {
     matches!(c, '\u{FF21}'..='\u{FF3A}' | '\u{FF41}'..='\u{FF5A}' | '\u{1D400}'..='\u{1D7FF}')
 }
 
+fn script(c: char) -> Script {
+    CodePointMapData::<Script>::new().get(c)
+}
+
+/// Whether a letter can pass for a Latin one.
+fn is_look_alike(c: char) -> bool {
+    is_styled(c)
+        || [
+            Script::Greek,
+            Script::Cyrillic,
+            Script::Armenian,
+            Script::Cherokee,
+        ]
+        .contains(&script(c))
+}
+
+/// Others' words as the window shows them: a look-alike letter in a word with Latin ones as its code, `<U+0430>` (V2.6 MCP5 B2, `namePieces` in `model/escape.ts`).
+#[must_use]
+pub fn with_codes(text: &str) -> Cow<'_, str> {
+    if text.is_ascii() || !text.chars().any(is_look_alike) {
+        return Cow::Borrowed(text);
+    }
+    let in_word = |c: char| {
+        let category = CodePointMapData::<GeneralCategory>::new().get(c);
+        GeneralCategoryGroup::Letter.contains(category)
+            || GeneralCategoryGroup::Mark.contains(category)
+    };
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(first) = rest.chars().next() {
+        let is_word = in_word(first);
+        let end = rest
+            .find(|c: char| in_word(c) != is_word)
+            .unwrap_or(rest.len());
+        let (part, after) = rest.split_at(end);
+        rest = after;
+        if !is_word || !part.chars().any(|c| script(c) == Script::Latin) {
+            out.push_str(part);
+            continue;
+        }
+        for c in part.chars() {
+            if is_look_alike(c) {
+                let _ = write!(out, "<U+{:04X}>", c as u32);
+            } else {
+                out.push(c);
+            }
+        }
+    }
+    Cow::Owned(out)
+}
+
 /// The look-alike letters of a name that also has Latin ones (C1).
 pub fn mixed_letters(name: &str) -> Option<String> {
-    let script = |c: char| CodePointMapData::<Script>::new().get(c);
     let plain = |c: char| !is_styled(c) && script(c) == Script::Latin;
-    let odd = |c: char| {
-        is_styled(c)
-            || [
-                Script::Greek,
-                Script::Cyrillic,
-                Script::Armenian,
-                Script::Cherokee,
-            ]
-            .contains(&script(c))
-    };
     let mut letters = String::new();
-    for c in name.chars().filter(|c| odd(*c)) {
+    for c in name.chars().filter(|c| is_look_alike(*c)) {
         if !letters.contains(c) {
             letters.push(c);
         }

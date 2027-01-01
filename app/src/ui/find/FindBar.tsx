@@ -447,6 +447,7 @@ export function FindBar({
       latest.current.mark = to;
       const target = latest.current.found.find((f) => f.key === to?.key);
       if (to === null || target === undefined) {
+        store.findGoesInto(null);
         paint();
         return;
       }
@@ -484,6 +485,7 @@ export function FindBar({
       )?.shown;
       const words = latest.current.query;
       const isInResult = to.at >= target.own;
+      store.findGoesInto(isInResult && row?.kind === "row" ? row.row.id : null);
       const needsMore = () =>
         isInResult
           ? resultsOf(slot).length === 0
@@ -800,12 +802,23 @@ function startOf(
     if (i !== from) {
       return { key: f.key, at: sizeOf(f) - 1 };
     }
+    // A find in a closed detail is where its line is.
     const slot = slotOf(scroller, last);
-    const drawn = slot == null ? null : drawnFinds([slot], query);
-    const below = (at: number) =>
-      (rectsOf(drawn?.range(at) ?? document.createRange())[0]?.top ?? 0) >= end;
-    let at = (drawn?.count ?? 0) === f.own ? f.own - 1 : sizeOf(f) - 1;
-    while (at >= 0 && at < f.own && below(at)) {
+    const own = drawnFinds(slot == null ? [] : [slot], query);
+    const results = slot == null ? [] : resultsOf(slot);
+    const inResult = drawnFinds(results, query);
+    const below = (at: number) => {
+      const range =
+        at < f.own
+          ? own.count === f.own && own.range(at)
+          : results.length > 0 && inResult.range(at - f.own);
+      return (
+        range !== false &&
+        (range === null || (rectsOf(range)[0]?.top ?? 0) >= end)
+      );
+    };
+    let at = sizeOf(f) - 1;
+    while (at >= 0 && below(at)) {
       at -= 1;
     }
     if (at >= 0) {

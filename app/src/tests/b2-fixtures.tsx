@@ -1,6 +1,6 @@
 // B2 fixtures: the palette, what the window sent, and one action done two ways (b2-finding-things-tests.md).
-import { act, cleanup, fireEvent } from "@testing-library/react";
-import { afterEach, beforeEach, vi } from "vitest";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, vi } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatInfo } from "../generated/ChatInfo";
 import type { BatchItem } from "../relay/types";
@@ -322,4 +322,84 @@ export function useLayout(): Map<string, Marks> {
     Object.defineProperty(Element.prototype, "scrollHeight", HEIGHT);
   });
   return marks;
+}
+
+export const findBar = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>(".find-bar");
+export const findField = (): HTMLInputElement =>
+  must(findBar()?.querySelector("input"));
+export const findCount = (): string =>
+  findBar()?.querySelector(".find-count")?.textContent ?? "";
+
+// The current find: its words and the text of its row.
+export function findNow(
+  marks: Map<string, Marks>,
+): { words: string; row: string } | null {
+  const range = marks.get("find-now")?.ranges[0];
+  const row = range?.startContainer.parentElement?.closest(".row-slot");
+  return range === undefined || row == null
+    ? null
+    : { words: range.toString(), row: row.textContent };
+}
+
+export const ctrlF = (target?: Element): Promise<boolean> =>
+  press("f", { ctrlKey: true }, target);
+
+export async function writeFind(words: string): Promise<void> {
+  act(() => {
+    fireEvent.change(findField(), { target: { value: words } });
+  });
+  await settle();
+}
+
+export const showsFinds = (words: string): Promise<void> =>
+  waitFor(
+    () => {
+      expect(findCount()).toBe(words);
+    },
+    { timeout: 4000 },
+  );
+
+export async function findWords(words: string, wanted: string): Promise<void> {
+  if (findBar() === null) {
+    await ctrlF();
+  }
+  await writeFind(words);
+  await showsFinds(wanted);
+}
+
+export const pause = (ms: number): Promise<void> => {
+  const end = performance.now() + ms;
+  return waitFor(
+    () => {
+      expect(performance.now()).toBeGreaterThan(end);
+    },
+    { timeout: ms + 2000 },
+  );
+};
+
+// A turn that calls tools, each with its result; without words of its own.
+export function tools(
+  id: string,
+  ...calls: [callId: string, command: string][]
+): ChatEvent[] {
+  return [
+    { type: "messageStarted", messageId: id, role: "model" },
+    ...calls.map(([callId, command], i): ChatEvent => ({
+      type: "toolCall",
+      messageId: id,
+      partIndex: i,
+      callId,
+      name: "run_shell",
+      args: { command },
+    })),
+    { type: "messageEnded", messageId: id, finishReason: "STOP" },
+    ...calls.map(([callId, command]): ChatEvent => ({
+      type: "toolResult",
+      callId,
+      name: "run_shell",
+      outcome: "ok",
+      display: `Ran ${command}`,
+    })),
+  ];
 }

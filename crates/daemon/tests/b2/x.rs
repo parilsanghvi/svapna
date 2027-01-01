@@ -100,6 +100,13 @@ impl Writer<'_> {
         stored.expect("a record").seq
     }
 
+    /// Adds a record to the chat's log.
+    pub fn log(&self, body: &Value) {
+        let body = body.as_object().expect("a record");
+        let stored = self.seed.store.append_log(&self.id, body);
+        stored.expect("a log record");
+    }
+
     /// Typed parts at even places, pasted ones at odd places.
     pub fn says(&mut self, parts: &[&str]) -> u64 {
         let spans: Vec<UserMessageSpan> = parts

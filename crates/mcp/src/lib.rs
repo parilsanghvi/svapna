@@ -20,7 +20,7 @@ mod tools;
 pub use book::{ReadyServer, ReadySetup, StatusListener, ToolServerBook, ToolServerError};
 #[cfg(feature = "test-support")]
 pub use book::{Step, StepHook};
-pub use check::{Refused, is_hidden, is_on_this_pc};
+pub use check::{Refused, is_hidden, is_on_this_pc, with_codes};
 pub use fault::{CallFailure, Fault, MAX_SERVER_TEXT_CHARS};
 pub use find::{Candidate, answer, rank};
 pub use link::{LeftOut, Part, ToolResult, blank_out};

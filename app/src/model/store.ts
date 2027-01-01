@@ -412,7 +412,13 @@ export interface AppState {
   moves: Record<string, ChatMoving>;
   rowWanted: Record<string, string>;
   // B2 FC: the find bar over the open chat; `seq` is the message a search result named, `opened` counts the presses.
-  finding: { text: string; seq: number | null; opened: number } | null;
+  // `into` is the row whose result find stands in.
+  finding: {
+    text: string;
+    seq: number | null;
+    opened: number;
+    into: string | null;
+  } | null;
   search: SearchState | null;
   discardConfirm: string | null;
   deleteConfirm: string | null;
@@ -3736,12 +3742,20 @@ export class AppStore {
     }
     const text = marked === "" ? (finding?.text ?? "") : marked;
     const opened = (finding?.opened ?? 0) + 1;
-    this.set({ finding: { text, seq, opened } });
+    const into = finding?.into ?? null;
+    this.set({ finding: { text, seq, opened, into } });
   }
 
   setFind(text: string): void {
     if (this.state.finding !== null) {
       this.set({ finding: { ...this.state.finding, text, seq: null } });
+    }
+  }
+
+  findGoesInto(rowId: string | null): void {
+    const { finding } = this.state;
+    if (finding !== null && finding.into !== rowId) {
+      this.set({ finding: { ...finding, into: rowId } });
     }
   }
 

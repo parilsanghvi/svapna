@@ -604,3 +604,78 @@ Small points the spec doesn't say. The cases use these; a word from the coordina
 10. **Enter when no file matches, or while the letters' answer is out** (AT1; 64). (a) With no match the list closes and Enter sends; while an answer is out, the old rows are filtered in the window by the new letters, and Enter chooses only a row that still fits, else it does nothing until the answer is there. (b) The list says "Nothing matches" and Enter does nothing until Esc. **Recommended: (a)**: "@" is also used for names and code, and a message mustn't get stuck.
 11. **A path with a backtick in it** (AT3; 65). (a) Put in as it is, without fences. (b) Fenced with two backticks. (c) Left out of the list. **Recommended: (a)**: rare, and the path stays right to copy.
 12. **What the engine's answer means for the list** (AT4; 69, 70). (a) A file is left out when the engine would deny reading it: secret names not allowed by the user, deny rules; ask rules leave it in; hard links aren't looked at, because that means opening every file. (b) Secret names are left out even when the user allowed one. **Recommended: (a)**: the list then shows what the agent can be asked to read, by one rule.
+
+---
+
+# Since MCP tools came in
+
+## MCP tools (CB10 to CB13)
+
+Written on 1 Jan 2027 from the spec's last section, before reading the code. **MCPCHAT** = a chat whose log holds uses of MCP tools beside ordinary ones, written straight to the store where no server is needed. A use's **parts** are what went wrong, the server's own words, the input and the whole answer. "Word" is a word that stands nowhere else in the chat.
+
+**T-B2-83 Which texts of a use count** [daemon] and [app] (CB10)
+
+| Row | The word stands | Finds |
+| --- | --- | --- |
+| a | once in the input, twice in the server's words, three times in the fault, four times in the answer | 10, as one hit for the use |
+| b | in the input only; in the fault only; in the server's words only; in the answer only | its own number |
+| c | only in svapna's own sentence between the parts ("Sent:", "These are its own words:") | 0 |
+| d | half at the end of one part and half at the start of the next | 0 |
+| e | in the log's fields that aren't shown: the call's id, the server's id, a field's name | 0 |
+| f | in letters of another case, and as a character the window shows as its code | as PAIRS says |
+
+- Expected in [app]: the number before the line is opened (from FR) and after it (the window's own) is the same in every row, and the finds marked are the finds counted.
+
+**T-B2-84 A hidden key is never found** [daemon] and [app] (CB10)
+- Setup: a call whose input held a kept value, logged with it blanked out.
+- Expected: the value, and a half of it, give no hit; what stands in its place, as the opened line shows it, gives one. Neither the answer nor an error holds the value.
+
+**T-B2-85 Looking up tools and reading on** [daemon] and [app] (CB10)
+- Rows: a lookup of tools; a read-on in a kept answer.
+- Expected: what the agent got counts, once. The window's number after opening is the same.
+
+**T-B2-86 A call that a restart cut off** [daemon] and [app] (CB10)
+- Rows: the word in the input; the word in svapna's sentence that the call may have run; a kept key value in the input; the same call while it still runs.
+- Expected: the input's finds, once; 0; 0 for the value and for a part of it, and the rest of the input once; 0. Opening the line changes no number, and `chat.toolResult` shows the same input. The records come from a real call that svapna's end cut off, so the note on disk is the one looked at.
+
+**T-B2-87 No answer, or an empty one** [daemon] and [app] (CB10)
+- Rows: an answer with no text and an input with the word; an answer with no text and an input without it; an empty input too.
+- Expected: one hit for the first, none for the others, and no error. In the window "0 of 0", and going on does nothing.
+
+**T-B2-88 More than 1,000 results, both kinds mixed** [daemon] (CB10, FC7)
+- Setup: ordinary results and uses of MCP tools in turns, 1,001 that hold the word, the oldest an ordinary one; and the same with the oldest an MCP one.
+- Expected: 1,000 hits in the order of `seq`, each `seq` once, the oldest one left out whichever kind it is, `cut` true. With exactly 1,000 `cut` is false.
+
+**T-B2-89 From an ordinary result into an MCP one and on** [app] (CB10, FC4)
+- Setup: an ordinary result, an MCP use and another ordinary one, all closed, each with finds.
+- Steps: Next through all of them and round the end; Previous back; the same with the MCP line opened by the user first; and with a click in the line that find opened.
+- Row, too: an opened MCP line is the last row on screen. Expected: find starts at its last find.
+- Expected: no find is skipped or shown twice. The MCP line opens when find comes to it, and the finds go through its parts in the order they are drawn. It closes when find goes on to another line. Opened or touched by the user, it stays.
+
+**T-B2-90 A long answer with the find near its end** [app] (CB11, as changed on 1 Jan)
+- Setup: two MCP uses, each with an answer over 20,000 characters, the word once at its start and once near its end; both opened by the user.
+- Steps: open the bar; look for the word; go to the last find, to the first of the same answer, then on to the other answer; close the bar while find stands in one.
+- Expected: with the bar open and no word, both stay cut at 20,000 characters. The one find goes into is shown whole and its find near the end is marked; the other stays cut, and the first is cut again when find goes on. The number is the same at every step, over the whole answers. After closing, the one find stood in stays whole and the other cut. One that the user made whole with "Show all" stays whole when find goes on; one that was only scrolled or clicked in stays open and is cut again.
+
+**T-B2-91 The log beside the chat** [daemon] (CB10)
+- Rows: a log line of a call that the chat doesn't hold; the same call id in another chat's log, with the word; a torn last line; a damaged line in the middle; no log at all.
+- Expected: no hit from the first two, and this chat's numbers are right. With a torn last line everything is found as before. With a damaged one the answer is an error, which the bar shows as "+" (Q5), and the daemon lives on. Without a log the ordinary results are found.
+
+**T-B2-92 Only reading, and replaced, as before** [daemon] (CB10, FC7)
+- Expected: after questions over MCPCHAT every file of it is byte-identical. A question that a newer one from the same window replaces gets `superseded`, also while it reads the log.
+
+**T-B2-93 Ctrl+O and coming back** [app] (CB12)
+- Rows: two MCP lines and an ordinary one opened, then Ctrl+O; an MCP line opened by hand, scrolled out of view and back; the same with the find bar open.
+- Expected: Ctrl+O closes all of them. The opened line is still open when it comes back, and its finds are counted once.
+
+**T-B2-94 A text that can't be loaded** [app] (CB10, FC4)
+- Setup: FR says two finds for the MCP use, and its text then can't be loaded.
+- Expected: the usual line in its place, find goes on to the next result, and the use's two finds leave the count, once.
+
+**T-B2-95 The search from the MCP servers page** [app] (CB13)
+- Rows: back from a search opened there; the same after a visit to a found chat and "Back to the search"; a form with something entered.
+- Expected: that page again, both times; the question before leaving, and no search is started until the user leaves the form. The first row is in `b2-search.test.tsx` and the question itself in `mcp5-leaving.test.tsx`; they aren't repeated. The visit to a found chat, and that nothing is searched before leaving, are in `b2-find-mcp.test.tsx`.
+
+The examples of 83 to 87 stand in one data file, `b2-mcp-uses.json`, which both sides' tests read. 86's real cut-off call is in `crates/daemon/tests/mcp5/b_crash.rs`.
+
+Which case covers which rule: CB10, CB10a, CB10b 83 to 89, 91, 92, 94; CB11 90; CB12 93; CB13 95. 13 cases.

@@ -13,6 +13,7 @@ use std::sync::{Arc, OnceLock};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use svapna_agent::tools::outside_line::{Facts, line_of, result_of};
+use svapna_agent::tools::outside_tools::{CALL_TOOL, FIND_TOOL};
 use svapna_protocol::{
     ChatFilesParams, ChatFindParams, ChatFindResult, ChatKind, ChatSearchParams, ChatSearchResult,
     ChatStopSearchResult, FoundChat, FoundLine, FoundResult, InvalidParamsReason, OutsideHow,
@@ -247,6 +248,8 @@ struct ToolResultRecord {
     #[serde(default)]
     call_id: String,
     #[serde(default)]
+    name: String,
+    #[serde(default)]
     model_copy: Value,
     #[serde(default)]
     outside: Option<Facts>,
@@ -271,17 +274,31 @@ fn use_texts(record: Facts, call: &str, is_empty: bool) -> Vec<String> {
         result.server_text,
         result
             .input
-            .and_then(|input| serde_json::to_string_pretty(&input).ok()),
+            .and_then(|input| serde_json::to_string_pretty(&plain_numbers(input)).ok()),
         result.kept.filter(|_| !is_empty),
     ];
     texts.into_iter().flatten().collect()
 }
 
-fn count_in(texts: &[String], query: &str) -> u64 {
-    texts
-        .iter()
-        .map(|one| text::count(&text::shown(one), query))
-        .sum()
+/// The window writes 5.0 as 5.
+fn plain_numbers(value: Value) -> Value {
+    match value {
+        Value::Number(ref number) => match number.to_string().strip_suffix(".0") {
+            Some(whole) => whole.parse::<i64>().map_or(value, Value::from),
+            None => value,
+        },
+        Value::Array(list) => list.into_iter().map(plain_numbers).collect(),
+        Value::Object(fields) => fields
+            .into_iter()
+            .map(|(name, value)| (name, plain_numbers(value)))
+            .collect(),
+        other => other,
+    }
+}
+
+/// How often the words of an outside tool hold `query`, drawn as others' words are.
+fn count_theirs(theirs: &str, query: &str) -> u64 {
+    text::count(&text::shown(&svapna_mcp::with_codes(theirs)), query)
 }
 
 /// The finds in the uses of outside tools, from the log: how a call ended, or else the note that it began.
@@ -311,7 +328,8 @@ fn find_in_uses(
                 return ControlFlow::Continue(());
             };
             if has_ended || !counts.get(&seq).is_some_and(|(ended, _)| *ended) {
-                let count = count_in(&use_texts(record, call, is_empty), query);
+                let texts = use_texts(record, call, is_empty);
+                let count = texts.iter().map(|one| count_theirs(one, query)).sum();
                 counts.insert(seq, (has_ended, count));
             }
             ControlFlow::Continue(())
@@ -354,7 +372,12 @@ fn find_in(
                     uses.insert(record.call_id, (head.seq, line.is_empty));
                 }
                 _ => {
-                    let count = count_in(&[result_text(&record.model_copy)], query);
+                    let result = result_text(&record.model_copy);
+                    let count = if matches!(record.name.as_str(), FIND_TOOL | CALL_TOOL) {
+                        count_theirs(&result, query)
+                    } else {
+                        text::count(&text::shown(&result), query)
+                    };
                     if count > 0 {
                         hits.push_back(FoundResult {
                             seq: head.seq,

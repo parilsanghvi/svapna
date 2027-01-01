@@ -212,12 +212,14 @@ function FittedLine({ row }: { row: ToolRow }) {
 }
 
 // The server's answer, drawn as text; a very long one opens in two steps.
-function Kept({ text, isFinding }: { text: string; isFinding: boolean }) {
-  const [isWhole, setIsWhole] = useState(false);
-  // Find counts the whole text, so all of it is there to go to (B2 FC2).
-  if (isFinding && !isWhole) {
-    setIsWhole(true);
+function Kept({ text, isFound }: { text: string; isFound: boolean | null }) {
+  const [isAsked, setIsAsked] = useState(false);
+  // Whole while find stands in it, and it stays as it is when the bar closes (B2 CB11).
+  const [wasFound, setWasFound] = useState(false);
+  if (isFound !== null && isFound !== wasFound) {
+    setWasFound(isFound);
   }
+  const isWhole = isAsked || wasFound;
   const n = useMemo(() => Array.from(text).length, [text]);
   const rest = n - MAX_KEPT;
   const start = useMemo(
@@ -244,7 +246,7 @@ function Kept({ text, isFinding }: { text: string; isFinding: boolean }) {
         <Button
           kind="link"
           onClick={() => {
-            setIsWhole(true);
+            setIsAsked(true);
           }}
         >
           {SERVER_COPY["card.showAll"]}
@@ -258,14 +260,15 @@ function Detail({
   line,
   result,
   text,
-  isFinding,
+  isFound,
 }: {
   // `null` in an older chat.
   line: OutsideLine | null;
   result: OutsideResult | undefined;
   // What the agent was given.
   text: string;
-  isFinding: boolean;
+  // Whether find stands in this result; `null` without a find bar.
+  isFound: boolean | null;
 }) {
   if (line === null) {
     return (
@@ -322,7 +325,7 @@ function Detail({
       )}
       {!line.isEmpty && kept != null && kept !== "" && (
         <Theirs server={server} k="line.answer">
-          <Kept text={kept} isFinding={isFinding} />
+          <Kept text={kept} isFound={isFound} />
         </Theirs>
       )}
     </>
@@ -340,7 +343,9 @@ export function OutsideToolLine({
 }) {
   const [open, toggle] = useToolLine(store, chatId, row.id);
   const { outside, resultSeq } = row;
-  const isFinding = useAppState(store, (s) => s.finding !== null);
+  const isFound = useAppState(store, ({ finding }) =>
+    finding === null ? null : finding.into === row.id,
+  );
   useEffect(() => {
     if (open && resultSeq !== null) {
       void store.fetchToolResult(chatId, resultSeq, true);
@@ -369,7 +374,7 @@ export function OutsideToolLine({
               line={outside}
               result={result}
               text={text}
-              isFinding={isFinding}
+              isFound={isFound}
             />
           )}
         </div>
