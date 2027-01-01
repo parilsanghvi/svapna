@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages"
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "content-type",
+        "text/event-stream; charset=utf-8"
+      ]
+    ],
+    "chunks": [
+      "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-sonnet-5-6\",\"id\":\"msg_scrubbed\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":825,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":2,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}              }\n\n",
+      "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"} }\n\n",
+      "event: ping\ndata: {\"type\": \"ping\"}\n\n",
+      "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\"}             }\n\n",
+      "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\"}            }\n\n",
+      "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"CAQSzAYKEAgkGAI4AUIIdGhpbmtpbmcSDJZKESDejQxpmrvamxoM8Q6OyZJ2YCBqQ6LnIjC6B4M7BRzRBZHCz9RY70f/MJ9kmLWC9HfWkJK9at6xbDHvkI6wqHXDPAzEY5+CBdgq6QXsvCebff6HkOcutUEySk52katedYuI1qGS89M15HplaMqoZZN8oOlvEl4swILmPc0bABglgXXXzYbNSscqp5NVaUL3Xy6HIgvZIwg+PhA29jGAehpbNB4bX1UZtOqcSM9pQJoHNm328VRSCI2kUFLIWIajx0lI1jP1D40u9aHhfcCtLiYx06eDxE7JQ6NeFabeDLk87OJip0CJuHpcSorzSEb/WUHgFkA9ww2CO9tEqU2AfK0XgNcmwlVFKb4BI/mPVBNCVbPhYSP7lzOxDfkPzWsg4mcih9lH6xD9y8jgx6fsxgm9L5gDwzJ6mAwIvwDCVAdD6PZvlcjHQrl9vUuzfMyKh99et8EFUUZoEQ+6ZZh65R6bkHzKfm8wvYXRvx/VUpFikHRYZD74fO5DpqgWW7pn05673VlFvjFNXTJIjWDal8M7lB4TJmKzYlo2iPw0BRcQgzyxpTmNiocznxzg48OhjpIHbS4LhtREz3RjHh2vK1kNQCuYYTF8qLONCJaa08SXfBh4WZfUg1Yx1Tfxi1JTnzW83Gy4Tj0MihgZQKtQU4vRCr1eU5hgDtevkqyOfoIuNWdeG8lEOfGa9jPiGMJhXC7ndVbgQNh8piK+Lzz0xrG/xOXSFW2qwGLQhPiZmuuK2p0JBV0gmSBBfESXJND1O7/1V0bY/9E6FLZf7kUOMJP/YfN74qXU1lXC5HlcnXEMRCq5YAi5sGJqupyNFabkIlWGqLrGtfWdEIV2sjloCSFunfPyj/ezqWBwfqKUsl9gUKZsN6i7G8C98xflVR2sLv6bFOdNF0IEbILeaJdXbFbREC/NvW6eor+dX6VkZ633bf27X5XLY8cku/M5zi3c5faekZUUJCxCeZnvHiQQIxc66/V/DN5cQHC9p9DSPboGc1+lJcajHVRhER3KwUHEBGm2P0GDPDCvFDLO26xFDdz196lBZSJ8Y5eMUDKTr25vj1MJCBDaR0Xs+4tNqRMgxMZWaLWpGAE=\"}           }\n\n",
+      "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0   }\n\n",
+      "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}        }\n\n",
+      "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"`session.py` exp\"}            }\n\n",
+      "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ires tokens after 3600\"}           }\n\n",
+      "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" seconds and `retry\"}           }\n\n",
+      "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"` never ren\"}              }\n\n",
+      "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ews them\"}}\n\n",
+      "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\";\"}       }\n\n",
+      "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" next\"}        }\n\n",
+      "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\", re\"}            }\n\n",
+      "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ading `auth.py` to\"}            }\n\n",
+      "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" check for\"}      }\n\n",
+      "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" renewal.\"}              }\n\n",
+      "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1 }\n\n",
+      "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_01GwazKrGmT4K3JySo7owes8\",\"name\":\"read_file\",\"input\":{},\"caller\":{\"type\":\"direct\"}}         }\n\n",
+      "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\"}           }\n\n",
+      "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\"\"}       }\n\n",
+      "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\": \\\"auth\"}        }\n\n",
+      "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\".py\\\"}\"}               }\n\n",
+      "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":2         }\n\n",
+      "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":825,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":154,\"output_tokens_details\":{\"thinking_tokens\":58}}              }\n\n",
+      "event: message_stop\ndata: {\"type\":\"message_stop\"    }\n"
+    ]
+  }
+}

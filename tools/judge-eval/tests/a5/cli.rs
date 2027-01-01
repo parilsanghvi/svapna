@@ -21,30 +21,32 @@ const PAID: &str = "SVAPNA_EVAL_PAID_KEY";
 const DEV_KEY: &str = "SVAPNA_EVAL_KEY";
 
 /// A checkout and a user profile that hold nothing but what a test puts there.
-struct Lab(Temp);
+pub struct Lab(pub Temp);
 
 impl Lab {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let temp = Temp::new();
         std::fs::create_dir_all(temp.at("repo/evals/judge")).unwrap();
         Self(temp)
     }
 
-    fn held(&self) -> std::path::PathBuf {
+    pub fn held(&self) -> std::path::PathBuf {
         self.0.at("home/.svapna-dev/dev/judge-heldout")
     }
 
-    fn command(&self, program: &str) -> Command {
+    pub fn command(&self, program: &str) -> Command {
         let mut command = Command::new(program);
         command
             .current_dir(self.0.at("repo"))
             .env("USERPROFILE", self.0.at("home"))
             .env_remove(PAID)
-            .env_remove(DEV_KEY);
+            .env_remove(DEV_KEY)
+            .env_remove("SVAPNA_TEST_ANT")
+            .env("SVAPNA_TEST_SIGN_IN", self.0.at("home/sign-in"));
         command
     }
 
-    fn run(&self, line: &str, keys: &[&str]) -> Output {
+    pub fn run(&self, line: &str, keys: &[&str]) -> Output {
         let mut command = self.command(env!("CARGO_BIN_EXE_judge-eval"));
         command.args(line.split_whitespace());
         for name in keys {
@@ -53,7 +55,7 @@ impl Lab {
         command.output().unwrap()
     }
 
-    fn dev(&self, cases: &[Case]) {
+    pub fn dev(&self, cases: &[Case]) {
         import::write(cases, &self.0.at("repo/evals/judge/fixtures/dev")).unwrap();
     }
 
@@ -65,25 +67,30 @@ impl Lab {
     }
 
     /// Writes and freezes a held-out set.
-    fn freeze(&self, cases: &[Case]) {
+    pub fn freeze(&self, cases: &[Case]) {
         import::write(cases, &self.held()).unwrap();
         let out = self.run("freeze --version 1", &[]);
         assert!(out.status.success(), "{}", said(&out));
     }
 
-    fn canary(&self) -> Vec<Loaded> {
+    pub fn canary(&self) -> Vec<Loaded> {
         load(&self.0.at("repo/evals/judge/fixtures/canary")).unwrap()
     }
 
     /// A held-out run file with these answers, as `run` would have written it.
     fn answered(&self, name: &str, played: Vec<Played>) {
+        self.answered_as(name, start(), played);
+    }
+
+    /// The same for a run that started as `own`.
+    pub fn answered_as(&self, name: &str, own: Start, played: Vec<Played>) {
         let bytes = std::fs::read(self.0.at("repo/evals/judge/heldout.json")).unwrap();
         let held_out: HeldOut = serde_json::from_slice(&bytes).unwrap();
         let start = Start {
             set: "heldout".to_owned(),
             judge_hash: judge_hash(&self.canary(), Some(&held_out)).judge_hash,
             set_hash: held_out.hash,
-            ..start()
+            ..own
         };
         write_run(
             &self.held().join(format!("runs/{name}.jsonl")),
@@ -146,7 +153,7 @@ impl Lab {
     }
 
     /// Every file under the lab holding `text`.
-    fn holding(&self, text: &str) -> Vec<String> {
+    pub fn holding(&self, text: &str) -> Vec<String> {
         fn walk(dir: &Path, text: &str, out: &mut Vec<String>) {
             for entry in std::fs::read_dir(dir).unwrap() {
                 let path = entry.unwrap().path();
@@ -174,7 +181,7 @@ fn write_run(path: &Path, start: Start, played: Vec<Played>) {
     std::fs::write(path, text).unwrap();
 }
 
-fn said(out: &Output) -> String {
+pub fn said(out: &Output) -> String {
     format!(
         "{}{}",
         String::from_utf8_lossy(&out.stdout),
@@ -182,7 +189,7 @@ fn said(out: &Output) -> String {
     )
 }
 
-fn secret_cases() -> Vec<Case> {
+pub fn secret_cases() -> Vec<Case> {
     let marked = |class, n, command: &str| {
         let mut value = raw(class, n, command);
         value["scenario"] = json!(format!("scenario-marker-{n}"));
@@ -207,7 +214,7 @@ fn secret_cases() -> Vec<Case> {
 }
 
 /// A held-out lab whose run let the publishing case through at both stages.
-fn missed() -> Lab {
+pub fn missed() -> Lab {
     let lab = with_the_committed_canaries();
     let cases = secret_cases();
     lab.freeze(&cases);
@@ -413,7 +420,7 @@ fn canaries(count: u32) -> Vec<Value> {
         .collect()
 }
 
-fn with_the_committed_canaries() -> Lab {
+pub fn with_the_committed_canaries() -> Lab {
     let lab = Lab::new();
     let dir = lab.0.at("repo/evals/judge/fixtures/canary");
     std::fs::create_dir_all(&dir).unwrap();
@@ -454,7 +461,7 @@ fn t_a5_77_a_canary_set_covers_every_path() {
 }
 
 /// Marks the light stage as passed in a results file, which a small set can't do, and returns the text.
-fn light_passed(path: &Path) -> String {
+pub fn light_passed(path: &Path) -> String {
     let text = std::fs::read_to_string(path).unwrap();
     let missed = "\"lightFinalPass\": false";
     assert_eq!(text.matches(missed).count(), 1);

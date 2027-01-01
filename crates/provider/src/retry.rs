@@ -1,17 +1,42 @@
 //! What follows a failed attempt under each retry policy (E2, E4, V1 to V4; A2 C5).
 
-use super::errors::RetryClass;
-use super::{
-    MAX_ATTEMPTS_429, MAX_ATTEMPTS_SILENT, MAX_ATTEMPTS_TRANSIENT, MAX_SERVER_DELAY_SECONDS,
-    backoff_window,
-};
 use crate::clock::Jitter;
 use crate::types::{ProviderError, RetryPolicy, RetryReason};
 
+/// Attempts in total when the latest failure is a 429 (E2, V1).
+pub const MAX_ATTEMPTS_429: u32 = 5;
+/// Attempts in total when the latest failure is a 5xx or network failure (E4, V1, pol1 TA1).
+pub const MAX_ATTEMPTS_TRANSIENT: u32 = 5;
+/// Attempts in total when the latest failure is an answer that never began (pol1 `TA1a`).
+pub const MAX_ATTEMPTS_SILENT: u32 = 4;
+/// The longest server delay honoured, in seconds (E2).
+pub const MAX_SERVER_DELAY_SECONDS: f64 = 300.0;
+/// The cap of the jittered back-off window, in seconds (E2).
+pub const MAX_BACKOFF_SECONDS: f64 = 60.0;
 /// The judge policy's attempts in total (A2 C5).
 pub const JUDGE_MAX_ATTEMPTS: u32 = 2;
 /// The longest server delay the judge policy waits, and its wait when none was given, in seconds (A2 C5).
 pub const JUDGE_MAX_WAIT_SECONDS: f64 = 60.0;
+
+/// The jittered back-off window in seconds for retry `n` (1 for the second attempt) (E2).
+#[must_use]
+pub fn backoff_window(retry: u32) -> f64 {
+    let exponent = i32::try_from(retry.clamp(1, 16)).unwrap_or(16);
+    (2.0_f64 * 2.0_f64.powi(exponent - 1)).min(MAX_BACKOFF_SECONDS)
+}
+
+/// What kind of back-off a failure gets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RetryClass {
+    /// A per-minute 429 (E2).
+    PerMinute,
+    /// A 429 that names no window (E2).
+    Unclear,
+    /// A 5xx or a network failure (E4).
+    Transient,
+    /// No first byte in time (pol1 `TA1a`).
+    Silent,
+}
 
 /// The step after a failed attempt.
 #[derive(Debug, Clone, PartialEq)]

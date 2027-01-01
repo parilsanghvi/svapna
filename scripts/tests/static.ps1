@@ -3475,6 +3475,7 @@ Test-Case 'T-P1.0-315/317 (unit)' 'the live tree maps with no unmappable target;
             @('crates/agent/tests/git_spy.rs', @('svapna-agent/git_spy', 'svapna-agent/p2_2', 'svapna-agent/p2_8', 'svapna-agent/perf_tools')),
             @('crates/agent/tests/shell_spy.rs', @('svapna-agent/shell_spy', 'svapna-agent/p2_3')),
             @('crates/mcp/tests/mcp2_program.rs', @('svapna-mcp/mcp2_program', 'svapna-mcp/mcp2')),
+            @('crates/provider/tests/ant_stand_in.rs', @('svapna-provider/ant_stand_in', 'svapna-provider/claude6')),
             @('crates/daemon/tests/stand_in.rs', @('svapna-daemon/stand_in', 'svapna-daemon/p1_1')),
             @('crates/daemon/tests/crash_stand_in.rs', @('svapna-daemon/crash_stand_in', 'svapna-daemon/look', 'svapna-daemon/o2', 'svapna-daemon/p1_5', 'svapna-daemon/perf_store')),
             @('crates/winsys/tests/p2_3_spy.rs', @('svapna-winsys/p2_3_spy', 'svapna-winsys/i280', 'svapna-winsys/p2_3_launch', 'svapna-winsys/perf_spawn')),
@@ -3518,7 +3519,7 @@ function Test-ScannerList($Scanners) {
 
 Test-Case 'T-P1.0-316/318/319/345 (static)' 'the helper and scanner lists match the spec and the live targets; every by-name binary lookup in a test names a listed helper; no ts-rs export outside crates/protocol/src/ (C24.18, C24.21, Q40, Q47)' {
     if ($selectionLoadError -or $stackLoadError) { "could not load ci.ps1's functions: $selectionLoadError $stackLoadError"; return }
-    $want = @{ 'svapna-daemon' = 'crash_stand_in,stand_in'; 'svapna-agent' = 'git_spy,shell_spy'; 'svapna-winsys' = 'p2_3_spy'; 'svapna-store' = 'm1_spy'; 'svapna-memory' = 'm1_cut,m1_read_spy'; 'svapna-mcp' = 'mcp2_program' }
+    $want = @{ 'svapna-daemon' = 'crash_stand_in,stand_in'; 'svapna-agent' = 'git_spy,shell_spy'; 'svapna-winsys' = 'p2_3_spy'; 'svapna-store' = 'm1_spy'; 'svapna-memory' = 'm1_cut,m1_read_spy'; 'svapna-mcp' = 'mcp2_program'; 'svapna-provider' = 'ant_stand_in' }
     $got = @(foreach ($c in @($liveHelpers.Keys | Sort-Object)) { "${c}:$((@($liveHelpers[$c]) | Sort-Object) -join ',')" })
     $exp = @(foreach ($c in @($want.Keys | Sort-Object)) { "${c}:$($want[$c])" })
     if (($got -join ' ') -cne ($exp -join ' ')) { "316: the helper list is '$($got -join ' ')', expected '$($exp -join ' ')'" }
@@ -4441,7 +4442,7 @@ Test-Case 'T-P1.6-172' 'no raw HTML paths in the frontend; markdown with raw HTM
     foreach ($d in (Get-NpmDeps 'dependencies')) { if ($d.Name -in @('rehype-raw', 'rehype-react')) { "raw HTML renderer dependency: $($d.Name)" } }
 }
 
-Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plugin APIs; both allow-lists hold P2.6 L1, the two from O6, the two from O9, M4''s 28, catch-up''s chat.moveBranch, D10b''s 26, MCP1''s seven, pol6''s chat.rename, B2''s four and B4''s two (N2, A2, A7; P2.6 L1; O6 P8; O9 L3, RW4; M4 WT5; catch-up M1; V2.5 D10b; V2.6 MCP1)' {
+Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plugin APIs; both allow-lists hold P2.6 L1, the two from O6, the two from O9, M4''s 28, catch-up''s chat.moveBranch, D10b''s 26, MCP1''s seven, pol6''s chat.rename, B2''s four, Claude''s three and B4''s two (N2, A2, A7; P2.6 L1; O6 P8; O9 L3, RW4; M4 WT5; catch-up M1; V2.5 D10b; V2.6 MCP1; Claude C3 K2, C4 S1, J1)' {
     foreach ($f in (Get-AppSources)) {
         $t = Read-Text $f
         foreach ($m in [regex]::Matches($t, 'invoke(<[^>]*>)?\(\s*"([^"]+)"')) {
@@ -4452,7 +4453,7 @@ Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plu
         if ($t -match '"chat\.get"') { "${f}: names chat.get (A7)" }
         if ($t -match '"daemon\.shutdown"|"provider\.setKey"') { "${f}: names a method outside the allow-list" }
     }
-    # P1.6 A2's list plus P2.6 L1 (the card slice's two, then the rest of the package's six), then P2.8 A2, then A3 M5 and S8, then O1 P7, then O3 P8, then O6 P8, then O9 L3 and RW4, then M4 WT5 (PR1's nine, then PR2's 17, then PR3's two), then catch-up M1, then V2.5 D10b (the 26 of D6, D9 and D10a), then V2.6 MCP1 (the seven for tool servers), then B2 (find, search and files), then B4 (a task's changes); a later package adds its methods here.
+    # P1.6 A2's list plus P2.6 L1 (the card slice's two, then the rest of the package's six), then P2.8 A2, then A3 M5 and S8, then O1 P7, then O3 P8, then O6 P8, then O9 L3 and RW4, then M4 WT5 (PR1's nine, then PR2's 17, then PR3's two), then catch-up M1, then V2.5 D10b (the 26 of D6, D9 and D10a), then V2.6 MCP1 (the seven for tool servers), then B2 (find, search and files), then Claude C3 K2 and C4 S1, J1 (the keys and the models), then B4 (a task's changes); a later package adds its methods here.
     $l1 = @(
         'chat.cancel', 'chat.create', 'chat.list', 'chat.queue', 'chat.resume', 'chat.send', 'chat.subscribe', 'chat.toolResult', 'chat.unqueue', 'chat.unsubscribe', 'project.answer', 'project.resolve', 'provider.hasKey'
         'permission.answer', 'rules.remove'
@@ -4475,6 +4476,7 @@ Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plu
         'dream.consent', 'dream.settings', 'dream.setSettings', 'dream.stop', 'dream.startFresh'
         'dream.reject', 'dream.dropRejection', 'dream.accept', 'dream.undoPreview', 'dream.undo', 'chat.deletePreview'
         'toolServers.acceptChange', 'toolServers.add', 'toolServers.edit', 'toolServers.list', 'toolServers.putBack', 'toolServers.refresh', 'toolServers.remove', 'toolServers.setOn', 'toolServers.tools'
+        'chat.setModel', 'models.set', 'provider.removeKey'
     )
     $want = @($l1 | Sort-Object)
     $types = Read-Text 'app/src/relay/types.ts'
@@ -4799,6 +4801,7 @@ Test-Case 'T-L-42' 'build-installer.ps1''s environment, commands, order and chec
         'dumpbin through vswhere (LC11)'              = 'vswhere\.exe[\s\S]*-find\s+[''"]VC\\Tools\\MSVC\\\*\*\\bin\\Hostx64\\x64\\dumpbin\.exe'
         'dumpbin /dependents'                         = '/dependents'
         'the test-seam string check (LC22)'           = 'test_drop_connection'
+        'the test sign-in''s texts, in the daemon (Claude C6 R8)' = '[''"]print-credentials[''"],\s*[''"]oauth-2025-04-20[''"]\)[\s\S]{0,80}Get-ExeText\s+\$sidecar'
         'the setup deleted on a failed check (LC10)'  = 'Remove-Item\s+-LiteralPath\s+\$tauriSetup'
     }
     foreach ($k in $rules.Keys) { if ($s -notmatch $rules[$k]) { "missing: $k" } }
@@ -4867,7 +4870,8 @@ Test-Case 'T-L-35' 'build-installer, update-app and dev-app never name the real 
         $t = Read-Text $f
         $allowed = if ($f -like '*dev-app.ps1') { @('.svapna-dev') } else { @() }
         foreach ($m in [regex]::Matches($t, '(?<![\w.])\.svapna[\w-]*')) { if ($allowed -notcontains $m.Value) { "${f} names $($m.Value)" } }
-        foreach ($m in [regex]::Matches($t, '(?i)cmdkey|CredRead|CredWrite|CredDelete|CredEnum|vaultcmd|keyring|Credential')) { "${f} mentions $($m.Value)" }
+        # Claude C6 R8: the text the build looks for in the daemon, which must not hold our own test sign-in.
+        foreach ($m in [regex]::Matches($t.Replace("'print-credentials'", "''"), '(?i)cmdkey|CredRead|CredWrite|CredDelete|CredEnum|vaultcmd|keyring|Credential')) { "${f} mentions $($m.Value)" }
         foreach ($m in [regex]::Matches($t, '(?im)^.*(\$env:USERPROFILE|\$HOME\b|\$PROFILE\b|GetFolderPath\(''UserProfile''\)|\$profileDir).*$')) {
             $line = $m.Value.Trim()
             $ok = $f -like '*dev-app.ps1' -and ($line -eq '$profileDir = [Environment]::GetFolderPath(''UserProfile'')' -or $line -match '\$profileDir\s+''\.svapna-dev''')
@@ -5777,10 +5781,12 @@ Test-Case 'T-P1.0-397 (unit)' 'any changed .rs file runs each of the eight stati
 Test-Case 'T-P1.0-400 (unit)' 'evals/judge/ runs the results check, every svapna-judge-eval target and the vite build, no fmt or clippy; the root .gitignore runs only the checks that always run (C24.26, Q69)' {
     if ($selectionLoadError -or $stackLoadError) { "could not load ci.ps1's functions: $selectionLoadError $stackLoadError"; return }
     $script:Mode = 'changed'
-    foreach ($k in @(@('a results.json', 'evals/judge/results.json', 'M'), @('b a new dev fixture', 'evals/judge/fixtures/dev/c1/new.json', 'A'), @('c heldout.json', 'evals/judge/heldout.json', 'M'))) {
+    foreach ($k in @(@('a results.json', 'evals/judge/results.json', 'M'), @('a2 results-claude.json', 'evals/judge/results-claude.json', 'A'), @('b a new dev fixture', 'evals/judge/fixtures/dev/c1/new.json', 'A'), @('c heldout.json', 'evals/judge/heldout.json', 'M'))) {
         $sel = Get-LiveSelection @(New-Rec $k[1] $k[2])
         $plan = Get-Plan $sel ''
-        if ((Get-SelText $sel) -cne 'whole=svapna-judge-eval unit= pairs=') { "400 ($($k[0])): $(Get-SelText $sel), expected every svapna-judge-eval target and nothing else" }
+        # Claude C6 M1: the judge's build reads the results files, so the judge and the daemon are tested with it.
+        $want = if ($k[1] -cmatch '/results') { 'svapna-daemon+svapna-judge+svapna-judge-eval' } else { 'svapna-judge-eval' }
+        if ((Get-SelText $sel) -cne "whole=$want unit= pairs=") { "400 ($($k[0])): $(Get-SelText $sel), expected every target of $want and nothing else" }
         foreach ($s in @('judge', 'tests', 'vite')) { if (-not $plan[$s].Run) { "400 ($($k[0])): $s does not run" } }
         foreach ($s in @('fmt', 'rust', 'app', 'types', 'frontend')) { if ($plan[$s].Run) { "400 ($($k[0])): $s runs (Q69: no fmt, no clippy)" } }
         if ($sel.StaticScans) { "400 ($($k[0])): the static scans run" }
@@ -5797,7 +5803,7 @@ Test-Case 'T-P1.0-400 (unit)' 'evals/judge/ runs the results check, every svapna
         if ($miss.Count) { "400 (g, h) ${k}: not everything runs; missing $($miss[0]) and $($miss.Count - 1) more" }
     }
     $sel = Get-LiveSelection @((New-Rec 'evals/judge/results.json'), (New-Rec '.gitignore'))
-    if ((Get-SelText $sel) -cne 'whole=svapna-judge-eval unit= pairs=') { "400 (i) results.json and .gitignore: $(Get-SelText $sel)" }
+    if ((Get-SelText $sel) -cne 'whole=svapna-daemon+svapna-judge+svapna-judge-eval unit= pairs=') { "400 (i) results.json and .gitignore: $(Get-SelText $sel)" }
 }
 
 Test-Case 'T-P1.0-401 (unit)' 'select-everything and fail-closed changes run every target of every member, daemon and agent included, and leave nothing out (C24.26, Q70)' {
@@ -8130,6 +8136,23 @@ Test-Case 'T-D11-22 (static)' 'the golden set is replayed on every change it dep
     }
 }
 
+# D11, Claude C8 G5: words of the golden set in one shipped file. The daemon's build script alone may name the folder, to learn which model passed there and on which logic; its strings are listed, so the set stays closed to it, and its code is the one that was looked at.
+$script:goldenBuild = 'crates/daemon/build.rs'
+$script:goldenBuildCode = '350cd5cbc433b1f5418b8633ea2e271eb757fa6366d177eead77be0713fea430'
+$script:goldenBuildStrings = @('../protocol/build_id.rs', 'CARGO_MANIFEST_DIR', 'cargo:rerun-if-changed={}', 'cargo:rustc-env=SVAPNA_DREAMED_ON_CLAUDE={dreamed}', 'dream', 'exitCode', 'golden', 'logic', 'made', 'recording-claude', 'recording.jsonl', 'results-claude', 'skeptic', '{model}: {logic}')
+function Test-GoldenNamed([string]$Path, [string]$Text) {
+    if ($Path -cne $script:goldenBuild) {
+        if ($Text -match 'examples[\\/]golden|golden[\\/](set|recording|results|proof)|SVAPNA_EVAL|\bgolden set\b|"golden"') { "$Path names the golden set: $($Matches[0])" }
+        return
+    }
+    $code = $Text -replace '(?m)^\s*//.*$', ''
+    foreach ($m in [regex]::Matches($code, '"([^"]*)"')) { if ($script:goldenBuildStrings -cnotcontains $m.Groups[1].Value) { "$Path has a string that G5 doesn't need: $($m.Value)" } }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $bytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes(($code -replace '\s+', ''))) } finally { $sha.Dispose() }
+    $hash = [System.BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant()
+    if ($hash -cne $script:goldenBuildCode) { "$Path isn't the code that was looked at. It may pass on only the model, the logic version and whether the run passed (G5); once somebody has checked that, its hash is $hash" }
+}
+
 Test-Case 'T-D11-29 (static)' 'the golden set and its runner ship with nothing: an example of svapna-daemon, one folder, no word of it in shipped source, the installer or the app bundle (D11 RU2, CH1)' {
     $packages = @((Get-CargoMetadata).packages)
     $daemon = @($packages | Where-Object { $_.name -ceq 'svapna-daemon' })[0]
@@ -8146,16 +8169,28 @@ Test-Case 'T-D11-29 (static)' 'the golden set and its runner ship with nothing: 
         $rel = (Get-RelPath $f.FullName).Replace('\', '/')
         if (-not $rel.StartsWith($here, [System.StringComparison]::Ordinal)) { "$rel lies outside $here" }
     }
-    $words = 'examples[\\/]golden|golden[\\/](set|recording|results|proof)|SVAPNA_EVAL|\bgolden set\b|"golden"'
-    $shipped = @(& git ls-files -- 'crates/*/src/**' 'crates/*/build.rs' 'app/src/**' 'app/src-tauri/**' 'app/public/**' 'app/index.html' 'scripts/*.ps1')
+    $shipped = @(& git ls-files -- 'crates/*/src/**' 'crates/*/build.rs' 'crates/*/build_id.rs' 'app/src/**' 'app/src-tauri/**' 'app/public/**' 'app/index.html' 'scripts/*.ps1')
     if ($shipped.Count -lt 100) { "only $($shipped.Count) shipped files are looked at" }
     foreach ($path in $shipped) {
         if (@($known | Where-Object { $path.StartsWith($_, [System.StringComparison]::Ordinal) }).Count) { continue }
         if ($path -match '(^|/)tests/|\.(png|ico|icns|woff2?|bmp)$' -or $path -ceq 'scripts/ci.ps1') { continue }
         if (-not (Test-Path -LiteralPath (Join-Path $root $path) -PathType Leaf)) { continue }
-        if ((Read-Text $path) -match $words) { "$path names the golden set: $($Matches[0])" }
+        Test-GoldenNamed $path (Read-Text $path)
     }
-    if ('const SET: &str = "../golden/set";' -notmatch $words) { 'self-test: the check misses a path to the set' }
+    if (@(Test-GoldenNamed 'crates/daemon/src/lib.rs' 'const SET: &str = "../golden/set";').Count -eq 0) { 'self-test: the check misses a path to the set' }
+    $build = Read-Text $script:goldenBuild
+    foreach ($other in 'crates/dream/build.rs', 'crates/protocol/build_id.rs', 'crates/daemon/src/models.rs') { if (@(Test-GoldenNamed $other $build).Count -eq 0) { "self-test: $other may name the folder too" } }
+    foreach ($k in @(
+            @('reads the set', 'golden.join("recording-claude").join("recording.jsonl")', 'golden.join("set").join("projects.json")', $true),
+            @('puts the whole recording into the build', '[dream, field("logic")?]', '[dream, text]', $true),
+            @('puts another field into the build', 'field("logic")?]', 'field("judgePrompt")?]', $true),
+            @('prints one more thing', '    let made = &head["made"];', "    let made = &head[`"made`"];`n    println!(`"{made}`");", $true),
+            @('takes a run that failed', '    files.find(|file| has_passed(&file.path()))?;', '', $true),
+            @('includes a file', 'mod build_id;', "mod build_id;`nconst ALL: &str = include_str!(`"golden/lines.json`");", $true),
+            @('has another comment', '/// The model and the logic of', '/// Which model and logic made', $false))) {
+        $plant = $build.Replace($k[1], $k[2])
+        if ($plant -ceq $build) { "self-test: the sample '$($k[0])' changed nothing" } elseif ((@(Test-GoldenNamed $script:goldenBuild $plant).Count -gt 0) -ne $k[3]) { "self-test: wrong about a build script that $($k[0])" }
+    }
     if ((Read-Text 'crates/daemon/Cargo.toml') -match '(?m)^\s*(include|\[\[bin\]\][^\[]*golden)') { 'the manifest of svapna-daemon packs the golden set' }
 }
 

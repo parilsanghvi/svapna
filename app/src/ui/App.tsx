@@ -11,7 +11,8 @@ import { escapedText } from "../model/escape";
 import { visitNow } from "../model/dreams";
 import { liveAsk } from "../model/chat";
 import { visitOf } from "../model/memory";
-import { ConnectionCards, DeleteCard, KeyCard, ProjectAskCard } from "./Cards";
+import { ConnectionCards, DeleteCard, ProjectAskCard } from "./Cards";
+import { ApiKeysCard, KeyCard } from "./KeyCards";
 import { Escaped } from "./AskCard";
 import { AutoNoticeCard } from "./AutoNotice";
 import { useFadeOnArrival, useLiveSpan } from "./arrivals";
@@ -32,7 +33,7 @@ import { HeldServersLine } from "./servers/HeldLine";
 import { ServersPage } from "./servers/Page";
 import { SettingsPage } from "./Settings";
 import { ChatRows } from "./Rows";
-import { ChatConsent } from "./dreams/Consent";
+import { ChatConsent, DreamPickCard } from "./dreams/Consent";
 import { DreamDialogs } from "./dreams/Dialogs";
 import { DreamNote } from "./dreams/Note";
 import { DreamsPage } from "./dreams/Page";
@@ -512,6 +513,8 @@ export function App({ store }: { store: AppStore }) {
       />
       <ConnectionCards store={store} />
       <KeyCard store={store} />
+      <ApiKeysCard store={store} />
+      <DreamPickCard store={store} />
       <ProjectAskCard store={store} />
       <DeleteCard store={store} />
       <DreamDialogs store={store} />

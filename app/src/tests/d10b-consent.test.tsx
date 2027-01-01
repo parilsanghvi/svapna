@@ -351,7 +351,7 @@ describe("T-D10b-21 what the card says", () => {
 
   test("another limit, and a limit of 0", async () => {
     await atCard(ask({ nightlyTokens: 400_000 }));
-    shows(theCard(), rx("CS2.limit", "400,000"));
+    shows(theCard(), w("CS2.limit.standard", "400,000", "$3.00"));
     hides(theCard(), "$1.13");
   });
 

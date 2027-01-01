@@ -5,6 +5,7 @@ mod due;
 mod file;
 mod night;
 
+pub(crate) use check::SCHEMA;
 pub use check::{Answer, Checked, Doubt, LOGIC};
 pub use due::{days_on_bench, due_on, is_asked_again, is_last_week, is_over};
 pub(crate) use file::file_kind;

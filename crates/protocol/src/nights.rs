@@ -261,6 +261,12 @@ pub enum DreamNotDoneWhy {
     FailedCheck,
     /// The provider's quota is used up.
     QuotaExhausted,
+    /// The account's spend limit was reached (Claude C8 X2).
+    SpendLimit,
+    /// The account's credit is used up (Claude C8 X2).
+    CreditUsedUp,
+    /// The provider declined several questions in a row (Claude C8 X1).
+    Declined,
     /// The key is missing or was refused.
     AuthFailed,
     /// The provider doesn't know the model.
@@ -1100,6 +1106,9 @@ pub struct DreamConsentParams {
     pub providers: Vec<String>,
     /// The tick: svapna may keep a plugged-in PC awake for a dream.
     pub keep_awake: bool,
+    /// The model picked for dreams before the card opened, set with the yes; absent on any other card (Claude C8 P1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 /// Result of `dream.consent`.
@@ -1137,6 +1146,25 @@ pub struct DreamSettingsResult {
     pub providers: Vec<String>,
     /// Those the stored yes names.
     pub agreed: Vec<String>,
+    /// The prices svapna knows (Claude C8 P5).
+    pub prices: Vec<DreamPrice>,
+}
+
+/// What a model that may dream costs (Claude C8 P2, P5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DreamPrice {
+    /// The model.
+    pub model: String,
+    /// What a usual busy night costs at least, in US cents.
+    pub usual_low: u32,
+    /// And at most.
+    pub usual_high: u32,
+    /// US cents for a million tokens out, the dearest a night can be.
+    pub output: u32,
+    /// The day of the price, as it is shown.
+    pub as_of: String,
 }
 
 /// The dream's two models.

@@ -53,17 +53,23 @@ impl Loop {
         self.rec
             .put(gate::plan_note(&self.rec.task_id), Map::new())
             .await?;
-        let mut request = self.request(system, declarations);
-        request.no_tool_calls = true;
-        if over(&request) {
-            tracing::warn!(chat = %self.rec.chat_id, "the plan request is past the context budget, so the card has no plan");
-            return Ok(Some(()));
+        loop {
+            self.take_model();
+            let mut request = self.request(system, declarations);
+            request.no_tool_calls = true;
+            let model = self.provider.capabilities(&request.model);
+            if over(&request) || !self.fits(&request, model.context_tokens).await {
+                if self.is_moved() {
+                    continue;
+                }
+                tracing::warn!(chat = %self.rec.chat_id, "the plan request is past the context budget, so the card has no plan");
+                return Ok(Some(()));
+            }
+            let turn = self.ask_model(request).await?;
+            if !matches!(turn.ending, Ending::Moved) {
+                return Ok((!matches!(turn.ending, Ending::Cancelled)).then_some(()));
+            }
         }
-        let started_at = self.rec.now_rfc3339();
-        let turn = self.model_call(request).await?;
-        self.account(&turn, started_at).await;
-        self.end_message(&turn).await?;
-        Ok((!matches!(turn.ending, Ending::Cancelled)).then_some(()))
     }
 
     /// E5: the plan call's next event, its message started only once there is text; `None` for what isn't kept.

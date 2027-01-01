@@ -277,6 +277,12 @@ export function needsYes(s: DreamSettingsResult): boolean {
   return s.enabled !== true || newProviders(s).length > 0;
 }
 
+// Claude C8 X4: the yes to the provider of the model that learns is enough to dream; the first one named is that.
+export function mayDream(s: DreamSettingsResult): boolean {
+  const [first] = s.providers;
+  return s.enabled === true && first !== undefined && s.agreed.includes(first);
+}
+
 export function newProviders(s: DreamSettingsResult): string[] {
   return s.providers.filter((p) => !s.agreed.includes(p));
 }
@@ -424,11 +430,10 @@ export function movedLine(
   return whole ? next.slice(0, at).split("\n").length : null;
 }
 
-const PROVIDERS: Readonly<Record<string, string>> = { gemini: "Google Gemini" };
-
-export const PRICED_MODEL = "gemini-helium";
-export const PRICED_NAME = "Gemini Helium";
-export const PRICED_LIMIT = 150_000;
+const PROVIDERS: Readonly<Record<string, string>> = {
+  gemini: "Google Gemini",
+  claude: "Anthropic Claude",
+};
 
 // A name svapna doesn't know is shown set off, as it came.
 export function providersNamed(names: readonly string[]): Words {
@@ -440,7 +445,3 @@ export function providersNamed(names: readonly string[]): Words {
     ];
   });
 }
-
-// CS3: only the model the prices were taken for has an amount of money.
-export const isPriced = ({ models }: DreamSettingsResult): boolean =>
-  models.dream === PRICED_MODEL && models.dreamSkeptic === PRICED_MODEL;

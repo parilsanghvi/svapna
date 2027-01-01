@@ -93,6 +93,7 @@ impl Listings {
     }
 
     /// Lists at most `most` files from now on (test-only).
+    #[cfg(feature = "test-support")]
     pub fn set_most(&self, most: usize) {
         self.most.store(most, Ordering::SeqCst);
     }

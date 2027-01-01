@@ -3,4 +3,4 @@
 /**
  * Why something wasn't done.
  */
-export type DreamNotDoneWhy = "budget" | "partSkipped" | "memoryHeld" | "memoryUnavailable" | "memoryRefused" | "failedCheck" | "quotaExhausted" | "authFailed" | "modelNotFound" | "skepticFallback";
+export type DreamNotDoneWhy = "budget" | "partSkipped" | "memoryHeld" | "memoryUnavailable" | "memoryRefused" | "failedCheck" | "quotaExhausted" | "spendLimit" | "creditUsedUp" | "declined" | "authFailed" | "modelNotFound" | "skepticFallback";

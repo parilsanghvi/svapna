@@ -32,8 +32,8 @@ const FAILURE_FIELDS: [&str; 5] = [
     "attempt",
     "httpStatus",
     "errorKind",
-    "geminiStatus",
-    "geminiMessage",
+    "providerStatus",
+    "providerMessage",
 ];
 
 /// One expected failed attempt: number, status (or "network"), kind, Gemini status and message.
@@ -41,8 +41,8 @@ struct Want<'a> {
     attempt: u64,
     status: Value,
     kind: Option<&'a str>,
-    gemini_status: Option<&'a str>,
-    gemini_message: Option<String>,
+    provider_status: Option<&'a str>,
+    provider_message: Option<String>,
 }
 
 fn want(attempt: u64, status: Value, kind: Option<&str>) -> Want<'_> {
@@ -50,18 +50,18 @@ fn want(attempt: u64, status: Value, kind: Option<&str>) -> Want<'_> {
         attempt,
         status,
         kind,
-        gemini_status: None,
-        gemini_message: None,
+        provider_status: None,
+        provider_message: None,
     }
 }
 
-fn said<'a>(attempt: u64, status: u16, gemini_status: &'a str, message: &str) -> Want<'a> {
+fn said<'a>(attempt: u64, status: u16, provider_status: &'a str, message: &str) -> Want<'a> {
     Want {
         attempt,
         status: json!(status),
         kind: None,
-        gemini_status: Some(gemini_status),
-        gemini_message: Some(message.to_owned()),
+        provider_status: Some(provider_status),
+        provider_message: Some(message.to_owned()),
     }
 }
 
@@ -139,13 +139,13 @@ fn check(case: &str, record: &Value, lines: &[Value], wants: &[Want<'_>]) {
             "{case}: {f}"
         );
         assert_eq!(
-            f.get("geminiStatus").and_then(Value::as_str),
-            w.gemini_status,
+            f.get("providerStatus").and_then(Value::as_str),
+            w.provider_status,
             "{case}: {f}"
         );
         assert_eq!(
-            f.get("geminiMessage").and_then(Value::as_str),
-            w.gemini_message.as_deref(),
+            f.get("providerMessage").and_then(Value::as_str),
+            w.provider_message.as_deref(),
             "{case}: {f}"
         );
         assert_eq!(l["task"], record["taskId"], "{case}: {l}");
@@ -156,10 +156,14 @@ fn check(case: &str, record: &Value, lines: &[Value], wants: &[Want<'_>]) {
         );
         assert_eq!(l["http_status"], json!(status), "{case}: {l}");
         assert_eq!(l["error_kind"].as_str(), w.kind, "{case}: {l}");
-        assert_eq!(l["gemini_status"].as_str(), w.gemini_status, "{case}: {l}");
         assert_eq!(
-            l["gemini_message"].as_str(),
-            w.gemini_message.as_deref(),
+            l["provider_status"].as_str(),
+            w.provider_status,
+            "{case}: {l}"
+        );
+        assert_eq!(
+            l["provider_message"].as_str(),
+            w.provider_message.as_deref(),
             "{case}: {l}"
         );
     }
@@ -447,8 +451,8 @@ async fn t180_t187_failure_detail() {
         "184 (e)",
         &chat,
         &[Want {
-            gemini_status: Some(&format!("{}…", "S".repeat(1_000))),
-            gemini_message: Some(format!("{}…", "é".repeat(1_000))),
+            provider_status: Some(&format!("{}…", "S".repeat(1_000))),
+            provider_message: Some(format!("{}…", "é".repeat(1_000))),
             ..want(1, json!(503), None)
         }],
     )
@@ -557,8 +561,8 @@ async fn t180_t187_failure_detail() {
         for bad in [
             "UNAVAILABLE",
             "RESOURCE_EXHAUSTED",
-            "geminiMessage",
-            "geminiStatus",
+            "providerMessage",
+            "providerStatus",
             "httpStatus",
             "errorKind",
             "failures",

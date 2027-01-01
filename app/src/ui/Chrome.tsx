@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ProviderId } from "../generated/ProviderId";
 import type { RulesStatusParams } from "../generated/RulesStatusParams";
 import { liveAsk } from "../model/chat";
 import {
@@ -18,12 +19,13 @@ import {
   RULES_COPY,
   SETTINGS_COPY,
   SIDEBAR_COPY,
-  compact,
+  providerUsageCopy,
 } from "../model/copy";
 import { escapedText } from "../model/escape";
 import { DREAM_COPY, counted } from "../model/dreamCopy";
 import { needsCount } from "../model/dreamNote";
 import { PAGE_COPY, SIGN_COPY, wordsText } from "../model/memoryCopy";
+import { PROVIDERS, PROVIDER_NAME, providerOf } from "../model/models";
 import { isWaiting } from "../model/review";
 import { SERVER_COPY } from "../model/serverCopy";
 import {
@@ -837,11 +839,29 @@ export function StatusLine({
         (liveAsk(s.views[s.openChatId])?.outside ?? null) !== null,
     ),
   );
-  const gemini = usage?.providers.find((p) => p.provider === "gemini");
-  const calls =
-    gemini === undefined
-      ? null
-      : `${compact(gemini.calls)} calls · ${compact(gemini.inputTokens)} in (${compact(gemini.cachedInputTokens)} cached) · ${compact(gemini.outputTokens)} out`;
+  // Claude C5 U1: the open chat's provider first.
+  const provider = useAppState(store, (s) => {
+    const model =
+      s.openChatId === null ? null : store.picks.modelOf(s.openChatId);
+    return model === null ? "gemini" : providerOf(model);
+  });
+  const all = PROVIDERS.flatMap(
+    (id) => usage?.providers.filter((p) => p.provider === id) ?? [],
+  );
+  const used = all.some((p) => p.calls > 0)
+    ? all.filter((p) => p.calls > 0)
+    : all.slice(0, 1);
+  const calls = used
+    .toSorted(
+      (a, b) =>
+        Number(b.provider === provider) - Number(a.provider === provider),
+    )
+    .map((p) =>
+      providerUsageCopy(
+        p,
+        used.length > 1 ? PROVIDER_NAME[p.provider as ProviderId] : null,
+      ),
+    );
   const version =
     daemon === null ? null : `daemon ${daemon.daemonVersion.semver}`;
   const folder =
@@ -850,7 +870,7 @@ export function StatusLine({
       : escapedText(dataFolder.path);
   // UI-3 NL5: what a narrow line drops or cuts stays in its tooltip.
   const whole = [
-    calls,
+    ...calls,
     version !== null && `${version} (${daemon?.daemonVersion.buildId ?? ""})`,
     folder !== null && `Data folder: ${folder}`,
   ].filter((part) => typeof part === "string");
@@ -904,7 +924,14 @@ export function StatusLine({
             {version}
           </span>
         )}
-        {calls !== null && <span className="usage">{calls}</span>}
+        {calls.length === 1 && <span className="usage">{calls[0]}</span>}
+        {calls.length > 1 && (
+          <span className="usage" title={narrow ? undefined : calls.join("\n")}>
+            {calls.map((text) => (
+              <span key={text}>{text}</span>
+            ))}
+          </span>
+        )}
         {folder !== null && (
           <span className="badge" title={narrow ? undefined : folder}>
             Data folder: {folder}

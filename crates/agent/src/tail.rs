@@ -7,7 +7,7 @@ use svapna_protocol::{ChatMode, GateResult, ResumeCause, StopReason, TaskClosedB
 
 use crate::gate::{GATE_FIELD, GateBook, GateEnd, MARK_FAILED, MARK_HELD};
 use crate::memory::MemoryBook;
-use crate::records::MODEL_COPY_FIELD;
+use crate::records::{DECLINED, MODEL_COPY_FIELD, MODEL_FIELD};
 use crate::tools::{FINISH_TASK, PROPOSE_PROJECT_CONFIG};
 
 /// The provider-error stops `chat.resume` also accepts (P1.6 I8).
@@ -21,6 +21,7 @@ pub fn is_provider_error_stop(reason: StopReason) -> bool {
             | StopReason::RequestTooLarge
             | StopReason::ModelNotFound
             | StopReason::Blocked
+            | StopReason::Declined
             | StopReason::InvalidRequest
             | StopReason::Transient
     )
@@ -61,6 +62,8 @@ pub struct OpenMessage {
     pub open_parts: BTreeMap<u32, String>,
     /// How many `retrying` records it has (W8).
     pub retries: u32,
+    /// The model that writes it, where its record says so.
+    pub model: Option<String>,
 }
 
 /// A stored `taskFinished` or `taskDiscarded` with no terminal `taskState` after it yet (P2.5 C7).
@@ -132,6 +135,12 @@ pub struct Tail {
     pub pending_ask: Option<String>,
     /// The chat's mode from its last `modeChanged` record (P2.4 M2).
     pub mode: ChatMode,
+    /// The model of its last `modelChanged` record (Claude C3 M3).
+    pub model: Option<String>,
+    /// As `model`, when the last run ended (Claude C4 S5).
+    ended_on: Option<String>,
+    /// Whether the chat was told, on this model, that Auto's check is off (Claude C3 J5).
+    pub is_check_off_told: bool,
     /// A close or discard whose terminal `taskState` is missing (P2.5 C7).
     pub pending_close: Option<PendingClose>,
     /// A user's close or discard whose terminal `taskState` is stored and whose Q7 note is not yet.
@@ -270,26 +279,32 @@ impl Tail {
                 Some(
                     RunStart::User { .. }
                         | RunStart::Resume {
-                            cause: ResumeCause::ProviderError
+                            cause: ResumeCause::ProviderError | ResumeCause::Stopped
                         }
                 )
             )
     }
 
-    /// Whether `chat.resume` may resume the task (R3, W9, P1.6 I8): a restart stop, a second cut-off included, or a provider-error stop.
+    /// Whether the last model message was declined (Claude C3 D1).
     #[must_use]
-    pub fn is_resumable(&self) -> bool {
-        self.resume_cause().is_some()
+    pub fn is_declined(&self) -> bool {
+        let last = self.last_ended.as_ref();
+        last.is_some_and(|(reason, _)| reason == DECLINED)
     }
 
-    /// The cause a `chat.resume` of the latest stop records (P1.6 I8), if it may resume.
+    /// The cause a `chat.resume` of the latest stop records, if it may resume (R3, W9, P1.6 I8, Claude C4 S5); `first` is the model the chat was created on.
     #[must_use]
-    pub fn resume_cause(&self) -> Option<ResumeCause> {
+    pub fn resume_cause(&self, first: Option<&str>) -> Option<ResumeCause> {
+        let on = |model: &Option<String>| model.as_deref().or(first).map(str::to_owned);
         match self.terminal {
             _ if is_restart_stop(self.terminal) => Some(ResumeCause::Restart),
             Some((TaskRunState::Stopped, Some(reason))) if is_provider_error_stop(reason) => {
                 Some(ResumeCause::ProviderError)
             }
+            Some((
+                TaskRunState::Stopped,
+                Some(StopReason::UserStopped | StopReason::ContextLimit),
+            )) if on(&self.model) != on(&self.ended_on) => Some(ResumeCause::Stopped),
             _ => None,
         }
     }
@@ -409,6 +424,7 @@ impl Tail {
             "messageStarted" => {
                 self.open_message = Some(OpenMessage {
                     message_id: text("messageId").unwrap_or_default(),
+                    model: text(MODEL_FIELD),
                     ..OpenMessage::default()
                 });
                 self.tool_calls_in_open = false;
@@ -545,6 +561,12 @@ impl Tail {
                 }
                 return;
             }
+            "modelChanged" => {
+                self.model = text("model").or(self.model.take());
+                self.is_check_off_told = false;
+                return;
+            }
+            "autoCheckOff" => self.is_check_off_told = true,
             "permissionRuleUndone" => return,
             _ => {}
         }
@@ -574,6 +596,7 @@ impl Tail {
                         .filter(|p| p.by == TaskClosedBy::Agent && s == TaskRunState::Finished);
                 }
                 self.terminal = Some((s, reason_of(record, "reason")));
+                self.ended_on.clone_from(&self.model);
                 self.pending_error = None;
                 self.user_since_terminal = false;
                 self.last_terminal = Some((s, self.task_id.clone()));

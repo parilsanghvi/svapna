@@ -15,4 +15,8 @@ providers: Array<string>,
 /**
  * The tick: svapna may keep a plugged-in PC awake for a dream.
  */
-keepAwake: boolean, };
+keepAwake: boolean, 
+/**
+ * The model picked for dreams before the card opened, set with the yes; absent on any other card (Claude C8 P1).
+ */
+model?: string | null, };

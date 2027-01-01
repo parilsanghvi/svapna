@@ -1248,26 +1248,28 @@ export class DreamPages {
     isYes: boolean,
     providers: readonly string[],
     keepAwake: boolean,
-  ): Promise<void> {
+    model: string | null = null,
+  ): Promise<boolean> {
     const { settings, consent } = this.d;
     if (
       settings === null ||
       consent.busy ||
       !this.host.connected() ||
-      !same(providers, settings.providers)
+      (model === null && !same(providers, settings.providers))
     ) {
-      return;
+      return false;
     }
     this.host.set({ consent: { busy: true, failed: false, isNew: false } });
     const end = await this.send("consent", "dream.consent", {
       enabled: isYes,
       providers,
       keepAwake,
+      ...(isYes && model !== null && { model }),
     });
     if (end === null || "error" in end) {
       this.host.set({ consent: { busy: false, failed: true, isNew: false } });
       this.sayKey("CS1.failed", true);
-      return;
+      return false;
     }
     const now = this.d.settings ?? settings;
     this.host.set({
@@ -1278,6 +1280,11 @@ export class DreamPages {
         ask: false,
         keepAwake,
         agreed: isYes ? [...providers] : [],
+        ...(isYes &&
+          model !== null && {
+            providers: [...providers],
+            models: { dream: model, dreamSkeptic: model },
+          }),
       },
       nowSaid: null,
     });
@@ -1291,6 +1298,7 @@ export class DreamPages {
     }
     this.answered = providers;
     this.readSettings();
+    return true;
   }
 
   showCard(): void {

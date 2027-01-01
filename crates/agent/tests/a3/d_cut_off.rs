@@ -8,7 +8,7 @@ use svapna_policy::{Decision, Verdict};
 use svapna_protocol::ChatEvent;
 use svapna_provider::Role;
 use svapna_store::layout::{log_path, messages_path};
-use svapna_store::{ChatId, ProjectId, Provider, Store};
+use svapna_store::{ChatId, ProjectId, Store};
 
 use crate::fixture::Root;
 
@@ -44,9 +44,8 @@ fn earlier(history: &ChatHistory) -> Told {
 
 fn settings() -> RepairSettings {
     RepairSettings {
-        model: "gemini-helium".to_owned(),
+        model: Some("gemini-helium".to_owned()),
         prompt_version: 1,
-        meter_provider: Provider::Fake,
     }
 }
 

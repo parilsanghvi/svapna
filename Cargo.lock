@@ -4203,6 +4203,7 @@ dependencies = [
  "serde_json",
  "svapna-ipc",
  "svapna-protocol",
+ "svapna-provider",
  "svapna-winsys",
  "tokio",
  "tracing",

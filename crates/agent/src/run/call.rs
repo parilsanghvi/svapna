@@ -993,21 +993,34 @@ impl Loop {
                 chat_id: Some(chat.as_str().to_owned()),
                 meter: Arc::new(StoreMeter {
                     store: Arc::clone(&self.rec.store),
-                    provider: self.services.auto.meter_provider,
                 }),
             };
             let watch = self.rec.sink.mode_watch(&chat);
+            let is_unread = self.rec.history.auto().message_declined && judge.asks_claude();
+            let judging = async {
+                if is_unread {
+                    let cause = svapna_judge::FailureCause::MessageDeclined;
+                    return JudgeOutcome::not_run(svapna_judge::Method::Decide, cause);
+                }
+                judge.judge(&input, &meter).await
+            };
             let outcome = tokio::select! {
                 biased;
                 () = self.cancel.cancelled() => return Ok(Decided::Stopped),
                 () = mode_left(watch, chat_mode) => None,
-                outcome = judge.judge(&input, &meter) => Some(outcome),
+                outcome = judging => Some(outcome),
             };
             let Some(outcome) = outcome else {
                 continue;
             };
             self.log_judge_calls(call, &input, &outcome).await;
             let raw_allow = matches!(outcome.verdict, svapna_judge::Verdict::Allow { .. });
+            // J6: a first check that only failed this time says nothing about the next command.
+            let has_failed_once = matches!(
+                &outcome.verdict,
+                svapna_judge::Verdict::Unavailable { cause }
+                    if outcome.light.cause.is_some_and(|light| light != *cause)
+            );
             let judge_line = |name: &'static str, class: Option<&AutoClass>, stage| {
                 let mut l = AutoLine::new("judge", &key, &evidence).judged(name, class, stage);
                 l.capped = raw_allow && name != "allow";
@@ -1095,6 +1108,9 @@ impl Loop {
                     return self.fallback(call, action, &key, git, l, cause).await;
                 }
                 Resolved::Unavailable(cause) => {
+                    if !has_failed_once {
+                        self.tell_check_off(cause, judge.strong_model()).await?;
+                    }
                     let mut l = judge_line("unavailable", None, None);
                     l.cause = Some(cause);
                     self.log_decision(call, Decision::Ask, &verdict, Some(&l))
@@ -1107,6 +1123,23 @@ impl Loop {
                 }
             }
         }
+    }
+
+    /// Says once why Auto asks about every command, until the chat's model changes (Claude C3 J5, J6).
+    async fn tell_check_off(
+        &mut self,
+        cause: JudgeCause,
+        model: Option<String>,
+    ) -> Result<(), Fault> {
+        let is_lasting = matches!(cause, JudgeCause::NotReady | JudgeCause::NotMeasured);
+        let Some(model) = model.filter(|_| is_lasting) else {
+            return Ok(());
+        };
+        if self.rec.history.tail().is_check_off_told {
+            return Ok(());
+        }
+        let told = ChatEvent::AutoCheckOff { cause, model };
+        self.rec.put(told, Map::new()).await.map(|_| ())
     }
 
     /// F4's outage path: the engine again in `Mode::Ask`, then C6's task checks, then Ask's outcome with `judgeUnavailable`.

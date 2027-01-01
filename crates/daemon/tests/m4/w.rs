@@ -123,13 +123,13 @@ pub async fn until(what: &str, done: impl Fn() -> bool) {
     }
 }
 
-/// The key store in memory, which can stop answering and counts what is read.
+/// The key store in memory, which can stop answering and counts how often svapna looks at the keys it holds.
 #[derive(Clone, Default)]
 pub struct Keys {
     pub inner: MemoryKeyStore,
     pub broken: Arc<AtomicBool>,
     pub reads: Arc<AtomicUsize>,
-    /// A read of the store is its step `key`.
+    /// A look is its step `key`.
     pub steps: Steps,
 }
 
@@ -145,8 +145,11 @@ impl Keys {
 
 impl KeyStore for Keys {
     fn get(&self, entry: &KeyEntry) -> Result<Option<Secret>, KeyStoreError> {
-        self.reads.fetch_add(1, Ordering::SeqCst);
-        self.steps.pass("key");
+        // One look reads an entry per provider, so Gemini's stands for all of them.
+        if !entry.user.starts_with("claude-") {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            self.steps.pass("key");
+        }
         if self.broken.load(Ordering::SeqCst) {
             return Err(KeyStoreError::Unavailable);
         }

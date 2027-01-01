@@ -35,6 +35,7 @@ import type { GateCardAnswer } from "../generated/GateCardAnswer";
 import type { HelloResult } from "../generated/HelloResult";
 import type { DreamStatus } from "../generated/DreamStatus";
 import type { MemoryScope } from "../generated/MemoryScope";
+import type { JobModels } from "../generated/JobModels";
 import type { NewRule } from "../generated/NewRule";
 import type { OnboardingStartResult } from "../generated/OnboardingStartResult";
 import type { OutsideResult } from "../generated/OutsideResult";
@@ -47,7 +48,6 @@ import type { ProjectConfigGetResult } from "../generated/ProjectConfigGetResult
 import type { ProjectConfigSetResult } from "../generated/ProjectConfigSetResult";
 import type { ProjectConfigStatusParams } from "../generated/ProjectConfigStatusParams";
 import type { ProjectWarningParams } from "../generated/ProjectWarningParams";
-import type { ProviderHasKeyResult } from "../generated/ProviderHasKeyResult";
 import type { ReviewAnswer } from "../generated/ReviewAnswer";
 import type { TaskChangesResult } from "../generated/TaskChangesResult";
 import type { ReviewDiffResult } from "../generated/ReviewDiffResult";
@@ -136,6 +136,7 @@ import {
   visitOf,
 } from "./memory";
 import { MemoryPages } from "./memoryPages";
+import { ModelPicks, type ModelsState, NO_MODELS } from "./modelPicks";
 import { NO_SERVERS, ServersBook, type ServersState } from "./servers";
 import { DreamPages, type PagesHost } from "./dreamPages";
 import { type Target, learningPage } from "./dreamNote";
@@ -362,7 +363,7 @@ export interface ChatRename {
 }
 
 // What a request in a chat was for; sending and queueing are one kind (pol2 WE2).
-export type RequestKind = "send" | "resume" | "mode";
+export type RequestKind = "send" | "resume" | "mode" | "model";
 
 export interface ComposerError {
   kind: RequestKind;
@@ -401,7 +402,7 @@ export interface AppState {
   tryingAgain: Record<string, string>;
   hasKey: boolean | null;
   keyCardClosedAt: string | null;
-  keySaved: boolean;
+  models: ModelsState;
   toolResults: Record<string, string>;
   // What a use of an MCP tool sent and got, by the same key (V2.6 MCP5 D5).
   outsideResults: Record<string, OutsideResult>;
@@ -501,7 +502,7 @@ const initial: AppState = {
   tryingAgain: {},
   hasKey: null,
   keyCardClosedAt: null,
-  keySaved: false,
+  models: NO_MODELS,
   toolResults: {},
   outsideResults: {},
   answers: {},
@@ -630,7 +631,6 @@ function allHidden(
   );
 }
 const DIFFS_AT_ONCE = 4;
-const PROVIDER = "gemini";
 const NO_CAUSES: readonly string[] = [];
 const DROPPED = { code: -32000, message: "", data: { relay: "disconnected" } };
 
@@ -725,6 +725,41 @@ export class AppStore {
       this.memory.edits.rejected(scope, id, ids);
     },
   };
+  readonly picks: ModelPicks = new ModelPicks({
+    req: (method, params) => this.req(method, params),
+    storeKey: (provider, key) => this.relay.setKey(provider, key),
+    connection: () => this.state.connection,
+    models: () => this.state.models,
+    set: (patch) => {
+      this.set({ models: { ...this.state.models, ...patch } });
+    },
+    hasKey: () => this.state.hasKey,
+    setHasKey: (hasKey) => {
+      this.set({ hasKey });
+    },
+    info: (chatId) => this.state.sidebar[chatId]?.info,
+    openView: () => {
+      const open = this.state.openChatId;
+      return open === null ? undefined : this.state.views[open];
+    },
+    view: (chatId) => this.state.views[chatId],
+    isClosed: (view) =>
+      this.state.keyCardClosedAt === `${view.chatId}:${String(view.lastSeq)}`,
+    close: () => {
+      this.closeKeyCard();
+    },
+    fail: (chatId, text) => {
+      this.failWith(chatId, "model", text);
+    },
+    settle: (chatId) => {
+      this.settle(chatId, "model");
+    },
+    resume: (chatId) => this.resume(chatId),
+    areDreamsOff: () => this.areDreamsOff(),
+    toMessageBox: () => {
+      this.focusMessageBox();
+    },
+  });
   readonly dreaming: DreamPages = new DreamPages(this.dreamsHost);
   readonly noted: NotedThings = new NotedThings(this.dreamsHost);
 
@@ -896,6 +931,10 @@ export class AppStore {
 
   // pol2 WE1, WE4: the error stays with its chat, and an unsent message out of sight marks its row.
   private fail(chatId: string, kind: RequestKind, e: unknown): void {
+    this.failWith(chatId, kind, requestErrorCopy(e));
+  }
+
+  private failWith(chatId: string, kind: RequestKind, text: string): void {
     const isAway = this.shownChat() !== chatId;
     if (
       this.deletedIds.has(chatId) ||
@@ -906,7 +945,6 @@ export class AppStore {
     this.failures += 1;
     const n = this.failures;
     const { composerErrors, unsent } = this.state;
-    const text = requestErrorCopy(e);
     this.set({
       composerErrors: {
         ...composerErrors,
@@ -1024,6 +1062,7 @@ export class AppStore {
       this.memory.onDisconnected();
       this.noted.onDisconnected();
       this.dreaming.onDisconnected();
+      this.picks.onDisconnected();
       this.set({ deleteAsk: { ...this.state.deleteAsk, busy: false } });
     }
     if (item.state === "connected" && was !== "connected") {
@@ -1101,7 +1140,7 @@ export class AppStore {
       ),
     });
     void this.loadList(true);
-    void this.checkKey();
+    this.picks.onConnected();
     if (configs !== null) {
       void this.loadConfig(configs);
     }
@@ -1129,17 +1168,6 @@ export class AppStore {
         resubscribeAgain: false,
       }));
       void this.subscribeChat(chatId);
-    }
-  }
-
-  private async checkKey(): Promise<void> {
-    try {
-      const r = await this.req<ProviderHasKeyResult>("provider.hasKey", {
-        provider: PROVIDER,
-      });
-      this.set({ hasKey: r.hasKey });
-    } catch {
-      this.set({ hasKey: null });
     }
   }
 
@@ -1239,6 +1267,7 @@ export class AppStore {
         degraded,
         shell: list.shell ?? null,
       });
+      this.picks.onList(list.chats, list.models);
       const { composerErrors, unsent, openChatId } = this.state;
       for (const id of Object.keys({ ...composerErrors, ...unsent })) {
         if (sidebar[id] === undefined && id !== openChatId) {
@@ -1338,6 +1367,9 @@ export class AppStore {
         });
         return;
       }
+      case "models.changed":
+        this.picks.onJobs(params as JobModels);
+        return;
       case "usage.totals":
         this.set({ usage: params as UsageTotalsParams });
         return;
@@ -1398,7 +1430,12 @@ export class AppStore {
       pendingGateCardId: p.pendingGateCardId ?? null,
       waitsFor: p.waitsFor ?? null,
       openTask: known.info.openTask && !closedByDraft,
+      model: p.model ?? known.info.model,
+      provider: p.provider ?? known.info.provider,
     };
+    if (p.model != null) {
+      this.picks.onModel(p.chatId, p.model, p.lastSeq);
+    }
     this.noteWaiting(p.chatId, isWaiting(info));
     this.set({
       workingSince: this.workingSince(p, known.info.state),
@@ -1490,6 +1527,9 @@ export class AppStore {
     }
     if (p.event.type === "modeChanged") {
       this.noteMode(p.chatId, p.event.mode, p.seq);
+    }
+    if (p.event.type === "modelChanged") {
+      this.picks.onModel(p.chatId, p.event.model, p.seq);
     }
     this.checkHeld(p.chatId);
     this.checkSetupCard();
@@ -2008,6 +2048,7 @@ export class AppStore {
       ...(isChat ? (["settings"] as const) : []),
       "memory",
       ...(this.state.dreams.on ? (["dreams"] as const) : []),
+      "apiKeys",
       "sidebar",
       "log",
     ];
@@ -2060,6 +2101,9 @@ export class AppStore {
         break;
       case "dreams":
         this.openDreams();
+        break;
+      case "apiKeys":
+        this.picks.openKeys();
         break;
       case "sidebar":
         toggleSidebar();
@@ -2599,6 +2643,12 @@ export class AppStore {
   }
 
   // pol1 TB1, TB2, TB8: the stops that trying again can help, while they are the chat's newest and the chat is stopped.
+  // Off, or never answered; not while that isn't known.
+  areDreamsOff(): boolean {
+    const { settings } = this.state.dreams;
+    return settings !== null && settings.enabled !== true;
+  }
+
   stopToTry(chatId: string): string | null {
     const info = this.state.sidebar[chatId]?.info;
     const view = this.state.views[chatId];
@@ -2608,7 +2658,8 @@ export class AppStore {
       view?.taskOpen === true &&
       (view.lastStop === "transient" ||
         view.lastStop === "rateLimited" ||
-        view.lastStop === "interruptedByRestart");
+        view.lastStop === "interruptedByRestart") &&
+      this.picks.waysOf(chatId) === null;
     return canHelp ? view.stopId : null;
   }
 
@@ -2634,6 +2685,22 @@ export class AppStore {
         this.fail(chatId, "resume", e);
       }
     }
+  }
+
+  // Claude C5 C3: Continue on a stop whose cause is gone; one press, one chat.resume.
+  async goOn(chatId: string, stopId: string): Promise<void> {
+    if (
+      this.state.connection !== "connected" ||
+      this.state.tryingAgain[chatId] === stopId
+    ) {
+      return;
+    }
+    this.set({ tryingAgain: { ...this.state.tryingAgain, [chatId]: stopId } });
+    await this.resume(chatId);
+    if (this.state.tryingAgain[chatId] === stopId) {
+      this.set({ tryingAgain: without(this.state.tryingAgain, chatId) });
+    }
+    this.focusMessageBox();
   }
 
   isOnScreen(chatId: string): boolean {
@@ -3262,6 +3329,12 @@ export class AppStore {
       views[chatId]?.rows ?? [],
       this.chatState(chatId) === "running",
       toolGroups[chatId] ?? {},
+      this.state.undos,
+      {
+        model: this.picks.modelOf(chatId),
+        stopId: views[chatId]?.stopId ?? null,
+        ways: this.picks.waysOf(chatId),
+      },
     );
     const isAnyOpen = shown.some((d) =>
       d.kind === "toolGroup"
@@ -4477,6 +4550,7 @@ export class AppStore {
     this.waitingSince.delete(chatId);
     this.runningNow.delete(chatId);
     this.runs.delete(chatId);
+    this.picks.onChatGone(chatId);
     this.held.get(chatId)?.();
     this.held.delete(chatId);
     const patch: Partial<AppState> = {
@@ -5390,65 +5464,14 @@ export class AppStore {
     this.set({ toolResults: { ...this.state.toolResults, [key]: text } });
   }
 
-  // S8, N3: the key goes straight to set_key and is never kept.
-  async setKey(key: string): Promise<boolean> {
-    try {
-      await this.relay.setKey(PROVIDER, key);
-      const open = this.state.openChatId;
-      const view = open === null ? undefined : this.state.views[open];
-      // U4: the card closes on save unless a stopped task waits for Continue (S8, C22).
-      if (view?.lastStop !== null && view?.lastStop !== undefined) {
-        this.set({ hasKey: true, keySaved: true });
-      } else {
-        this.set({ hasKey: true });
-        this.closeKeyCard();
-      }
-      return true;
-    } catch (e) {
-      this.set({ banner: requestErrorCopy(e) });
-      return false;
-    }
-  }
-
-  // C22: Continue resumes the open chat's stopped task, or just closes the card.
-  async continueAfterKey(): Promise<void> {
-    const open = this.state.openChatId;
-    const view = open === null ? undefined : this.state.views[open];
-    this.closeKeyCard();
-    if (
-      open !== null &&
-      view?.lastStop !== null &&
-      view?.lastStop !== undefined
-    ) {
-      await this.resume(open);
-    }
-  }
-
-  closeKeyCard(): void {
+  private closeKeyCard(): void {
     const open = this.state.openChatId;
     const view = open === null ? undefined : this.state.views[open];
     this.set({
       keyCardClosedAt:
         open === null ? "none" : `${open}:${String(view?.lastSeq ?? 0)}`,
       hasKey: this.state.hasKey === false ? null : this.state.hasKey,
-      keySaved: false,
     });
-  }
-
-  keyCardOpen(): boolean {
-    const s = this.state;
-    if (s.connection !== "connected") {
-      return false;
-    }
-    if (s.hasKey === false || s.keySaved) {
-      return true;
-    }
-    const open = s.openChatId;
-    const view = open === null ? undefined : s.views[open];
-    if (open === null || view?.lastStop !== "authFailed") {
-      return false;
-    }
-    return s.keyCardClosedAt !== `${open}:${String(view.lastSeq)}`;
   }
 
   dismissConfigWarning(): void {

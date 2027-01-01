@@ -1,4 +1,4 @@
-//! The provider's HTTP transport (F1); the key only goes in a sensitive `x-goog-api-key` header (G1, N2).
+//! The providers' HTTP transport (F1): each is made for one endpoint, and its key goes only there, in one sensitive header (G1, N2, Claude C1 N4).
 
 use std::fmt;
 use std::sync::OnceLock;
@@ -7,27 +7,87 @@ use std::time::Duration;
 use svapna_protocol::Secret;
 
 use crate::clock::BoxFuture;
-
-/// Gemini's API origin. Requests carry only the path.
-pub const GEMINI_ORIGIN: &str = "https://generativelanguage.googleapis.com";
-
-/// The header that carries the key (G1).
-pub const API_KEY_HEADER: &str = "x-goog-api-key";
+use crate::scrub::contains_key;
 
 /// reqwest's connect timeout (G7, V15).
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// One HTTP request to Gemini.
+/// Where one provider's requests go; a request names only a path (Claude C1 N4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Endpoint {
+    /// The origin, `https` and nothing after the host.
+    pub origin: &'static str,
+    /// The header that carries the key.
+    pub key_header: &'static str,
+    /// Headers every request carries.
+    pub headers: &'static [(&'static str, &'static str)],
+}
+
+impl Endpoint {
+    /// The address of `path`, which can't lead anywhere but to this origin.
+    /// # Errors
+    /// `Build` when the origin isn't a plain `https` one, or the path isn't exactly a path and a query.
+    pub fn url(&self, path: &str) -> Result<reqwest::Url, TransportError> {
+        let parse = |text: &str| reqwest::Url::parse(text).map_err(|_| TransportError::Build);
+        let root = parse(self.origin)?;
+        let has_login = !root.username().is_empty() || root.password().is_some();
+        let is_whole = root.as_str() == format!("{}/", self.origin);
+        let is_plain = root.scheme() == "https" && !has_login && is_whole;
+        let url = parse(&format!("{}{path}", self.origin))?;
+        let kept = match url.query() {
+            Some(query) => format!("{}?{query}", url.path()),
+            None => url.path().to_owned(),
+        };
+        let same = url.origin() == root.origin() && kept == path && !path.starts_with("//");
+        if is_plain && same {
+            Ok(url)
+        } else {
+            Err(TransportError::Build)
+        }
+    }
+}
+
+/// Headers a request may never add: they carry a key or name another host.
+const KEPT_HEADERS: [&str; 6] = [
+    "authorization",
+    "proxy-authorization",
+    "x-api-key",
+    "x-goog-api-key",
+    "cookie",
+    "host",
+];
+
+/// One HTTP request to a provider.
 #[derive(Debug, Clone)]
 pub struct HttpRequest {
     /// The method, for example `POST`.
     pub method: String,
     /// The path and query, e.g. `/v1/models/gemini-helium:streamGenerateContent?alt=sse`.
     pub path: String,
-    /// The key, for the `x-goog-api-key` header only.
+    /// The key, for the endpoint's key header only.
     pub api_key: Secret,
+    /// More headers, none of which may hold a secret ([`HttpRequest::check`]).
+    pub headers: Vec<(String, String)>,
     /// The JSON body.
     pub body: Vec<u8>,
+}
+
+impl HttpRequest {
+    /// Whether its own headers may go out; asked before anything is sent (Claude C1 N4).
+    /// # Errors
+    /// `Build` when one is kept for the endpoint, or holds the key.
+    pub fn check(&self) -> Result<(), TransportError> {
+        let is_bad = |(name, value): &(String, String)| {
+            KEPT_HEADERS
+                .iter()
+                .any(|kept| name.eq_ignore_ascii_case(kept))
+                || contains_key(value, self.api_key.expose())
+        };
+        if self.headers.iter().any(is_bad) {
+            return Err(TransportError::Build);
+        }
+        Ok(())
+    }
 }
 
 /// A response: status, headers and a body read chunk by chunk.
@@ -53,11 +113,16 @@ impl HttpResponse {
     /// The first header with this (lower-case) name.
     #[must_use]
     pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .iter()
-            .find(|(n, _)| n.eq_ignore_ascii_case(name))
-            .map(|(_, v)| v.as_str())
+        header(&self.headers, name)
     }
+}
+
+/// The first of `headers` with this name.
+pub(crate) fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(n, _)| n.eq_ignore_ascii_case(name))
+        .map(|(_, v)| v.as_str())
 }
 
 /// A response body. Dropping it closes the connection.
@@ -99,16 +164,20 @@ pub trait Transport: Send + Sync {
 }
 
 /// reqwest over rustls: HTTPS only, no redirects (V16), no retries (V9), 30 s connect timeout (G7).
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct ReqwestTransport {
+    endpoint: Endpoint,
     client: OnceLock<reqwest::Client>,
 }
 
 impl ReqwestTransport {
-    /// A transport for Gemini's API.
+    /// A transport to one endpoint.
     #[must_use]
-    pub fn new() -> Self {
-        Self::default()
+    pub const fn new(endpoint: Endpoint) -> Self {
+        Self {
+            endpoint,
+            client: OnceLock::new(),
+        }
     }
 
     fn client(&self) -> Result<reqwest::Client, TransportError> {
@@ -131,29 +200,33 @@ impl Transport for ReqwestTransport {
         &self,
         request: HttpRequest,
     ) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
-        let client = self.client();
+        let (client, endpoint) = (self.client(), self.endpoint);
         Box::pin(async move {
+            request.check()?;
+            let url = endpoint.url(&request.path)?;
             let client = client?;
             let method = reqwest::Method::from_bytes(request.method.as_bytes())
                 .map_err(|_| TransportError::Build)?;
             let mut key = reqwest::header::HeaderValue::from_str(request.api_key.expose())
                 .map_err(|_| TransportError::Build)?;
             key.set_sensitive(true);
-            let url = format!("{GEMINI_ORIGIN}{}", request.path);
-            let response = client
+            let mut sent = client
                 .request(method, url)
                 .header(reqwest::header::CONTENT_TYPE, "application/json")
-                .header(API_KEY_HEADER, key)
-                .body(request.body)
-                .send()
-                .await
-                .map_err(|e| {
-                    if e.is_connect() || e.is_timeout() {
-                        TransportError::Connect
-                    } else {
-                        TransportError::Io
-                    }
-                })?;
+                .header(endpoint.key_header, key);
+            for (name, value) in endpoint.headers {
+                sent = sent.header(*name, *value);
+            }
+            for (name, value) in request.headers {
+                sent = sent.header(name, value);
+            }
+            let response = sent.body(request.body).send().await.map_err(|e| {
+                if e.is_connect() || e.is_timeout() {
+                    TransportError::Connect
+                } else {
+                    TransportError::Io
+                }
+            })?;
             let status = response.status().as_u16();
             let headers = response
                 .headers()

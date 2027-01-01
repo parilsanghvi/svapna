@@ -25,6 +25,7 @@ pub mod note;
 mod numbers;
 mod pending;
 mod prefs;
+pub mod price;
 mod purge;
 pub mod reading;
 mod recover;
@@ -98,11 +99,38 @@ pub use writer::{
     needs, seen_in,
 };
 
+/// The versions of all that shapes a dream's requests and what is kept of the answers; a recorded run holds for one of them (V2.5 D11 RU3).
+#[must_use]
+pub fn logic() -> String {
+    format!(
+        "read {}, group {}, debate {}, bench {}, compare {}, one for both {}",
+        reading::LOGIC,
+        grouping::LOGIC,
+        debate::LOGIC,
+        bench::LOGIC,
+        across::COMPARE_LOGIC,
+        across::BOTH_LOGIC,
+    )
+}
+
 use desk::{Desk, Shared};
 use files::{Dir, Disk, Folders};
 use folder::{NOTE, NOTE_CAP};
 use ledger::Ledger;
 use told::Teller;
+
+/// Every answer format a dream asks for, so that each provider's translation can be checked (Claude C2 Q13).
+pub const ANSWER_FORMATS: [&str; 9] = [
+    reading::ANSWER_SCHEMA,
+    reading::BLAME_SCHEMA,
+    grouping::GROUPING_SCHEMA,
+    across::SCHEMAS[0],
+    across::SCHEMAS[1],
+    bench::SCHEMA,
+    debate::form(debate::Speaker::Advocate),
+    debate::form(debate::Speaker::Skeptic),
+    debate::form(debate::Speaker::Validator),
+];
 
 /// Whether dream state can be used (I).
 #[derive(Debug, Clone, PartialEq, Eq)]

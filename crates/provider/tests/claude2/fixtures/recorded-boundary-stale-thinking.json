@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages"
+  },
+  "response": {
+    "status": 400,
+    "headers": [
+      [
+        "content-type",
+        "application/json"
+      ],
+      [
+        "x-should-retry",
+        "false"
+      ]
+    ],
+    "chunks": [
+      "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"messages.3.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation. Remove the block, or set `thinking.block_binding.prefix_mismatch_behavior` to \\\"drop_block\\\". That setting requires the `thinking-binding-controls-2026-08-01` value in the `anthropic-beta` header. Content before this block differs from when it was created, first at `messages.2.content.0`.\"},\"request_id\":\"req_scrubbed\"}"
+    ]
+  }
+}

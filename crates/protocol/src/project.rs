@@ -151,6 +151,8 @@ pub enum InvalidParamsReason {
     SeqAhead,
     /// `chat.resume`: the chat has no restart-interrupted task waiting for the user (P1.5 R3).
     NotResumable,
+    /// `chat.resume`: the chat's model may not go on after what Claude declined; a new message may (Claude C3 D5).
+    Declined,
     /// `chat.send` after a `replace` shutdown was accepted (P1.5 T2).
     ShuttingDown,
     /// `chat.unqueue`: no pending or returned entry has that id (P1.6 Q1).
@@ -215,6 +217,20 @@ pub enum InvalidParamsReason {
     UnknownPath,
     /// `task.changes`, `task.diff`: the task has no commit, and no gate card that waits holds its tree (b4 DM4).
     NoChange,
+    /// `provider.setKey`: an admin key or a login token (Claude C3 K3).
+    NotAnApiKey,
+    /// `provider.setKey`: a Claude key given for Gemini (Claude C3 K3).
+    WrongProvider,
+    /// `provider.setKey`: not a Claude key, given for Claude (Claude C3 K3).
+    NotAClaudeKey,
+    /// `chat.setModel`, `models.set`: neither offered here nor the model the chat was created on (Claude C4 S1, J1).
+    UnknownModel,
+    /// `models.set`: no such job (Claude C4 J1).
+    UnknownJob,
+    /// `models.set`: this svapna doesn't let the model's provider do the job yet (Claude C4 J1).
+    NotReleased,
+    /// `models.set` for dreams: the user hasn't said yes to the model's provider (Claude C4 J1).
+    NeedsYes,
     /// `chat.moveBranch`: a task is open (catch-up M2).
     TaskOpen,
     /// `chat.moveBranch`: the folder failed P2.2 N1's checks; `message` says which.

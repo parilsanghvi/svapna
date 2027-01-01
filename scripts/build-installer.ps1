@@ -148,6 +148,10 @@ foreach ($exe in @($app, $sidecar)) {
     $problems += @(Test-Imports $dumpbin $exe)
 }
 if ((Get-ExeText $app).IndexOf('test_drop_connection', [System.StringComparison]::Ordinal) -ge 0) { $problems += "$app contains the test seam's test_drop_connection command" }
+# Claude C6 R8: only a test build may hold our own sign-in.
+foreach ($text in @('print-credentials', 'oauth-2025-04-20')) {
+    if ((Get-ExeText $sidecar).IndexOf($text, [System.StringComparison]::Ordinal) -ge 0) { $problems += "$sidecar contains the test sign-in's $text" }
+}
 if ($problems.Count -gt 0) {
     $problems | ForEach-Object { Write-Host "  $_" }
     Remove-Item -LiteralPath $tauriSetup -Force

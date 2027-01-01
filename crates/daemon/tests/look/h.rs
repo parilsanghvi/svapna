@@ -238,6 +238,7 @@ pub fn chat(model: &str, extra: &Value) -> HttpRequest {
         method: "POST".to_owned(),
         path: format!("/v1/models/{model}:streamGenerateContent?alt=sse"),
         api_key: svapna_protocol::Secret::new(CANARY.to_owned()),
+        headers: Vec::new(),
         body: body.to_string().into_bytes(),
     }
 }
@@ -248,6 +249,7 @@ pub fn decide(input: &str) -> HttpRequest {
         method: "POST".to_owned(),
         path: "/v1beta/decisions".to_owned(),
         api_key: svapna_protocol::Secret::new(CANARY.to_owned()),
+        headers: Vec::new(),
         body: json!({ "model": JUDGE, "input": input, "questions": {} })
             .to_string()
             .into_bytes(),

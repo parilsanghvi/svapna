@@ -1,5 +1,7 @@
 //! The recorder's scrubber and refusal check (F2, V23); quota metric and id names are kept (Fable, 29 Nov).
 
+use crate::secrets::Hide;
+
 /// The key's placeholder.
 pub const KEY_PLACEHOLDER: &str = "REDACTED_API_KEY";
 /// The placeholder for project paths and consumer ids.
@@ -86,12 +88,12 @@ pub fn key_ranges(text: &str, key: &str) -> Vec<(usize, usize)> {
     ranges
 }
 
-/// Replaces every appearance of the key ([`key_ranges`]) with `replacement`.
+/// Replaces whatever `key` hides with `replacement`.
 #[must_use]
-pub fn replace_key(text: &str, key: &str, replacement: &str) -> String {
+pub fn replace_key(text: &str, key: &(impl Hide + ?Sized), replacement: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut last = 0;
-    for (start, end) in key_ranges(text, key) {
+    for (start, end) in key.ranges(text) {
         out.push_str(&text[last..start]);
         out.push_str(replacement);
         last = end;
@@ -100,22 +102,37 @@ pub fn replace_key(text: &str, key: &str, replacement: &str) -> String {
     out
 }
 
-/// The refusal check (F2): whether `text` still holds the key in any form ([`key_ranges`]).
+/// The refusal check (F2): whether `text` still holds anything `key` hides.
 #[must_use]
-pub fn contains_key(text: &str, key: &str) -> bool {
-    !key_ranges(text, key).is_empty()
+pub fn contains_key(text: &str, key: &(impl Hide + ?Sized)) -> bool {
+    !key.ranges(text).is_empty()
 }
+
 /// Scrubs one text (V23). See the module docs for what is replaced.
 #[must_use]
-pub fn scrub(text: &str, key: &str) -> String {
+pub fn scrub(text: &str, key: &(impl Hide + ?Sized)) -> String {
     scrub_chunks(&[text.to_owned()], key).concat()
+}
+
+/// The longest detail of an error that diagnostics keep, in characters.
+const MAX_DETAIL_CHARS: usize = 1000;
+
+/// A provider's own text about an error, scrubbed and cut for diagnostics (P1.6 F1, V23).
+#[must_use]
+pub fn detail(text: &str, key: &(impl Hide + ?Sized)) -> String {
+    let clean = scrub(text, key);
+    match clean.char_indices().nth(MAX_DETAIL_CHARS) {
+        Some((cut, _)) => format!("{}…", &clean[..cut]),
+        None => clean,
+    }
 }
 
 /// Scrubs chunks as one text (V22, V23); a replacement across a boundary goes into the earlier chunk.
 #[must_use]
-pub fn scrub_chunks(chunks: &[String], key: &str) -> Vec<String> {
+pub fn scrub_chunks(chunks: &[String], key: &(impl Hide + ?Sized)) -> Vec<String> {
     let mut doc = Doc::new(chunks);
-    let keys: Vec<Span> = key_ranges(&doc.text, key)
+    let keys: Vec<Span> = key
+        .ranges(&doc.text)
         .into_iter()
         .map(|(start, end)| (start, end, KEY_PLACEHOLDER))
         .collect();

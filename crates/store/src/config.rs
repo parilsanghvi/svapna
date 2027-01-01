@@ -5,7 +5,7 @@ use std::fmt;
 use std::path::Path;
 use std::time::SystemTime;
 
-use toml_edit::{Array, DocumentMut, Item, Table, TableLike, Value};
+use toml_edit::{Array, Document, DocumentMut, Item, Table, TableLike, Value};
 
 use crate::clock::parse_rfc3339;
 use crate::error::StoreError;
@@ -508,6 +508,8 @@ pub enum ConfigValue {
     Integer(i64),
     /// A boolean.
     Bool(bool),
+    /// No value: the key's line goes, and the comments above it stay.
+    Unset,
 }
 
 /// Why "set config value" refused (S35).
@@ -570,7 +572,9 @@ fn check(key: &str, value: &ConfigValue) -> Result<(String, String), SetConfigEr
                 ConfigValue::String(s) if !is_valid_model_name(s) => {
                     Err(SetConfigError::OutOfRange { key: owned() })
                 }
-                ConfigValue::String(_) => Ok((table.to_owned(), name.to_owned())),
+                ConfigValue::String(_) | ConfigValue::Unset => {
+                    Ok((table.to_owned(), name.to_owned()))
+                }
                 _ => Err(SetConfigError::WrongType { key: owned() }),
             };
         }
@@ -608,19 +612,20 @@ fn check(key: &str, value: &ConfigValue) -> Result<(String, String), SetConfigEr
     }
 }
 
-fn toml_value(value: &ConfigValue) -> Value {
-    match value {
+/// The value as TOML; `None` for [`ConfigValue::Unset`].
+fn toml_value(value: &ConfigValue) -> Option<Value> {
+    Some(match value {
         ConfigValue::String(s) => Value::from(s.as_str()),
         ConfigValue::Strings(all) => Value::from(all.iter().map(String::as_str).collect::<Array>()),
         ConfigValue::Integer(i) => Value::from(*i),
         ConfigValue::Bool(b) => Value::from(*b),
-    }
+        ConfigValue::Unset => return None,
+    })
 }
 
 /// Keeps the old value's surrounding spacing and trailing comment.
-fn replace_value(slot: &mut Value, value: &ConfigValue) {
+fn replace_value(slot: &mut Value, mut new: Value) {
     let decor = slot.decor().clone();
-    let mut new = toml_value(value);
     *new.decor_mut() = decor;
     *slot = new;
 }
@@ -657,10 +662,19 @@ pub fn set_config_values(
     let mut doc = original
         .parse::<DocumentMut>()
         .map_err(|_| SetConfigError::Unreadable)?;
+    let conflict = |key| SetConfigError::Conflict { key };
     for ((_, value), (table, name)) in values.iter().zip(&places) {
-        put(&mut doc, (table, name), value).map_err(|key| SetConfigError::Conflict { key })?;
+        if let Some(value) = toml_value(value) {
+            put(&mut doc, (table, name), value).map_err(conflict)?;
+        }
     }
-    let edited = restore_line_endings(&original, &doc.to_string());
+    let mut edited = doc.to_string();
+    for ((_, value), (table, name)) in values.iter().zip(&places) {
+        if *value == ConfigValue::Unset {
+            edited = without(&edited, (table, name)).map_err(conflict)?;
+        }
+    }
+    let edited = restore_line_endings(&original, &edited);
     let mut bytes = Vec::with_capacity(edited.len() + 3);
     if bom {
         bytes.extend_from_slice(UTF8_BOM);
@@ -673,7 +687,7 @@ pub fn set_config_values(
 fn put(
     doc: &mut DocumentMut,
     (table_name, name): (&str, &str),
-    value: &ConfigValue,
+    value: Value,
 ) -> Result<(), String> {
     if !doc.contains_key(table_name) {
         doc.insert(table_name, Item::Table(Table::new()));
@@ -684,18 +698,47 @@ fn put(
             Some(_) => return Err(format!("{table_name}.{name}")),
             None => {
                 t.set_implicit(false);
-                t.insert(name, Item::Value(toml_value(value)));
+                t.insert(name, Item::Value(value));
             }
         },
         Some(Item::Value(Value::InlineTable(t))) => match t.get_mut(name) {
             Some(slot) => replace_value(slot, value),
             None => {
-                t.insert(name, toml_value(value));
+                t.insert(name, value);
             }
         },
         _ => return Err(table_name.to_owned()),
     }
     Ok(())
+}
+
+/// The text without the lines of one key; fails with the name of what is in the way.
+fn without(text: &str, (table_name, name): (&str, &str)) -> Result<String, String> {
+    let key = || format!("{table_name}.{name}");
+    let doc = Document::parse(text).map_err(|_| key())?;
+    let span = match doc.get(table_name) {
+        None => return Ok(text.to_owned()),
+        Some(Item::Table(table)) => match table.get_key_value(name) {
+            None => return Ok(text.to_owned()),
+            Some((found, Item::Value(value))) => found.span().zip(value.span()),
+            Some(_) => return Err(key()),
+        },
+        Some(Item::Value(Value::InlineTable(table))) if !table.contains_key(name) => {
+            return Ok(text.to_owned());
+        }
+        Some(Item::Value(Value::InlineTable(_))) => {
+            let mut doc = text.parse::<DocumentMut>().map_err(|_| key())?;
+            let table = doc.get_mut(table_name).and_then(Item::as_inline_table_mut);
+            table.ok_or_else(key)?.remove(name);
+            return Ok(doc.to_string());
+        }
+        Some(_) => return Err(table_name.to_owned()),
+    };
+    let (found, value) = span.ok_or_else(key)?;
+    let start = text[..found.start].rfind('\n').map_or(0, |at| at + 1);
+    let end = text[value.end..].find('\n');
+    let end = end.map_or(text.len(), |at| value.end + at + 1);
+    Ok([&text[..start], &text[end..]].concat())
 }
 
 /// Splits text into (content without `\r\n` or `\n`, ending) pairs.
@@ -767,13 +810,14 @@ impl Store {
     /// # Errors
     /// As for [`set_config_value`].
     pub fn set_config_value(&self, key: &str, value: &ConfigValue) -> Result<(), SetConfigError> {
-        set_config_value(&config_path(self.root()), key, value)
+        self.set_config_values(&[(key, value.clone())])
     }
 
     /// Sets several keys in the store's `config.toml` at once. See [`set_config_values`].
     /// # Errors
     /// As for [`set_config_values`].
     pub fn set_config_values(&self, values: &[(&str, ConfigValue)]) -> Result<(), SetConfigError> {
+        let _one = self.config_lock.lock();
         set_config_values(&config_path(self.root()), values)
     }
 }

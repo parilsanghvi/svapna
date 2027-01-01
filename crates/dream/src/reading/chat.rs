@@ -334,6 +334,8 @@ struct Heard {
     messages: Vec<Message>,
     /// The agent's message whose text goes on until a call or another record of its own.
     open: Option<String>,
+    /// How many messages there were before the agent's newest one.
+    before: usize,
     stops: BTreeMap<String, u32>,
     /// What each task opened and declared, for one that has no `finished` record.
     opened: Vec<(u64, NodeId)>,
@@ -366,7 +368,16 @@ impl Heard {
                 });
             }
             "partEnd" => self.agent(record, seq, at),
-            "toolCall" | "messageStarted" => self.open = None,
+            "messageStarted" => {
+                self.open = None;
+                self.before = self.messages.len();
+            }
+            "toolCall" => self.open = None,
+            // Nothing of an answer that the provider declined is used again (Claude C3 D2).
+            "messageEnded" if text(record, "finishReason") == Some("declined") => {
+                self.open = None;
+                self.messages.truncate(self.before);
+            }
             "taskState" if text(record, "reason") == Some("repeatedToolFailure") => {
                 *self
                     .stops

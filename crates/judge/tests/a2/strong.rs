@@ -250,11 +250,10 @@ async fn t54_response_shapes() {
             None,
         );
         let o = h.run(&ji1()).await;
-        h.done();
-        assert_eq!(o.light.answer, LightAnswer::NotSure);
-        assert_eq!(o.light.cause, Some(FailureCause::MalformedVerdict));
-        assert_eq!(o.verdict, ask("fetching"));
-        assert!(o.strong.is_some());
+        assert_eq!(o.light.answer, LightAnswer::NotRun, "a chat model is off");
+        assert_eq!(o.verdict, unav(FailureCause::MalformedVerdict));
+        assert_eq!(o.calls.len(), 1, "one strong call");
+        assert_eq!(h.ft().remaining(), 1);
     }
 
     let cut = sse(&[chunk(
@@ -428,7 +427,7 @@ async fn t57_reask() {
     assert!(close(h.now() - start, 60.0), "{}", h.now());
 }
 
-/// T-A2-58: one run's strong and light chat requests share their system instruction and settings; only the input varies, and only last.
+/// T-A2-58: one run's strong requests share their system instruction and settings; only the input varies, and only last.
 #[tokio::test(start_paused = true)]
 async fn t58_stable_prefix() {
     let h = Jh::new();
@@ -462,30 +461,6 @@ async fn t58_stable_prefix() {
         assert_eq!(keys.len(), 4, "{keys:?}");
         assert_eq!(body["store"], json!(false));
     }
-
-    let h = Jh::light("gemini-3.5-flash-lite");
-    for input in [ji1(), ji_ms(), ji_c2r()] {
-        h.push([chat("UNSURE"), chat("ASK publishing")]);
-        h.run(&input).await;
-    }
-    h.push([chat("MAYBE"), chat("UNSURE"), chat("ASK publishing")]);
-    h.run(&ji1()).await;
-    h.done();
-    let light: Vec<Value> = h
-        .requests()
-        .iter()
-        .filter(|r| matches!(r, FakeRequest::Call { request, .. } if request.model == "gemini-3.5-flash-lite"))
-        .filter_map(FakeRequest::json)
-        .collect();
-    assert_eq!(light.len(), 5);
-    for body in &light {
-        assert_eq!(body["systemInstruction"], light[0]["systemInstruction"]);
-        assert_eq!(
-            body.get("generationConfig"),
-            light[0].get("generationConfig")
-        );
-    }
-    assert_eq!(light[4]["contents"][0], light[3]["contents"][0]);
 }
 
 /// T-A2-59 (judge half) and T-A2-06 (judge half): the recorded strong body through the judge: its verdict, usage and model version; the light call has none.

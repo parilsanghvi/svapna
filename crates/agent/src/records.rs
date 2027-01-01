@@ -9,6 +9,14 @@ pub const PROVIDER_FIELD: &str = "provider";
 pub const TEXT_FIELD: &str = "text";
 /// The stored-only field of a `toolResult` record: the result exactly as given to the model (G1).
 pub const MODEL_COPY_FIELD: &str = "modelCopy";
+/// The stored-only field of a `messageEnded` record: what its `finishReason` means (Claude C1 N9); a record without it is Gemini's.
+pub const FINISH_KIND_FIELD: &str = "finishKind";
+/// The stored-only field of a `messageStarted` record: the model that was called (Claude C3 M4).
+pub const MODEL_FIELD: &str = "model";
+/// The `finishReason` of a message whose model declined to answer (Claude C3 D2).
+pub const DECLINED: &str = "declined";
+/// The `finishReason` of a message dropped for another model before anything of it came (Claude C4 S3).
+pub const MODEL_LEFT: &str = "modelChanged";
 /// The stored-only field of a `userMessage` record (P1.2 R7).
 pub const AUTHOR_FIELD: &str = "author";
 /// The field of a `toolResult` whose text came from outside, and of its log records; dreams never read one (V2.6 MCP3 O3).
@@ -24,6 +32,8 @@ pub fn stored_only_fields(record_type: &str) -> &'static [&'static str] {
     match record_type {
         "partEnd" => &[PROVIDER_FIELD, TEXT_FIELD],
         "toolCall" => &[PROVIDER_FIELD],
+        "messageStarted" => &[MODEL_FIELD],
+        "messageEnded" => &[FINISH_KIND_FIELD],
         "toolResult" => &[
             MODEL_COPY_FIELD,
             crate::auto::book::ACTION_FIELD,

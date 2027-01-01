@@ -2,10 +2,10 @@
 
 use serde_json::{Value, json};
 use svapna_protocol::{
-    BuildVersion, ChatEvent, ChatEventParams, ErrorCode, ErrorObject, HelloParams, HelloResult,
-    JsonRpcVersion, MessageRole, PROTOCOL_VERSION, ProviderSetKeyParams, Request, RequestId,
-    Response, Secret, ShutdownParams, ShutdownReason, SpanOrigin, StopReason, ToolResultOutcome,
-    UserMessageSpan, method,
+    BuildVersion, ChatEvent, ChatEventParams, DeclineStop, ErrorCode, ErrorObject, HelloParams,
+    HelloResult, JsonRpcVersion, MessageRole, PROTOCOL_VERSION, ProviderId, ProviderSetKeyParams,
+    ProviderUsage, Request, RequestId, Response, Secret, ShutdownParams, ShutdownReason,
+    SpanOrigin, StopReason, ToolResultOutcome, UserMessageSpan, method,
 };
 
 const MKEY: &str = "MKEY-43-secret-key-marker";
@@ -50,7 +50,7 @@ fn request(id: i64, method: &str, params: Value) -> Value {
 fn t43_secrets_redact() {
     let key = Secret::new(MKEY.to_owned());
     let set_key = ProviderSetKeyParams {
-        provider: "gemini".to_owned(),
+        provider: ProviderId::Gemini,
         key: key.clone(),
     };
     let hello = HelloParams {
@@ -168,6 +168,8 @@ fn t75_wire_shapes() {
             ChatEvent::Error {
                 kind: StopReason::Transient,
                 message: "x".to_owned(),
+                auth: None,
+                declined: None,
             },
             "error",
         ),
@@ -307,7 +309,7 @@ fn t_p15_62_protocol_version_and_methods() {
     // P1.6 I9 raised it to 3, P2.2 PR1 to 4, P2.4 PR1 to 5, P2.5 PR1 to 6.
     assert_eq!(
         PROTOCOL_VERSION, 25,
-        "P2.8 raised it to 7, the handoff note to 8, A3 PR3 to 9, O1 P7 to 10, M4 WT5 to 11, UI-2 to 12, issue 302 to 13, the task answer to 14, #304 to 15, V2.5 D3 to 16, the catch-up to 17, V2.5 D9 and D6 to 18, V2.5 D5 to 19, V2.5 D10a to 20, V2.5 D10b to 21, V2.6 MCP5 to 22, b2 to 23, the Claude models to 24, b4 to 25"
+        "P2.8 raised it to 7, the handoff note to 8, A3 PR3 to 9, O1 P7 to 10, M4 WT5 to 11, UI-2 to 12, issue 302 to 13, the task answer to 14, #304 to 15, V2.5 D3 to 16, the catch-up to 17, V2.5 D9 and D6 to 18, V2.5 D5 to 19, V2.5 D10a to 20, V2.5 D10b to 21, V2.6 MCP5 to 22, b2 to 23, #307 to 24, b4 to 25"
     );
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
@@ -344,4 +346,70 @@ fn ao27_closed_by() {
     let ts = std::fs::read_to_string(ts).expect("the generated type");
     let line = format!("export type TaskClosedBy = {};", shown.join(" | "));
     assert!(ts.contains(&line), "{ts}");
+}
+
+/// Claude C5 C1, C3, U2: what the window gained is absent when there is nothing to say, and an older record without it is read.
+#[test]
+fn t_c5_the_fields_the_window_gained() {
+    let declined = |explanation: Option<&str>| ChatEvent::Error {
+        kind: StopReason::Declined,
+        message: "x".to_owned(),
+        auth: None,
+        declined: Some(DeclineStop {
+            explanation: explanation.map(str::to_owned),
+            model: "claude-opus-5-6".to_owned(),
+            needs_gemini: true,
+        }),
+    };
+    let changed = |before: Option<&str>| ChatEvent::ModelChanged {
+        model: "claude-opus-5-6".to_owned(),
+        before: before.map(str::to_owned),
+    };
+    let transient = ChatEvent::Error {
+        kind: StopReason::Transient,
+        message: "x".to_owned(),
+        auth: None,
+        declined: None,
+    };
+    let rows = [
+        (
+            declined(Some("why")),
+            json!({ "type": "error", "kind": "declined", "message": "x",
+                "declined": { "explanation": "why", "model": "claude-opus-5-6", "needsGemini": true } }),
+        ),
+        (
+            declined(None),
+            json!({ "type": "error", "kind": "declined", "message": "x",
+                "declined": { "model": "claude-opus-5-6", "needsGemini": true } }),
+        ),
+        (
+            transient,
+            json!({ "type": "error", "kind": "transient", "message": "x" }),
+        ),
+        (
+            changed(Some("gemini-helium")),
+            json!({ "type": "modelChanged", "model": "claude-opus-5-6", "before": "gemini-helium" }),
+        ),
+        (
+            changed(None),
+            json!({ "type": "modelChanged", "model": "claude-opus-5-6" }),
+        ),
+    ];
+    for (event, wire) in rows {
+        assert_eq!(serde_json::to_value(&event).expect("serialize"), wire);
+        let read: ChatEvent = serde_json::from_value(wire).expect("parse");
+        assert_eq!(read, event);
+    }
+
+    let usage = |written: Option<u64>| ProviderUsage {
+        provider: "claude".to_owned(),
+        calls: 1,
+        input_tokens: 7,
+        cached_input_tokens: 0,
+        cache_write_tokens: written,
+        output_tokens: 1,
+    };
+    let said = |written| serde_json::to_value(usage(written)).expect("serialize");
+    assert_eq!(said(Some(0))["cacheWriteTokens"], json!(0));
+    assert!(said(None).get("cacheWriteTokens").is_none());
 }

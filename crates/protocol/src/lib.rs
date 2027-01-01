@@ -10,11 +10,13 @@ mod error;
 mod finding;
 mod gate;
 mod memory;
+mod models;
 mod nights;
 mod pending;
 mod permission;
 mod project;
 mod project_config;
+mod provider;
 mod review;
 mod secret;
 mod tool_servers;
@@ -95,6 +97,10 @@ pub use memory::{
     MemoryVersion, MemoryVersionParams, MemoryVersionResult, MemoryVersionState, MemoryWritten,
     MemoryWrittenMany, MemoryWrittenOne,
 };
+pub use models::{
+    ChatSetModelParams, ChatSetModelResult, JobModel, JobModels, ModelJob, ModelsSetParams,
+    ModelsSetResult,
+};
 pub use nights::{
     ChatDeletePreviewParams, ChatDeletePreviewResult, ChatGoes, ChatMemory, ChatStays, ChatWaiting,
     DreamAcceptParams, DreamAcceptResult, DreamBench, DreamChangedParams, DreamChecking,
@@ -105,12 +111,12 @@ pub use nights::{
     DreamMemoryParams, DreamMemoryResult, DreamModels, DreamModelsChange, DreamMoment,
     DreamMomentWhy, DreamNamed, DreamNeed, DreamNeedWhat, DreamNoRate, DreamNotDone,
     DreamNotDoneWhy, DreamNote, DreamNoteSeenParams, DreamNoteSeenResult, DreamNotesParams,
-    DreamNotesResult, DreamOutcome, DreamPart, DreamRefusal, DreamRefusedData, DreamRejectParams,
-    DreamRejectResult, DreamReportParams, DreamReportResult, DreamRunEnd, DreamRunEntry,
-    DreamRunParams, DreamRunResult, DreamRunsParams, DreamRunsResult, DreamSetSettingsParams,
-    DreamSetSettingsResult, DreamSettingsParams, DreamSettingsResult, DreamShare, DreamSource,
-    DreamStartFreshParams, DreamStartFreshResult, DreamStateFault, DreamStopParams,
-    DreamStopResult, DreamUndoLists, DreamUndoParams, DreamUndoPreviewParams,
+    DreamNotesResult, DreamOutcome, DreamPart, DreamPrice, DreamRefusal, DreamRefusedData,
+    DreamRejectParams, DreamRejectResult, DreamReportParams, DreamReportResult, DreamRunEnd,
+    DreamRunEntry, DreamRunParams, DreamRunResult, DreamRunsParams, DreamRunsResult,
+    DreamSetSettingsParams, DreamSetSettingsResult, DreamSettingsParams, DreamSettingsResult,
+    DreamShare, DreamSource, DreamStartFreshParams, DreamStartFreshResult, DreamStateFault,
+    DreamStopParams, DreamStopResult, DreamUndoLists, DreamUndoParams, DreamUndoPreviewParams,
     DreamUndoPreviewResult, DreamUndoResult, DreamUndoStays, DreamUndoWhy, DreamUndone,
     DreamWindow,
 };
@@ -144,6 +150,7 @@ pub use project_config::{
     ProjectConfigProposal, ProjectConfigSetParams, ProjectConfigSetResult, ProjectConfigState,
     ProjectConfigStatusParams, ProposedCheck, ReviewLevel,
 };
+pub use provider::{AuthCause, AuthStop, DeclineStop, ProviderId};
 pub use review::{
     AgentReview, ReviewAnswer, ReviewAnswerParams, ReviewCardTask, ReviewDetail, ReviewDiffParams,
     ReviewDiffResult, ReviewReason, ReviewRow, ReviewSection, ReviewSectionKind, TaskReview,
@@ -235,6 +242,8 @@ pub mod method {
     pub const CHAT_FILES: &str = "chat.files";
     /// Says whether a provider key is stored (P1.6 I6).
     pub const PROVIDER_HAS_KEY: &str = "provider.hasKey";
+    /// Removes a provider's stored key (Claude C3 K2).
+    pub const PROVIDER_REMOVE_KEY: &str = "provider.removeKey";
     /// The notification with today's usage totals (P1.6 I4).
     pub const USAGE_TOTALS: &str = "usage.totals";
     /// The notification of a chat's workspace state (P2.2 S2).
@@ -257,6 +266,12 @@ pub mod method {
     pub const RULES_ACKNOWLEDGE: &str = "rules.acknowledge";
     /// Sets a chat's permission mode (P2.4 M2).
     pub const CHAT_SET_MODE: &str = "chat.setMode";
+    /// Changes a chat's model from its next request on (Claude C4 S1).
+    pub const CHAT_SET_MODEL: &str = "chat.setModel";
+    /// Changes the model of a job of svapna (Claude C4 J1).
+    pub const MODELS_SET: &str = "models.set";
+    /// The notification of the model each job uses now (Claude C4 J5).
+    pub const MODELS_CHANGED: &str = "models.changed";
     /// Gives a chat the user's own name (pol6 RN6).
     pub const CHAT_RENAME: &str = "chat.rename";
     /// The notification of a project's rules state (P2.4 R7).
@@ -442,8 +457,8 @@ pub mod method {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ProviderHasKeyParams {
-    /// The provider; only `gemini`.
-    pub provider: String,
+    /// The provider.
+    pub provider: ProviderId,
 }
 
 /// Result of `provider.hasKey` (P1.6 I6).
@@ -471,6 +486,10 @@ pub struct ProviderUsage {
     /// The part of the input tokens served from the provider's cache.
     #[ts(type = "number")]
     pub cached_input_tokens: u64,
+    /// The part of the input tokens written to the provider's cache; absent when it never says (Claude C5 U2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(type = "number | null")]
+    pub cache_write_tokens: Option<u64>,
     /// Output tokens.
     #[ts(type = "number")]
     pub output_tokens: u64,
@@ -584,13 +603,27 @@ pub struct UserMessageSpan {
 #[ts(export)]
 pub struct UserMessage(pub Vec<UserMessageSpan>);
 
-/// Params of `provider.setKey` (K2, V17): `gemini` and a printable ASCII key of 1 to 512 bytes.
+/// Params of `provider.removeKey` (Claude C3 K2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProviderRemoveKeyParams {
+    /// The provider whose key is removed.
+    pub provider: ProviderId,
+}
+
+/// Result of `provider.removeKey`: the empty object `{}`, also when none was stored (Claude C3 K2).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ProviderRemoveKeyResult {}
+
+/// Params of `provider.setKey` (K2, V17): a provider and a printable ASCII key of 1 to 512 bytes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ProviderSetKeyParams {
     /// The provider the key is for.
-    pub provider: String,
+    pub provider: ProviderId,
     /// The key; never printed or logged.
     pub key: Secret,
 }

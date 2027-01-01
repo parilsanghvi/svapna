@@ -63,6 +63,7 @@ impl fmt::Debug for FindingHub {
 
 impl FindingHub {
     /// Only the first hook set counts.
+    #[cfg(feature = "test-support")]
     pub fn set_hook(&self, hook: FindingHook) {
         let _ = self.hook.set(hook);
     }

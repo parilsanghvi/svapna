@@ -2,6 +2,7 @@
 import type { ChatMode } from "./ChatMode";
 import type { ChatState } from "./ChatState";
 import type { ChatWaitsFor } from "./ChatWaitsFor";
+import type { ProviderId } from "./ProviderId";
 
 /**
  * Params of the `chat.stateChanged` notification (P1.6 I7).
@@ -51,6 +52,14 @@ pendingReviewMode?: ChatMode | null,
  * The pending gate card's id, while one waits (UI-2 GC1).
  */
 pendingGateCardId?: string | null, 
+/**
+ * The model its next request goes to, when it was given or changed since the daemon started (Claude C3 M1).
+ */
+model?: string | null, 
+/**
+ * That model's provider.
+ */
+provider?: ProviderId | null, 
 /**
  * What it waits for besides a card (pol3 CE5); absent for nothing.
  */

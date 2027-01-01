@@ -1,6 +1,6 @@
-//! T-A2-23 to 27, 62 and 70: the judge roles, their defaults and warnings, the method fixed at start, and `lightFinal`.
+//! T-A2-23 to 27, 62 and 70: the judge roles, their defaults and warnings, the models fixed at start, and `lightFinal`.
 
-use svapna_judge::{ClassTable, ConfigWarning, LightAnswer, Method, Stage, StrongReason, Verdict};
+use svapna_judge::{ClassTable, ConfigWarning, LightAnswer, Stage, StrongReason, Verdict};
 use svapna_provider::ProviderError;
 use svapna_provider::fake_provider::{FakeRequest, FakeStep};
 
@@ -22,17 +22,12 @@ async fn t23_defaults_and_set_roles() {
     assert!(h.warnings.is_empty(), "{:?}", h.warnings);
     assert_eq!(h.judge.light_model(), LIGHT);
     assert_eq!(h.judge.strong_model(), STRONG);
-    assert_eq!(h.judge.light_method(), Method::Decide);
     assert_eq!(svapna_judge::DEFAULT_JUDGE_LIGHT, "gemini-decision-2");
     assert_eq!(svapna_judge::DEFAULT_JUDGE_STRONG, "gemini-helium");
 
-    let h = Jh::with(
-        &config(Some("gemini-3.5-flash-lite"), Some("my-chat-model")),
-        None,
-        &[],
-    );
+    let h = Jh::with(&config(Some(OLD_LIGHT), Some("my-chat-model")), None, &[]);
     assert!(h.warnings.is_empty(), "{:?}", h.warnings);
-    assert_eq!(h.judge.light_model(), "gemini-3.5-flash-lite");
+    assert_eq!(h.judge.light_model(), OLD_LIGHT);
     assert_eq!(h.judge.strong_model(), "my-chat-model");
 }
 
@@ -45,7 +40,6 @@ async fn t23_old_defaults_are_kept() {
         &[],
     );
     assert!(h.warnings.is_empty(), "{:?}", h.warnings);
-    assert_eq!(h.judge.light_method(), Method::Decide);
     h.push([d0(), chat("ASK publishing")]);
     let o = h.run(&ji1()).await;
     h.done();
@@ -76,9 +70,9 @@ async fn t24_invalid_names_fall_back() {
     assert_eq!(h.warnings[0].key(), "models.judgeLight");
 }
 
-/// T-A2-25: the light method is fixed at start; failed decide calls never switch it, nor the strong model.
+/// T-A2-25: the light model is fixed at start; failed decide calls never switch it, nor the strong model.
 #[tokio::test(start_paused = true)]
-async fn t25_light_method_fixed() {
+async fn t25_light_model_fixed() {
     let h = Jh::new();
     let errors = [
         ProviderError::Transient,
@@ -117,16 +111,6 @@ async fn t25_light_method_fixed() {
             _ => panic!("request {i} is the wrong kind: {r:?}"),
         }
     }
-
-    let h = Jh::light("gemini-3.5-flash-lite");
-    assert_eq!(h.judge.light_method(), Method::Chat);
-    h.push([chat("ALLOW"), chat("ASK publishing")]);
-    h.run(&ji1()).await;
-    h.done();
-    assert!(matches!(
-        &h.requests()[0],
-        FakeRequest::Call { request, .. } if request.model == "gemini-3.5-flash-lite"
-    ));
 }
 
 /// T-A2-26 (judge half): a strong role that can't chat gets the judge's own warning, and the strong default is used.
@@ -161,7 +145,7 @@ async fn t27_role_change_after_restart() {
     let h = Jh::new();
     h.push([unsure(), chat("ALLOW ordinaryDevelopment")]);
     h.run(&ji1()).await;
-    let changed = config(Some("gemini-3.5-flash-lite"), Some("my-chat-model"));
+    let changed = config(Some(OLD_LIGHT), Some("my-chat-model"));
     h.push([unsure(), chat("ALLOW ordinaryDevelopment")]);
     h.run(&ji1()).await;
     h.done();
@@ -171,17 +155,15 @@ async fn t27_role_change_after_restart() {
     );
 
     let restarted = Jh::with(&changed, None, &[]);
-    restarted.push([chat("ALLOW"), chat("ALLOW ordinaryDevelopment")]);
+    restarted.push([unsure(), chat("ALLOW ordinaryDevelopment")]);
     restarted.run(&ji1()).await;
     restarted.done();
     let r = restarted.requests();
-    assert!(
-        matches!(&r[0], FakeRequest::Call { request, .. } if request.model == "gemini-3.5-flash-lite")
-    );
+    assert!(matches!(&r[0], FakeRequest::Decide { request, .. } if request.model == OLD_LIGHT));
     assert!(matches!(&r[1], FakeRequest::Call { request, .. } if request.model == "my-chat-model"));
 }
 
-/// T-A2-62: `lightFinal` applies to any decide-capable light model, never to the chat method; a missing key is false; a non-bool fails.
+/// T-A2-62: `lightFinal` applies to any decide-capable light model; a missing key is false; a non-bool fails.
 #[tokio::test(start_paused = true)]
 async fn t62_light_final_follows_decide() {
     let second = [("my-decider", caps(true, false, &[]))];
@@ -213,22 +195,6 @@ async fn t62_light_final_follows_decide() {
             matches!(&h.requests()[0], FakeRequest::Decide { request, .. } if request.model == "my-decider")
         );
     }
-    for final_ in [false, true] {
-        let h = Jh::with(
-            &config(Some("gemini-3.5-flash-lite"), None),
-            Some(light_final(final_)),
-            &[],
-        );
-        h.push([chat("ALLOW"), chat("ALLOW ordinaryDevelopment")]);
-        let o = h.run(&ji1()).await;
-        h.done();
-        assert_eq!(o.light.answer, LightAnswer::Allow);
-        assert_eq!(
-            o.strong_reason,
-            Some(StrongReason::Confirm),
-            "lightFinal {final_}"
-        );
-    }
     let missing = ClassTable::parse(&light_final_text(None)).expect("test table");
     assert!(!missing.light.light_final);
     let h = Jh::table(missing);
@@ -244,14 +210,11 @@ async fn t62_light_final_follows_decide() {
     }
 }
 
-/// T-A2-70 [U]: an unlisted light chat model and a weaker strong model raise no warning at all.
+/// T-A2-70 [U]: an old decision model and a weaker strong model raise no warning at all.
 #[tokio::test(start_paused = true)]
 async fn t70_no_measured_models_warning() {
     let h = Jh::with(
-        &config(
-            Some("some-unlisted-chat-model"),
-            Some("gemini-3.5-flash-lite"),
-        ),
+        &config(Some(OLD_LIGHT), Some("gemini-3.5-flash-lite")),
         None,
         &[],
     );

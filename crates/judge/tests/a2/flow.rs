@@ -636,9 +636,13 @@ async fn t68_meter_rows() {
     h.run(&ji1()).await;
     assert_eq!(roles(&h), [L, S, S]);
     let h = Jh::light("gemini-3.5-flash-lite");
-    h.push([chat("MAYBE"), chat("UNSURE"), chat("ASK publishing")]);
+    h.push([chat("ASK publishing")]);
     h.run(&ji1()).await;
-    assert_eq!(roles(&h), [L, L, S]);
+    assert_eq!(
+        roles(&h),
+        [S],
+        "a chat model is no first check (Claude C6 J2)"
+    );
 
     let h = Jh::over_ft(vec![
         respond("synthetic-decide-503"),

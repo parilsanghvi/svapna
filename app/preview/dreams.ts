@@ -344,6 +344,7 @@ export class DreamWorld {
           : true,
       ask: asks,
       nightlyTokens: 150_000,
+      prices: [],
       usualTokens: 80_000,
       keepAwake: false,
       models: { dream: MODEL, dreamSkeptic: other ? "claude-example" : MODEL },

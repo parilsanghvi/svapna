@@ -37,6 +37,8 @@ import {
   retryCopy,
   retryDoneCopy,
 } from "../model/copy";
+import { MODEL_COPY, WAY_COPY } from "../model/modelCopy";
+import { HELIUM, type Way, type Ways, modelName } from "../model/models";
 import { SEARCH_COPY } from "../model/search";
 import { type AppStore, useAppState } from "../model/store";
 import { AskView, Escaped, inView, useAskKeys } from "./AskCard";
@@ -88,7 +90,9 @@ function Countdown({ row }: { row: Extract<Row, { kind: "retry" }> }) {
       window.clearInterval(timer);
     };
   });
-  return <div className="row quiet">{retryCopy(row.reason, left)}</div>;
+  return (
+    <div className="row quiet">{retryCopy(row.reason, left, row.provider)}</div>
+  );
 }
 
 // pol1 TB4, TB7: off it keeps the focus, and the focus goes to the message box with it.
@@ -133,29 +137,186 @@ function TryAgain({
 
 function StopRow({
   row,
+  ways,
   store,
   chatId,
 }: {
   row: Extract<Row, { kind: "stop" }>;
+  ways: Ways | undefined;
   store: AppStore;
   chatId: string;
 }) {
   const canTry = useAppState(store, () => store.stopToTry(chatId) === row.id);
+  const text =
+    row.reason === "declined"
+      ? WAY_COPY.declined(row.declined?.explanation ?? null)
+      : row.message;
   return (
-    <div className="row stop">
-      <span className="stop-text">{row.message}</span>
-      {canTry && (
-        <TryAgain
-          store={store}
-          chatId={chatId}
-          stopId={row.id}
-          label={
-            row.reason === "interruptedByRestart"
-              ? CARD_COPY.resume
-              : CARD_COPY.tryAgain
-          }
-        />
+    <>
+      {row.isHalf && <div className="row quiet">{WAY_COPY.half}</div>}
+      <div
+        className={ways?.isSolved === true ? "row stop is-solved" : "row stop"}
+      >
+        <span className="stop-text">
+          <LongText text={ways?.text ?? text} />
+        </span>
+        {ways !== undefined ? (
+          <WayButtons
+            store={store}
+            chatId={chatId}
+            stopId={row.id}
+            ways={ways}
+          />
+        ) : (
+          canTry && (
+            <TryAgain
+              store={store}
+              chatId={chatId}
+              stopId={row.id}
+              label={
+                row.reason === "interruptedByRestart"
+                  ? CARD_COPY.resume
+                  : CARD_COPY.tryAgain
+              }
+            />
+          )
+        )}
+      </div>
+    </>
+  );
+}
+
+// Claude C5 C3: below the last change of model after a stop, what may be done now.
+function WaysRow({
+  store,
+  chatId,
+  stopId,
+  ways,
+}: {
+  store: AppStore;
+  chatId: string;
+  stopId: string;
+  ways: Ways;
+}) {
+  return (
+    <div className={ways.isSolved ? "row stop is-solved" : "row stop"}>
+      {ways.text !== null && <span className="stop-text">{ways.text}</span>}
+      <WayButtons store={store} chatId={chatId} stopId={stopId} ways={ways} />
+    </div>
+  );
+}
+
+function WayButtons({
+  store,
+  chatId,
+  stopId,
+  ways,
+}: {
+  store: AppStore;
+  chatId: string;
+  stopId: string;
+  ways: Ways;
+}) {
+  const off = useAppState(
+    store,
+    (s) => s.connection !== "connected" || s.tryingAgain[chatId] === stopId,
+  );
+  const isPicking = useAppState(
+    store,
+    (s) => s.models.pending[chatId] !== undefined,
+  );
+  const isOff = (way: Way) =>
+    way !== "write" && (off || (way === "switchGemini" && isPicking));
+  const act: Record<Way, () => void> = {
+    write: () => {
+      store.focusMessageBox();
+    },
+    switch: () => {
+      store.picks.openMenu(chatId);
+    },
+    switchGemini: () => {
+      void store.picks.setModel(chatId, HELIUM);
+    },
+    addKey: () => {
+      store.picks.askKeyForStop(chatId, false);
+    },
+    replaceKey: () => {
+      store.picks.askKeyForStop(chatId, true);
+    },
+    continue: () => {
+      void store.goOn(chatId, stopId);
+    },
+    tryAgain: () => {
+      void store.goOn(chatId, stopId);
+    },
+  };
+  return ways.actions.map((way) => (
+    <Button
+      key={way}
+      data-way={way}
+      aria-disabled={isOff(way) || undefined}
+      onClick={() => {
+        if (!isOff(way)) {
+          act[way]();
+        }
+      }}
+    >
+      {WAY_COPY[way]}
+    </Button>
+  ));
+}
+
+const LINES_SHOWN = 3;
+
+// Claude C5 C2: a long text shows three lines, and the rest on a click.
+function LongText({ text }: { text: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [isOpen, setOpen] = useState(false);
+  const [isCut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el === null || isOpen || typeof ResizeObserver === "undefined") {
+      return undefined;
+    }
+    const look = () => {
+      setCut(el.scrollHeight > el.clientHeight + 1);
+    };
+    look();
+    const seen = new ResizeObserver(look);
+    seen.observe(el);
+    return () => {
+      seen.disconnect();
+    };
+  }, [text, isOpen]);
+  return (
+    <>
+      <span
+        ref={ref}
+        className={isOpen ? "long-text" : "long-text is-cut"}
+        style={isOpen ? undefined : { WebkitLineClamp: LINES_SHOWN }}
+      >
+        <Escaped text={text} />
+      </span>
+      {(isCut || isOpen) && (
+        <Button
+          kind="link"
+          aria-expanded={isOpen}
+          onClick={() => {
+            setOpen(!isOpen);
+          }}
+        >
+          {isOpen ? MODEL_COPY.less : MODEL_COPY.more}
+        </Button>
       )}
+    </>
+  );
+}
+
+function AgentNote({ text, at }: { text: string; at: string | undefined }) {
+  return (
+    <div className="row agent-note">
+      <LongText text={text.trim()} />
+      <RowTime at={at} onHover />
     </div>
   );
 }
@@ -291,12 +452,18 @@ const RowView = memo(function RowView({
   afterAnswer,
   copy,
   files,
+  asNote,
+  isLeft,
+  ways,
   chatId,
   store,
 }: {
   row: Row;
   live: boolean;
   afterAnswer: boolean;
+  asNote: boolean;
+  isLeft: boolean;
+  ways: Ways | undefined;
   copy: boolean;
   files: AnswerFiles | null;
   chatId: string;
@@ -323,8 +490,18 @@ const RowView = memo(function RowView({
           )}
         </>
       );
-    case "text":
+    case "agentNote":
+      return <AgentNote text={row.text} at={row.at} />;
+    case "model":
       return (
+        <div className="row quiet">
+          <Escaped text={MODEL_COPY.now(modelName(row.model))} oneLine />
+        </div>
+      );
+    case "text":
+      return asNote ? (
+        <AgentNote text={row.text} at={row.at} />
+      ) : (
         <div className="answer">
           <div className="row model">
             <MarkdownText
@@ -349,7 +526,9 @@ const RowView = memo(function RowView({
       return live ? (
         <Countdown row={row} />
       ) : (
-        <div className="row quiet">{retryDoneCopy(row.reason)}</div>
+        <div className="row quiet">
+          {retryDoneCopy(row.reason, row.provider, isLeft)}
+        </div>
       );
     case "note":
       return <div className="row quiet">{row.text}</div>;
@@ -364,7 +543,7 @@ const RowView = memo(function RowView({
     case "chatMoved":
       return <ChatMoved row={row} />;
     case "stop":
-      return <StopRow row={row} store={store} chatId={chatId} />;
+      return <StopRow row={row} ways={ways} store={store} chatId={chatId} />;
     case "proposal":
       return <ProposalRow row={row} store={store} chatId={chatId} />;
     case "gateCard":
@@ -418,6 +597,7 @@ function ShownRow({
   copy,
   files,
   chatId,
+  stopId,
   store,
   onToggleGroup,
 }: {
@@ -426,6 +606,7 @@ function ShownRow({
   copy: boolean;
   files: AnswerFiles | null;
   chatId: string;
+  stopId: string;
   store: AppStore;
   onToggleGroup: (groupId: string) => void;
 }): ReactElement {
@@ -468,8 +649,20 @@ function ShownRow({
           afterAnswer={shown.afterAnswer === true}
           copy={copy}
           files={files}
+          asNote={shown.asNote === true}
+          isLeft={shown.isLeft === true}
+          ways={shown.ways}
           chatId={chatId}
           store={store}
+        />
+      );
+    case "ways":
+      return (
+        <WaysRow
+          store={store}
+          chatId={chatId}
+          stopId={stopId}
+          ways={shown.ways}
         />
       );
   }
@@ -658,9 +851,17 @@ export function ChatRows({
   const openGroups =
     useAppState(store, (s) => s.toolGroups[chatId]) ?? NO_OPEN_GROUPS;
   const undos = useAppState(store, (s) => s.undos);
+  const model = useAppState(store, () => store.picks.modelOf(chatId));
+  const ways = useAppState(store, () => store.picks.waysOf(chatId));
+  const stopId = view?.stopId ?? null;
+  const around = useMemo(
+    () => ({ model, stopId, ways }),
+    [model, stopId, ways],
+  );
   const items = useMemo(
-    () => displayRows(rows ?? [], state === "running", openGroups, undos),
-    [rows, state, openGroups, undos],
+    () =>
+      displayRows(rows ?? [], state === "running", openGroups, undos, around),
+    [rows, state, openGroups, undos, around],
   );
   const dates = useMemo(() => datesAbove(items), [items]);
   const latestItems = useRef(items);
@@ -1003,6 +1204,7 @@ export function ChatRows({
       copy={copy}
       files={links?.key === shown.key ? links : null}
       chatId={chatId}
+      stopId={stopId ?? ""}
       store={store}
       onToggleGroup={toggleGroup}
     />
@@ -1011,7 +1213,7 @@ export function ChatRows({
   const isFromSearch = useAppState(store, (s) => s.search?.backFrom === chatId);
   const boxes = useRef<HTMLDivElement>(null);
   const pane = (
-    <div className="rows-pane">
+    <div className={isFinding ? "rows-pane is-finding" : "rows-pane"}>
       <div
         ref={parent}
         className={cards.length > 0 || hasNewer ? "rows with-card" : "rows"}
@@ -1160,6 +1362,7 @@ export function ChatRows({
                 boxes,
                 atBottom,
                 items,
+                around,
                 scrollTo: (at) => {
                   virtualizer.scrollToIndex(at, { align: "center" });
                 },

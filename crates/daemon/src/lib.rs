@@ -3,11 +3,13 @@
 mod auto;
 mod changes;
 mod chats;
+mod checks;
 mod conn;
 mod dreams;
 mod finding;
 pub mod log;
 mod memory;
+mod models;
 mod onboarding;
 mod outbox;
 mod pending;
@@ -30,9 +32,11 @@ use std::time::Duration;
 
 use svapna_ipc::home::{daemon_dir, home_hash_for, logs_dir, pipe_name_for_home};
 use svapna_ipc::server::PipeListener;
+use svapna_judge::{CompletionJudge, Judge};
 use svapna_protocol::{BuildVersion, ConfigWarningParams, Secret};
 use svapna_provider::{
-    Clock, GeminiOptions, GeminiProvider, KeyEntry, TokioClock, WindowsKeyStore,
+    ClaudeProvider, Clock, GeminiOptions, GeminiProvider, KeyEntry, KeyStore, Providers, Secrets,
+    TokioClock, WindowsKeyStore,
 };
 use svapna_store::{Config, ConfigWarning, GitLocatorInputs, ProjectResolver, Store, locate_git};
 use svapna_winsys::pipe::is_name_in_use;
@@ -51,6 +55,7 @@ pub use dreams::{
 };
 
 pub use finding::{FindingHook, FindingStep};
+pub use models::ModelSeams;
 
 pub use auto::{AutoSetup, DefaultNotTaken, FirstMode, NewChatKind, first_mode};
 
@@ -66,8 +71,8 @@ const CLOSE_WAIT: Duration = Duration::from_millis(1500);
 /// What the daemon serves besides the pipe protocol.
 #[derive(Clone)]
 pub struct Services {
-    /// The Gemini provider; `provider.setKey` writes to its key store and entry (K1, K2).
-    pub provider: GeminiProvider,
+    /// The providers, each with its own key entry (K1, K2, Claude C3 K1).
+    pub provider: Providers,
     /// The clock the agent loop's delta window runs on (P1.4 H30).
     pub clock: Arc<dyn Clock>,
     /// The global git excludes file the read tools honour (P1.4 H22).
@@ -88,6 +93,8 @@ pub struct Services {
     pub memory: MemorySeams,
     /// The trial that `main` read of, and test-only parts of dreams (V2.5 D6).
     pub dreams: DreamSeams,
+    /// Test-only: what this build lets Claude's models do; empty in the product (Claude C3 J5).
+    pub models: ModelSeams,
 }
 
 /// A gate queued resumes wait behind until it opens (P1.5 W6, test-only).
@@ -144,10 +151,14 @@ impl Services {
     /// # Errors
     /// Fails if the home hash cannot be computed or the store cannot be opened.
     pub fn production(home: &Path) -> io::Result<Self> {
-        let entry = gemini_entry(home)?;
-        let keys = WindowsKeyStore::new().map_err(io::Error::other)?;
+        let home_hash = home_hash_for(home)?;
+        let keys: Arc<dyn KeyStore> = Arc::new(WindowsKeyStore::new().map_err(io::Error::other)?);
+        let entry = KeyEntry::gemini(&home_hash);
+        let gemini = GeminiProvider::production(Arc::clone(&keys), entry, GeminiOptions::default());
+        let entry = KeyEntry::claude(&home_hash);
+        let claude = claude_client(keys, entry, gemini.secrets().clone());
         Ok(Self {
-            provider: GeminiProvider::production(Arc::new(keys), entry, GeminiOptions::default()),
+            provider: Providers::new(gemini).with_claude_client(claude),
             clock: Arc::new(TokioClock::new()),
             global_excludes: svapna_agent::default_global_excludes(),
             resume_gate: None,
@@ -159,7 +170,24 @@ impl Services {
             gate: svapna_agent::gate::GateSeams::default(),
             memory: MemorySeams::default(),
             dreams: DreamSeams::default(),
+            models: ModelSeams::default(),
         })
+    }
+}
+
+/// Claude's client on the user's key.
+#[cfg(not(feature = "test-seam"))]
+fn claude_client(keys: Arc<dyn KeyStore>, entry: KeyEntry, secrets: Secrets) -> ClaudeProvider {
+    ClaudeProvider::production(keys, entry, secrets)
+}
+
+/// The same, or on our own test sign-in when the environment names one (Claude C6 R8).
+#[cfg(feature = "test-seam")]
+fn claude_client(keys: Arc<dyn KeyStore>, entry: KeyEntry, secrets: Secrets) -> ClaudeProvider {
+    use svapna_provider::sign_in::{SignIn, SignInParts};
+    match SignInParts::from_environment(Arc::new(TokioClock::new())) {
+        Some(parts) => SignIn::new(parts, secrets).client(keys, entry),
+        None => ClaudeProvider::production(keys, entry, secrets),
     }
 }
 
@@ -187,10 +215,12 @@ pub async fn run(home: &Path, services: Services) -> ExitCode {
         Err(failure) => return ExitCode::from(failure.code),
     };
     // P1.4 L4: the provider takes config's TPM overrides.
+    let gemini = services
+        .provider
+        .gemini()
+        .with_options(provider_options(&bound.config));
     let services = Services {
-        provider: services
-            .provider
-            .with_options(provider_options(&bound.config)),
+        provider: services.provider.clone().with_gemini(gemini),
         ..services
     };
     let (shutdown, _) = watch::channel(false);
@@ -346,42 +376,24 @@ fn bind(home: &Path, wall: Option<Arc<dyn svapna_store::Clock>>) -> Result<Bound
     })
 }
 
-/// The judge every run uses: the test's, or A2's from `models.judgeLight` and `models.judgeStrong` with its config warnings (A2 R1, A3 U5).
-fn judge_for(
-    services: &Services,
-    config: &Config,
-) -> (
-    Arc<dyn svapna_agent::auto::AutoJudge>,
-    Vec<svapna_judge::ConfigWarning>,
-) {
-    if let Some(judge) = &services.auto.judge {
-        return (Arc::clone(judge), Vec::new());
-    }
-    let judge_config = svapna_judge::JudgeConfig {
-        judge_light: config.role_model("judgeLight").map(str::to_owned),
-        judge_strong: config.role_model("judgeStrong").map(str::to_owned),
+/// What is wrong with the names of the checks in config.toml (A2 R1, A3 U5, O5 R4).
+fn check_warnings(services: &Services, config: &Config) -> Vec<svapna_judge::ConfigWarning> {
+    let role = |role| config.role_model(role).map(str::to_owned);
+    let judges = svapna_judge::JudgeConfig {
+        judge_light: role("judgeLight"),
+        judge_strong: role("judgeStrong"),
     };
-    let (judge, warnings) = svapna_judge::Judge::from_config(
-        &judge_config,
-        Arc::new(services.provider.clone()),
-        Arc::clone(&services.clock),
-    );
-    (Arc::new(judge), warnings)
-}
-
-/// The gate's completion judge, from `models.completionJudge`, with its config warnings (O5 R4).
-fn completion_judge_for(
-    services: &Services,
-    config: &Config,
-) -> (
-    svapna_judge::CompletionJudge,
-    Vec<svapna_judge::ConfigWarning>,
-) {
-    svapna_judge::CompletionJudge::from_config(
-        config.role_model("completionJudge"),
-        Arc::new(services.provider.clone()),
-        Arc::clone(&services.clock),
-    )
+    let provider = Arc::new(services.provider.clone());
+    let clock = Arc::clone(&services.clock);
+    let mut warnings = Vec::new();
+    if services.auto.judge.is_none() {
+        let (_, of_auto) = Judge::from_config(&judges, provider.clone(), Arc::clone(&clock));
+        warnings.extend(of_auto);
+    }
+    let end = role("completionJudge");
+    let (_, of_end) = CompletionJudge::from_config(end.as_deref(), provider, clock);
+    warnings.extend(of_end);
+    warnings
 }
 
 /// The state every connection shares, built from a bound pipe.
@@ -403,10 +415,8 @@ fn make_shared(
         agent_job,
         home_hash,
     } = bound;
-    let (judge, mut judge_warnings) = judge_for(&services, &config);
-    let (completion, completion_warnings) = completion_judge_for(&services, &config);
-    judge_warnings.extend(completion_warnings);
-    let auto = Arc::new(auto::AutoHub::new(services.auto.clone(), &store, judge));
+    let judge_warnings = check_warnings(&services, &config);
+    let auto = Arc::new(auto::AutoHub::new(services.auto.clone(), &store));
     let config_warning = config_warning_params(&config_warnings, &judge_warnings);
     let rules = Arc::new(svapna_agent::RulesBook::new(bound_home.clone()));
     let project_configs = Arc::new(svapna_agent::ProjectConfigBook::new(bound_home.clone()));
@@ -427,7 +437,7 @@ fn make_shared(
     let tool_servers = Arc::new(svapna_mcp::ToolServerBook::new(
         &bound_home,
         home_hash,
-        Arc::clone(services.provider.key_store()),
+        Arc::clone(services.provider.gemini().key_store()),
     ));
     rules.set_servers(Arc::clone(&tool_servers));
     let (servers_hub, servers_store) = (Arc::clone(&chats), Arc::clone(&store));
@@ -442,9 +452,11 @@ fn make_shared(
         Arc::clone(&services.clock),
         services.memory.clone(),
     );
+    let models = models::ModelBook::open(&store, &config, &services.provider, services.models);
     let pending = pending::PendingHub::open(&store, &memory, &chats, &services.provider);
     let dreams = dreams::Dreams::new(
         &config,
+        &models,
         &store,
         &chats,
         Arc::clone(&services.clock),
@@ -473,10 +485,10 @@ fn make_shared(
         auto,
         onboarding: onboarding::OnboardingHub::default(),
         finding: finding::FindingHub::default(),
-        completion: Arc::new(completion),
         memory,
         pending,
         dreams,
+        models,
     });
     let weak = Arc::downgrade(&shared);
     shared.chats.set_workspace_hook(Arc::new(move |chat| {
@@ -529,6 +541,7 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
             &repair_shared.store,
             &repair_shared.chats,
             &repair_shared.config,
+            &repair_shared.models,
         );
         // P2.2 Y9: a chat found preparing counts as a failed attempt, before any client sees it.
         let failed = svapna_agent::workspace::recover_at_start(

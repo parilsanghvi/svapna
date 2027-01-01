@@ -16,7 +16,7 @@ use svapna_protocol::{
     ProjectPreferencesParams, ProjectPreferencesResult, ProjectSetPreferencesResult,
     UserMessageSpan, method,
 };
-use svapna_provider::GeminiProvider;
+use svapna_provider::Providers;
 use svapna_store::{ProjectId, Store, rfc3339_utc_seconds, user_message_from_wire};
 use tokio::sync::watch;
 
@@ -49,7 +49,7 @@ impl PendingHub {
         store: &Store,
         memory: &MemoryHub,
         chats: &Arc<ChatHub>,
-        provider: &GeminiProvider,
+        provider: &Providers,
     ) -> Self {
         let open = memory.dreams(store).map(|(dreams, held)| {
             let dreams = Arc::new(dreams);

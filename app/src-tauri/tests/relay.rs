@@ -32,7 +32,7 @@ use svapna_daemon_lib::provider::{KeyStore as _, MemoryKeyStore, TokioClock};
 use svapna_daemon_lib::test_support::{TestDaemon, TestOptions, TestParts};
 use svapna_daemon_lib::{MemorySeams, MemoryStep};
 use svapna_ipc::{ClientConfig, ConnectError, Connection, OwnerCheckError};
-use svapna_protocol::{BuildVersion, ErrorObject, HelloResult, Secret};
+use svapna_protocol::{BuildVersion, ErrorObject, HelloResult, ProviderId, Secret};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::windows::named_pipe::ServerOptions;
 use tokio::sync::watch;
@@ -868,7 +868,7 @@ async fn t95_t102_set_key_and_logs() {
     let key = canary_key();
     let ok = r
         .relay
-        .set_key("gemini".to_owned(), Secret::new(key.clone()))
+        .set_key(ProviderId::Gemini, Secret::new(key.clone()))
         .await
         .expect("set");
     assert_eq!(ok, json!({}));
@@ -880,13 +880,18 @@ async fn t95_t102_set_key_and_logs() {
             .map(|s| s.expose().to_owned()),
         Some(key.clone())
     );
-    for (p, k) in [("gemini", "  "), ("gemini", "kéy"), ("openai", "abc")] {
+    assert!(serde_json::from_value::<ProviderId>(json!("openai")).is_err());
+    for (p, k) in [
+        (ProviderId::Gemini, "  "),
+        (ProviderId::Gemini, "kéy"),
+        (ProviderId::Claude, "abc"),
+    ] {
         let e = r
             .relay
-            .set_key(p.to_owned(), Secret::new(k.to_owned()))
+            .set_key(p, Secret::new(k.to_owned()))
             .await
             .expect_err(k);
-        assert_eq!(e.code, -32602, "{p} {k}");
+        assert_eq!(e.code, -32602, "{p:?} {k}");
     }
     let marker = "CANARY-PARAM-7f3a";
     let folder = f.repo.display().to_string();
@@ -1937,6 +1942,15 @@ async fn t_p26_49_61_l1_methods() {
             "chat.setMode",
             json!({ "chatId": chat, "mode": "acceptEdits" }),
         ),
+        (
+            "chat.setModel",
+            json!({ "chatId": chat, "model": "nobody-1" }),
+        ),
+        (
+            "models.set",
+            json!({ "job": "endCheck", "model": "nobody-1" }),
+        ),
+        ("provider.removeKey", json!({ "provider": "claude" })),
     ] {
         let via = r.relay.request(m, p.clone()).await;
         let direct = raw.call(m, p.clone()).await;
@@ -2151,8 +2165,8 @@ fn t_p26_50_lists_agree() {
     assert_eq!(rust_only, [""; 0], "only the relay lets these through");
     assert_eq!(
         window.len(),
-        104,
-        "P2.6 L1's 21, P2.8 A2's task.bringBack, the catch-up's chat.moveBranch, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, O6 P8's review.answer and review.diff, O7 P6's onboarding.start, O9 RW4's rules.list and rules.add, M4 WT5's 28 memory methods, V2.5 D10b's 26 for the dream screens, V2.6 MCP1's seven and MCP5's two for the tool servers, pol6 RN6's chat.rename, B2 CB1's four, and b4's two"
+        107,
+        "P2.6 L1's 21, P2.8 A2's task.bringBack, the catch-up's chat.moveBranch, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, O6 P8's review.answer and review.diff, O7 P6's onboarding.start, O9 RW4's rules.list and rules.add, M4 WT5's 28 memory methods, V2.5 D10b's 26 for the dream screens, V2.6 MCP1's seven and MCP5's two for the tool servers, pol6 RN6's chat.rename, B2 CB1's four, and Claude C3 and C4's provider.removeKey, chat.setModel and models.set, and b4's two"
     );
     for m in [
         "permission.answer",
@@ -2166,6 +2180,9 @@ fn t_p26_50_lists_agree() {
         "chat.search",
         "chat.stopSearch",
         "chat.files",
+        "chat.setModel",
+        "models.set",
+        "provider.removeKey",
         "chat.moveBranch",
         "rules.acknowledge",
         "task.markDone",
@@ -2640,7 +2657,7 @@ async fn t_b4_78_the_page_hears_of_a_held_close() {
     until("asked", || asked(&r.sink).len() == 1).await;
     r.relay.folder_drag(true);
     until("the next batch", || !drops(&r.sink).is_empty()).await;
-    assert_eq!(asked(&r.sink), [item.clone()], "said once");
+    assert_eq!(asked(&r.sink), std::slice::from_ref(&item), "said once");
     r.relay.close_held();
     until("asked again", || asked(&r.sink).len() == 2).await;
 

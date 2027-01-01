@@ -301,7 +301,7 @@ async fn t45_no_change(l: &L, w: &mut Ask, t: &Tasks) {
     let mine = std::mem::replace(&mut w.chat, l.id().to_owned());
     l.at(0);
     refused(&w.list(&t.five, json!(0)).await, "noChange");
-    w.chat = NOBODY.to_owned();
+    NOBODY.clone_into(&mut w.chat);
     refused(&w.list(&t.five, json!(0)).await, "unknownChat");
     refused(&w.diff_as(&t.five, APP, None).await, "unknownChat");
     w.chat = mine;

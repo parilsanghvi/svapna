@@ -60,6 +60,15 @@ pub fn request_seq_of(tasks: &[Map<String, Value>], task_id: &str) -> Option<u64
         .min()
 }
 
+/// As [`request_seq_of`], for the task that opened before this one.
+#[must_use]
+pub fn previous_request_seq(tasks: &[Map<String, Value>], task_id: &str) -> Option<u64> {
+    let start = request_seq_of(tasks, task_id)?;
+    let seqs = tasks.iter().filter(|r| type_of(r).is_none());
+    let seqs = seqs.filter_map(|r| r.get("requestSeq").and_then(Value::as_u64));
+    seqs.filter(|seq| *seq < start).max()
+}
+
 /// What memory was when the task opened (M3 PN6); `None` for a task that opened without the field, which runs with no memory (PN7).
 #[must_use]
 pub fn start_memory_of(tasks: &[Map<String, Value>], task_id: &str) -> Option<StartMemory> {

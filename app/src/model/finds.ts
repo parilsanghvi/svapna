@@ -1,5 +1,5 @@
 // What counts as a find (B2 FC2, Q3), the same rule as the daemon's `finding/text.rs`: letter case folded character by character, finds never overlap.
-import { displayRows, type DisplayRow, type Undos } from "./fold";
+import { type Around, displayRows, type DisplayRow, type Undos } from "./fold";
 import { type Row, isOutsideTool } from "./chat";
 import { escapedText, nameText } from "./escape";
 import type { OutsideHow } from "../generated/OutsideHow";
@@ -74,10 +74,11 @@ export function searchedRows(
   rows: Row[],
   running: boolean,
   undos: Undos,
+  around: Around,
 ): { shown: DisplayRow; group: string | null }[] {
   const everyOpen = new Proxy<Record<string, true>>({}, { get: () => true });
   let group: string | null = null;
-  return displayRows(rows, running, everyOpen, undos).map((shown) => {
+  return displayRows(rows, running, everyOpen, undos, around).map((shown) => {
     if (shown.kind === "toolGroup") {
       group = shown.group.id;
       return { shown, group: null };

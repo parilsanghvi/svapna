@@ -50,6 +50,8 @@ const chat = (chatId: string, folder: string, day: number): ChatInfo => ({
   autoNoticeVersion: null,
   autoDegraded: [],
   workspaceState: "ready",
+  model: "gemini-helium",
+  provider: "gemini",
   pendingReviewId: chatId === "long" ? null : `r-${chatId}`,
 });
 const chats = [

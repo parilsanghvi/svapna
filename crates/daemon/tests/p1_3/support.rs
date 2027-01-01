@@ -268,10 +268,9 @@ impl Raw {
             if let Some(i) = self.buf.iter().position(|b| *b == b'\n') {
                 let line: Vec<u8> = self.buf.drain(..=i).collect();
                 let v: Value = serde_json::from_slice(&line).expect("json line");
-                // P1.6 I4 and M4 ST2 push usage.totals and memory.status after every hello; P1.3's cases don't concern them.
-                if v.get("id").is_none()
-                    && (v["method"] == "usage.totals" || v["method"] == "memory.status")
-                {
+                // Notices of P1.6 I4, M4 ST2 and Claude C4 J5, which P1.3's cases don't concern.
+                let others = ["usage.totals", "memory.status", "models.changed"];
+                if v.get("id").is_none() && others.iter().any(|name| v["method"] == *name) {
                     continue;
                 }
                 return Some(v);

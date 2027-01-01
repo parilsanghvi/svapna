@@ -22,20 +22,20 @@ use svapna_dream::{
     NowAnswer, RunEnd, RunSummary, Standing, Status, Steps, Trigger, WaitingFor, answer_now, due,
     night_of, stay_awake,
 };
-use svapna_judge::DEFAULT_JUDGE_STRONG;
 use svapna_memory::{Date, StateName};
 use svapna_protocol::{
     DreamActivity, DreamChangedParams, DreamNowParams, DreamNowRefusal, DreamNowResult,
     DreamStatus, DreamStatusParams, DreamWhy, Secret, WindowOpenParams, WindowOpenResult, method,
 };
-use svapna_provider::Clock;
-use svapna_store::{Config, DreamSettings, Provider, Store, parse_rfc3339, rfc3339_utc};
+use svapna_provider::{Clock, provider_of};
+use svapna_store::{Config, DreamSettings, Store, parse_rfc3339, rfc3339_utc};
 use svapna_winsys::power::PowerNotice;
 use tokio::sync::{Notify, oneshot, watch};
 use tokio::time::Instant;
 
 use crate::chats::{ChatError, ChatHub, blocking, notification_line, params_as};
 use crate::conn::Shared;
+use crate::models::ModelBook;
 
 pub use methods::METHODS;
 pub use pc::{AtLogin, Held, Pc, ThisPc, at_login, is_installed};
@@ -110,7 +110,6 @@ enum Doing {
 )]
 struct Known {
     settings: DreamSettings,
-    models: Models,
     windows: HashSet<u64>,
     no_task: Option<Duration>,
     mains: Option<Duration>,
@@ -163,6 +162,7 @@ struct Board {
     /// Whether dreams run on a copy of memory (T1).
     is_trial: bool,
     provider_of: ProviderOf,
+    models: Arc<ModelBook>,
     standing: Arc<Standing>,
     known: Mutex<Known>,
     /// Whether the worker has ended; changed only while `known` is locked.
@@ -188,6 +188,7 @@ impl Dreams {
     /// Dreams under the settings of `config`; nothing runs before [`start`].
     pub fn new(
         config: &Config,
+        models: &Arc<ModelBook>,
         store: &Arc<Store>,
         chats: &Arc<ChatHub>,
         clock: Arc<dyn Clock>,
@@ -204,7 +205,6 @@ impl Dreams {
         };
         let known = Known {
             settings: settings.clone(),
-            models: models(config),
             windows: HashSet::new(),
             no_task: Some(tick),
             mains: pc.on_mains().then_some(tick),
@@ -233,7 +233,7 @@ impl Dreams {
             awake: None,
             told: idle(settings.nightly_tokens),
         };
-        let only: ProviderOf = Arc::new(|_| Provider::Gemini.as_str().to_owned());
+        let only: ProviderOf = Arc::new(|model| provider_of(model).as_str().to_owned());
         let board = Arc::new(Board {
             clock,
             store: Arc::clone(store),
@@ -242,6 +242,7 @@ impl Dreams {
             switched_on,
             is_trial,
             provider_of: seams.provider_of.clone().unwrap_or(only),
+            models: Arc::clone(models),
             standing: Arc::default(),
             known: Mutex::new(known),
             is_over: AtomicBool::new(false),
@@ -384,14 +385,19 @@ fn trial_of(seams: &DreamSeams, store: &Store, switched_on: bool) -> Option<Tria
 /// `dream.now` (N1 to N3).
 pub async fn now(shared: Arc<Shared>, params: Option<Value>) -> Result<Value, ChatError> {
     let DreamNowParams {} = params_as(params.as_ref())?;
-    let answer = blocking(move || {
+    let (answer, is_ready) = blocking(move || {
         // Before the copy is there, the answer goes by the real state, which is only read.
         let state = shared.dreams.state(&shared);
         let state = state.or_else(|| shared.pending.dreams());
-        shared.dreams.board.wished(state.as_deref())
+        let board = &shared.dreams.board;
+        let answer = board.wished(state.as_deref());
+        (answer, board.is_ready(&board.known()))
     })
     .await?;
-    let why = refusal(answer);
+    let why = refusal(answer).map(|why| match why {
+        DreamNowRefusal::ProviderNotAgreed if !is_ready => DreamNowRefusal::NotReady,
+        why => why,
+    });
     let result = DreamNowResult {
         started: why.is_none(),
         why,
@@ -541,16 +547,31 @@ impl Board {
         }
     }
 
-    /// Whether the user's yes names the providers of the models in use and of `model` (D10a CO5).
-    fn is_agreed<'a>(&self, known: &'a Known, model: Option<&'a str>) -> bool {
-        let models = [known.models.dream.as_str(), known.models.skeptic.as_str()];
-        let mut models = models.into_iter().chain(model);
-        models.all(|model| known.settings.agreed.contains(&(self.provider_of)(model)))
+    /// Whether the user's yes names the provider of `model` (D10a CO5).
+    fn is_agreed(&self, known: &Known, model: &str) -> bool {
+        known.settings.agreed.contains(&(self.provider_of)(model))
+    }
+
+    /// Whether the user's yes covers every model of a dream, so that nothing is left to ask.
+    fn is_agreed_to_all(&self, known: &Known) -> bool {
+        let models = self.models(known);
+        self.is_agreed(known, &models.dream) && self.is_agreed(known, &models.skeptic)
+    }
+
+    /// The models of a dream, as they are set now.
+    fn models(&self, known: &Known) -> Models {
+        self.models.for_dreams(&known.settings.agreed)
+    }
+
+    /// Whether this build lets the models in use dream (Claude C3 J5).
+    fn is_ready(&self, known: &Known) -> bool {
+        let models = self.models(known);
+        self.models.may_dream(&models.dream) && self.models.may_dream(&models.skeptic)
     }
 
     /// The model that reads and writes, as it is set now.
     fn dream_model(&self) -> String {
-        self.known().models.dream.clone()
+        self.models(&self.known()).dream
     }
 
     /// Whether there is anything of tonight that a stop would end; a night being written isn't.
@@ -573,6 +594,11 @@ impl Board {
         let tick = self.clock.now();
         let since_input = self.pc.since_input().unwrap_or_default();
         let settings = &known.settings;
+        // Without any yes the model in use doesn't matter, and asking for it would read the key store at every look.
+        let agreed = !settings.agreed.is_empty() && {
+            let dream = self.models(known).dream;
+            self.is_agreed(known, &dream) && self.models.may_dream(&dream)
+        };
         DreamFacts {
             now: self.wall().now(),
             tick,
@@ -587,7 +613,7 @@ impl Board {
             no_task: known.no_task,
             mains: known.mains,
             memory: known.memory,
-            provider_agreed: self.is_agreed(known, None),
+            provider_agreed: agreed,
             purge: known.purge,
             window: !known.windows.is_empty(),
             note_waits: !known.notes.is_empty(),
@@ -656,7 +682,10 @@ impl Board {
             Due::Start(_) => return None,
             Due::Wait { until, why } => {
                 status.state = DreamActivity::Waiting;
-                status.why = Some(wire_why(why));
+                status.why = Some(match why {
+                    WaitingFor::Provider if !self.is_ready(known) => DreamWhy::NotReady,
+                    why => wire_why(why),
+                });
                 if why == WaitingFor::Retry {
                     status.next = until.map(|until| next_try(known, &facts, until));
                 }
@@ -828,16 +857,6 @@ fn next_try(known: &mut Known, facts: &DreamFacts, until: Duration) -> String {
     let at = rfc3339_utc(facts.now + until.saturating_sub(facts.tick));
     known.next_try = Some((known.failures.clone(), at.clone()));
     at
-}
-
-/// C1's models.
-fn models(config: &Config) -> Models {
-    let strong = config.role_model("judgeStrong");
-    let skeptic = config.role_model("dreamSkeptic").or(strong);
-    Models {
-        dream: config.model_for("dream").to_owned(),
-        skeptic: skeptic.unwrap_or(DEFAULT_JUDGE_STRONG).to_owned(),
-    }
 }
 
 fn memory_is(state: StateName) -> MemoryIs {

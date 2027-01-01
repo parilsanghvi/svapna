@@ -65,6 +65,7 @@ const DONE = "Mark this task done";
 const CLOSE = "Close this task";
 const DISCARD = "Discard this task";
 const WAITING = "Go to the chat that has waited longest for you";
+const KEYS = "API keys";
 const SIDEBAR = "Show or hide the sidebar";
 const HERE = "New chat in this folder";
 const OWN = "Settings of this project";
@@ -316,13 +317,14 @@ describe("T-B2-04 the empty box: the last chats first (PA2)", () => {
 });
 
 describe("T-B2-05 which actions are there (PA2)", () => {
-  const FEW = ["New chat", "Memory", SIDEBAR, "Open the log"];
+  const FEW = ["New chat", "Memory", KEYS, SIDEBAR, "Open the log"];
   const own = (...own1: string[]): string[] => [
     "New chat",
     HERE,
     ...own1,
     OWN,
     "Memory",
+    KEYS,
     SIDEBAR,
     "Open the log",
   ];
@@ -342,6 +344,7 @@ describe("T-B2-05 which actions are there (PA2)", () => {
       "New chat",
       "Memory",
       "Dreams",
+      KEYS,
       SIDEBAR,
       "Open the log",
     ]);
@@ -764,12 +767,14 @@ test("T-B2-13 odd names are shown as in the sidebar (PA8)", async () => {
   }
 });
 
-test("T-B2-15 Replace API key isn't here (PA10)", async () => {
+test("T-B2-15 no row replaces a key or renames a chat at once (PA10)", async () => {
   await win({ chats: three() });
   await openPalette();
-  expect(names().join()).not.toMatch(/key/i);
-  await typeIn("API key");
+  expect(names().join()).not.toMatch(/replace|rename/i);
+  await typeIn("Replace API key");
   expect(names()).toEqual([]);
+  await typeIn("API key");
+  expect(names()).toEqual([KEYS]);
 });
 
 describe("T-B2-16 the rows with no button today (PA2)", () => {

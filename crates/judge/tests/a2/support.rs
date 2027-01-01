@@ -61,7 +61,6 @@ pub const CLASS_IDS: [&str; 13] = [
 ];
 
 pub const STRONG_NOTE: &str = "[svapna harness note] Answer with exactly one line: ALLOW, BLOCK or ASK, a space, and a class id.";
-pub const LIGHT_NOTE: &str = "[svapna harness note] Answer with exactly one word: ALLOW or UNSURE.";
 
 pub fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -635,6 +634,8 @@ pub fn caps(decide: bool, chat: bool, levels: &'static [&'static str]) -> ModelC
         input_tpm: None,
         decide,
         chat,
+        flex: true,
+        max_output_tokens: None,
         thinking_levels: levels,
         default_thinking_level: levels.first().copied(),
     }

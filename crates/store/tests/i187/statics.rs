@@ -111,12 +111,13 @@ fn launchers(files: &[(String, String)]) -> Vec<String> {
     v
 }
 
-/// T-I187-58: no new file starts a process, so a third git runner is seen in review (A12, H1).
+/// T-I187-58: no new file starts a process, so a third git runner is seen in review (A12, H1); `sign_in.rs` starts `ant`, in a test build alone (Claude C6 R8).
 #[test]
 fn t58_no_new_process_launcher() {
     let allow = [
         "crates/agent/src/shell/find.rs",
         "crates/mcp/src/program.rs",
+        "crates/provider/src/sign_in.rs",
         "crates/store/src/git.rs",
         "crates/store/src/git/run.rs",
         "crates/winsys/src/command.rs",

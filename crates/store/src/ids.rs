@@ -4,6 +4,8 @@ use std::fmt;
 use std::io;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use svapna_protocol::ProviderId;
+
 /// What kind of id or name failed validation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IdKind {
@@ -164,13 +166,15 @@ impl ChatId {
 pub enum Provider {
     /// Google Gemini.
     Gemini,
+    /// Anthropic Claude (Claude C1 N13).
+    Claude,
     /// The fake provider used by tests.
     Fake,
 }
 
 impl Provider {
     /// Every allowed provider.
-    pub const ALL: [Self; 2] = [Self::Gemini, Self::Fake];
+    pub const ALL: [Self; 3] = [Self::Gemini, Self::Claude, Self::Fake];
 
     /// Validates a provider name against the allow-list (D4).
     /// # Errors
@@ -188,8 +192,18 @@ impl Provider {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Gemini => "gemini",
+            Self::Gemini => ProviderId::Gemini.as_str(),
+            Self::Claude => ProviderId::Claude.as_str(),
             Self::Fake => "fake",
+        }
+    }
+}
+
+impl From<ProviderId> for Provider {
+    fn from(id: ProviderId) -> Self {
+        match id {
+            ProviderId::Gemini => Self::Gemini,
+            ProviderId::Claude => Self::Claude,
         }
     }
 }

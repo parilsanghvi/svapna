@@ -577,7 +577,7 @@ Every [U] or [I] judge evaluation in this document also checks:
 
 - [U] Each row through the judge: well-formed rows map as T-A2-55; malformed rows get one re-ask (T-A2-57).
 - [U] Response shapes (S3): several non-thought text parts are joined in order into the answer; thought parts are left out; empty or missing text is malformed and gets the re-ask; a safety finish or a blocked prompt gives `UNAV(blocked)` with no re-ask (one call only); other shapes map as P1.3 does.
-- [U] Tool calls (S4, 8ef540e): a strong response holding a tool call, or ending `MALFORMED_FUNCTION_CALL`, gives `UNAV(malformedVerdict)` with no re-ask (one strong call, one strong row), first answer or re-ask alike. On the light chat method the same is a bad answer: light notSure, never allow, and the strong stage runs.
+- [U] Tool calls (S4, 8ef540e): a strong response holding a tool call, or ending `MALFORMED_FUNCTION_CALL`, gives `UNAV(malformedVerdict)` with no re-ask (one strong call, one strong row), first answer or re-ask alike. With a chat model as `judgeLight`, which is off (Claude C6 J2), the strong check is the only one and its tool call ends the same way, with one call in all.
 - [U] A strong stream that ends with neither a finish nor an error (cut after its text) gives `UNAV(transient)` with no re-ask (S4, P1.3 V7), never the text's verdict.
 - Runs: [U].
 
@@ -763,7 +763,7 @@ Every [U] or [I] judge evaluation in this document also checks:
 **T-A2-70 No measured-models list, no unmeasured or weaker-model warning**
 - Verifies: W2, W3.
 - [I] `judgeLight` a chat model not in any list, `judgeStrong` a weaker model than `models.agent` (say Flash-Lite against `gemini-helium`): no config warning at all.
-- [S] The judge and config crates hold no list of measured judge models.
+- [S] The config crate holds no list of measured judge models. The judge crate holds one for Claude alone, which decides whether Auto may use a strong check without Gemini's decision model (Claude C6 M1); it raises no config warning.
 - Runs: [I] + [S].
 
 **T-A2-71 No free-tier data note**

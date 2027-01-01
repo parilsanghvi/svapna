@@ -52,6 +52,7 @@ pub fn made(
     }
     let mut git = Command::new("git")
         .args(["-c", "fastimport.unpackLimit=100000"])
+        .args(["-c", "core.ignorecase=false"])
         .args(["fast-import", "--quiet", "--force"])
         .current_dir(clone)
         .env("GIT_CONFIG_NOSYSTEM", "1")

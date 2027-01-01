@@ -8,6 +8,7 @@ import { DREAM_COPY, type DreamKey, counted, say } from "./dreamCopy";
 import { type Copy, type DreamPage, scopeOf } from "./dreams";
 import { type MemoryPage, formPage } from "./memory";
 import type { Words } from "./memoryCopy";
+import { providerOf } from "./models";
 
 const LINES = 6;
 // NT1: this PC's clock may be a little behind the daemon's.
@@ -320,7 +321,7 @@ export function costWords(cost: readonly DreamCost[]): Words[] {
   }
   return [...models.values()].map(({ model, input, output, standard }) => [
     ...say("NT6.tokens", { value: model }, input, output),
-    ...(standard === 0
+    ...(standard === 0 || providerOf(model) === "claude"
       ? []
       : [
           ". ",
