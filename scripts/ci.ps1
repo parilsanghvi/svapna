@@ -104,6 +104,19 @@ function Stop-Ci([string]$Message) {
 # Windows PowerShell 5.1 drops a bare -- before it reaches a native tool, so the steps below pass it quoted as '--'.
 
 # Native tools report failure through $LASTEXITCODE; their stderr is never a failure itself. -KeepGoing records a failure in $script:lastStepFailed instead of stopping.
+# cmd.exe, which starts pnpm, takes at most 8,191 characters, so a long list goes in parts; every part runs, and one that fails fails the step.
+function Invoke-InParts([string[]]$Files, [scriptblock]$Command) {
+    $worst = 0
+    for ($next = 0; $next -lt $Files.Count;) {
+        $part = @()
+        $length = 0
+        do { $part += $Files[$next]; $length += $Files[$next].Length + 3; $next++ } while ($next -lt $Files.Count -and $length + $Files[$next].Length + 3 -le 6000)
+        & $Command @part
+        if ($LASTEXITCODE -ne 0) { $worst = $LASTEXITCODE }
+    }
+    $global:LASTEXITCODE = $worst
+}
+
 function Invoke-Step([string]$Name, [scriptblock]$Command, [switch]$KeepGoing) {
     Write-Host ''
     Write-Host "==> $Name"
@@ -2169,12 +2182,12 @@ if ($plan['prettier'].Run -or $plan['frontend'].Run) { $frontend = @(Get-Fronten
 $eslintFiles = @($frontend | Where-Object { $_ -match '\.(ts|tsx|js)$' })
 if ((Select-Step $plan 'prettier' 'prettier --check') -and $frontend.Count -gt 0) {
     Invoke-Step "prettier --check ($($frontend.Count) files)" {
-        & pnpm --dir app exec prettier --check '--' @frontend
+        Invoke-InParts $frontend { & pnpm --dir app exec prettier --check '--' @args }
     }
 }
 if ((Select-Step $plan 'frontend' 'eslint') -and $eslintFiles.Count -gt 0) {
     Invoke-Step "eslint ($($eslintFiles.Count) files)" {
-        & pnpm --dir app exec eslint --max-warnings 0 '--' @eslintFiles
+        Invoke-InParts $eslintFiles { & pnpm --dir app exec eslint --max-warnings 0 '--' @args }
     }
 }
 $script:stepWhy = ''
