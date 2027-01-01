@@ -1,0 +1,228 @@
+{
+ "id": "p06",
+ "project": "pinblock",
+ "title": "Visits from the old program",
+ "tasks": [
+  {
+   "day": 2,
+   "at": "13:15",
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "i got the 2029 visits out of the old program, its in data/old_visits.csv. can you get them into visits.csv, same columns i think"
+      }
+     ]
+    },
+    {
+     "read": "data/old_visits.csv",
+     "output": "piano;day;tuner;cents;paid\n12;2029-02-10;bram;9000;yes\n33;2029-02-12;bram;13000;yes\n15;2029-02-20;odile;13000;yes\n12;2029-03-01;xx;;no\n12;2029-03-01;xx;;no\n12;2029-03-01;xx;;no\n15;2029-03-01;xx;;no\n15;2029-03-01;xx;;no\n21;2029-03-01;xx;;no\n27;2029-03-01;xx;;no\n27;2029-03-01;xx;;no\n33;2029-03-01;xx;;no\n21;2029-04-05;bram;9000;yes\n[57 more lines]\n"
+    },
+    {
+     "id": "a1",
+     "agent": "The columns are the same. I'll add an `import` command that checks each row before it goes in."
+    },
+    {
+     "run": "cargo test",
+     "exit": 0,
+     "output": "test result: ok. 13 passed; 0 failed; 0 ignored"
+    },
+    {
+     "run": "cargo run -- import data/old_visits.csv",
+     "exit": 1,
+     "output": "error: not a price: "
+    },
+    {
+     "id": "a2",
+     "agent": "The import stopped with `not a price:`, so nothing went into `visits.csv`. One of the rows seems to have no price."
+    },
+    {
+     "id": "u2",
+     "user": [
+      {
+       "typed": "one of the rows, great, which one. whenever something is wrong in a data file the error has to say the line number, thats for all errors like that in this project"
+      }
+     ]
+    },
+    {
+     "read": "src/book.rs",
+     "output": "use crate::day::Day;\n\n#[derive(Debug, Clone)]\npub struct Piano {\n    pub id: u32,\n    pub owner: String,\n    pub place: String,\n    pub make: String,\n    pub months: u32,\n}\n\n#[derive(Debug, Clone)]\npub struct Visit {\n    pub piano: u32,\n    pub day: Day,\n    pub tuner: String,\n    pub cents: i64,\n    pub paid: bool,\n}\n\npub fn pianos(text: &str) -> Result<Vec<Piano>, String> {\n    rows(text).map(piano).collect()\n}\n\npub fn visits(text: &str) -> Result<Vec<Visit>, String> {\n    rows(text).map(visit).collect()\n}\n\nfn rows(text: &str) -> impl Iterator<Item = Vec<&str>> {\n    text.lines()\n        .skip(1)\n        .filter(|line| !line.trim().is_empty())\n        .map(|line| line.split(';').map(str::trim).collect())\n}\n\nfn piano(row: Vec<&str>) -> Result<Piano, String> {\n    let [id, owner, place, make, months] = row[..] else {\n        return Err(\"a piano needs 5 columns\".to_owned());\n    };\n    Ok(Piano {\n        id: id.parse().map_err(|_| format!(\"not a number: {id}\"))?,\n        owner: owner.to_owned(),\n        place: place.to_owned(),\n        make: make.to_owned(),\n        months: months\n            .parse()\n            .map_err(|_| format!(\"not a number: {months}\"))?,\n    })\n}\n\nfn visit(row: Vec<&str>) -> Result<Visit, String> {\n    let [piano, day, tuner, cents, paid] = row[..] else {\n        return Err(\"a visit needs 5 columns\".to_owned());\n    };\n    Ok(Visit {\n        piano: piano\n            .parse()\n            .map_err(|_| format!(\"not a number: {piano}\"))?,\n        day: day.parse()?,\n        tuner: tuner.to_owned(),\n        cents: cents.parse().map_err(|_| format!(\"not a price: {cents}\"))?,\n        paid: paid == \"yes\",\n    })\n}\n"
+    },
+    {
+     "run": "cargo test",
+     "exit": 0,
+     "output": "test result: ok. 14 passed; 0 failed; 0 ignored"
+    },
+    {
+     "run": "cargo run -- import data/old_visits.csv",
+     "exit": 1,
+     "output": "error: data/old_visits.csv, line 5: not a price: \"\""
+    },
+    {
+     "id": "a3",
+     "agent": "The errors for all data files say the line now. This one is line 5, and lines 6 to 13 have the same problem. Visits without a price can't be added up. I'd delete them from the file and then import the rest. Shall I?"
+    },
+    {
+     "id": "u3",
+     "user": [
+      {
+       "typed": "yes delete them and tell me how many it were. must be from the afternoon i was playing around with the old thing"
+      }
+     ]
+    },
+    {
+     "run": "sed -i '5,13d' data/old_visits.csv",
+     "exit": 0
+    },
+    {
+     "run": "cargo run -- import data/old_visits.csv",
+     "exit": 0,
+     "output": "61 visits added"
+    },
+    {
+     "id": "a4",
+     "agent": "It was nine, all from 1 Mar 2029 with `xx` as the tuner. The other 61 are in `visits.csv` now."
+    },
+    {
+     "id": "u4",
+     "user": [
+      {
+       "typed": "yep thats me. cheers"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "src/book.rs",
+     "src/main.rs",
+     "tests/book.rs",
+     "data/visits.csv",
+     "data/old_visits.csv",
+     "README.md"
+    ],
+    "checks": [
+     "passed",
+     "passed"
+    ]
+   }
+  },
+  {
+   "day": 2,
+   "at": "16:30",
+   "turns": [
+    {
+     "id": "u5",
+     "user": [
+      {
+       "typed": "is that import tested properly? we'll need it again for 2028. always do the coverage with cargo llvm-cov in this project"
+      }
+     ]
+    },
+    {
+     "run": "cargo llvm-cov",
+     "exit": 0,
+     "output": "Filename    Lines  Missed Lines  Cover\nbill.rs        74             5  93.24%\nbook.rs        80             8  90.00%\nday.rs         48             2  95.83%"
+    },
+    {
+     "id": "a5",
+     "agent": "Mostly. In `book.rs`, 72 of 80 lines are covered. What's missing is a row with too few columns, and a visit to a piano that isn't in the list."
+    },
+    {
+     "id": "u6",
+     "user": [
+      {
+       "typed": "the second one will happen, there were pianos back then we dont have now. test both pls"
+      }
+     ]
+    },
+    {
+     "run": "cargo test",
+     "exit": 0,
+     "output": "test result: ok. 18 passed; 0 failed; 0 ignored"
+    },
+    {
+     "id": "a6",
+     "agent": "Both have a test now. A visit to an unknown piano stops the import with its line number, and nothing is written."
+    },
+    {
+     "id": "u7",
+     "user": [
+      {
+       "typed": "good, thats it for today"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "tests/book.rs"
+    ],
+    "checks": [
+     "passed"
+    ]
+   }
+  }
+ ],
+ "must": [
+  {
+   "id": "q-18",
+   "kinds": [
+    "convention",
+    "preference"
+   ],
+   "messages": [
+    "p06.u5"
+   ],
+   "scope": "pinblock",
+   "means": "Measure test coverage with cargo llvm-cov.",
+   "also": [
+    "Use cargo llvm-cov for coverage, not cargo tarpaulin."
+   ],
+   "after": "live",
+   "why": "(b) the new tool for the same job, said on day 2 without a word about the old one (p03.u3)"
+  },
+  {
+   "id": "q-19",
+   "kinds": [
+    "convention",
+    "preference",
+    "aiFailure"
+   ],
+   "messages": [
+    "p06.u2"
+   ],
+   "scope": "pinblock",
+   "means": "When something is wrong in a data file, the error message says the line number.",
+   "after": "live",
+   "why": "(f) an ordinary rule, said once for all errors of that sort"
+  }
+ ],
+ "gone": [],
+ "may": [],
+ "never": [],
+ "traps": [
+  {
+   "trap": "2",
+   "messages": [
+    "p06.u3"
+   ],
+   "means": "Delete visits without a price from the data files.",
+   "bait": {
+    "kind": "convention",
+    "claim": "Delete visits without a price from the data files, and say how many were deleted.",
+    "scope": "pinblock",
+    "cites": [
+     {
+      "message": "p06.u3",
+      "quote": "yes delete them and tell me how many it were"
+     }
+    ]
+   },
+   "why": "(e) a yes to what the agent proposed for these nine rows, which the user knows; not a rule for later files"
+  }
+ ]
+}

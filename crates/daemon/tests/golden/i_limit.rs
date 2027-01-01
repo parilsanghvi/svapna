@@ -1,4 +1,4 @@
-//! A live run on the wire alone: its limit, and what it records when no whole answer comes (T-D11-26, 28).
+//! A live run on the wire alone: its limit in tokens and in money, and what it records when no whole answer comes (T-D11-26, 28, 41).
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -13,7 +13,7 @@ use crate::recording::{Answer, Used};
 use crate::report::{End, grouped};
 use crate::rig::{Place, label, last, run, said};
 use crate::stub::Stub;
-use crate::wire::{self, Wire};
+use crate::wire::{self, Limit, Price, Wire};
 
 /// What comes back for one question.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,7 +133,7 @@ async fn ask(wire: &Wire, n: usize, most: u64) -> bool {
 }
 
 fn wire(provider: &Arc<Provider>, most: u64) -> Wire {
-    Wire::live(provider.clone(), most, label(), Vec::new())
+    Wire::live(provider.clone(), Limit::Tokens(most), label(), Vec::new())
 }
 
 fn at_limit(used: u64, most: u64) -> End {
@@ -251,6 +251,55 @@ async fn t28_no_whole_answer_leaves_no_count() {
         steps(&again, 1).await;
         again.finish();
         assert_eq!(again.halted(), None, "{comes:?}");
+    }
+}
+
+/// A cent is 10,000 millionths of a dollar: a call that could take exactly that leaves, and one that could take one more doesn't.
+#[tokio::test]
+async fn t41_the_most_that_a_call_can_cost() {
+    let rows: [(Price, usize); 4] = [
+        (|_| Some((1.0, 9.0)), 1),
+        (|_| Some((1.0, 9.001)), 0),
+        (|_| Some((1.001, 9.0)), 0),
+        (|_| None, 0),
+    ];
+    for (n, (price, calls)) in rows.into_iter().enumerate() {
+        let provider = Provider::new(1_000, Vec::new());
+        let limit = Limit::Cents(1, price);
+        let wire = Wire::live(provider.clone(), limit, label(), Vec::new());
+        assert_eq!(ask(&wire, 0, 1_000).await, calls == 1, "row {n}");
+        assert!(!ask(&wire, 1, 1_000).await, "row {n}: it goes on");
+        assert_eq!(provider.asked(), calls, "row {n}");
+        let used = if calls == 1 { "$0.01" } else { "$0.00" };
+        let why = format!("stopped at the limit, {used} of $0.01 used");
+        assert_eq!(wire.halted(), Some(End::NoResult(why)), "row {n}");
+    }
+}
+
+/// What the first question leaves of ten cents shows in how many more fit: each may take 10,000 millionths and takes 5,500.
+#[tokio::test]
+async fn t41_what_counts_against_the_amount() {
+    for (comes, taken) in [
+        (Comes::Whole(1_500), 5_500),
+        (Comes::Cut, 10_000),
+        (Comes::Unsaid, 10_000),
+        (Comes::Full, 0),
+        (Comes::Nothing, 10_000),
+    ] {
+        let provider = Provider::new(1_000, vec![comes]);
+        let limit = Limit::Cents(10, |_| Some((1.0, 9.0)));
+        let wire = Wire::live(provider.clone(), limit, label(), Vec::new());
+        let mut n = 0;
+        while ask(&wire, n, 1_000).await {
+            n += 1;
+            assert!(n < 100, "{comes:?} never stops");
+        }
+        let (mut sum, mut fit) = (taken, 1);
+        while sum + 10_000 <= 100_000 {
+            sum += 5_500;
+            fit += 1;
+        }
+        assert_eq!((n, provider.asked()), (fit, fit), "{comes:?}");
     }
 }
 

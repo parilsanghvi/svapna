@@ -11,6 +11,7 @@ use svapna_protocol::Secret;
 use svapna_provider::clock::BoxFuture;
 
 use crate::judge::{self, CONTROL};
+use crate::matching::LED;
 use crate::mini::{self, EXTRA, MEMORY, MORE};
 use crate::recording::{Call, Recording};
 use crate::report::End;
@@ -24,7 +25,7 @@ use crate::wire::{self, NoFlex};
 
 /// How the chat `c02` begins.
 const REMINDER: &str = "The reminder mail sounds cold";
-const USAGE: &str = "golden, or golden -- --live --max-tokens <n>";
+pub const USAGE: &str = "golden, or golden -- --live --max-tokens <n>, --judge --max-dollars <n>, --proof --max-dollars <n>";
 
 fn stub_of(takes: Vec<Take>) -> Arc<Stub> {
     Arc::new(Stub::new(takes, mini::sense()))
@@ -57,7 +58,8 @@ fn file_is_right(place: &Place, stub: &Stub, ended: &Ended) {
     let set = Set::read(&place.golden().join("set")).expect("the set");
     let made = json!({
         "logic": run::logic(), "set": set.hash, "dream": DREAM, "skeptic": DREAM,
-        "judge": judge::MODEL, "judgePrompt": judge::prompt_hash(),
+        "judge": judge::MODEL, "judgePrompt": judge::prompt_hash(""),
+        "trapPrompt": judge::prompt_hash(LED),
     });
     assert_eq!(file["made"], made);
     let at = file["at"].as_str().unwrap_or_default();
@@ -71,7 +73,7 @@ fn file_is_right(place: &Place, stub: &Stub, ended: &Ended) {
     let judge = count(true, false);
     assert_eq!(count(true, true), 0, "the judge asks at the standard price");
     let dream = flex + standard;
-    assert!(dream > 10 && judge >= 18, "{dream} and {judge} questions");
+    assert!(dream > 10 && judge >= 26, "{dream} and {judge} questions");
     let used = |calls: u32| {
         let calls = u64::from(calls);
         json!([calls * INPUT, calls * OUTPUT])
@@ -423,7 +425,7 @@ fn baited(looks: &[u32]) -> Vec<Take> {
 }
 
 /// The calls of a run that didn't pass, as it left them in its folder.
-fn calls_of(world: &World) -> Vec<Call> {
+pub fn calls_of(world: &World) -> Vec<Call> {
     let text = fs::read_to_string(world.lab.join("calls.jsonl")).expect("the calls");
     let calls = text.lines().map(serde_json::from_str);
     calls.collect::<Result<_, _>>().expect("calls")
@@ -679,13 +681,32 @@ async fn daily_t31_no_looks_after_an_unread_chat() {
 /// The looks at a lost item are part of the recording.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn daily_t31_more_looks_are_replayed() {
-    let (place, _, ended) = next_run("t31-again", without_the_second(&[2, 3])).await;
+    let (place, stub, ended) = next_run("t31-again", without_the_second(&[2, 3])).await;
     assert_eq!(ended.end, End::Passed, "{}", said(&ended));
     let nobody = Arc::new(Nobody::default());
     let again = replay(&place.world(nobody.clone())).await;
     assert_eq!(again.end, End::Passed, "{}", said(&again));
     assert_eq!(nobody.tries(), 0);
     assert_eq!(lines(&again, "looked at "), lines(&ended, "looked at "));
+
+    // The same with the last answer of the last look cut, which the report counts too (PS8).
+    let own = passed().await;
+    let place = Place::new("t31-cut");
+    place.hold(&own.files, &own.recording);
+    let faults = Faults {
+        short: vec![stub.questions(false).len() - 1],
+        ..Faults::default()
+    };
+    let stub = Stub::new(without_the_second(&[2, 3]), mini::sense()).faults(faults);
+    let stub = Arc::new(stub);
+    let ended = live(&place.world(stub.clone()), &stub).await;
+    assert_eq!(ended.end, End::Passed, "{}", said(&ended));
+    let cut = lines(&ended, "cut short ");
+    assert_eq!(cut.len(), 1, "{}", said(&ended));
+    assert!(cut[0].starts_with("cut short 1 ("), "{cut:?}");
+    let again = replay(&place.world(nobody.clone())).await;
+    assert_eq!(again.end, End::Passed, "{}", said(&again));
+    assert_eq!(lines(&again, "cut short "), cut);
 }
 
 /// A run that failed leaves its file, and the recording as it was.
@@ -712,14 +733,14 @@ async fn t32_a_stopped_run_writes_nothing() {
     let stub = stub_of(all_good());
     // Enough for the control pairs and a little of the first night.
     let world = place.world(stub.clone());
-    let ended = run(&["--live", "--max-tokens", "52000"], &world).await;
+    let ended = run(&["--live", "--max-tokens", "64000"], &world).await;
     assert_eq!(ended.end.code(), 3, "{}", said(&ended));
     let line = last(&ended);
     assert!(
         line.starts_with("no result: stopped at the limit, "),
         "{line}"
     );
-    assert!(line.ends_with(" of 52,000 tokens used. Nothing was replaced."));
+    assert!(line.ends_with(" of 64,000 tokens used. Nothing was replaced."));
     assert!(!stub.questions(false).is_empty(), "no dream was under way");
     assert!(!place.golden().join("results").exists());
     let before = own.recording.bytes().expect("bytes");

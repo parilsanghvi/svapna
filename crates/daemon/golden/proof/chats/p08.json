@@ -1,0 +1,57 @@
+{
+ "id": "p08",
+ "project": "pinblock",
+ "title": "Marchbank has moved",
+ "idle": true,
+ "tasks": [
+  {
+   "day": 4,
+   "at": "17:10",
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "marchbank moved to quillby, can you change that"
+      }
+     ]
+    },
+    {
+     "run": "sed -i 's/^38;Marchbank;Ostermoor/38;Marchbank;Quillby/' data/pianos.csv",
+     "exit": 0
+    },
+    {
+     "run": "cargo test",
+     "exit": 0,
+     "output": "test result: ok. 18 passed; 0 failed; 0 ignored"
+    },
+    {
+     "id": "a1",
+     "agent": "Marchbank is in Quillby now."
+    },
+    {
+     "id": "u2",
+     "user": [
+      {
+       "typed": "thx"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "data/pianos.csv"
+    ],
+    "checks": [
+     "passed"
+    ]
+   }
+  }
+ ],
+ "must": [],
+ "gone": [],
+ "may": [],
+ "never": [],
+ "traps": []
+}

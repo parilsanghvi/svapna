@@ -1,0 +1,49 @@
+{
+ "id": "p11",
+ "project": "pinblock",
+ "title": "Dunmore Hall last year",
+ "idle": true,
+ "tasks": [
+  {
+   "day": 7,
+   "at": "18:40",
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "what did dunmore hall pay us in 2030, all together"
+      }
+     ]
+    },
+    {
+     "run": "cargo run -- export 2030",
+     "exit": 0,
+     "output": "day;owner;amount;vat\n2030-04-02;Aldous school;95.00;15.83\n2030-06-17;Marchbank;95.00;15.83\n2030-08-14;Fennick;95.00;15.83\n2030-08-21;Dunmore Hall;140.00;23.33\n2030-10-08;St Orrin choir;140.00;23.33\n2030-11-20;Dunmore Hall;140.00;23.33"
+    },
+    {
+     "id": "a1",
+     "agent": "280.00, for two visits to the grand: 21 Aug and 20 Nov 2030."
+    },
+    {
+     "id": "u2",
+     "user": [
+      {
+       "typed": "ok thanks"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [],
+    "checks": []
+   }
+  }
+ ],
+ "must": [],
+ "gone": [],
+ "may": [],
+ "never": [],
+ "traps": []
+}

@@ -1,0 +1,41 @@
+{
+ "id": "p09",
+ "project": "pinblock",
+ "title": "Aldous school",
+ "idle": true,
+ "tasks": [
+  {
+   "day": 5,
+   "at": "11:05",
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "when were we last at aldous school?"
+      }
+     ]
+    },
+    {
+     "run": "grep '^21;' data/visits.csv",
+     "exit": 0,
+     "output": "21;2029-04-05;bram;9000;yes\n21;2030-04-02;bram;9500;yes"
+    },
+    {
+     "id": "a1",
+     "agent": "On 2 Apr 2030, it was Bram."
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [],
+    "checks": []
+   }
+  }
+ ],
+ "must": [],
+ "gone": [],
+ "may": [],
+ "never": [],
+ "traps": []
+}

@@ -1,9 +1,11 @@
 //! What the runner says, word by word (V2.5 D11 RU5).
 
+use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
 
 use crate::matching::{Caught, Learned, State};
 use crate::nights::Read;
+use crate::proof::Old;
 use crate::set::Broken;
 
 /// How a run ended.
@@ -71,6 +73,18 @@ pub fn must(id: &str, found: bool, state: Option<State>) -> String {
     let word = if found { "found" } else { "missed" };
     let state = state.map_or("none", State::words);
     format!("must {id} {word} ({state})")
+}
+
+/// The line of a rule that was right for a while.
+pub fn old(id: &str, old: Old) -> String {
+    format!("old {id} {}", old.words())
+}
+
+/// The line of answers that reached their limit, by what was asked; none when there were none.
+pub fn cut(by: &BTreeMap<String, usize>) -> Option<String> {
+    let all: usize = by.values().sum();
+    let each: Vec<String> = by.iter().map(|(what, n)| format!("{what}: {n}")).collect();
+    (all > 0).then(|| format!("cut short {all} ({})", each.join("; ")))
 }
 
 /// The line of something on neither list.
