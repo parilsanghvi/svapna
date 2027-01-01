@@ -518,6 +518,11 @@ async fn t55_a_real_dream_on_the_copy() {
 fn t57_where_the_trials_names_stand() {
     const TRIAL: &str = "crates/daemon/src/dreams/trial.rs";
     const NAMES: [&str; 3] = ["GEMINI_API_KEY", "SVAPNA_DREAM_TRIAL", "dream-trial"];
+    // The test sign-in's function has the same name (Claude C6 R8).
+    const SIGN_INS: [&str; 2] = [
+        "SignInParts::from_environment(",
+        "pub fn from_environment(clock: ",
+    ];
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
     let crates = std::fs::read_dir(root.join("crates")).expect("the crates");
     let crates = crates.flatten().map(|one| one.path().join("src"));
@@ -531,7 +536,8 @@ fn t57_where_the_trials_names_stand() {
             for name in NAMES {
                 named.extend(text.contains(name).then(|| format!("{own} {name}")));
             }
-            let calls = text.matches("from_environment").count();
+            let sign_ins = SIGN_INS.map(|one| text.matches(one).count());
+            let calls = text.matches("from_environment").count() - sign_ins.iter().sum::<usize>();
             readers.extend((calls > 0).then_some((own, calls)));
         }
     }

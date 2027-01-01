@@ -498,7 +498,7 @@ Every [I] case also checks:
 
 **T-I187-58 No third runner**
 - Verifies: A12, H1, V1.
-- [S] A scan of non-test `.rs` files under `crates/` for `Command::new`, `process::Command`, `tokio::process`, `CreateProcess` and `ShellExecute` lists exactly the files in the test's allowlist (`crates/store/src/git.rs`, `crates/store/src/git/run.rs` (moved there by M1 G1), `crates/agent/src/shell/find.rs`, and the non-git launchers already on main), and fails naming any new file. Build scripts (`build.rs`, `crates/protocol/build_id.rs`) are outside it.
+- [S] A scan of non-test `.rs` files under `crates/` for `Command::new`, `process::Command`, `tokio::process`, `CreateProcess` and `ShellExecute` lists exactly the files in the test's allowlist (`crates/store/src/git.rs`, `crates/store/src/git/run.rs` (moved there by M1 G1), `crates/agent/src/shell/find.rs`, `crates/provider/src/sign_in.rs`, which starts `ant` and is only in a test build (Claude C6 R8), and the non-git launchers already on main), and fails naming any new file. Build scripts (`build.rs`, `crates/protocol/build_id.rs`) are outside it.
 - [U] The scan run on a synthetic tree with one extra file that starts a process reports that file.
 - Runs: [S] + [U].
 
