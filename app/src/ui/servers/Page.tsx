@@ -1,7 +1,13 @@
 // The MCP servers page of a project, its form, and a held change over the form (V2.6 MCP5 5b).
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ToolServerView } from "../../generated/ToolServerView";
-import { hasProblem } from "../../model/servers";
+import { hasProblem, needsSignIn } from "../../model/servers";
 import {
   SERVER_COPY,
   type ServerKey,
@@ -29,6 +35,16 @@ import { ServerRow } from "./Row";
 import { Say } from "./Say";
 
 const NONE: readonly ToolServerView[] = [];
+
+// How many servers need something of the user.
+function needText(list: readonly ToolServerView[]): string[] {
+  const bad = list.filter(hasProblem).length;
+  const signIns = list.filter(needsSignIn).length;
+  return [
+    ...(bad === 0 ? [] : [countText("page.bad", bad)]),
+    ...(signIns === 0 ? [] : [countText("page.signIn", signIns)]),
+  ];
+}
 
 function Frame({
   title,
@@ -138,6 +154,7 @@ function ListPage({
   open,
   setOpen,
   focus,
+  wanted,
   onForm,
 }: {
   store: AppStore;
@@ -145,6 +162,8 @@ function ListPage({
   open: ReadonlySet<string>;
   setOpen: (open: ReadonlySet<string>) => void;
   focus: string | undefined;
+  // The server the page was opened for, until its row was there.
+  wanted: RefObject<string | undefined>;
   onForm: (server: ToolServerView | null) => void;
 }) {
   const head = useTitle(store, projectId);
@@ -153,7 +172,16 @@ function ListPage({
   const loadError = useAppState(store, (s) => s.servers.loadError);
   const accept = useRef<HTMLButtonElement>(null);
   const list = servers ?? NONE;
-  const bad = list.filter(hasProblem).length;
+  useEffect(() => {
+    const row = Array.from(
+      document.querySelectorAll<HTMLElement>(".ts-row"),
+    ).find((el) => el.dataset.server === wanted.current);
+    if (row !== undefined) {
+      wanted.current = undefined;
+      row.querySelector<HTMLElement>(".fold")?.focus();
+      row.scrollIntoView({ block: "nearest" });
+    }
+  }, [servers, wanted]);
   const isHeld = status?.state === "changedOutside";
   const isUnreadable = status?.state === "unreadable";
   const isGone = status !== null && isMissing(status);
@@ -206,7 +234,7 @@ function ListPage({
                   ? SERVER_COPY["held.wait"]
                   : [
                       countText("page.count", list.length),
-                      ...(bad === 0 ? [] : [countText("page.bad", bad)]),
+                      ...needText(list),
                     ].join(" ")}
               </p>
             )}
@@ -351,6 +379,11 @@ export function ServersPage({
   const [focus, setFocus] = useState<string | undefined>(() =>
     store.wantsServerChange() ? "[data-held]" : undefined,
   );
+  const wanted = useRef(
+    useAppState(store, ({ mainView }) =>
+      mainView.kind === "servers" ? mainView.at : undefined,
+    ),
+  );
   return form === null ? (
     <ListPage
       store={store}
@@ -358,6 +391,7 @@ export function ServersPage({
       open={open}
       setOpen={setOpen}
       focus={focus}
+      wanted={wanted}
       onForm={(server) => {
         setForm({ server });
         store.noteServerForm(true);
@@ -388,7 +422,6 @@ export function ServersSection({
   const servers = useAppState(store, (s) => s.servers.lists[projectId]);
   const state = useAppState(store, (s) => s.servers.status?.state);
   const list = servers ?? NONE;
-  const bad = list.filter(hasProblem).length;
   const line: ServerKey | null =
     state === "changedOutside"
       ? "held.lineShort"
@@ -415,7 +448,7 @@ export function ServersSection({
               ...(list.length === 0
                 ? []
                 : [serverText("in.count", { n: list.length })]),
-              ...(bad === 0 ? [] : [countText("page.bad", bad)]),
+              ...needText(list),
               ...(line === null ? [] : [SERVER_COPY[line]]),
             ].join(" ")}
           </p>

@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ToolServerSignIn } from "../../generated/ToolServerSignIn";
 import type { ToolServerView } from "../../generated/ToolServerView";
 import {
   type Fault,
@@ -92,6 +93,8 @@ interface PartProps {
   form: ServerForm;
   saved: ToolServerView | null;
   faults: Faults;
+  // As it stands now, not as it stood when the form was opened.
+  signIn: ToolServerSignIn | null;
   edit: (patch: Partial<ServerForm>) => void;
 }
 
@@ -131,7 +134,7 @@ function ProgramFields({ form, saved, faults, edit }: PartProps) {
   );
 }
 
-function RestLine({ form, saved, edit }: Omit<PartProps, "faults">) {
+function RestLine({ form, saved, edit }: Omit<PartProps, "faults" | "signIn">) {
   const isPath = saved?.setup.kind === "service" && saved.setup.addressSecret;
   switch (restFate(form, saved)) {
     case "none":
@@ -160,7 +163,7 @@ function RestLine({ form, saved, edit }: Omit<PartProps, "faults">) {
   }
 }
 
-function KeyField({ form, saved, faults, edit }: PartProps) {
+function KeyField({ form, saved, faults, signIn, edit }: PartProps) {
   const box = useRef<HTMLInputElement>(null);
   const [wantsFocus, setWantsFocus] = useState(false);
   useLayoutEffect(() => {
@@ -236,7 +239,21 @@ function KeyField({ form, saved, faults, edit }: PartProps) {
         label={SERVER_COPY["form.key"]}
         value={form.key}
         error={faultText(fault)}
-        help={SERVER_COPY["form.keyHelp"]}
+        help={
+          <>
+            {signIn?.state === "done" && (
+              <div>
+                <Say
+                  k="form.signedIn"
+                  fill={{
+                    host: <Named text={signIn.host ?? ""} />,
+                  }}
+                />
+              </div>
+            )}
+            {SERVER_COPY["form.keyHelp"]}
+          </>
+        }
         boxRef={box}
         onChange={(key) => {
           edit({ key });
@@ -580,7 +597,13 @@ export function useServerForm({
   ) : (
     SERVER_COPY["form.add"]
   );
-  const props = { form, saved, faults, edit };
+  const props = {
+    form,
+    saved,
+    faults,
+    signIn: newest?.signIn ?? null,
+    edit,
+  };
   const nameFault = faults.get("name");
   const body = (
     <div ref={page} key={round}>

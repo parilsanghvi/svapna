@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ToolServerFaultKind } from "../generated/ToolServerFaultKind";
 import type { OutsideHow } from "../generated/OutsideHow";
 import type { OutsideLeftOut } from "../generated/OutsideLeftOut";
 import type { OutsideLine } from "../generated/OutsideLine";
@@ -48,6 +49,14 @@ const LINE: Record<
   stopped: "line.stopped",
   brokeOff: "line.broke",
   cutByRestart: "line.restart",
+};
+
+// A call that the sign-in kept from being done.
+const SIGN_LINE: Partial<Record<ToolServerFaultKind, ServerKey>> = {
+  needsSignIn: "line.needsSignIn",
+  signInAgain: "line.signInAgain",
+  needsMoreRights: "line.needsMore",
+  notPermitted: "line.notPermitted",
 };
 
 const STEP: Record<Exclude<OutsideNow["step"], "refused">, ServerKey> = {
@@ -108,6 +117,23 @@ function restOf({ leftOut, cut }: OutsideLine): string[] {
   ].filter((text) => text !== "");
 }
 
+function signInText(
+  { signIn }: OutsideLine,
+  name: (text: string) => ReactNode,
+): ReactNode {
+  const [first, ...more] = signIn ?? [];
+  return first === undefined ? null : (
+    <span>
+      {" · "}
+      {more.length === 0 ? (
+        <Say k="line.lookupSignIn" fill={{ server: name(first.server) }} />
+      ) : (
+        serverText("line.lookupSignIns", { n: more.length + 1 })
+      )}
+    </span>
+  );
+}
+
 function lineOf(row: ToolRow, max: number): ReactNode {
   const { outside, now } = row;
   const name = (text: string) => <Short text={text} max={max} />;
@@ -124,18 +150,26 @@ function lineOf(row: ToolRow, max: number): ReactNode {
     return (
       <Say
         k={STEP[now.step]}
-        fill={{ server: name(now.server), tool: name(now.tool ?? "") }}
+        fill={{
+          server: name(now.server),
+          tool: <code>{name(now.tool ?? "")}</code>,
+        }}
       />
     );
   }
-  const { how, server, tool, query } = outside;
+  const { how, server, tool, query, fault } = outside;
   const quoted = query == null || query === "" ? null : <>“{name(query)}”</>;
   switch (how) {
     case "lookup":
-      return quoted === null ? (
-        SERVER_COPY["line.lookupAll"]
-      ) : (
-        <Say k="line.lookup" fill={{ query: quoted }} />
+      return (
+        <>
+          {quoted === null ? (
+            SERVER_COPY["line.lookupAll"]
+          ) : (
+            <Say k="line.lookup" fill={{ query: quoted }} />
+          )}
+          {signInText(outside, name)}
+        </>
       );
     case "search":
       return <Say k="line.search" fill={{ query: quoted }} />;
@@ -155,8 +189,8 @@ function lineOf(row: ToolRow, max: number): ReactNode {
       return (
         <>
           <Say
-            k={LINE[how]}
-            fill={{ server: name(server), tool: name(tool) }}
+            k={(fault == null ? undefined : SIGN_LINE[fault]) ?? LINE[how]}
+            fill={{ server: name(server), tool: <code>{name(tool)}</code> }}
           />
           {restOf(outside).map((text) => (
             <span key={text}> · {text}</span>
@@ -171,6 +205,7 @@ const namesOf = ({ outside, now }: ToolRow): number =>
     outside?.server ?? now?.server,
     outside?.tool ?? now?.tool,
     outside?.query,
+    outside?.signIn?.[0]?.server,
   ].reduce((n, text) => n + (text?.length ?? 0), 0);
 
 // A line has at most two lines of text; its names give way until it does.
@@ -363,11 +398,31 @@ export function OutsideToolLine({
       </div>
     );
   }
+  const isBad =
+    outside === null
+      ? row.outcome === "error"
+      : BAD.has(outside.how) || outside.fault != null;
+  const needy = outside?.signIn?.[0];
   return (
-    <div
-      className={`row tool out-lines ${(outside === null ? row.outcome === "error" : BAD.has(outside.how)) ? "error" : "ok"}`}
-    >
-      <Fold open={open} onToggle={toggle} line={<FittedLine row={row} />}>
+    <div className={`row tool out-lines ${isBad ? "error" : "ok"}`}>
+      <Fold
+        open={open}
+        onToggle={toggle}
+        line={<FittedLine row={row} />}
+        between={
+          needy !== undefined && (
+            <Button
+              kind="link"
+              className="out-sign"
+              onClick={() => {
+                store.openHeldServers(needy.serverId);
+              }}
+            >
+              {SERVER_COPY["in.open"]}
+            </Button>
+          )
+        }
+      >
         <div className="tool-detail" data-tool-detail="">
           {text === undefined ? (
             <p data-tool-result="">{LIVE_COPY.loading}</p>
