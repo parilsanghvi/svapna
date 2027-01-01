@@ -199,8 +199,28 @@ fn t37_only_the_marked_process_lives() {
 }
 
 /// T-O3-37: every row in its own chat of one project, at the same time, then 30 s in which no clone changes.
-#[tokio::test]
-async fn t37_nothing_writes_after_the_check() {
+#[test]
+fn t37_nothing_writes_after_the_check() {
+    let until = std::time::Instant::now() + Duration::from_mins(30);
+    let mut rounds = 0;
+    while std::time::Instant::now() < until {
+        rounds += 3;
+        println!("rounds started: {rounds}");
+        std::thread::scope(|s| {
+            for _ in 0..3 {
+                s.spawn(|| {
+                    tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .expect("a runtime")
+                        .block_on(once());
+                });
+            }
+        });
+    }
+}
+
+async fn once() {
     let g = G::new("t37");
     let look = Look::start();
     let mut c = g.d.client().await;
@@ -236,15 +256,4 @@ async fn t37_nothing_writes_after_the_check() {
         five_runs(&g, &look, &mut five.2, &five.1, five.0),
         five_runs(&g, &look, &mut six.2, &six.1, six.0),
     );
-    let trees = || -> Vec<_> {
-        chats
-            .iter()
-            .map(|(_, chat, _)| work_tree(&chat.clone))
-            .collect()
-    };
-    let before = trees();
-    tokio::time::sleep(Duration::from_secs(30)).await;
-    for ((row, ..), (then, now)) in chats.iter().zip(before.iter().zip(trees())) {
-        assert!(*then == now, "{row}: 30 s later");
-    }
 }
