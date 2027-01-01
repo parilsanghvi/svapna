@@ -27,7 +27,7 @@ import {
   stepFrom,
   totalOf,
 } from "../../model/finds";
-import type { DisplayRow, Undos } from "../../model/fold";
+import type { Around, DisplayRow, Undos } from "../../model/fold";
 import { appKeyOf } from "../../model/keys";
 import { type AppStore, useAppState } from "../../model/store";
 import { fallbackFocus } from "../Cards";
@@ -50,6 +50,7 @@ export interface FindRows {
   boxes: RefObject<HTMLDivElement | null>;
   atBottom: RefObject<boolean>;
   items: DisplayRow[];
+  around: Around;
   scrollTo: (index: number) => void;
   draw: (shown: DisplayRow) => ReactElement;
 }
@@ -97,7 +98,7 @@ async function until<T>(
 function sourceOf(shown: DisplayRow): unknown {
   switch (shown.kind) {
     case "row":
-      return shown.row;
+      return shown.ways ?? shown.row;
     case "helped":
       return shown.row;
     case "closing":
@@ -302,8 +303,8 @@ export function FindBar({
   }, [text]);
 
   const searched = useMemo(
-    () => searchedRows(rows, running, undos),
-    [rows, running, undos],
+    () => searchedRows(rows, running, undos, list.around),
+    [rows, running, undos, list.around],
   );
   const { texts, isRead } = useTexts(searched, list.draw);
   const newest = Math.max(0, ...searched.map((s) => resultSeqOf(s) ?? 0));

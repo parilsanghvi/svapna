@@ -1517,6 +1517,10 @@ input[type="checkbox"] {
   -webkit-box-orient: vertical;
 }
 
+.is-finding .long-text.is-cut {
+  display: inline;
+}
+
 .tool-detail pre {
   background: var(--panel);
   border: 1px solid var(--border);

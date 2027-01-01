@@ -72,7 +72,7 @@
 - **C1** A run of changes shows its last line, or none when it ends where it began. The event says which model came before.
 - **C2** Paril picked the one look on 1 Jan 2027: every remark beside a tool call is a small line and folds away with the tool lines; the newest one stays in view while the chat works. Notes are stored at the end of their message, so the window puts them back in the order of the parts. Until its tool call arrives a remark looks like normal text.
 - **C3** `error` carries `declined { explanation, model, needsGemini }`, and the ways on follow from it, from the chat's model now and from the stored keys. After a change of model they stand below its line. A stop for a key says "The key is saved." once one is stored. This window remembers when a key was replaced; after a restart of the window, a rejected key asks to be replaced again.
-- **C3** A long reason is cut at three lines, with "Show more".
+- **C3** A long reason is cut at three lines, with "Show more". While find is open every cut text shows whole, so a find is always in view (B2 FC4). Find and Ctrl+O read the same rows as the chat shows.
 - **C4 S5** A stop after which another model may go on offers Continue, also after a user's Stop and a chat that was too long.
 - **C3 J5** That the check at a task's end didn't run is said once until the chat's model changes.
 - **U2** `usage.totals` carries `cacheWriteTokens`; it is absent when no call said, and the line then leaves it out.

@@ -3293,6 +3293,12 @@ export class AppStore {
       views[chatId]?.rows ?? [],
       this.chatState(chatId) === "running",
       toolGroups[chatId] ?? {},
+      this.state.undos,
+      {
+        model: this.picks.modelOf(chatId),
+        stopId: views[chatId]?.stopId ?? null,
+        ways: this.picks.waysOf(chatId),
+      },
     );
     const isAnyOpen = shown.some((d) =>
       d.kind === "toolGroup"

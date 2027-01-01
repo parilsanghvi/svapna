@@ -832,14 +832,14 @@ export function ChatRows({
   const model = useAppState(store, () => store.picks.modelOf(chatId));
   const ways = useAppState(store, () => store.picks.waysOf(chatId));
   const stopId = view?.stopId ?? null;
+  const around = useMemo(
+    () => ({ model, stopId, ways }),
+    [model, stopId, ways],
+  );
   const items = useMemo(
     () =>
-      displayRows(rows ?? [], state === "running", openGroups, undos, {
-        model,
-        stopId,
-        ways,
-      }),
-    [rows, state, openGroups, undos, model, stopId, ways],
+      displayRows(rows ?? [], state === "running", openGroups, undos, around),
+    [rows, state, openGroups, undos, around],
   );
   const dates = useMemo(() => datesAbove(items), [items]);
   const latestItems = useRef(items);
@@ -1185,7 +1185,7 @@ export function ChatRows({
   const isFromSearch = useAppState(store, (s) => s.search?.backFrom === chatId);
   const boxes = useRef<HTMLDivElement>(null);
   const pane = (
-    <div className="rows-pane">
+    <div className={isFinding ? "rows-pane is-finding" : "rows-pane"}>
       <div
         ref={parent}
         className={cards.length > 0 || hasNewer ? "rows with-card" : "rows"}
@@ -1334,6 +1334,7 @@ export function ChatRows({
                 boxes,
                 atBottom,
                 items,
+                around,
                 scrollTo: (at) => {
                   virtualizer.scrollToIndex(at, { align: "center" });
                 },
