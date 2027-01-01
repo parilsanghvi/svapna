@@ -659,7 +659,7 @@ Left for PR2, since they need the scheduler, the steps or the daemon: every answ
 - Verifies: C3, B3, C7, PV1, D6-P5
 - Expect, for each of SHORT's requests: its body has `"serviceTier":"flex"` once, at the top level and not inside `generationConfig`, as the live check of 23 Dec 2026 showed (D6-P5). Its output limit is exactly the step's, 16,000 or 8,000, and the same number was reserved. There is one HTTP request per call: P1.3 doesn't retry.
 - Rows, time to the first byte: flex, 14 min 59 s: a good answer. Flex, 15 min: `timeout`, counted in full. Standard tier, 4 min 59 s: good. Standard, 5 min: `timeout`. After the first byte, 120 seconds without a byte: `cut`.
-- The other callers don't change: a chat request and a judge request are byte-identical to today's golden bodies, with neither field. A chat request still retries a 503 up to 5 attempts (pol1 TA1), and still waits 300 seconds for its first byte.
+- The other callers don't change: on Gemini, a chat request and a judge request are byte-identical to today's golden bodies, with neither field. No chat and no check, on any provider, asks for the flex tier or sends an input it counted itself. Only two source files set options of their own, and only these: `agent/src/run.rs` for a chat (where reasoning and signatures start, notes, what comes again: Claude C3 R1, R3, T1 and C4 H4), and `judge/src/judge.rs` for the strong check (what comes again, and on Claude only an output limit: Claude C2 Q12 and C6 J5). That Gemini's strong check has no output limit is checked in T-C6-09. A chat request still retries a 503 up to 5 attempts (pol1 TA1), and still waits 300 seconds for its first byte.
 - Runs: [U].
 
 **T-D6-39 Refused under load**
