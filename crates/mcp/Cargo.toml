@@ -26,7 +26,7 @@ serde_json = "1.0.157"
 # The list's, an entry's and a kept value's hash (MCP1 R3, R5, K2).
 sha2 = "0.11.3"
 # The library names its event type in svapna's HTTP client (V2.6 MCP2 S1).
-sse-stream = "0.2.6"
+sse-stream = "0.3.0"
 svapna-protocol = { path = "../protocol" }
 # The key store (MCP1 K1).
 svapna-provider = { path = "../provider" }
