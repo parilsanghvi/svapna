@@ -4490,7 +4490,7 @@ async function renameChat(page) {
     await row.click({ button: "right" });
     await page.waitForTimeout(200);
     if (by === "mouse") {
-      await page.getByRole("menuitem").first().click();
+      await page.getByRole("menuitem", { name: "Rename" }).click();
     } else {
       await page.keyboard.press("Enter");
     }
