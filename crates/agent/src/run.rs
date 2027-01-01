@@ -2442,10 +2442,6 @@ async fn starts_of(
 }
 
 /// Runs one task's loop to its end (L1); the caller has already set the chat `running` (P1.5 M2).
-#[expect(
-    clippy::too_many_lines,
-    reason = "one place takes the run apart and puts the loop together"
-)]
 pub async fn run_task(run: TaskRun) -> RunEnd {
     let TaskRun {
         store,

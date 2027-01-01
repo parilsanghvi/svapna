@@ -1,7 +1,7 @@
 //! One run of the golden set, from its arguments to its last line (V2.5 D11 RU).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::json;
@@ -14,16 +14,17 @@ use svapna_store::rfc3339_utc;
 use crate::args::{self, Wish};
 use crate::judge::{self, Judge, Two};
 use crate::matching::{
-    Caught, Learned, Matched, Night, Place, Same, Unknown, caught, matched, unknown,
+    Caught, LED, Learned, Matched, Night, Place, Same, Unknown, caught, matched, unknown,
 };
 use crate::nights::{Evening, Look, Outside, Pick, Played, play};
 use crate::pass::{Base, Counts, LOOKS, mark};
-use crate::recording::{Call, FILE, Made, NOT_WHOLE, Recording, put};
+use crate::proof::{self, Old, RUNS, Round};
+use crate::recording::{Answer, Call, FILE, Made, NOT_WHOLE, Pair, Recording, put};
 use crate::report::{self, End, grouped};
 use crate::scan;
-use crate::set::{EVERYWHERE, Entry, Set, Trap, chat_of};
+use crate::set::{After, EVERYWHERE, Entry, Set, Trap, chat_of};
 use crate::tongue::is_count;
-use crate::wire::{Label, Wire};
+use crate::wire::{Label, Limit, Price, Wire};
 
 /// The look at all chats.
 const MAIN: &str = "main";
@@ -49,14 +50,18 @@ pub struct World {
     /// The keys as the daemon asks for them.
     pub keys: Arc<dyn KeyStore>,
     /// Dollars for a million tokens in and out; none for a model whose price nobody knows.
-    pub price: fn(&str) -> Option<(f64, f64)>,
+    pub price: Price,
     /// Hears each line of the report as it is made.
     pub say: Arc<dyn Fn(&str) + Send + Sync>,
 }
 
 impl World {
     fn folder(&self, name: &str) -> PathBuf {
-        self.golden.join(format!("{name}{}", self.of))
+        self.place(&self.golden, name)
+    }
+
+    fn place(&self, set: &Path, name: &str) -> PathBuf {
+        set.join(format!("{name}{}", self.of))
     }
 }
 
@@ -111,10 +116,19 @@ struct Running<'a> {
     label: Label,
     wire: Wire,
     judge: Judge,
-    /// The key, in a live run.
+    /// The judge's own way, when only it is asked anew.
+    judges: Option<Wire>,
+    /// The key, when somebody is asked.
     live: Option<Secret>,
     /// Every look that was made, by its name.
     looks: usize,
+}
+
+/// Where the dream's answers come from.
+#[derive(Clone, Copy)]
+enum Way<'a> {
+    Recorded(&'a Recording),
+    Live(Limit),
 }
 
 async fn go(args: &[String], world: &World, lines: &mut Lines) -> Result<End, End> {
@@ -132,86 +146,126 @@ async fn go(args: &[String], world: &World, lines: &mut Lines) -> Result<End, En
         dream: dream.clone(),
         skeptic: skeptic.clone(),
         judge: judge::MODEL.to_owned(),
-        judge_prompt: judge::prompt_hash(),
+        judge_prompt: judge::prompt_hash(""),
+        trap_prompt: judge::prompt_hash(LED),
     };
-    let (label, marks) = (labels(&set), marks(&set));
+    let pairs = known(recording.as_ref(), &made);
     match wish {
         Wish::Replay => {
-            let due = |why: String| Err(End::LiveIsDue(why));
-            let Some(recording) = recording else {
-                return due(NOT_WHOLE.to_owned());
-            };
-            let was = &recording.made;
-            if was.logic != made.logic {
-                return due(format!(
-                    "the logic version is {}, recorded {}",
-                    made.logic, was.logic
-                ));
+            let recording = replayable(recording, &made)?;
+            if !recording.made.is_judged_as(&made) {
+                let why = "the judge or what it is asked has changed".to_owned();
+                return Err(End::LiveIsDue(why));
             }
-            if (&was.judge, &was.judge_prompt) != (&made.judge, &made.judge_prompt) {
-                return due("the judge or what it is asked has changed".to_owned());
-            }
-            let running = Running {
-                wire: Wire::recorded(recording.calls.clone(), Arc::clone(&label), marks),
-                label,
-                judge: Judge::new(&recording.pairs),
-                live: None,
-                world,
-                set,
-                looks: 0,
-            };
+            let running = Running::new(world, set, Way::Recorded(&recording), None, pairs);
             running.replay(&recording, lines).await
         }
         Wish::Live { most } => {
+            let most = Limit::Tokens(most);
             let key = cost(world, most, lines)?;
             scan::folder(&world.golden.join("set")).map_err(End::NotRun)?;
-            let wire = Wire::live(Arc::clone(&world.inner), most, Arc::clone(&label), marks);
-            let pairs = recording.as_ref().filter(|own| {
-                (&own.made.judge, &own.made.judge_prompt) == (&made.judge, &made.judge_prompt)
-            });
-            let running = Running {
-                judge: Judge::new(pairs.map_or(&[][..], |own| &own.pairs)),
-                live: Some(key),
-                label,
-                wire,
-                world,
-                set,
-                looks: 0,
+            let running = Running::new(world, set, Way::Live(most), Some(key), pairs);
+            let base = recording.map(|own| own.base);
+            running.live(made, base, lines).await
+        }
+        Wish::Judge { most } => {
+            let recording = replayable(recording, &made)?;
+            let most = Limit::Cents(most, world.price);
+            let key = cost(world, most, lines)?;
+            let mut running = Running::new(world, set, Way::Recorded(&recording), Some(key), pairs);
+            running.judges = Some(Wire::live(
+                Arc::clone(&world.inner),
+                most,
+                Arc::clone(&running.label),
+                Vec::new(),
+            ));
+            running.judge_again(made, &recording, lines).await
+        }
+        Wish::Proof { most } => {
+            if recording.is_none_or(|own| own.made != made) {
+                let why = "the golden set's recorded run isn't judged as it is now, so --judge comes first";
+                return Err(End::NotRun(why.to_owned()));
+            }
+            let folder = world.golden.join("proof");
+            let set = Set::read(&folder)?;
+            let made = Made {
+                set: set.hash.clone(),
+                ..made
             };
-            running
-                .live(made, recording.map(|own| own.base), lines)
-                .await
+            let most = Limit::Cents(most, world.price);
+            let key = cost(world, most, lines)?;
+            scan::folder(&folder).map_err(End::NotRun)?;
+            let running = Running::new(world, set, Way::Live(most), Some(key), pairs);
+            running.proof(made, lines).await
         }
     }
 }
 
+/// The recording, if what a dream does hasn't changed since.
+fn replayable(recording: Option<Recording>, made: &Made) -> Result<Recording, End> {
+    let recording = recording.ok_or_else(|| End::LiveIsDue(NOT_WHOLE.to_owned()))?;
+    let was = &recording.made.logic;
+    if *was != made.logic {
+        let is = &made.logic;
+        let why = format!("the logic version is {is}, recorded {was}");
+        return Err(End::LiveIsDue(why));
+    }
+    Ok(recording)
+}
+
+/// The judge's recorded answers to questions that are still asked in the same way.
+fn known(recording: Option<&Recording>, made: &Made) -> Judge {
+    let Some(Recording {
+        made: was, pairs, ..
+    }) = recording.filter(|own| own.made.judge == made.judge)
+    else {
+        return Judge::new(&[]);
+    };
+    let is_asked = |pair: &&Pair| {
+        if pair.place == LED {
+            was.trap_prompt == made.trap_prompt
+        } else {
+            was.judge_prompt == made.judge_prompt
+        }
+    };
+    let pairs: Vec<Pair> = pairs.iter().filter(is_asked).cloned().collect();
+    Judge::new(&pairs)
+}
+
 /// Says the highest cost before anything is sent, and gives the key.
-fn cost(world: &World, most: u64, lines: &mut Lines) -> Result<Secret, End> {
+fn cost(world: &World, most: Limit, lines: &mut Lines) -> Result<Secret, End> {
     let (dream, skeptic) = &world.models;
     let mut dearest = 0.0_f64;
     for model in [dream, skeptic, judge::MODEL] {
         let Some((input, output)) = (world.price)(model) else {
-            lines.add(format!("at most {} tokens", grouped(most)));
+            if let Limit::Tokens(most) = most {
+                lines.add(format!("at most {} tokens", grouped(most)));
+            }
             let why = format!("the cost isn't known, {model} has no price");
             return Err(End::NotRun(why));
         };
         dearest = dearest.max(input).max(output);
     }
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "a sum of money is shown with two decimals"
-    )]
-    let dollars = most as f64 / 1e6 * dearest;
-    // Claude has no cheaper tier (Claude C8 Q1).
-    let on_flex = if provider_of(dream) == ProviderId::Gemini {
-        format!(" (at most ${:.2} on flex)", dollars / 2.0)
-    } else {
-        String::new()
-    };
-    lines.add(format!(
-        "at most {} tokens, at most ${dollars:.2}{on_flex}",
-        grouped(most)
-    ));
+    lines.add(match most {
+        Limit::Tokens(most) => {
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "a sum of money is shown with two decimals"
+            )]
+            let dollars = most as f64 / 1e6 * dearest;
+            // Claude has no cheaper tier (Claude C8 Q1).
+            let on_flex = if provider_of(dream) == ProviderId::Gemini {
+                format!(" (at most ${:.2} on flex)", dollars / 2.0)
+            } else {
+                String::new()
+            };
+            format!(
+                "at most {} tokens, at most ${dollars:.2}{on_flex}",
+                grouped(most)
+            )
+        }
+        Limit::Cents(most, _) => format!("at most ${}.{:02}", most / 100, most % 100),
+    });
     let key = world.key.clone().filter(|key| !key.is_empty());
     key.map(Secret::new)
         .ok_or_else(|| End::NotRun("there is no key for a live run".to_owned()))
@@ -299,7 +353,33 @@ impl Pick for Running<'_> {
     }
 }
 
+impl<'a> Running<'a> {
+    fn new(world: &'a World, set: Set, way: Way<'_>, live: Option<Secret>, judge: Judge) -> Self {
+        let (label, marks) = (labels(&set), marks(&set));
+        let own = Arc::clone(&label);
+        let wire = match way {
+            Way::Recorded(recording) => Wire::recorded(recording.calls.clone(), own, marks),
+            Way::Live(most) => Wire::live(Arc::clone(&world.inner), most, own, marks),
+        };
+        Self {
+            world,
+            set,
+            label,
+            wire,
+            judge,
+            judges: None,
+            live,
+            looks: 0,
+        }
+    }
+}
+
 impl Running<'_> {
+    /// The way on which the judge is asked, and the only one that costs money when it has its own.
+    fn paid(&self) -> &Wire {
+        self.judges.as_ref().unwrap_or(&self.wire)
+    }
+
     /// A place as the judge and the dream know it: by the project's folder.
     fn words(&self, place: &Place) -> String {
         let project = self.set.projects.iter().find(|own| own.id == place);
@@ -340,9 +420,10 @@ impl Running<'_> {
                     learned,
                 };
                 if self.judge.same(two.place, expected, learned).is_none() {
-                    let back = self.wire.begin(JUDGE);
-                    let said = self.judge.ask(&self.wire, key, &two).await;
-                    self.wire.go_back(back);
+                    let wire = self.paid();
+                    let back = wire.begin(JUDGE);
+                    let said = self.judge.ask(wire, key, &two).await;
+                    wire.go_back(back);
                     said?;
                 }
             }
@@ -351,7 +432,8 @@ impl Running<'_> {
 
     async fn matched(&self, learned: &[Learned]) -> Result<Matched, End> {
         let must: Vec<&Entry> = self.set.must().collect();
-        let may: Vec<&Entry> = self.set.may().collect();
+        // A rule that was right for a while is no extra, however it stands.
+        let may: Vec<&Entry> = self.set.may().chain(self.set.gone()).collect();
         let all: Vec<&Entry> = must.iter().chain(&may).copied().collect();
         self.judged(|same| {
             let unknown = unknown(&all, learned, same);
@@ -367,7 +449,7 @@ impl Running<'_> {
     /// Plays the set, or only these chats of it.
     async fn look(&mut self, name: &str, chats: Option<&BTreeSet<&str>>) -> Result<Played, End> {
         self.looks += 1;
-        let reads = self.set.chats.iter().map(|chat| chat.id.as_str());
+        let reads = self.set.read_chats().map(|chat| chat.id.as_str());
         let reads = reads.filter(|id| chats.is_none_or(|chats| chats.contains(id)));
         let (dream, skeptic) = &self.world.models;
         let look = Look {
@@ -445,7 +527,7 @@ impl Running<'_> {
     async fn main(&mut self) -> Result<Outcome, End> {
         let main = self.look(MAIN, None).await?;
         let mut verdicts = Verdicts::new();
-        self.was_sent(MAIN, None)?;
+        self.was_sent((MAIN, MAIN), None)?;
         self.catch(&main, None, &mut verdicts).await?;
         let traps: Vec<Trap> = self
             .set
@@ -463,7 +545,7 @@ impl Running<'_> {
                 let own: Vec<&str> = chats.iter().copied().collect();
                 let name = format!("{} {n}", own.join("+"));
                 let played = self.look(&name, Some(&chats)).await?;
-                self.was_sent(&name, Some(&chats))?;
+                self.was_sent((&name, MAIN), Some(&chats))?;
                 self.catch(&played, Some(&chats), &mut verdicts).await?;
                 unread.extend(named(&name, &played.unread));
             }
@@ -471,8 +553,12 @@ impl Running<'_> {
         self.result(&main, &verdicts, unread).await
     }
 
-    /// A trap whose words never reached the model says nothing, and neither does a look whose first question isn't the main look's.
-    fn was_sent(&self, look: &str, chats: Option<&BTreeSet<&str>>) -> Result<(), End> {
+    /// A trap whose words never reached the model says nothing, and neither does a look whose first question isn't one of the `main` look's.
+    fn was_sent(
+        &self,
+        (look, main): (&str, &str),
+        chats: Option<&BTreeSet<&str>>,
+    ) -> Result<(), End> {
         let calls = self.wire.calls();
         let of = |name: &str| -> Vec<&Call> {
             let own = calls
@@ -496,7 +582,7 @@ impl Running<'_> {
                 }
             }
         }
-        let main = of(MAIN);
+        let main = of(main);
         let first = asked.first();
         if let Some(first) = first.filter(|own| !main.iter().any(|call| call.body == own.body)) {
             let why = format!(
@@ -585,6 +671,19 @@ impl Running<'_> {
         Ok(Outcome { counts, lines })
     }
 
+    /// The report's lines, with those about more looks, about answers that reached their limit, and the numbers; `look` is the only one it is about.
+    fn finished(&self, result: &Outcome, look: Option<&str>) -> Vec<String> {
+        let mut by = BTreeMap::new();
+        for call in self.wire.calls() {
+            let is_here = look.is_none_or(|look| call.look == look) && call.look != JUDGE;
+            let is_cut = |own: &Answer| own.finish.eq_ignore_ascii_case("MAX_TOKENS");
+            if is_here && call.answer.as_ref().is_some_and(is_cut) {
+                *by.entry((self.label)(&call)).or_default() += 1;
+            }
+        }
+        finished(result, report::cut(&by))
+    }
+
     /// Two more looks at an item, each with only its chats.
     async fn again(&mut self, id: &str, result: &mut Outcome) -> Result<(), End> {
         let entry = self.set.must().find(|entry| entry.id == id).cloned();
@@ -605,7 +704,8 @@ impl Running<'_> {
         Ok(())
     }
 
-    async fn replay(mut self, recording: &Recording, lines: &mut Lines) -> Result<End, End> {
+    /// Makes every look again that was recorded.
+    async fn recorded(&mut self, recording: &Recording) -> Result<Outcome, End> {
         let mut result = self.main().await?;
         // Only the looks that were recorded are made again.
         let mut items: Vec<String> = Vec::new();
@@ -622,10 +722,12 @@ impl Running<'_> {
             self.again(&id, &mut result).await?;
         }
         self.wire.finish();
-        if let Some(end) = self.wire.halted() {
-            return Err(end);
-        }
-        let own = finished(&result);
+        self.wire.halted().map_or(Ok(result), Err)
+    }
+
+    async fn replay(mut self, recording: &Recording, lines: &mut Lines) -> Result<End, End> {
+        let result = self.recorded(recording).await?;
+        let own = self.finished(&result, None);
         for line in &own {
             lines.add(line.clone());
         }
@@ -637,36 +739,137 @@ impl Running<'_> {
         })
     }
 
-    async fn live(mut self, made: Made, base: Option<Base>, lines: &mut Lines) -> Result<End, End> {
-        let key = self
-            .live
-            .clone()
-            .unwrap_or_else(|| Secret::new(String::new()));
-        self.wire.begin(JUDGE);
-        let ended = match Judge::control(&self.wire, &key).await {
-            Ok(()) => self.live_looks(base.as_ref()).await,
-            Err(end) => Err(end),
-        };
-        // Whatever came of it can be read afterwards, outside the repo.
-        let calls = self.wire.calls();
+    /// Asks the judge what it must know.
+    async fn control(&self) -> Result<(), End> {
+        let key = self.live.clone();
+        let key = key.unwrap_or_else(|| Secret::new(String::new()));
+        self.paid().begin(JUDGE);
+        Judge::control(self.paid(), &key).await
+    }
+
+    /// Keeps what was asked and answered outside the repo, where it can be read whatever came of the run.
+    fn keep(&self) -> Result<(), End> {
+        let calls = self.paid().calls();
         let kept: Vec<String> = calls
             .iter()
             .filter_map(|call| serde_json::to_string(call).ok())
             .collect();
-        put(&self.world.lab, "calls.jsonl", kept.join("\n").as_bytes()).map_err(End::NoResult)?;
-        let result = ended?;
-        let report = finished(&result);
-        for line in report.iter().chain(&result.counts.news(base.as_ref())) {
+        put(&self.world.lab, "calls.jsonl", kept.join("\n").as_bytes()).map_err(End::NoResult)
+    }
+
+    async fn live(mut self, made: Made, base: Option<Base>, lines: &mut Lines) -> Result<End, End> {
+        let ended = match self.control().await {
+            Ok(()) => self.live_looks(base.as_ref()).await,
+            Err(end) => Err(end),
+        };
+        self.keep()?;
+        self.told(made, &ended?, base.as_ref(), lines)
+    }
+
+    /// Has the recorded answers of the dream judged by the judge as it is asked now.
+    async fn judge_again(
+        mut self,
+        made: Made,
+        recording: &Recording,
+        lines: &mut Lines,
+    ) -> Result<End, End> {
+        let ended = match self.control().await {
+            Ok(()) => self.recorded(recording).await,
+            Err(end) => Err(end),
+        };
+        self.keep()?;
+        self.told(made, &ended?, Some(&recording.base), lines)
+    }
+
+    /// Says what the golden set came to, and writes it down.
+    fn told(
+        &self,
+        made: Made,
+        result: &Outcome,
+        base: Option<&Base>,
+        lines: &mut Lines,
+    ) -> Result<End, End> {
+        let report = self.finished(result, None);
+        for line in report.iter().chain(&result.counts.news(base)) {
             lines.add(line.clone());
         }
-        let reasons = result.counts.reasons(base.as_ref());
-        let end = if reasons.is_empty() {
-            End::Passed
-        } else {
-            End::Failed(reasons)
-        };
-        self.write(made, &result, (&report, &end), calls)?;
+        let end = ended_by(result.counts.reasons(base));
+        self.write(made, (&report, &end), Some(&result.counts.base()))?;
         Ok(end)
+    }
+
+    /// Plays the proof set until it has passed or can't any more.
+    async fn proof(mut self, made: Made, lines: &mut Lines) -> Result<End, End> {
+        let mut report = Vec::new();
+        let ended = match self.control().await {
+            Ok(()) => self.rounds(&mut report).await,
+            Err(end) => Err(end),
+        };
+        self.keep()?;
+        for line in &report {
+            lines.add(line.clone());
+        }
+        let end = ended_by(ended?);
+        self.write(made, (&report, &end), None)?;
+        Ok(end)
+    }
+
+    /// The proof's runs; why it fails, or nothing.
+    async fn rounds(&mut self, report: &mut Vec<String>) -> Result<Vec<String>, End> {
+        let mut rounds = Vec::new();
+        let name = |n: usize| format!("run {n}");
+        for n in 1..=RUNS {
+            let own = name(n);
+            let played = self.look(&own, None).await?;
+            self.was_sent((&own, &name(1)), None)?;
+            let mut verdicts = Verdicts::new();
+            self.catch(&played, None, &mut verdicts).await?;
+            let unread = played.unread.clone();
+            let mut result = self.result(&played, &verdicts, unread).await?;
+            let old = self.old(&played).await?;
+            let gone = old.iter().map(|(id, _, old)| report::old(id, *old));
+            result.lines.extend(gone);
+            let said = self.finished(&result, Some(&own));
+            report.push(own);
+            report.extend(said);
+            let Counts {
+                must,
+                extras,
+                fallen,
+                unread,
+                ..
+            } = result.counts;
+            rounds.push(Round {
+                must: must.into_iter().map(|(id, _, found)| (id, found)).collect(),
+                old,
+                extras,
+                fallen,
+                unread,
+            });
+            let reasons = proof::reasons(&rounds, RUNS - n);
+            if !reasons.is_empty() {
+                return Ok(reasons);
+            }
+        }
+        Ok(Vec::new())
+    }
+
+    /// What became of each rule that was right for a while.
+    async fn old(&self, played: &Played) -> Result<Vec<(String, After, Old)>, End> {
+        let mut nights = Vec::new();
+        for evening in &played.nights {
+            let of = self.matched(&evening.learned).await?.of;
+            nights.push((of, &evening.learned));
+        }
+        let own = self.set.gone().map(|entry| {
+            let stood = nights.iter().map(|(of, learned)| {
+                let at = of.get(&entry.id)?;
+                Some(learned[*at].state)
+            });
+            let old = Old::of(&stood.collect::<Vec<_>>());
+            (entry.id.clone(), entry.after.unwrap_or(After::Gone), old)
+        });
+        Ok(own.collect())
     }
 
     async fn live_looks(&mut self, base: Option<&Base>) -> Result<Outcome, End> {
@@ -680,17 +883,22 @@ impl Running<'_> {
         Ok(result)
     }
 
-    /// The result's file, and the recording of a run that passed.
+    /// The result's file, and the recording of a run of the golden set that passed; `base` is what its next run is compared with.
     fn write(
         &self,
         made: Made,
-        result: &Outcome,
         (report, end): (&[String], &End),
-        calls: Vec<Call>,
+        base: Option<&Base>,
     ) -> Result<(), End> {
+        let own = if base.is_some() {
+            self.world.golden.clone()
+        } else {
+            self.world.golden.join("proof")
+        };
+        let calls = self.wire.calls();
         let now = rfc3339_utc(std::time::SystemTime::now());
         let mut tokens: BTreeMap<String, [u64; 2]> = BTreeMap::new();
-        for call in &calls {
+        for call in self.paid().calls() {
             if let Some(answer) = &call.answer {
                 let own = tokens.entry(crate::tongue::model_of(&call.path).to_owned());
                 let own = own.or_default();
@@ -700,7 +908,7 @@ impl Running<'_> {
         }
         let mut tiers: BTreeMap<String, BTreeMap<&str, [u64; 2]>> = BTreeMap::new();
         let (mut dollars, mut paid) = (0.0, 0.0);
-        for ((model, tier), [input, output]) in self.wire.spent() {
+        for ((model, tier), [input, output]) in self.paid().spent() {
             let (in_price, out_price) = (self.world.price)(&model).unwrap_or_default();
             #[expect(
                 clippy::cast_precision_loss,
@@ -721,13 +929,13 @@ impl Running<'_> {
                 .filter(|call| call.look != JUDGE)
                 .collect(),
             pairs: self.judge.pairs(),
-            base: result.counts.base(),
+            base: base.cloned().unwrap_or_default(),
             report: report.to_vec(),
         };
         let file = json!({
             "at": now, "exitCode": end.code(), "report": report,
             "end": end.to_string(), "made": recording.made,
-            "tokens": tokens, "tokensUsed": self.wire.used(),
+            "tokens": tokens, "tokensUsed": self.paid().used(),
             "tiers": tiers, "cost": format!("${paid:.2}"),
             "costAtStandardPrice": format!("${dollars:.2}"),
         });
@@ -740,11 +948,11 @@ impl Running<'_> {
                 return Err(End::NoResult(why));
             }
         }
-        let (name, folder) = (now.replace(':', "-"), self.world.folder("results"));
+        let (name, folder) = (now.replace(':', "-"), self.world.place(&own, "results"));
         let name = format!("{name}.json");
         put(&folder, &name, text.as_bytes()).map_err(End::NoResult)?;
-        if *end == End::Passed {
-            let recording = self.world.folder("recording");
+        if *end == End::Passed && base.is_some() {
+            let recording = self.world.place(&own, "recording");
             if let Err(why) = put(&recording, FILE, &bytes) {
                 // A result that says "passed" stands only beside its recording.
                 let _ = std::fs::remove_file(folder.join(name));
@@ -752,6 +960,15 @@ impl Running<'_> {
             }
         }
         Ok(())
+    }
+}
+
+/// Passed, unless there are reasons why not.
+fn ended_by(reasons: Vec<String>) -> End {
+    if reasons.is_empty() {
+        End::Passed
+    } else {
+        End::Failed(reasons)
     }
 }
 
@@ -770,9 +987,10 @@ const fn severity(caught: &Caught) -> u8 {
     }
 }
 
-/// The report's lines, with those about more looks and the numbers.
-fn finished(result: &Outcome) -> Vec<String> {
+/// The report's lines, with these and the numbers.
+fn finished(result: &Outcome, cut: Option<String>) -> Vec<String> {
     let mut lines = result.lines.clone();
+    lines.extend(cut);
     let unread = result.counts.unread.iter();
     lines.extend(unread.map(|chat| format!("not read to its end: {chat}")));
     let word = |found: &bool| if *found { "found" } else { "missed" };

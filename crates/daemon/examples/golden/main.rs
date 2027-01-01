@@ -1,4 +1,4 @@
-//! Whether a dream learns what it should: `cargo run -p svapna-daemon --example golden`, and `-- --live --max-tokens <n>` before a prompt, a rule or a model changes (V2.5 D11).
+//! Whether a dream learns what it should: `cargo run -p svapna-daemon --example golden`, `-- --live --max-tokens <n>` before a prompt, a rule or a model changes, and `-- --proof --max-dollars <n>` for chats that no prompt was made with (V2.5 D11).
 
 mod args;
 mod build;
@@ -8,6 +8,7 @@ mod matching;
 mod nights;
 mod pass;
 mod pipe;
+mod proof;
 mod recording;
 mod report;
 mod run;
@@ -96,7 +97,10 @@ async fn main() -> ExitCode {
     };
     let model = model.unwrap_or_else(|| MODEL.to_owned());
     let on_claude = provider_of(&model) == ProviderId::Claude;
-    let is_live = matches!(args::read(&args), Ok(args::Wish::Live { .. }));
+    let is_live = matches!(
+        args::read(&args),
+        Ok(args::Wish::Live { .. } | args::Wish::Proof { .. })
+    );
     let claude = if on_claude && is_live {
         match claude().await {
             Ok(way) => Some(way),

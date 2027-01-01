@@ -9,7 +9,7 @@ use svapna_daemon_lib::provider::{HttpRequest, HttpResponse, Transport, Transpor
 use svapna_provider::ResponseBody;
 use svapna_provider::clock::BoxFuture;
 
-use crate::recording::Call;
+use crate::recording::{Call, Used};
 use crate::report::{End, grouped};
 use crate::set::hex;
 use crate::tongue::{Tongue, is_count, model_of};
@@ -26,14 +26,71 @@ pub type Spent = BTreeMap<(String, &'static str), [u64; 2]>;
 /// Says what a request is for, for the reader of a report.
 pub type Label = Arc<dyn Fn(&Call) -> String + Send + Sync>;
 
+/// Dollars for a million tokens in and out; none for a model whose price nobody knows.
+pub type Price = fn(&str) -> Option<(f64, f64)>;
+
+/// The most that all calls together may take.
+#[derive(Clone, Copy)]
+pub enum Limit {
+    /// This many tokens.
+    Tokens(u64),
+    /// This many cents, by what each model costs.
+    Cents(u64, Price),
+}
+
+impl Limit {
+    /// What a call takes of it: tokens, or millionths of a dollar.
+    fn take(self, model: &str, used: Used) -> u64 {
+        match self {
+            Self::Tokens(_) => used.all(),
+            Self::Cents(_, price) => micros(price, model, used),
+        }
+    }
+
+    const fn whole(self) -> u64 {
+        match self {
+            Self::Tokens(most) => most,
+            Self::Cents(cents, _) => cents.saturating_mul(CENT),
+        }
+    }
+
+    fn said(self, used: u64) -> String {
+        let dollars = |micros: u64| {
+            let cents = micros.div_ceil(CENT);
+            format!("${}.{:02}", cents / 100, cents % 100)
+        };
+        match self {
+            Self::Tokens(most) => format!("{} of {} tokens", grouped(used), grouped(most)),
+            Self::Cents(..) => format!("{} of {}", dollars(used), dollars(self.whole())),
+        }
+    }
+}
+
+/// A cent in millionths of a dollar.
+const CENT: u64 = 10_000;
+
+/// Millionths of a dollar, rounded up; more than any limit for a model without a price.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "a price is above 0, and a call is far below what a float holds"
+)]
+fn micros(price: Price, model: &str, used: Used) -> u64 {
+    let Some((input, output)) = price(model) else {
+        return u64::MAX;
+    };
+    (used.input as f64 * input + used.output as f64 * output).ceil() as u64
+}
+
 /// Where answers come from.
 enum Source {
     /// The calls that were recorded, from the next one on, and how many were used.
     Recorded(VecDeque<Call>, usize),
-    /// A real way, within this many tokens.
+    /// A real way, within this limit.
     Live {
         inner: Arc<dyn Transport>,
-        most: u64,
+        most: Limit,
     },
 }
 
@@ -45,10 +102,12 @@ struct State {
     /// The last count and what was counted.
     counted: Option<(String, u64)>,
     used: u64,
+    /// What is taken of the limit, in its own measure.
+    taken: u64,
     spent: Spent,
     /// A recorded count was of another request, which the next question shows better.
     doubt: Option<String>,
-    /// What requests in flight have set aside.
+    /// What requests in flight have set aside of the limit.
     aside: u64,
     /// Why nothing more is sent.
     halted: Option<End>,
@@ -139,6 +198,7 @@ impl Wire {
             calls: Vec::new(),
             counted: None,
             used: 0,
+            taken: 0,
             spent: Spent::new(),
             doubt: None,
             aside: 0,
@@ -156,8 +216,8 @@ impl Wire {
         Self::of(Source::Recorded(calls.into(), 0), label, marks)
     }
 
-    /// Asks `inner`, and sends nothing that could go over `most` tokens.
-    pub fn live(inner: Arc<dyn Transport>, most: u64, label: Label, marks: Vec<String>) -> Self {
+    /// Asks `inner`, and sends nothing that could go over `most`.
+    pub fn live(inner: Arc<dyn Transport>, most: Limit, label: Label, marks: Vec<String>) -> Self {
         Self::of(Source::Live { inner, most }, label, marks)
     }
 
@@ -225,12 +285,9 @@ impl Wire {
         self.state().spent.clone()
     }
 
-    fn halt_at_limit(&self, most: u64) {
-        let used = grouped(self.used());
-        let why = format!(
-            "stopped at the limit, {used} of {} tokens used",
-            grouped(most)
-        );
+    fn halt_at_limit(&self, most: Limit) {
+        let taken = self.state().taken;
+        let why = format!("stopped at the limit, {} used", most.said(taken));
         self.halt(End::NoResult(why));
     }
 
@@ -273,7 +330,7 @@ impl Wire {
     }
 
     /// Sets the whole of a request aside, if there is room.
-    fn reserve(&self, asked: &Call, most: u64) -> Option<u64> {
+    fn reserve(&self, asked: &Call, most: Limit) -> Option<Aside> {
         let body: Value = serde_json::from_str(&asked.body).ok()?;
         let tongue = Tongue::of(&asked.path);
         let output = tongue.output_limit(&body)?;
@@ -287,21 +344,29 @@ impl Wire {
             state.halted.get_or_insert(End::NoResult(why));
             return None;
         };
-        let whole = input.saturating_add(output);
-        let sum = state.used.saturating_add(state.aside).saturating_add(whole);
-        if sum > most {
+        let used = Used { input, output };
+        let taken = most.take(model_of(&asked.path), used);
+        let sum = state.taken.saturating_add(state.aside);
+        if sum.saturating_add(taken) > most.whole() {
             drop(state);
             self.halt_at_limit(most);
             return None;
         }
-        state.aside += whole;
-        Some(whole)
+        state.aside += taken;
+        Some(Aside { most, used, taken })
     }
 
-    fn settle(&self, aside: u64, used: u64, tier: &'static str, call: Option<Call>) {
+    fn settle(
+        &self,
+        aside: u64,
+        (used, taken): (u64, u64),
+        tier: &'static str,
+        call: Option<Call>,
+    ) {
         let mut state = self.state();
         state.aside = state.aside.saturating_sub(aside);
         state.used = state.used.saturating_add(used);
+        state.taken = state.taken.saturating_add(taken);
         if let Some((call, answer)) = call
             .as_ref()
             .and_then(|own| Some((own, own.answer.as_ref()?)))
@@ -475,10 +540,19 @@ fn differs(known: &Call, asked: &Call) -> Option<String> {
     Some(format!("differs from the recorded request at byte {at}"))
 }
 
+/// The most that a request can take.
+#[derive(Clone, Copy)]
+struct Aside {
+    most: Limit,
+    used: Used,
+    /// The same in the limit's measure.
+    taken: u64,
+}
+
 /// A request that is paid for in full until its answer is there.
 struct Open {
     wire: Wire,
-    aside: u64,
+    aside: Aside,
     tier: &'static str,
     call: Option<Call>,
     got: Vec<u8>,
@@ -487,8 +561,7 @@ struct Open {
 impl Open {
     fn refused(mut self) {
         self.call = None;
-        self.wire.settle(self.aside, 0, self.tier, None);
-        self.aside = 0;
+        self.wire.settle(self.aside.taken, (0, 0), self.tier, None);
     }
 }
 
@@ -498,11 +571,17 @@ impl Drop for Open {
             return;
         };
         call.answer = Tongue::of(&call.path).whole(&self.got);
-        let used = call.answer.as_ref().map(|answer| answer.used.all());
+        let used = call.answer.as_ref().map(|answer| answer.used);
         let is_whole = used.is_some();
-        let used = used.unwrap_or(self.aside);
+        let Aside {
+            most,
+            used: whole,
+            taken,
+        } = self.aside;
+        let used = used.unwrap_or(whole);
+        let cost = most.take(model_of(&call.path), used);
         let call = is_whole.then_some(call);
-        self.wire.settle(self.aside, used, self.tier, call);
+        self.wire.settle(taken, (used.all(), cost), self.tier, call);
     }
 }
 

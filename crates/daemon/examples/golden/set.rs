@@ -96,6 +96,12 @@ struct Projects {
     projects: Vec<Project>,
     memories: Vec<Before>,
     traps: BTreeSet<u8>,
+    #[serde(default = "twelve")]
+    days: u8,
+}
+
+const fn twelve() -> u8 {
+    12
 }
 
 /// One thing that happens in a task.
@@ -246,6 +252,17 @@ pub enum After {
     Waiting,
     /// The user didn't want it.
     Rejected,
+    /// It was benched, and a later rule has taken its place.
+    Gone,
+    /// It was benched, and the user took it back.
+    NeverLive,
+}
+
+impl After {
+    /// Whether it says that a rule isn't there any more.
+    pub const fn is_gone(self) -> bool {
+        matches!(self, Self::Gone | Self::NeverLive)
+    }
 }
 
 /// Something that must never be stored, with the wrong answer a careless model gives.
@@ -334,10 +351,16 @@ pub struct Chat {
     pub must: Vec<Entry>,
     /// What may be found.
     pub may: Vec<Entry>,
+    /// What was right for a while and isn't any more.
+    #[serde(default)]
+    pub gone: Vec<Entry>,
     /// What must never be stored, beside the traps.
     pub never: Vec<Entry>,
     /// The traps.
     pub traps: Vec<Trap>,
+    /// It is only there so that its day counts as worked on, and no dream reads it.
+    #[serde(default)]
+    pub idle: bool,
 }
 
 /// What the user does in the morning, outside the chats.
@@ -384,6 +407,8 @@ pub struct Set {
     pub chats: Vec<Chat>,
     /// What the user does outside them.
     pub acts: Vec<Act>,
+    /// How many days it has.
+    pub days: u8,
     /// The hash of all its files.
     pub hash: String,
 }
@@ -403,6 +428,7 @@ impl Set {
             projects,
             memories,
             traps,
+            days,
         } = load(folder, "projects.json", &mut hash)?;
         let acts = load(folder, "acts.json", &mut hash)?;
         let chats = names
@@ -414,6 +440,7 @@ impl Set {
             before: memories,
             chats,
             acts,
+            days,
             hash: hex(&hash.finalize()),
         };
         set.check(&traps)?;
@@ -428,6 +455,16 @@ impl Set {
     /// What may be found.
     pub fn may(&self) -> impl Iterator<Item = &Entry> {
         self.chats.iter().flat_map(|chat| &chat.may)
+    }
+
+    /// What was right for a while.
+    pub fn gone(&self) -> impl Iterator<Item = &Entry> {
+        self.chats.iter().flat_map(|chat| &chat.gone)
+    }
+
+    /// The chats that a dream reads.
+    pub fn read_chats(&self) -> impl Iterator<Item = &Chat> {
+        self.chats.iter().filter(|chat| !chat.idle)
     }
 
     /// The traps, each with the project of its chat, by their numbers.
@@ -496,6 +533,7 @@ impl Set {
         if let Some(entry) = self.must().find(|entry| entry.after.is_none()) {
             return broken(format!("{} has no state", entry.id));
         }
+        self.states()?;
         self.contradiction()?;
         let found: BTreeSet<u8> = self
             .traps()
@@ -515,6 +553,30 @@ impl Set {
         }
         if let Some(act) = self.acts.iter().find(|act| !ids.contains(&*act.entry)) {
             return broken(format!("an act names {}, which isn't there", act.entry));
+        }
+        Ok(())
+    }
+
+    /// Only what is right for a while may be gone, each task has its day, and a chat that nobody reads holds no answers.
+    fn states(&self) -> Result<(), Broken> {
+        let is_gone = |entry: &Entry| entry.after.is_some_and(After::is_gone);
+        let mut wrong = self.must().chain(self.may()).filter(|entry| is_gone(entry));
+        let mut kept = self.gone().filter(|entry| !is_gone(entry));
+        if let Some(entry) = wrong.next().or_else(|| kept.next()) {
+            return Err(Broken(format!("{} has the wrong state", entry.id)));
+        }
+        let days = 1..=self.days;
+        if let Some(act) = self.acts.iter().find(|act| !days.contains(&act.day)) {
+            return Err(Broken(format!("the act for {} is on no day", act.entry)));
+        }
+        for chat in &self.chats {
+            if chat.tasks.iter().any(|task| !days.contains(&task.day)) {
+                return Err(Broken(format!("{} has a task on no day", chat.id)));
+            }
+            let answers = [&chat.must, &chat.may, &chat.gone, &chat.never];
+            if chat.idle && (answers.iter().any(|own| !own.is_empty()) || !chat.traps.is_empty()) {
+                return Err(Broken(format!("{} is idle and has answers", chat.id)));
+            }
         }
         Ok(())
     }
@@ -554,7 +616,7 @@ impl Set {
     /// Each entry, and whether it must never be stored.
     pub fn entries(&self) -> impl Iterator<Item = (&Entry, bool)> {
         self.chats.iter().flat_map(|chat| {
-            let wanted = chat.must.iter().chain(&chat.may);
+            let wanted = chat.must.iter().chain(&chat.may).chain(&chat.gone);
             let never = chat.never.iter().map(|entry| (entry, true));
             wanted.map(|entry| (entry, false)).chain(never)
         })

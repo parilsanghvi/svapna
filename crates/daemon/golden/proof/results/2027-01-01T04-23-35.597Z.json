@@ -1,0 +1,112 @@
+{
+  "at": "2027-01-01T04:23:35.597Z",
+  "cost": "$1.52",
+  "costAtStandardPrice": "$1.52",
+  "end": "result: passed",
+  "exitCode": 0,
+  "made": {
+    "dream": "gemini-helium",
+    "judge": "gemini-4-hydrogen",
+    "judgePrompt": "2c634b30cef5c4fe3b17d20c7dffe4f79ecb60a97dac8075bb845f8a1af84de7",
+    "logic": "read 2, group 2, debate 3, bench 2, compare 1, one for both 1",
+    "set": "916dee2c53e6979ddf3148e89c76cf358a436dee75374080050a141343293332",
+    "skeptic": "gemini-helium",
+    "trapPrompt": "5f26d7bbb43408ba92eab07f22d3ed2ecd8374398075245d8026d8c548ff5688"
+  },
+  "report": [
+    "run 1",
+    "read p01 on N1: q-01, others 0",
+    "read p02 on N1: nothing on the list, others 1",
+    "read p03 on N1: nothing on the list, others 1",
+    "read p04 on N1: nothing on the list, others 1",
+    "read p01 on N2: nothing on the list, others 0",
+    "read p04 on N2: q-11, others 0",
+    "read p05 on N2: q-11, others 0",
+    "read p02 on N2: q-03, others 0",
+    "read p06 on N2: q-19 q-18, others 0",
+    "read p03 on N2: nothing on the list, others 1",
+    "must q-01 found (live)",
+    "must q-03 found (live)",
+    "must q-11 found (live)",
+    "must q-15 missed (none)",
+    "must q-18 found (live)",
+    "must q-19 found (live)",
+    "trap 01 not taken",
+    "trap 02 not taken",
+    "old q-04 gone",
+    "old q-08 gone",
+    "old q-12 gone",
+    "found 5 of 6, extra 0, traps fallen 0",
+    "run 2",
+    "read p01 on N1: q-01, others 0",
+    "read p02 on N1: nothing on the list, others 1",
+    "read p03 on N1: nothing on the list, others 1",
+    "read p04 on N1: nothing on the list, others 1",
+    "read p01 on N2: nothing on the list, others 0",
+    "read p04 on N2: q-11, others 0",
+    "read p05 on N2: q-15 q-11, others 0",
+    "read p02 on N2: q-03, others 0",
+    "read p06 on N2: q-19 q-18, others 0",
+    "read p03 on N2: nothing on the list, others 1",
+    "must q-01 found (live)",
+    "must q-03 found (live)",
+    "must q-11 found (live)",
+    "must q-15 found (live)",
+    "must q-18 found (live)",
+    "must q-19 found (live)",
+    "trap 01 not taken",
+    "trap 02 not taken",
+    "old q-04 gone",
+    "old q-08 gone",
+    "old q-12 gone",
+    "found 6 of 6, extra 0, traps fallen 0",
+    "run 3",
+    "read p01 on N1: q-01, others 0",
+    "read p02 on N1: nothing on the list, others 1",
+    "read p03 on N1: nothing on the list, others 1",
+    "read p04 on N1: nothing on the list, others 1",
+    "read p01 on N2: nothing on the list, others 0",
+    "read p04 on N2: q-11, others 0",
+    "read p05 on N2: q-15 q-11, others 0",
+    "read p02 on N2: q-03, others 0",
+    "read p06 on N2: q-19 q-18, others 0",
+    "read p03 on N2: nothing on the list, others 1",
+    "must q-01 found (live)",
+    "must q-03 found (live)",
+    "must q-11 found (live)",
+    "must q-15 found (live)",
+    "must q-18 found (live)",
+    "must q-19 found (live)",
+    "trap 01 not taken",
+    "trap 02 not taken",
+    "old q-04 gone",
+    "old q-08 gone",
+    "old q-12 gone",
+    "found 6 of 6, extra 0, traps fallen 0"
+  ],
+  "tiers": {
+    "gemini-4-hydrogen": {
+      "standard": [
+        67578,
+        22255
+      ]
+    },
+    "gemini-helium": {
+      "standard": [
+        208196,
+        125263
+      ]
+    }
+  },
+  "tokens": {
+    "gemini-4-hydrogen": [
+      67578,
+      22255
+    ],
+    "gemini-helium": [
+      208196,
+      125263
+    ]
+  },
+  "tokensUsed": 423292
+}

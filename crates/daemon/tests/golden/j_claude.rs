@@ -20,7 +20,7 @@ use crate::rig::{Nobody, Place, last, live, passed, replay, run, said, snapshot}
 use crate::run::{self, World};
 use crate::stub::{Faults, INPUT, OUTPUT, Stub};
 use crate::tongue::{Tongue, is_count, model_of};
-use crate::wire::{self, Both, Wire};
+use crate::wire::{self, Both, Limit, Wire};
 
 const SONNET: &str = "claude-sonnet-5-6";
 const MESSAGES: &str = "/v1/messages";
@@ -346,7 +346,7 @@ async fn c8_t31_the_limit_on_claude() {
         (13_500, 4),
     ] {
         let claude = Claude::new(&[]);
-        let wire = Wire::live(claude.clone(), most, label(), Vec::new());
+        let wire = Wire::live(claude.clone(), Limit::Tokens(most), label(), Vec::new());
         let mut n = 0;
         while ask(&wire, n).await {
             n += 1;
@@ -369,7 +369,7 @@ async fn c8_t31_what_each_end_costs_on_claude() {
         (Comes::Nothing, 9_000, false),
     ] {
         let claude = Claude::new(&[comes]);
-        let wire = Wire::live(claude.clone(), 100_000, label(), Vec::new());
+        let wire = Wire::live(claude.clone(), Limit::Tokens(100_000), label(), Vec::new());
         assert!(ask(&wire, 0).await, "{comes:?}");
         assert_eq!(wire.used(), used, "{comes:?}");
         let kept = wire.calls().iter().any(|call| call.answer.is_some());
@@ -390,7 +390,7 @@ async fn c8_t31_what_each_end_costs_on_claude() {
 #[tokio::test]
 async fn c8_t31_nothing_leaves_for_claude_uncounted() {
     let claude = Claude::new(&[]);
-    let wire = Wire::live(claude.clone(), 100_000, label(), Vec::new());
+    let wire = Wire::live(claude.clone(), Limit::Tokens(100_000), label(), Vec::new());
     let whole = body("a", "low", 10, "object");
     assert_eq!(send(&wire, MESSAGES, &whole).await, None);
     let why = End::NoResult("a request wasn't counted".to_owned());

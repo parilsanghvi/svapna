@@ -1,4 +1,4 @@
-//! Twelve days of the made-up user's work and the nights after them, on a daemon of their own (V2.5 D11 CH, RU2).
+//! Some days of the made-up user's work and the nights after them, on a daemon of their own (V2.5 D11 CH, RU2).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -23,7 +23,7 @@ use svapna_provider::clock::{BoxFuture, TokioClock};
 use svapna_store::{ChatId, ProjectId, RunId, Store};
 
 use crate::build::{self, Step};
-use crate::lab::{AtHome, DAYS, Lab, Wall, millis, moment, project_id, since_midnight};
+use crate::lab::{AtHome, Lab, Wall, millis, moment, project_id, since_midnight};
 use crate::matching::{Learned, Lost, State, Stopped};
 use crate::pipe::Window;
 use crate::set::{ACTS, Act, Before, Chat, Deed, EVERYWHERE, Set, Words, chat_of};
@@ -186,7 +186,7 @@ struct Playing<'a> {
     played: Played,
 }
 
-/// Plays the twelve days and nights.
+/// Plays the set's days and nights.
 /// # Errors
 /// Something went wrong that says nothing about what was learned.
 pub async fn play(
@@ -211,7 +211,7 @@ pub async fn play(
         let id = project_id(&project.id)?;
         playing.names.projects.insert(id, project.id.clone());
     }
-    for day in 1..=DAYS {
+    for day in 1..=look.set.days {
         playing.day(day, pick).await?;
     }
     Ok(playing.played)
@@ -268,7 +268,7 @@ impl Playing<'_> {
         }
         let state = dreams.read().map_err(text)?;
         self.evening(day, &state, &repo)?;
-        if day == DAYS {
+        if day == self.look.set.days {
             self.last(&state, &daemon.store());
         }
         drop((state, dreams, repo, window));
@@ -824,7 +824,7 @@ fn of<'a>(look: &Look<'a>, day: u8) -> Result<Vec<(SystemTime, Doing<'a>)>, Stri
 
 /// Whether the look has a chat of the entry; the look at the whole set has them all.
 fn is_about(look: &Look<'_>, entry: &str) -> bool {
-    let is_whole = look.reads.len() == look.set.chats.len();
+    let is_whole = look.reads.len() == look.set.read_chats().count();
     let mut all = look.set.must().chain(look.set.may());
     is_whole
         || all.find(|own| own.id == entry).is_some_and(|entry| {

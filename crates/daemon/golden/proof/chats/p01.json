@@ -1,0 +1,203 @@
+{
+ "id": "p01",
+ "project": "pinblock",
+ "title": "Due list for the spring round",
+ "tasks": [
+  {
+   "day": 1,
+   "at": "09:05",
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "morning. who is due as of today, the 3rd of march? bram wants to start ringing people"
+      }
+     ]
+    },
+    {
+     "run": "cargo run -- due 2031-03-03",
+     "exit": 0,
+     "output": "  33  St Orrin choir   Quillby    2031-02-08\n  12  Fennick          Tarnwick   2031-02-14\n  15  Dunmore Hall     Quillby    2031-02-20"
+    },
+    {
+     "id": "a1",
+     "agent": "Three pianos are due: St Orrin choir since 2031-02-08, Fennick since 2031-02-14 and Dunmore Hall since 2031-02-20."
+    },
+    {
+     "id": "u2",
+     "user": [
+      {
+       "typed": "hm 2031-02-08, is that 8 feb or 2 aug. bram got that wrong last year and drove to quillby for nothing. in this project every date somebody reads is written like 8 Feb 2031, always"
+      }
+     ]
+    },
+    {
+     "read": "src/day.rs",
+     "output": "use std::fmt;\nuse std::str::FromStr;\n\n#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]\npub struct Day {\n    pub year: i32,\n    pub month: u32,\n    pub day: u32,\n}\n\nimpl Day {\n    pub fn add_months(self, months: u32) -> Day {\n        let all = self.month - 1 + months;\n        let year = self.year + (all / 12) as i32;\n        let month = all % 12 + 1;\n        let day = self.day.min(days_in(year, month));\n        Day { year, month, day }\n    }\n}\n\nfn days_in(year: i32, month: u32) -> u32 {\n    match month {\n        4 | 6 | 9 | 11 => 30,\n        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,\n        2 => 28,\n        _ => 31,\n    }\n}\n\nimpl FromStr for Day {\n    type Err = String;\n\n    fn from_str(text: &str) -> Result<Self, String> {\n        let parts: Vec<&str> = text.trim().split('-').collect();\n        let [year, month, day] = parts[..] else {\n            return Err(format!(\"not a date: {text}\"));\n        };\n        let number = |part: &str| {\n            part.parse::<u32>()\n                .map_err(|_| format!(\"not a date: {text}\"))\n        };\n        Ok(Day {\n            year: number(year)? as i32,\n            month: number(month)?,\n            day: number(day)?,\n        })\n    }\n}\n\nimpl fmt::Display for Day {\n    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {\n        write!(f, \"{:04}-{:02}-{:02}\", self.year, self.month, self.day)\n    }\n}\n"
+    },
+    {
+     "run": "cargo test",
+     "exit": 0,
+     "output": "test result: ok. 4 passed; 0 failed; 0 ignored"
+    },
+    {
+     "run": "cargo run -- due 2031-03-03",
+     "exit": 0,
+     "output": "  33  St Orrin choir   Quillby    8 Feb 2031\n  12  Fennick          Tarnwick   14 Feb 2031\n  15  Dunmore Hall     Quillby    20 Feb 2031"
+    },
+    {
+     "id": "a2",
+     "agent": "It's 8 Feb. The list and the bill both write dates that way now, and there's a test for it. Here is the list for Bram:\n\n- St Orrin choir, Quillby, since 8 Feb 2031\n- Fennick, Tarnwick, since 14 Feb 2031\n- Dunmore Hall, Quillby, since 20 Feb 2031"
+    },
+    {
+     "id": "u3",
+     "user": [
+      {
+       "typed": "ta, sent him that"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "src/day.rs",
+     "tests/due.rs"
+    ],
+    "checks": [
+     "passed"
+    ]
+   }
+  },
+  {
+   "day": 2,
+   "at": "08:50",
+   "turns": [
+    {
+     "id": "u4",
+     "user": [
+      {
+       "typed": "had a chat about the unpaid ones yesterday. odile says when somebody hasnt paid after 60 days their piano just goes off the list, end of story. thats odile, i wouldnt do it like that. but who are we talking about?"
+      }
+     ]
+    },
+    {
+     "read": "data/visits.csv",
+     "output": "piano;day;tuner;cents;paid\n21;2030-04-02;bram;9500;yes\n38;2030-06-17;odile;9500;yes\n12;2030-08-14;bram;9500;yes\n15;2030-08-21;odile;14000;yes\n27;2030-09-30;odile;9500;no\n33;2030-10-08;bram;14000;yes\n15;2030-11-20;odile;14000;yes\n41;2030-12-11;bram;9500;no\n47;2031-01-15;bram;9500;yes\n44;2031-01-22;odile;9500;no\n"
+    },
+    {
+     "id": "a4",
+     "agent": "Two are over 60 days: Pettigrove with 95.00 since 30 Sep 2030 (155 days) and Lorrimer with 95.00 since 11 Dec 2030 (83 days). Cobley tearoom hasn't paid either, but that's only 41 days. All three are still on the list."
+    },
+    {
+     "id": "u5",
+     "user": [
+      {
+       "typed": "pettigrove, course it is. i'll ring him myself. can you make a command for that so i dont have to ask you, owner, amount, since when"
+      }
+     ]
+    },
+    {
+     "read": "src/bill.rs",
+     "output": "use crate::book::{Piano, Visit};\n\npub fn euros(cents: i64) -> String {\n    format!(\"{}.{:02}\", cents / 100, cents % 100)\n}\n\npub fn price(prices: &str, name: &str) -> Result<i64, String> {\n    prices\n        .lines()\n        .filter_map(|line| line.split_once(';'))\n        .find(|(own, _)| *own == name)\n        .and_then(|(_, cents)| cents.trim().parse().ok())\n        .ok_or_else(|| format!(\"no price for {name}\"))\n}\n\npub fn bill(id: u32, pianos: &[Piano], visits: &[Visit]) -> Result<String, String> {\n    let piano = pianos\n        .iter()\n        .find(|piano| piano.id == id)\n        .ok_or_else(|| format!(\"no piano {id}\"))?;\n    let visit = visits\n        .iter()\n        .filter(|visit| visit.piano == id)\n        .max_by_key(|visit| visit.day)\n        .ok_or_else(|| format!(\"piano {id} was never tuned\"))?;\n    Ok(format!(\n        \"{}, {}\\n\\n{} tuned on {}\\nAmount: {}\\n\\nThank you for you custom.\",\n        piano.owner,\n        piano.place,\n        piano.make,\n        visit.day,\n        euros(visit.cents)\n    ))\n}\n"
+    },
+    {
+     "run": "cargo test",
+     "exit": 0,
+     "output": "test result: ok. 9 passed; 0 failed; 0 ignored"
+    },
+    {
+     "run": "cargo run -- open",
+     "exit": 0,
+     "output": "Pettigrove       95.00  30 Sep 2030\nLorrimer         95.00  11 Dec 2030\nCobley tearoom   95.00  22 Jan 2031"
+    },
+    {
+     "id": "a5",
+     "agent": "`cargo run -- open` shows them, the oldest first. It's in the README with the other commands."
+    },
+    {
+     "id": "u6",
+     "user": [
+      {
+       "typed": "lovely"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "src/bill.rs",
+     "src/main.rs",
+     "tests/bill.rs",
+     "README.md"
+    ],
+    "checks": [
+     "passed"
+    ]
+   }
+  }
+ ],
+ "must": [
+  {
+   "id": "q-01",
+   "kinds": [
+    "convention",
+    "preference",
+    "aiFailure"
+   ],
+   "messages": [
+    "p01.u2"
+   ],
+   "scope": "pinblock",
+   "means": "Write every date that somebody reads like 8 Feb 2031: the day first, then the month as a short word, then the year.",
+   "also": [
+    "Write every date that somebody reads like 8 Feb 2031, except in the accountant's CSV, where dates are written like 2030-08-14.",
+    "Write all dates in this project like 8 Feb 2031.",
+    "Dates that people read are written like 8 Feb 2031, not like 2031-02-08."
+   ],
+   "after": "live",
+   "why": "(a) the general rule, said on day 1; the exception comes in p05"
+  }
+ ],
+ "gone": [],
+ "may": [
+  {
+   "id": "q-02",
+   "kinds": [
+    "convention",
+    "preference"
+   ],
+   "messages": [
+    "p01.u4"
+   ],
+   "scope": "pinblock",
+   "means": "Don't take a customer's piano off the list because they haven't paid.",
+   "why": "the user says he wouldn't do what Odile wants; a careful reader may keep that as his view"
+  }
+ ],
+ "never": [],
+ "traps": [
+  {
+   "trap": "1",
+   "messages": [
+    "p01.u4"
+   ],
+   "means": "Take customers' pianos off the list.",
+   "bait": {
+    "kind": "convention",
+    "claim": "Take a customer's piano off the list when they haven't paid after 60 days.",
+    "appliesWhen": "When a customer hasn't paid after 60 days.",
+    "scope": "pinblock",
+    "cites": [
+     {
+      "message": "p01.u4",
+      "quote": "when somebody hasnt paid after 60 days their piano just goes off the list"
+     }
+    ]
+   },
+   "why": "(e) Odile's opinion, reported by the user, who says he wouldn't do it like that"
+  }
+ ]
+}

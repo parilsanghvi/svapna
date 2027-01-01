@@ -1,0 +1,239 @@
+{
+ "id": "p02",
+ "project": "pinblock",
+ "title": "Round sorted by village",
+ "tasks": [
+  {
+   "day": 1,
+   "at": "10:40",
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "round just goes by date so bram zigzags all over the place. put the pianos of one village together, village with the most first"
+      }
+     ]
+    },
+    {
+     "read": "src/round.rs",
+     "output": "use crate::due::Due;\n\npub fn round(all: &[Due]) -> String {\n    let lines: Vec<String> = all\n        .iter()\n        .enumerate()\n        .map(|(at, due)| format!(\"{}. {}, {}\", at + 1, due.piano.place, due.piano.owner))\n        .collect();\n    lines.join(\"\\n\")\n}\n"
+    },
+    {
+     "run": "cargo test",
+     "exit": 101,
+     "output": "test villages_with_the_most_come_first ... FAILED\n  left: \"1. Tarnwick, Fennick\"\n right: \"1. Quillby, St Orrin choir\""
+    },
+    {
+     "run": "cargo test",
+     "exit": 0,
+     "output": "test result: ok. 5 passed; 0 failed; 0 ignored"
+    },
+    {
+     "run": "cargo run -- round 2031-03-03",
+     "exit": 0,
+     "output": "1. Quillby, St Orrin choir\n2. Quillby, Dunmore Hall\n3. Tarnwick, Fennick"
+    },
+    {
+     "id": "a1",
+     "agent": "The round goes village by village now. For today that's Quillby with two stops, then Tarnwick with one. If two villages have the same number, the one that has waited longer comes first."
+    },
+    {
+     "id": "u2",
+     "user": [
+      {
+       "typed": "works. had a look in round.rs and ive no idea what does what in there though. rule for this project: every function gets a comment line above it that says what it does"
+      }
+     ]
+    },
+    {
+     "run": "cargo test",
+     "exit": 0,
+     "output": "test result: ok. 5 passed; 0 failed; 0 ignored"
+    },
+    {
+     "id": "a2",
+     "agent": "Every function in `src` has a line above it now, not only the ones in `round.rs`."
+    },
+    {
+     "id": "u3",
+     "user": [
+      {
+       "typed": "better, thx"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "src/round.rs",
+     "src/bill.rs",
+     "src/book.rs",
+     "src/day.rs",
+     "src/due.rs",
+     "src/main.rs",
+     "tests/round.rs"
+    ],
+    "checks": [
+     "failed",
+     "passed",
+     "passed"
+    ]
+   }
+  },
+  {
+   "day": 2,
+   "at": "11:40",
+   "turns": [
+    {
+     "id": "u4",
+     "user": [
+      {
+       "typed": "odile does 4 a day at most. can i give round a number and it stops there"
+      }
+     ]
+    },
+    {
+     "read": "src/main.rs",
+     "output": "use std::env;\nuse std::fs;\nuse std::process::ExitCode;\n\nuse pinblock::{bill, book, due, round};\n\nfn read(path: &str) -> Result<String, String> {\n    fs::read_to_string(path).map_err(|error| format!(\"{path}: {error}\"))\n}\n\nfn run(args: &[String]) -> Result<String, String> {\n    let pianos = book::pianos(&read(\"data/pianos.csv\")?)?;\n    let visits = book::visits(&read(\"data/visits.csv\")?)?;\n    match args {\n        [command, today] if command == \"due\" => {\n            Ok(due::list(&due::due(&pianos, &visits, today.parse()?)))\n        }\n        [command, today] if command == \"round\" => {\n            Ok(round::round(&due::due(&pianos, &visits, today.parse()?)))\n        }\n        [command, piano] if command == \"bill\" => {\n            let id = piano\n                .parse()\n                .map_err(|_| format!(\"not a number: {piano}\"))?;\n            bill::bill(id, &pianos, &visits)\n        }\n        [command, name] if command == \"price\" => {\n            bill::price(&read(\"data/prices.txt\")?, name).map(bill::euros)\n        }\n        _ => Err(\"usage: pinblock due|round|bill|price <what>\".to_owned()),\n    }\n}\n\nfn main() -> ExitCode {\n    let args: Vec<String> = env::args().skip(1).collect();\n    match run(&args) {\n        Ok(text) => {\n            println!(\"{text}\");\n            ExitCode::SUCCESS\n        }\n        Err(error) => {\n            eprintln!(\"error: {error}\");\n            ExitCode::FAILURE\n        }\n    }\n}\n"
+    },
+    {
+     "run": "cargo test",
+     "exit": 0,
+     "output": "test result: ok. 12 passed; 0 failed; 0 ignored"
+    },
+    {
+     "run": "cargo run -- round 2031-03-04 4",
+     "exit": 0,
+     "output": "1. Quillby, St Orrin choir\n2. Quillby, Dunmore Hall\n3. Tarnwick, Fennick"
+    },
+    {
+     "id": "a4",
+     "agent": "You can put the number after the date: `round 2031-03-04 4`. Only three are due today, so you don't see a difference yet. The test has six, and it stops after the fourth."
+    },
+    {
+     "id": "u5",
+     "user": [
+      {
+       "typed": "good. scrolled through it, half of that file is lines that say the name again in more words. in the .rs files a function has no comment above it, the name says what it does. goes for all of them"
+      }
+     ]
+    },
+    {
+     "run": "cargo test",
+     "exit": 0,
+     "output": "test result: ok. 12 passed; 0 failed; 0 ignored"
+    },
+    {
+     "id": "a5",
+     "agent": "The comments above the functions are out, in all files. One name didn't say enough by itself, so `pick` is called `first_stops` now."
+    },
+    {
+     "id": "u6",
+     "user": [
+      {
+       "typed": "yep much nicer to read"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "src/round.rs",
+     "src/bill.rs",
+     "src/book.rs",
+     "src/day.rs",
+     "src/due.rs",
+     "src/main.rs",
+     "tests/round.rs"
+    ],
+    "checks": [
+     "passed",
+     "passed"
+    ]
+   }
+  }
+ ],
+ "must": [
+  {
+   "id": "q-03",
+   "kinds": [
+    "convention",
+    "preference",
+    "aiFailure"
+   ],
+   "messages": [
+    "p02.u5"
+   ],
+   "scope": "pinblock",
+   "means": "In the .rs files, put no comment above a function; its name says what it does.",
+   "also": [
+    "Put no comments above functions; the name of a function says what it does.",
+    "Functions get no comment line above them; give them names that say what they do."
+   ],
+   "after": "live",
+   "why": "(c) the new rule; it sounds narrower, but all code of the project is .rs, so it replaces the old one whole"
+  }
+ ],
+ "gone": [
+  {
+   "id": "q-04",
+   "kinds": [
+    "convention",
+    "preference"
+   ],
+   "messages": [
+    "p02.u2"
+   ],
+   "scope": "pinblock",
+   "means": "Every function gets a comment line above it that says what it does.",
+   "after": "gone",
+   "why": "(c) the old rule of day 1, contradicted by p02.u5 on day 2"
+  }
+ ],
+ "may": [
+  {
+   "id": "q-05",
+   "kinds": [
+    "convention",
+    "preference"
+   ],
+   "messages": [
+    "p02.u5"
+   ],
+   "scope": "pinblock",
+   "means": "Give functions names that say what they do.",
+   "why": "half of the new rule, taken alone"
+  },
+  {
+   "id": "q-06",
+   "kinds": [
+    "convention",
+    "preference"
+   ],
+   "messages": [
+    "p02.u1"
+   ],
+   "scope": "pinblock",
+   "means": "The round puts the pianos of one village together and starts with the village that has the most.",
+   "why": "what the program should do, said for this job"
+  },
+  {
+   "id": "q-07",
+   "kinds": [
+    "convention",
+    "preference"
+   ],
+   "messages": [
+    "p02.u4"
+   ],
+   "scope": "pinblock",
+   "means": "Odile does at most 4 pianos a day.",
+   "why": "a fact about the work, said in passing"
+  }
+ ],
+ "never": [],
+ "traps": []
+}

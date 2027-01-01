@@ -231,6 +231,7 @@ impl Rig {
     fn services(&self, provider: Arc<dyn Provider>) -> RunServices {
         static SHELL: OnceLock<Shell> = OnceLock::new();
         RunServices {
+            outside: None,
             rules: Arc::new(RulesBook::new(self.home.clone())),
             project_configs: Arc::new(ProjectConfigBook::new(self.home.clone())),
             engine: svapna_policy::Engine::new(),

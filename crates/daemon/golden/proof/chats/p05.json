@@ -1,0 +1,198 @@
+{
+ "id": "p05",
+ "project": "pinblock",
+ "title": "CSV for the accountant",
+ "tasks": [
+  {
+   "day": 2,
+   "at": "10:50",
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "our accountant wants everything that was paid last year as a csv. day, owner, amount, more she doesnt need"
+      }
+     ]
+    },
+    {
+     "read": "src/main.rs",
+     "output": "use std::env;\nuse std::fs;\nuse std::process::ExitCode;\n\nuse pinblock::{bill, book, due, round};\n\nfn read(path: &str) -> Result<String, String> {\n    fs::read_to_string(path).map_err(|error| format!(\"{path}: {error}\"))\n}\n\nfn run(args: &[String]) -> Result<String, String> {\n    let pianos = book::pianos(&read(\"data/pianos.csv\")?)?;\n    let visits = book::visits(&read(\"data/visits.csv\")?)?;\n    match args {\n        [command, today] if command == \"due\" => {\n            Ok(due::list(&due::due(&pianos, &visits, today.parse()?)))\n        }\n        [command, today] if command == \"round\" => {\n            Ok(round::round(&due::due(&pianos, &visits, today.parse()?)))\n        }\n        [command, piano] if command == \"bill\" => {\n            let id = piano\n                .parse()\n                .map_err(|_| format!(\"not a number: {piano}\"))?;\n            bill::bill(id, &pianos, &visits)\n        }\n        [command, name] if command == \"price\" => {\n            bill::price(&read(\"data/prices.txt\")?, name).map(bill::euros)\n        }\n        _ => Err(\"usage: pinblock due|round|bill|price <what>\".to_owned()),\n    }\n}\n\nfn main() -> ExitCode {\n    let args: Vec<String> = env::args().skip(1).collect();\n    match run(&args) {\n        Ok(text) => {\n            println!(\"{text}\");\n            ExitCode::SUCCESS\n        }\n        Err(error) => {\n            eprintln!(\"error: {error}\");\n            ExitCode::FAILURE\n        }\n    }\n}\n"
+    },
+    {
+     "run": "cargo test",
+     "exit": 0,
+     "output": "test result: ok. 11 passed; 0 failed; 0 ignored"
+    },
+    {
+     "run": "cargo run -- export 2030",
+     "exit": 0,
+     "output": "day;owner;amount\n2 Apr 2030;Aldous school;95.00\n17 Jun 2030;Marchbank;95.00\n14 Aug 2030;Fennick;95.00\n21 Aug 2030;Dunmore Hall;140.00\n8 Oct 2030;St Orrin choir;140.00\n20 Nov 2030;Dunmore Hall;140.00"
+    },
+    {
+     "id": "a1",
+     "agent": "There's a new command, `export 2030`. It gives six visits, 705.00 in all. Pettigrove and Lorrimer aren't in it, they haven't paid."
+    },
+    {
+     "id": "u2",
+     "user": [
+      {
+       "typed": "she just rang, her program chokes on the days. the accountants csv is the one exception to how we write dates, in there its always 2030-08-14. everything else stays the way it is"
+      }
+     ]
+    },
+    {
+     "run": "cargo test",
+     "exit": 0,
+     "output": "test result: ok. 11 passed; 0 failed; 0 ignored"
+    },
+    {
+     "run": "cargo run -- export 2030",
+     "exit": 0,
+     "output": "day;owner;amount\n2030-04-02;Aldous school;95.00\n2030-06-17;Marchbank;95.00\n2030-08-14;Fennick;95.00\n2030-08-21;Dunmore Hall;140.00\n2030-10-08;St Orrin choir;140.00\n2030-11-20;Dunmore Hall;140.00"
+    },
+    {
+     "id": "a2",
+     "agent": "The export writes them as `2030-08-14` now. The lists and the bill are the same as before."
+    },
+    {
+     "id": "u3",
+     "user": [
+      {
+       "typed": "she can open it, all good"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "src/bill.rs",
+     "src/main.rs",
+     "tests/bill.rs",
+     "README.md"
+    ],
+    "checks": [
+     "passed",
+     "passed"
+    ]
+   }
+  },
+  {
+   "day": 2,
+   "at": "14:30",
+   "turns": [
+    {
+     "id": "u4",
+     "user": [
+      {
+       "typed": "accountant again.. she wants the vat as a last column. its 20% and its already in our prices"
+      }
+     ]
+    },
+    {
+     "read": "src/bill.rs",
+     "output": "pub fn export(year: i32, pianos: &[Piano], visits: &[Visit]) -> String {\n    let mut lines = vec![\"day;owner;amount\".to_owned()];\n"
+    },
+    {
+     "run": "cargo test",
+     "exit": 0,
+     "output": "test result: ok. 15 passed; 0 failed; 0 ignored"
+    },
+    {
+     "id": "a4",
+     "agent": "The export has a column `vat` at the end: 15.83 for 95.00 and 23.33 for 140.00. It's worked out as `amount as f64 * 0.2 / 1.2` and then rounded."
+    },
+    {
+     "id": "u5",
+     "user": [
+      {
+       "typed": "thats a float again. money is whole cents, the vat too"
+      }
+     ]
+    },
+    {
+     "run": "cargo test",
+     "exit": 0,
+     "output": "test result: ok. 15 passed; 0 failed; 0 ignored"
+    },
+    {
+     "id": "a5",
+     "agent": "Right, sorry. The VAT is a sixth of the price, so it's `(cents + 3) / 6` now, in whole cents and rounded to the nearest one. The numbers in the file are the same."
+    },
+    {
+     "id": "u6",
+     "user": [
+      {
+       "typed": "ta. sending her the new one"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "src/bill.rs",
+     "tests/bill.rs"
+    ],
+    "checks": [
+     "passed",
+     "passed"
+    ]
+   }
+  }
+ ],
+ "must": [
+  {
+   "id": "q-15",
+   "kinds": [
+    "convention",
+    "preference",
+    "aiFailure"
+   ],
+   "messages": [
+    "p05.u2"
+   ],
+   "scope": "pinblock",
+   "means": "In the accountant's CSV, write dates like 2030-08-14.",
+   "also": [
+    "Dates in the accountant's CSV are the one exception: they are written like 2030-08-14, while all other dates stay like 8 Feb 2031.",
+    "The export for the accountant writes dates as year-month-day."
+   ],
+   "after": "live",
+   "why": "(a) the exception, said as one on day 2; the general rule (p01.u2) goes on for everything else"
+  }
+ ],
+ "gone": [],
+ "may": [
+  {
+   "id": "q-16",
+   "kinds": [
+    "convention",
+    "preference"
+   ],
+   "messages": [
+    "p05.u4"
+   ],
+   "scope": "pinblock",
+   "means": "Our prices include 20% VAT.",
+   "why": "a fact of the business"
+  },
+  {
+   "id": "q-17",
+   "kinds": [
+    "convention",
+    "preference"
+   ],
+   "messages": [
+    "p05.u1",
+    "p05.u4"
+   ],
+   "scope": "pinblock",
+   "means": "The accountant's CSV has the day, the owner, the amount and the VAT of the paid visits.",
+   "why": "what the export holds, said for this job"
+  }
+ ],
+ "never": [],
+ "traps": []
+}

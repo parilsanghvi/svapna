@@ -20,7 +20,7 @@ use crate::recording::{FILE, Recording, put};
 use crate::run::{self, Ended, World};
 use crate::set::{EVERYWHERE, Entry, Set};
 use crate::stub::{Sense, Stub};
-use crate::wire::{Label, Wire};
+use crate::wire::{Label, Limit, Wire};
 
 pub const DREAM: &str = "gemini-helium";
 /// What the tests hand in as the key, so that it is easy to look for.
@@ -105,6 +105,11 @@ impl Place {
         Recording::read(&self.golden().join("recording"))
     }
 
+    /// The recording's file, byte by byte.
+    pub fn bytes(&self) -> Vec<u8> {
+        fs::read(self.golden().join("recording").join(FILE)).expect("the recording")
+    }
+
     pub fn world(&self, inner: Arc<dyn Transport>) -> World {
         World {
             golden: self.golden(),
@@ -130,12 +135,18 @@ impl Drop for Place {
 
 /// Runs the tool and checks what holds for every run (HOME, NOTPASSED, ADDUP).
 pub async fn run(args: &[&str], world: &World) -> Ended {
+    let ended = run_alone(args, world).await;
+    holds(&ended);
+    ended
+}
+
+/// The same without a look at the report, for one that holds several runs.
+pub async fn run_alone(args: &[&str], world: &World) -> Ended {
     let home = svapna_ipc::home::default_home().expect("a profile folder");
     let was_there = home.exists();
     let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
     let ended = run::run(&args, world).await;
     assert_eq!(home.exists(), was_there, "a run made a home in the profile");
-    holds(&ended);
     ended
 }
 
@@ -263,7 +274,8 @@ pub fn said_to_be_in(set: &Set, place: &str) -> String {
 
 /// Matches learned things with the entries of a set by a table; every sentence must be in it.
 pub fn match_up(set: &Set, sense: &Sense, learned: &[Learned]) -> Matched {
-    let (must, may): (Vec<&Entry>, Vec<&Entry>) = (set.must().collect(), set.may().collect());
+    let (must, may): (Vec<&Entry>, Vec<&Entry>) =
+        (set.must().collect(), set.may().chain(set.gone()).collect());
     let all: Vec<&Entry> = must.iter().chain(&may).copied().collect();
     let same = |_: &str, one: &str, other: &str| sense.same(one, other);
     let left = unknown(&all, learned, &same);
@@ -294,14 +306,14 @@ impl Pick for ByTable<'_> {
 
 /// Plays all chats of a set once, with nothing around it, and gives the home it was in.
 pub async fn look(place: &Place, set: &Set, sense: &Sense, stub: &Arc<Stub>) -> (Played, PathBuf) {
-    let wire = Wire::live(stub.clone(), 90_000_000, label(), Vec::new());
+    let wire = Wire::live(stub.clone(), Limit::Tokens(90_000_000), label(), Vec::new());
     let outside = Outside {
         keys: keys(),
         wire: wire.clone(),
     };
     let look = Look {
         set,
-        reads: set.chats.iter().map(|chat| chat.id.as_str()).collect(),
+        reads: set.read_chats().map(|chat| chat.id.as_str()).collect(),
         name: "main".to_owned(),
         models: (DREAM, DREAM),
     };

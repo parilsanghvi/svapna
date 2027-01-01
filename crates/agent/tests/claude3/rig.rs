@@ -495,6 +495,7 @@ impl Rig {
         let (end_check, _) =
             CompletionJudge::from_config(None, provider, Arc::new(TokioClock::new()));
         RunServices {
+            outside: None,
             rules: Arc::new(RulesBook::new(self.home.clone())),
             project_configs: Arc::new(ProjectConfigBook::new(self.home.clone())),
             engine: svapna_policy::Engine::new(),
