@@ -95,12 +95,60 @@ export async function loadDrawing(): Promise<void> {
   toHtml ??= (await import("react-dom/server")).renderToStaticMarkup;
 }
 
+const MARKUP =
+  /<(\/?)([a-zA-Z][\w-]*)((?: [\w:.-]+(?:="[^"]*")?)*)(\/?)>|[^<]+/g;
+const ATTRIBUTE = / ([\w:.-]+)(?:="([^"]*)")?/g;
+const ESCAPED = /&(?:amp|lt|gt|quot|#x27);/g;
+const PLAIN = new Map([
+  ["&amp;", "&"],
+  ["&lt;", "<"],
+  ["&gt;", ">"],
+  ["&quot;", '"'],
+  ["&#x27;", "'"],
+]);
+// What LEFT_OUT looks at; nothing else is taken over, so no address and no handler is.
+const KEPT = new Set([
+  "class",
+  "aria-hidden",
+  "data-tool-result",
+  "data-tool-detail",
+]);
+
+const plain = (text: string) =>
+  text.replace(ESCAPED, (code) => PLAIN.get(code) ?? code);
+
+// React's own markup as elements off the page; no HTML parser runs (P1.6 N1).
+function treeOf(markup: string): DocumentFragment {
+  const top = document.createDocumentFragment();
+  let at: ParentNode & Node = top;
+  for (const [all, close, tag, attributes, isVoid] of markup.matchAll(MARKUP)) {
+    if (tag === undefined) {
+      at.appendChild(new Text(plain(all)));
+    } else if (close === "/") {
+      at = at.parentElement ?? top;
+    } else {
+      const el = document.createElement(tag);
+      for (const [, name = "", value = ""] of (attributes ?? "").matchAll(
+        ATTRIBUTE,
+      )) {
+        if (KEPT.has(name)) {
+          el.setAttribute(name, plain(value));
+        }
+      }
+      at.appendChild(el);
+      if (isVoid !== "/") {
+        at = el;
+      }
+    }
+  }
+  return top;
+}
+
 // The words of a row with all its details open.
 export function textsOf(row: ReactElement): string[] {
   if (toHtml === null) {
     return [];
   }
-  const holder = document.createElement("template");
-  holder.innerHTML = toHtml(<AllOpen value={true}>{row}</AllOpen>);
-  return piecesOf(holder.content).map((p) => p.text);
+  const markup = toHtml(<AllOpen value={true}>{row}</AllOpen>);
+  return piecesOf(treeOf(markup)).map((p) => p.text);
 }
