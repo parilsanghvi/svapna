@@ -157,13 +157,15 @@ pub use secret::Secret;
 pub use tool_servers::{
     NewToolServer, NewToolServerArg, NewToolServerEnv, NewToolServerSetup, OutsideAsk,
     OutsideBefore, OutsideChange, OutsideCut, OutsideHow, OutsideLeftOut, OutsideLine,
-    OutsideResult, OutsideStage, OutsideWhy, TOOL_SERVERS_MISSING, ToolServerArg, ToolServerChange,
-    ToolServerChangeKind, ToolServerConnection, ToolServerEnv, ToolServerFailure,
+    OutsideResult, OutsideSignIn, OutsideStage, OutsideWhy, TOOL_SERVERS_MISSING, ToolServerArg,
+    ToolServerChange, ToolServerChangeKind, ToolServerConnection, ToolServerEnv, ToolServerFailure,
     ToolServerFaultKind, ToolServerKept, ToolServerKeyState, ToolServerProblem, ToolServerSecret,
-    ToolServerSetup, ToolServerTool, ToolServerView, ToolServersAddParams, ToolServersAddResult,
-    ToolServersDecideParams, ToolServersDone, ToolServersEditParams, ToolServersFault,
-    ToolServersListParams, ToolServersListRead, ToolServersListResult, ToolServersRefreshParams,
-    ToolServersRefreshResult, ToolServersRemoveParams, ToolServersSetOnParams, ToolServersState,
+    ToolServerSetup, ToolServerSignIn, ToolServerSignInFault, ToolServerSignInFaultKind,
+    ToolServerSignInState, ToolServerTool, ToolServerView, ToolServersAddParams,
+    ToolServersAddResult, ToolServersDecideParams, ToolServersDone, ToolServersEditParams,
+    ToolServersFault, ToolServersListParams, ToolServersListRead, ToolServersListResult,
+    ToolServersRefreshParams, ToolServersRefreshResult, ToolServersRemoveParams,
+    ToolServersSetOnParams, ToolServersSignInParams, ToolServersSignInResult, ToolServersState,
     ToolServersStatus, ToolServersToolsParams, ToolServersToolsResult,
 };
 pub use version::{BuildVersion, DaemonAge, daemon_age};
@@ -176,8 +178,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 24 since a chat says which model it is on, and what Claude noted, declined or lacked (#307).
-pub const PROTOCOL_VERSION: u32 = 24;
+/// The protocol version, raised on any incompatible wire change: 25 since a tool server can have a sign-in (#409).
+pub const PROTOCOL_VERSION: u32 = 25;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -294,7 +296,13 @@ pub mod method {
     pub const TOOL_SERVERS_REFRESH: &str = "toolServers.refresh";
     /// The tools of a server's saved list (V2.6 MCP5 D1).
     pub const TOOL_SERVERS_TOOLS: &str = "toolServers.tools";
-    /// The notification that a tool server's tools were read, or couldn't be (V2.6 MCP2).
+    /// Starts a browser sign-in at a service (V2.6 MCP6).
+    pub const TOOL_SERVERS_SIGN_IN: &str = "toolServers.signIn";
+    /// Stops a sign-in that is going on (V2.6 MCP6).
+    pub const TOOL_SERVERS_CANCEL_SIGN_IN: &str = "toolServers.cancelSignIn";
+    /// Signs out of a service (V2.6 MCP6).
+    pub const TOOL_SERVERS_SIGN_OUT: &str = "toolServers.signOut";
+    /// The notification that a tool server's tools were read or couldn't be, or that its sign-in changed (V2.6 MCP2, MCP6).
     pub const TOOL_SERVERS_LIST_READ: &str = "toolServers.listRead";
     /// Closes a chat's open task as done (P2.5 X2).
     pub const TASK_MARK_DONE: &str = "task.markDone";

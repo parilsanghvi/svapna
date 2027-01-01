@@ -30,7 +30,7 @@ Only services have a sign-in. Programs don't (the standard gives them environmen
 - **S6 The link** is checked like an address of A1, by its text only, since svapna itself never connects there, and is at most 8,192 characters long; a longer one is `signInFailed`. The daemon gives it to the window that pressed, which opens it; the daemon opens nothing. Every window gets it with the state, for "Open again" and "Copy link".
 - **S7 Waiting.** One port on `127.0.0.1` and `::1`; if one of them is taken, another port, 10 tries; without IPv6, `127.0.0.1` alone. The address is `http://localhost:<port>/callback`. The port is taken before registering and kept until the answer. The waiting ends after 10 minutes.
 - **S7a One attempt** for each server, from the press to S10. Cancel, a second press, a change or the end of the entry, and the daemon's end stop it wherever it is, also during the exchange. Its port is free before the next attempt looks for one. Once S10 writes, it is done.
-- **S8 The answer** is a `GET` of `/callback` with `Host: localhost:<port>` and the `state` svapna sent, which is compared in constant time. Anything else gets 404 and changes nothing. At most 8 connections at once, 64 KB and 5 seconds each, since the browser sends along the cookies of everything on `localhost` (the plan said 8 KB); a ninth closes the oldest. **(new)** Another program of the same user could take over the port. It would get a code that is worth nothing without the PKCE secret. The browser always gets the same page: "You can close this tab and go back to svapna.", with `no-store`, `no-referrer`, `nosniff` and a policy that loads nothing.
+- **S8 The answer** is a `GET` of `/callback` with `Host: localhost:<port>` and the `state` svapna sent, which is compared in constant time. Anything else gets 404 and changes nothing. At most 8 connections at once, 64 KB and 5 seconds each, since the browser sends along the cookies of everything on `localhost` (approved on 1 Jan 2027; the plan had said 8 KB); a ninth closes the oldest. **(new)** Another program of the same user could take over the port. It would get a code that is worth nothing without the PKCE secret. The browser always gets the same page: "You can close this tab and go back to svapna.", with `no-store`, `no-referrer`, `nosniff` and a policy that loads nothing.
 - **S9** Then, in this order: the issuer check of the standard's table, also for an error answer; an error of the service; the exchange, within 30 seconds. If a check fails, nothing of the answer is shown. The token's kind must be `Bearer` in any letter case, and the token printable ASCII without a space and not empty. Without rights in the answer, those asked for count as granted.
 - **S10 Keeping it** is one change of the list by MCP1 R6, from the entry as it was when the user pressed. If the entry is another one by then, nothing is kept (`signInChanged`). The old sign-in works until this change is done, and is then deleted; the service isn't told, since some would end the new one too.
 - **S11** After that svapna reads the tools, as after an edit.
@@ -77,7 +77,7 @@ Only services have a sign-in. Programs don't (the standard gives them environmen
 | `toolServers.cancelSignIn { projectId, serverId }` | S7a; does nothing when there is none |
 | `toolServers.signOut { projectId, serverId }` | O1 |
 
-All three are on both allow-lists and refuse a caller inside the agent job before anything is read, as every method of the list does. So does `toolServers.list`, which holds the link. The protocol's version goes up by one.
+All three are on both allow-lists and refuse a caller inside the agent job before anything is read, as every method of the list does. `signIn` refuses a server with an `Authorization` header with the reason `hasKey`, a program with `notAService`. So does `toolServers.list`, which holds the link. The protocol's version goes up by one.
 
 `ToolServerView.signIn?`:
 
@@ -91,7 +91,9 @@ All three are on both allow-lists and refuse a caller inside the agent job befor
 
 `OutsideLine.signIn?: [{ serverId, server }]`: the servers that failed with `needsSignIn`, `signInAgain` or `needsMoreRights`, for a call the one, for a lookup all it met. The line says so and has the link "Open MCP servers", which opens the page at the first of them. Such a call is `notSent`, and after a 403 `failed`.
 
-**How it looks:** the pictures and the words the owner approves. What they can't show:
+For a call the line also carries `fault?`, the kind when it is one of `needsSignIn`, `signInAgain`, `needsMoreRights` or `notPermitted`, since each has words of its own.
+
+**How it looks:** the [pictures](https://claude.ai/artifact/UhHcN2Y7qSL9mr7Dhn8B3a) and the [words](mcp6-sign-in-words.md) the owner approved on 1 Jan 2027. What they can't show:
 
 - A server that only needs a sign-in has no "problem": the page counts it apart ("1 needs a sign-in."), and its sentence isn't red.
 - After a failed sign-in, its sentence takes the place of "needs you to sign in".

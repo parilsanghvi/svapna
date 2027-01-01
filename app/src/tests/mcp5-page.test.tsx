@@ -80,7 +80,7 @@ describe("T-MCP5-44 how every server is doing", () => {
       ],
       [
         "login",
-        { connection: failed("needsBrowserLogin", "It wants a login.") },
+        { connection: failed("needsSignIn", "It wants a login.") },
         /^It wants a login\.$/,
         false,
       ],

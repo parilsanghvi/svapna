@@ -3,4 +3,4 @@
 /**
  * What can go wrong with a tool server (V2.6 MCP2 part 10).
  */
-export type ToolServerFaultKind = "notInstalled" | "startFailed" | "unsafeArgument" | "startTimedOut" | "callTimedOut" | "endedByItself" | "needsOwnCopy" | "offOrGone" | "changedWhileWaiting" | "listUnreadable" | "keyUnavailable" | "enterKeyAgain" | "wrongKey" | "needsBrowserLogin" | "movedTo" | "notReached" | "connectionBroke" | "notProved" | "busy" | "serverError" | "notAToolServer" | "tooOld" | "tooLarge" | "listTooLong" | "unknownTool" | "asksInTheMiddle" | "serverSaid" | "stopped" | "notAllowed";
+export type ToolServerFaultKind = "notInstalled" | "startFailed" | "unsafeArgument" | "startTimedOut" | "callTimedOut" | "endedByItself" | "needsOwnCopy" | "offOrGone" | "changedWhileWaiting" | "listUnreadable" | "keyUnavailable" | "enterKeyAgain" | "wrongKey" | "needsSignIn" | "signInAgain" | "needsMoreRights" | "notPermitted" | "signInNotReached" | "movedTo" | "notReached" | "connectionBroke" | "notProved" | "busy" | "serverError" | "notAToolServer" | "tooOld" | "tooLarge" | "listTooLong" | "unknownTool" | "asksInTheMiddle" | "serverSaid" | "stopped" | "notAllowed";

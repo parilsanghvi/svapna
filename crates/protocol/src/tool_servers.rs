@@ -155,6 +155,108 @@ pub struct ToolServerView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub connection: Option<ToolServerConnection>,
+    /// How its sign-in stands; absent when the server hasn't asked for one or has an `Authorization` header (V2.6 MCP6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub sign_in: Option<ToolServerSignIn>,
+}
+
+/// How a server's sign-in stands (V2.6 MCP6 part 7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ToolServerSignInState {
+    /// The server asked for one and there is none.
+    Needed,
+    /// svapna looks where to sign in.
+    Finding,
+    /// The browser has the link, and svapna waits for its answer.
+    Waiting,
+    /// The browser answered; svapna fetches and keeps the sign-in.
+    Finishing,
+    /// Signed in.
+    Done,
+    /// The sign-in has run out.
+    Again,
+    /// The key store can't be read now.
+    Unavailable,
+}
+
+/// A server's sign-in as a window sees it: never a token (V2.6 MCP6 part 7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ToolServerSignIn {
+    /// How it stands.
+    pub state: ToolServerSignInState,
+    /// The host of the sign-in page, in ASCII.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub host: Option<String>,
+    /// When the user signed in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub signed_in_at: Option<String>,
+    /// Whether svapna can renew it.
+    pub renews: bool,
+    /// What the service says it covers, which is outside content.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub rights: Option<Vec<String>>,
+    /// The sign-in page's whole address, while svapna waits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub link: Option<String>,
+    /// What a call needed beyond the sign-in, which is outside content.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub needs_more: Option<Vec<String>>,
+    /// Why the last sign-in failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub fault: Option<ToolServerSignInFault>,
+}
+
+/// Why a sign-in failed (V2.6 MCP6 part 8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ToolServerSignInFault {
+    /// What kind.
+    pub kind: ToolServerSignInFaultKind,
+    /// What happened, in svapna's words.
+    pub text: String,
+    /// The service's own words, which are outside content.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub server_text: Option<String>,
+}
+
+/// What can go wrong with a sign-in (V2.6 MCP6 part 8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ToolServerSignInFaultKind {
+    /// The service offers none in the browser.
+    NoSignIn,
+    /// The service only takes apps it knows.
+    NoRegistration,
+    /// One of svapna's checks failed.
+    UnsafeSignIn,
+    /// The sign-in server can't be reached.
+    SignInServerNotReached,
+    /// The service refused part of what svapna asked for.
+    AsksTooMuch,
+    /// The user or the service said no.
+    SignInDenied,
+    /// Nothing came back from the browser in time.
+    SignInTimedOut,
+    /// The sign-in server's answer can't be used.
+    SignInFailed,
+    /// The key store didn't take it.
+    SignInNotStored,
+    /// The server's entry was changed meanwhile.
+    SignInChanged,
 }
 
 /// What svapna knows of a server from the last time it asked (V2.6 MCP2 part 9).
@@ -222,8 +324,16 @@ pub enum ToolServerFaultKind {
     EnterKeyAgain,
     /// The service refused the key.
     WrongKey,
-    /// The service wants a login in the browser.
-    NeedsBrowserLogin,
+    /// The service wants a sign-in in the browser.
+    NeedsSignIn,
+    /// The sign-in has run out.
+    SignInAgain,
+    /// The sign-in doesn't cover what was asked.
+    NeedsMoreRights,
+    /// The signed-in account may not do it.
+    NotPermitted,
+    /// The sign-in couldn't be renewed now.
+    SignInNotReached,
     /// The service sends svapna to another address.
     MovedTo,
     /// Nothing answers.
@@ -486,6 +596,32 @@ pub struct ToolServersRefreshParams {
     pub server_id: String,
 }
 
+/// Params of `toolServers.signIn`, `toolServers.cancelSignIn` and `toolServers.signOut` (V2.6 MCP6 part 7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ToolServersSignInParams {
+    /// The project whose page shows it.
+    pub project_id: String,
+    /// The server.
+    pub server_id: String,
+}
+
+/// Result of `toolServers.signIn`: where to sign in; empty when no sign-in was needed or it failed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ToolServersSignInResult {
+    /// The sign-in page's address, for the window that asked to open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub link: Option<String>,
+    /// Its host, in ASCII.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub host: Option<String>,
+}
+
 /// Result of `toolServers.refresh`: what is known now, a failure included.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -663,6 +799,17 @@ pub struct OutsideLeftOut {
     pub files: u32,
 }
 
+/// A server on a line in the chat that needs a sign-in (V2.6 MCP6 part 7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OutsideSignIn {
+    /// The server's id.
+    pub server_id: String,
+    /// The name the user typed.
+    pub server: String,
+}
+
 /// How a use of an outside tool went, for the line in the chat; no text of the server but the tool's name (V2.6 MCP5 D4).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -696,6 +843,14 @@ pub struct OutsideLine {
     pub cut: Option<OutsideCut>,
     /// Whether the answer had no content.
     pub is_empty: bool,
+    /// Why a call was refused, when that is about the sign-in: `needsSignIn`, `signInAgain`, `needsMoreRights` or `notPermitted` (V2.6 MCP6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub fault: Option<ToolServerFaultKind>,
+    /// The servers a sign-in would help: the one of a call, all that a lookup met (V2.6 MCP6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub sign_in: Option<Vec<OutsideSignIn>>,
 }
 
 /// What a use of an outside tool sent and got, svapna's words and the server's apart (V2.6 MCP5 D5).
