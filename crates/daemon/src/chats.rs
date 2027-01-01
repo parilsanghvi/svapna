@@ -4012,9 +4012,9 @@ fn repair_at_start(
         resume,
         queue,
         mode: tail.mode,
-        model: tail.model,
         review_card: reviews.pending().map(|c| (c.card_id.clone(), c.mode)),
         gate_card: tail.gate().pending_card().map(|(_, card)| card.to_owned()),
+        model: tail.model,
     })
 }
 

@@ -124,11 +124,12 @@ pub(crate) async fn ask(
     let deadline = clock.now() + FIRST_BYTE_TIMEOUT;
     let response = within(clock, FIRST_BYTE_TIMEOUT, transport.send(request)).await?;
     let mut response = response.ok()?;
+    let mut first_byte = None;
     let bytes = read_body(
         clock,
         response.body.as_mut(),
         deadline,
-        &mut None,
+        &mut first_byte,
         MAX_ERROR_BODY,
     );
     let bytes = bytes.await.ok();

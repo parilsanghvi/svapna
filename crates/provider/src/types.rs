@@ -401,7 +401,7 @@ impl FinishKind {
 }
 
 /// What an account ran out of (Claude C2 X1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum CreditCause {
     /// The spend limit its owner set.

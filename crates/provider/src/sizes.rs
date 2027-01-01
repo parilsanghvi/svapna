@@ -16,7 +16,7 @@ pub fn text_tokens(bytes: usize) -> u64 {
 /// The estimated tokens of a request's messages.
 #[must_use]
 pub fn history_tokens(request: &CallRequest) -> u64 {
-    let form = contents(&request.messages);
+    let form = contents(&request.messages, request.options.signed_from);
     text_tokens(serde_json::to_vec(&form).map_or(0, |bytes| bytes.len()))
 }
 

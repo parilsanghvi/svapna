@@ -52,7 +52,7 @@ impl fmt::Debug for Providers {
         f.debug_struct("Providers")
             .field("gemini", &self.gemini)
             .field("claude", &self.claude.is_some())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
