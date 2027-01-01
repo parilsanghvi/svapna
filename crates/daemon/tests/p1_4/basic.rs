@@ -281,7 +281,10 @@ async fn t06_chat_get() {
         .map(|e| (e["seq"].as_u64().unwrap_or_default(), e["event"].clone()))
         .collect();
     assert_eq!(events, ev);
-    let text = r.to_string();
+    assert_eq!(got["provider"], "gemini", "the chat's own (Claude C3 M1)");
+    let mut rest = got.clone();
+    rest.as_object_mut().expect("the answer").remove("provider");
+    let text = rest.to_string();
     for f in ["\"provider\"", "\"modelCopy\"", "\"author\""] {
         assert!(!text.contains(f), "{f} in chat.get");
     }

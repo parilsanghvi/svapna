@@ -276,14 +276,21 @@ fn t150_prompt_names() {
     }
 }
 
-/// T-P1.4-151 [S] (G1, H13): the generated event types carry no stored-only field.
+/// T-P1.4-151 [S] (G1, H13): the generated event types carry no stored-only field; the one `provider` is the name of the provider called (Claude C3 W1).
 #[test]
 fn t151_generated_types() {
     let ts = std::fs::read_to_string(repo_root().join("app/src/generated/ChatEvent.ts"))
         .expect("ChatEvent.ts");
-    for f in ["modelCopy", "author", "provider"] {
+    for f in ["modelCopy", "author"] {
         assert!(!ts.contains(f), "{f} in ChatEvent.ts");
     }
+    let code = ts.lines().filter(|l| !l.starts_with(" * "));
+    let fields: Vec<&str> = code.filter(|l| l.contains("provider")).collect();
+    assert_eq!(fields.len(), 1, "{fields:#?}");
+    assert!(
+        fields[0].starts_with("provider?: ProviderId | null, } | { \"type\": \"layer1Reask\""),
+        "the last field of `retrying`: {fields:#?}"
+    );
     let part_end = ts
         .split("\"partEnd\"")
         .nth(1)
