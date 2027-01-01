@@ -594,7 +594,11 @@ impl Board {
         let tick = self.clock.now();
         let since_input = self.pc.since_input().unwrap_or_default();
         let settings = &known.settings;
-        let dream = self.models(known).dream;
+        // Without any yes the model in use doesn't matter, and asking for it would read the key store at every look.
+        let agreed = !settings.agreed.is_empty() && {
+            let dream = self.models(known).dream;
+            self.is_agreed(known, &dream) && self.models.may_dream(&dream)
+        };
         DreamFacts {
             now: self.wall().now(),
             tick,
@@ -609,7 +613,7 @@ impl Board {
             no_task: known.no_task,
             mains: known.mains,
             memory: known.memory,
-            provider_agreed: self.is_agreed(known, &dream) && self.models.may_dream(&dream),
+            provider_agreed: agreed,
             purge: known.purge,
             window: !known.windows.is_empty(),
             note_waits: !known.notes.is_empty(),
