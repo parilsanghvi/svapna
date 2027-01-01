@@ -434,7 +434,13 @@ impl ToolConnections {
         // After Save both the window and the daemon ask, so whoever comes second waits for the same reading.
         let key = (entry.server_id.clone(), entry.fingerprint.clone());
         let reading = Arc::clone(lock(&self.readings).entry(key.clone()).or_default());
-        let read = reading.get_or_init(|| self.read_for_page(project, entry));
+        let (me, at) = (Arc::clone(self), project.clone());
+        // In a task of its own, so that its connection is closed also when the window that asked is gone.
+        let begin = async move { me.read_for_page(&at, entry).await };
+        let read = reading.get_or_init(|| async {
+            let read = tokio::spawn(begin).await;
+            read.unwrap_or(Err(Fault::Stopped))
+        });
         let read = read.await.clone();
         let mut readings = lock(&self.readings);
         if readings

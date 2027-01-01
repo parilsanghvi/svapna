@@ -435,6 +435,28 @@ The tags, rules, helpers and placeholders are those of [mcp1-server-list-and-key
 - Plant: the time begins before the gate is asked.
 - Runs: [P].
 
+**T-MCP2-57 Readings that overlap are one**
+- Section 9. Added 1 Jan 2027, like 58 and 59, for the reading by svapna itself and the window's `toolServers.refresh` right after Save.
+- Do: FS is added and holds its list back. While svapna reads it by itself, two refreshes come; then FS answers. The same with an FS that answers with an error. After each, one more refresh.
+- Expect: FS sees one connection setup and one `tools/list`, and every asker gets the same outcome, the failure too, and is told once. The refresh afterwards reads again and gets what FS says then.
+- Plant: each asker reads for itself.
+- A program is still refused: T-MCP2-01.
+- Runs: [P].
+
+**T-MCP2-58 A changed entry doesn't share the old one's reading**
+- Section 9, L4.
+- Do: the entry's address is changed while the old FS holds its list back, and a refresh comes before `recheck`. Then the old FS answers.
+- Expect: the new address is asked and answers its asker while the old one still holds back. The state is the new address's, also after the old answer.
+- Plant: readings are shared by the server's id alone.
+- Runs: [P].
+
+**T-MCP2-59 An asker that gives up**
+- Section 9.
+- Do: three refreshes overlap while FS holds its list back. The one that started the reading gives up. Then FS answers.
+- Expect: the other two get the list by one reading, and a later refresh reads again.
+- Plant: the one who started the reading is the only one who can end it.
+- Runs: [P].
+
 ---
 
 ## From the plan and the spec to the cases
@@ -462,7 +484,7 @@ The tags, rules, helpers and placeholders are those of [mcp1-server-list-and-key
 | Section 6 | 12, 13, 48, 49, 56 |
 | C1 to C4 | 43 and 53; 42; 44; 45 |
 | Section 8 | 09, 29, 35, 36 |
-| Section 9 | 38, 39, 40 |
+| Section 9 | 38, 39, 40, 57 to 59 |
 | Section 10 | 11, 20, 21, 34 |
 
 ## Not tested here, and why

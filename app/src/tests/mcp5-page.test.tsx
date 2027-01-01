@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// V2.6 MCP5: the MCP servers page and a held change (docs/specs/mcp5-screens-tests.md, T-MCP5-44 to T-MCP5-52, and the page's part of 65 to 67).
+// V2.6 MCP5: the MCP servers page and a held change (docs/specs/mcp5-screens-tests.md, T-MCP5-44 to T-MCP5-52, 86, 87, and the page's part of 65 to 67).
 import { beforeEach, describe, expect, test } from "vitest";
 import type { ToolServersFault } from "../generated/ToolServersFault";
 import type { ToolServersStatus } from "../generated/ToolServersStatus";
@@ -813,5 +813,62 @@ describe("T-MCP5-67 what is read again, and answers that come late", () => {
     const before = listCalls(s);
     await push(s, [listRead("a")]);
     expect(listCalls(s)).toBe(before);
+  });
+});
+
+describe("T-MCP5-86 the old tools leave the page", () => {
+  test("a changed entry without a list shows none of the tools of the one before", async () => {
+    const s = await openServers({
+      servers: [service("a", {}, { connection: read(1) })],
+      tools: { a: [{ name: "old-tool" }] },
+    });
+    await unfold("a");
+    expect(words(row("a"))).toContain("old-tool");
+    s.d.servers = [service("a", {}, { hash: "another" })];
+    s.d.tools = {};
+    await changed(s);
+    expect(words(row("a"))).not.toContain("old-tool");
+  });
+});
+
+describe("T-MCP5-87 only what the page had loaded is asked for again", () => {
+  const openedThree = async () => {
+    const s = await openServers({
+      servers: ["a", "b", "gone", "never"].map((id) => service(id)),
+      tools: { a: [{ name: "x" }] },
+    });
+    for (const id of ["a", "b", "gone"]) {
+      await unfold(id);
+    }
+    return s;
+  };
+  const askedFor = (s: Awaited<ReturnType<typeof openServers>>) =>
+    sentTo(s, "toolServers.tools").map((p) => p.serverId);
+
+  test("the opened ones that are still there, once each", async () => {
+    const s = await openedThree();
+    s.d.servers = s.d.servers.filter((one) => one.serverId !== "gone");
+    await changed(s);
+    expect(askedFor(s)).toEqual(["a", "b", "gone", "a", "b"]);
+  });
+
+  test("nothing once the page was left, for the settings or for the chat", async () => {
+    const s = await openedThree();
+    for (const where of ["the settings", "the chat"]) {
+      await click(press("Back"));
+      await changed(s);
+      expect(askedFor(s), where).toHaveLength(3);
+    }
+  });
+
+  test("nothing when the page is left while the list is read", async () => {
+    const s = await openedThree();
+    const late = s.fr.hold("toolServers.list");
+    await changed(s);
+    await click(press("Back"));
+    await click(press("Back"));
+    late.resolve({ status: okStatus(), servers: s.d.servers });
+    await settle();
+    expect(askedFor(s)).toHaveLength(3);
   });
 });

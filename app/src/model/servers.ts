@@ -63,6 +63,8 @@ export interface ServersHost {
   set: (servers: ServersState) => void;
   // The project whose servers are on screen.
   shown: () => string | null;
+  // That of the open MCP servers page.
+  page: () => string | null;
   // That of the open chat.
   chat: () => string | null;
 }
@@ -272,12 +274,15 @@ export class ServersBook {
 
   // A changed entry starts without tools, so the ones on the page are asked for again (B10).
   private async reloadWithTools(): Promise<void> {
-    const project = this.host.shown();
+    const project = this.host.page();
     if (project === null) {
       this.reload();
       return;
     }
     await this.loadFully(project);
+    if (this.host.page() !== project) {
+      return;
+    }
     const { lists, tools } = this.host.servers();
     for (const { serverId } of lists[project] ?? []) {
       if (serverId in tools) {
