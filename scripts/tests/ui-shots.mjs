@@ -7511,7 +7511,11 @@ async function changesFit(page) {
         : [first];
     return must
       .filter((e) => e !== null && !isIn(e))
-      .map((e) => `${e.textContent.slice(0, 40)} isn't in view at first`);
+      .map((e) => {
+        const { top, bottom } = e.getBoundingClientRect();
+        const at = `${top - view.top} to ${bottom - view.top} of ${view.height}`;
+        return `${e.textContent.slice(0, 40)} isn't in view at first: ${at}`;
+      });
   });
   wrong.push(...seen);
   await page
@@ -7537,10 +7541,13 @@ async function changesRowStays(page) {
         box.left + box.width / 2,
         Math.max(box.top, view.top) + 6,
       );
-      const lineHeight = Number.parseFloat(getComputedStyle(code).lineHeight);
+      const next = el.querySelector("li:has(.open) + li");
+      // A button's line height is "normal"; a second line would make it more than twice the letters' size.
+      const size = Number.parseFloat(getComputedStyle(code).fontSize);
       return {
         top: Math.round(box.top - view.top),
-        lines: Math.round(code.getBoundingClientRect().height / lineHeight),
+        next: Math.round(next.getBoundingClientRect().top - view.top),
+        lines: code.getBoundingClientRect().height < 2 * size ? 1 : 2,
         isCut: name.scrollWidth > name.clientWidth + 1,
         isOnTop: head.contains(hit),
       };
@@ -7568,7 +7575,8 @@ async function changesRowStays(page) {
   });
   await page.waitForTimeout(200);
   const after = await look();
-  if (after.top > -1) {
+  // At the page's end the next row can't reach the top.
+  if (after.next <= 1 && after.top > -1) {
     wrong.push(`the row covers the next one: ${JSON.stringify(after)}`);
   }
   return wrong;
@@ -7766,10 +7774,9 @@ async function planFolded(page) {
 
 // B4 CV6: the links on a gate card and on a review card's rows stay inside their card and push no path off it.
 async function changesLinks(page) {
-  for (const fold of await page
-    .locator(".review-section > .fold[aria-expanded=false]")
-    .all()) {
-    await fold.click();
+  const folded = page.locator(".review-section > .fold[aria-expanded=false]");
+  for (let left = await folded.count(); left > 0; left -= 1) {
+    await folded.first().click();
   }
   await page.waitForTimeout(200);
   return page.evaluate(() => {
@@ -7986,6 +7993,11 @@ async function changesNoteKeys(page) {
     document.querySelector(".change-head.open .fold").focus();
   });
   await page.keyboard.press("Tab");
+  // The notes above the lines' one stop have "Edit" and "Delete", stops of their own.
+  for (let i = 0; i < 6 && (await at(".note button")); i += 1) {
+    await look(`a note's button ${i + 1}`);
+    await page.keyboard.press("Tab");
+  }
   if (!(await at(".change-line[data-at]"))) {
     wrong.push("Tab doesn't go from the row to its lines");
   }
@@ -9055,6 +9067,7 @@ const SHOTS = [
         w,
         h,
         rootFont: `${px}px`,
+        opensLarge: true,
         scheme,
         steps: changesFit,
       })),
@@ -9187,6 +9200,17 @@ async function check(shot, page) {
     }
   });
   page.on("pageerror", (e) => errors.push(String(e)));
+  // The page chooses what it shows first when it opens, so there the text has its size from the start.
+  if (shot.opensLarge === true) {
+    await page.addInitScript((size) => {
+      new MutationObserver((_, watch) => {
+        if (document.documentElement !== null) {
+          document.documentElement.style.fontSize = size;
+          watch.disconnect();
+        }
+      }).observe(document, { childList: true });
+    }, shot.rootFont);
+  }
   await page.goto(`${url}/preview/index.html?s=${shot.s}`);
   await page.waitForTimeout(900);
   if (shot.rootFont !== undefined) {

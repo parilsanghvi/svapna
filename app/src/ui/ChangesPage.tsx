@@ -194,6 +194,7 @@ const Lines = memo(function Lines({
     <div
       ref={box}
       className="change-lines"
+      data-one-stop
       onKeyDown={onKeyDown}
       onMouseDown={() => {
         hadMark.current = isMarked();
