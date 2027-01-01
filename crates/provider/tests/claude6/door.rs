@@ -14,6 +14,7 @@ use svapna_provider::{
     CallRequest, ClaudeProvider, Event, HttpRequest, HttpResponse, KeyStore as _, MemoryKeyStore,
     Provider as _, ResponseBody, Secrets, TokioClock, Transport, TransportError,
 };
+use tokio::sync::Barrier;
 
 use crate::cl::{Cl, Reply};
 use crate::rig::{claude_key, entry, simple};
@@ -170,6 +171,8 @@ struct State {
     free: VecDeque<Free>,
     refused: Vec<String>,
     refuses_all: bool,
+    /// Where the refused requests wait for each other.
+    together: Option<Arc<Barrier>>,
     sent: Vec<Sent>,
 }
 
@@ -199,6 +202,12 @@ impl Door {
     /// Answers 401 to this token from now on.
     pub fn refuse(&self, token: String) {
         self.lock().refused.push(token);
+    }
+
+    /// The same, but none gets its 401 before this many have come with the token.
+    pub fn refuse_together(&self, token: String, count: usize) {
+        self.refuse(token);
+        self.lock().together = Some(Arc::new(Barrier::new(count)));
     }
 
     /// Answers 401 to every paid request.
@@ -253,7 +262,13 @@ impl Transport for Door {
             return Box::pin(std::future::ready(answer));
         }
         if state.refuses_all || state.refused.iter().any(|refused| refused == token) {
-            return Box::pin(std::future::ready(Ok(bare(401, Vec::new()))));
+            let together = state.together.clone();
+            return Box::pin(async move {
+                if let Some(all) = together {
+                    all.wait().await;
+                }
+                Ok(bare(401, Vec::new()))
+            });
         }
         drop(state);
         self.cl.send(HttpRequest {

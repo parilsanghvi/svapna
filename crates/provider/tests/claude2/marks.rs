@@ -81,7 +81,8 @@ async fn t17_four_marks_at_most_and_each_at_a_tasks_end() {
         all.position(|(_, block)| label(block) == words)
             .expect("a block")
     };
-    assert_eq!(seen[6].read, place("text Done 2.") + 1, "read there");
+    let read = place("text Task 3.") + 1;
+    assert_eq!(seen[6].read, read, "all but the shortened task");
     assert_eq!(seen[6].written, 2, "the shortened task and the message");
     for (n, one) in seen.iter().enumerate().skip(1) {
         assert!(one.read > 0, "request {n} reads nothing from the cache");

@@ -92,7 +92,7 @@ async fn c6_t32_ten_refusals_ask_once() {
     let s = S::with(ant, [], vec![says("Here."); 11]);
     s.ask().await;
     wait(300).await;
-    s.door.refuse(s.ant.token(1));
+    s.door.refuse_together(s.ant.token(1), 10);
     all_at_once(&s, 10).await;
     assert_eq!(s.ant.asked(), 2, "one question for ten refusals");
     let carried = carried(&s.door);
