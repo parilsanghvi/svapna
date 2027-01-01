@@ -22,9 +22,10 @@ use svapna_protocol::Secret;
 use tokio::sync::watch;
 use url::Url;
 
-use crate::check::is_this_pc;
+use crate::check::{is_authorization, is_this_pc};
 use crate::fault::Fault;
 use crate::live::MAX_MESSAGE_BYTES;
+use crate::signin::{News, SignIn, Tell, missing_rights};
 use crate::tools::has_bad_header_note;
 
 /// How long an old service may take to name its second address.
@@ -43,6 +44,8 @@ pub(crate) enum HttpError {
     Http(reqwest::Error),
     /// The service sends svapna to an address it doesn't go to, or in a circle.
     Moved(String),
+    /// The sign-in, or the want of one, ended the request (V2.6 MCP6 part 8).
+    SignIn(Fault),
 }
 
 impl fmt::Display for HttpError {
@@ -50,6 +53,7 @@ impl fmt::Display for HttpError {
         match self {
             Self::Http(_) => f.write_str("the request failed"),
             Self::Moved(_) => f.write_str("the service sends requests elsewhere"),
+            Self::SignIn(_) => f.write_str("the service wants another sign-in"),
         }
     }
 }
@@ -58,7 +62,7 @@ impl Error for HttpError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Http(e) => Some(e),
-            Self::Moved(_) => None,
+            Self::Moved(_) | Self::SignIn(_) => None,
         }
     }
 }
@@ -76,7 +80,7 @@ struct Route {
 }
 
 /// The HTTP client of one connection.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(crate) struct ServiceClient {
     http: reqwest::Client,
     entered: Url,
@@ -86,10 +90,26 @@ pub(crate) struct ServiceClient {
     noted: Arc<Mutex<Option<Fault>>>,
     /// Set when an answer in pieces breaks a limit; the library doesn't end the request then.
     cut: Arc<watch::Sender<Option<Fault>>>,
+    sign_in: Option<Arc<SignIn>>,
+    /// Whether the user entered an `Authorization` header.
+    has_key: bool,
+    tell: Tell,
+}
+
+impl fmt::Debug for ServiceClient {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ServiceClient").finish_non_exhaustive()
+    }
 }
 
 impl ServiceClient {
-    pub(crate) fn new(address: &Secret) -> Result<Self, Fault> {
+    /// The client for one connection; what it learns of the sign-in goes to `tell`.
+    pub(crate) fn new(
+        address: &Secret,
+        headers: &[(String, Secret)],
+        sign_in: Option<Arc<SignIn>>,
+        tell: Tell,
+    ) -> Result<Self, Fault> {
         let entered = Url::parse(address.expose()).map_err(|_| no_client())?;
         let mut builder = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::custom(|attempt| {
@@ -110,7 +130,77 @@ impl ServiceClient {
             bad_notes: Arc::default(),
             noted: Arc::default(),
             cut: Arc::new(watch::Sender::new(None)),
+            sign_in,
+            has_key: headers.iter().any(|(name, _)| is_authorization(name)),
+            tell,
         })
+    }
+
+    /// Sends a request with the newest token, and once more with another one after a 401 (V2.6 MCP6 U1, U6).
+    async fn with_token<T, F>(
+        &self,
+        auth_header: Option<String>,
+        by_call: bool,
+        send: impl Fn(Option<String>) -> F,
+    ) -> Outcome<T>
+    where
+        F: Future<Output = Outcome<T>> + Send,
+    {
+        let Some(sign_in) = &self.sign_in else {
+            let sent = send(auth_header).await;
+            return sent
+                .inspect(|_| (self.tell)(News::Fine { by_call }))
+                .map_err(|e| self.without_sign_in(e, by_call));
+        };
+        let ended = |fault: Fault| {
+            if fault == Fault::SignInAgain {
+                (self.tell)(News::Again);
+            }
+            StreamableHttpError::Client(HttpError::SignIn(fault))
+        };
+        let mut token = sign_in.token().await.map_err(ended)?;
+        let mut is_second = false;
+        loop {
+            let refused = match send(Some(token.expose().to_owned())).await {
+                Ok(answer) => {
+                    (self.tell)(News::Fine { by_call });
+                    return Ok(answer);
+                }
+                Err(e) => e,
+            };
+            match status_of(&refused) {
+                Some(401) if is_second => return Err(ended(Fault::SignInAgain)),
+                Some(401) => token = sign_in.after_401(&token).await.map_err(ended)?,
+                Some(403) => return Err(ended(self.forbidden(&refused))),
+                _ => return Err(refused),
+            }
+            is_second = true;
+        }
+    }
+
+    /// What a 403 means with a sign-in (V2.6 MCP6 U7).
+    fn forbidden(&self, refused: &StreamableHttpError<HttpError>) -> Fault {
+        let challenge = refused.auth_challenge().unwrap_or_default();
+        let rights = missing_rights(challenge, &self.entered);
+        if rights.is_empty() {
+            return Fault::NotPermitted;
+        }
+        (self.tell)(News::Lacks(rights));
+        Fault::NeedsMoreRights
+    }
+
+    /// A 401 without a key and without a sign-in asks for one, whatever its challenge says (V2.6 MCP6 part 8).
+    fn without_sign_in(
+        &self,
+        e: StreamableHttpError<HttpError>,
+        by_call: bool,
+    ) -> StreamableHttpError<HttpError> {
+        if self.has_key || status_of(&e) != Some(401) {
+            return e;
+        }
+        let challenge = e.auth_challenge().map(str::to_owned);
+        (self.tell)(News::Needed { challenge, by_call });
+        StreamableHttpError::Client(HttpError::SignIn(Fault::NeedsSignIn))
     }
 
     fn headers(entered: &[(String, Secret)]) -> Result<Headers, Fault> {
@@ -341,34 +431,39 @@ impl StreamableHttpClient for ServiceClient {
         let drops_tools = custom_headers
             .get(&HeaderName::from_static("mcp-protocol-version"))
             .is_some_and(|version| version.as_bytes() >= b"2026-07-28".as_slice());
-        let mut address = self.address(uri);
-        loop {
-            let request = async {
-                let answer = self
-                    .http
-                    .post_message_with_response_limits(
-                        address,
-                        message.clone(),
-                        session_id.clone(),
-                        auth_header.clone(),
-                        custom_headers.clone(),
-                        limits,
-                    )
-                    .await;
-                (answer, NEXT.with(RefCell::take))
-            };
-            let (answer, next) = NEXT.scope(RefCell::default(), request).await;
-            let answer = match self.moved(next, !is_call) {
-                Ok(Some(next)) => {
-                    address = next;
-                    continue;
+        let first = self.address(uri);
+        let answer = self
+            .with_token(auth_header, is_call, |auth_header| {
+                let (mut address, message) = (self.address(Arc::clone(&first)), message.clone());
+                let (session_id, custom_headers) = (session_id.clone(), custom_headers.clone());
+                async move {
+                    loop {
+                        let request = async {
+                            let answer = self
+                                .http
+                                .post_message_with_response_limits(
+                                    address,
+                                    message.clone(),
+                                    session_id.clone(),
+                                    auth_header.clone(),
+                                    custom_headers.clone(),
+                                    limits,
+                                )
+                                .await;
+                            (answer, NEXT.with(RefCell::take))
+                        };
+                        let (answer, next) = NEXT.scope(RefCell::default(), request).await;
+                        match self.moved(next, !is_call) {
+                            Ok(Some(next)) => address = next,
+                            Ok(None) => return answer.map_err(own),
+                            Err(e) => return Err(StreamableHttpError::Client(e)),
+                        }
+                    }
                 }
-                Ok(None) => answer.map_err(own),
-                Err(e) => Err(StreamableHttpError::Client(e)),
-            };
-            self.note(answer.as_ref().err().and_then(http_fault));
-            return answer.map(|answer| self.watched(answer, drops_tools));
-        }
+            })
+            .await;
+        self.note(answer.as_ref().err().and_then(http_fault));
+        answer.map(|answer| self.watched(answer, drops_tools))
     }
 
     async fn delete_session(
@@ -379,10 +474,17 @@ impl StreamableHttpClient for ServiceClient {
         custom_headers: Headers,
     ) -> Outcome<()> {
         let address = self.address(uri);
-        self.http
-            .delete_session(address, session_id, auth_header, custom_headers)
-            .await
-            .map_err(own)
+        self.with_token(auth_header, false, |auth_header| {
+            let (address, session_id) = (Arc::clone(&address), Arc::clone(&session_id));
+            let custom_headers = custom_headers.clone();
+            async move {
+                self.http
+                    .delete_session(address, session_id, auth_header, custom_headers)
+                    .await
+                    .map_err(own)
+            }
+        })
+        .await
     }
 
     async fn get_stream(
@@ -414,17 +516,24 @@ impl StreamableHttpClient for ServiceClient {
         max_sse_event_size: usize,
     ) -> Outcome<Events> {
         let address = self.address(uri);
-        self.http
-            .get_stream_with_max_sse_event_size(
-                address,
-                session_id,
-                last_event_id,
-                auth_header,
-                custom_headers,
-                max_sse_event_size,
-            )
-            .await
-            .map_err(own)
+        self.with_token(auth_header, false, |auth_header| {
+            let (address, session_id) = (Arc::clone(&address), session_id.clone());
+            let (last_event_id, custom_headers) = (last_event_id.clone(), custom_headers.clone());
+            async move {
+                self.http
+                    .get_stream_with_max_sse_event_size(
+                        address,
+                        session_id,
+                        last_event_id,
+                        auth_header,
+                        custom_headers,
+                        max_sse_event_size,
+                    )
+                    .await
+                    .map_err(own)
+            }
+        })
+        .await
     }
 }
 
@@ -449,8 +558,9 @@ fn http_fault(e: &StreamableHttpError<HttpError>) -> Option<Fault> {
             address: address.clone(),
         },
         E::Client(HttpError::Http(e)) => request_fault(e),
-        E::AuthRequired(e) => refused_key(&e.www_authenticate_header),
-        E::InsufficientScope(_) => Fault::WrongKey,
+        E::Client(HttpError::SignIn(fault)) => fault.clone(),
+        // Only with a key; without one the sign-in has spoken already.
+        E::AuthRequired(_) | E::InsufficientScope(_) => Fault::WrongKey,
         E::HttpStatus(e) if e.status == 429 => Fault::Busy {
             retry_after: e.retry_after.as_deref().and_then(wait_of),
         },
@@ -472,13 +582,17 @@ fn http_fault(e: &StreamableHttpError<HttpError>) -> Option<Fault> {
     })
 }
 
-/// A challenge with a login description means a browser login (T-MCP2-20).
-fn refused_key(challenge: &str) -> Fault {
-    let challenge = challenge.to_ascii_lowercase();
-    if challenge.contains("resource_metadata") || challenge.contains("authorization_uri") {
-        Fault::NeedsBrowserLogin
-    } else {
-        Fault::WrongKey
+/// The status of a refused request, as far as the sign-in goes.
+fn status_of(e: &StreamableHttpError<HttpError>) -> Option<u16> {
+    use StreamableHttpError as E;
+    match e {
+        E::AuthRequired(_) => Some(401),
+        E::InsufficientScope(_) => Some(403),
+        E::HttpStatus(e) => Some(e.status),
+        E::UnexpectedServerResponse(text) if text.starts_with("HTTP 401") => Some(401),
+        E::UnexpectedServerResponse(text) if text.starts_with("HTTP 403") => Some(403),
+        E::Client(HttpError::Http(e)) => e.status().map(|status| status.as_u16()),
+        _ => None,
     }
 }
 

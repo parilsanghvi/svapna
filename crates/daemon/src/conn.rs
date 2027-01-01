@@ -617,6 +617,13 @@ impl Connection {
             {
                 return;
             }
+            // A sign-in takes a while, and the same window must be able to cancel it meanwhile.
+            method::TOOL_SERVERS_SIGN_IN | method::TOOL_SERVERS_CANCEL_SIGN_IN => {
+                let (name, run) =
+                    crate::tool_servers::sign_in(Arc::clone(&self.shared), method, params.cloned());
+                self.waiting.spawn(async move { (id, name, run.await) });
+                return;
+            }
             _ => {
                 if let Some(outcome) =
                     crate::tool_servers::answer(&self.shared, method, params).await

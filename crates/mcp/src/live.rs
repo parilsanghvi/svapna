@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Map, Value};
-use svapna_protocol::{Secret, ToolServerConnection, ToolServerFailure};
+use svapna_protocol::{
+    Secret, ToolServerConnection, ToolServerFailure, ToolServerSignIn, ToolServerView,
+};
 use svapna_store::{ProjectId, rfc3339_utc};
 use tokio::sync::{Mutex as AsyncMutex, OnceCell, watch};
 use tokio::time::Instant;
@@ -17,6 +19,8 @@ use crate::fault::{CallFailure, Fault};
 use crate::link::{Hides, Link, ToolResult, Why};
 use crate::lists::{ListOf, SavedList, SavedLists};
 use crate::program::{Admitted, Command, ProgramPlace, StartFiles};
+use crate::service::ServiceClient;
+use crate::signin::{Around, SignIns, Tell};
 use crate::tools::ToolList;
 
 /// The largest message taken from a server (part 6).
@@ -39,6 +43,14 @@ pub struct Limits {
     pub call: Duration,
     /// How long a program runs after its last use.
     pub idle: Duration,
+    /// Finding out where to sign in, all of it (V2.6 MCP6 S2).
+    pub find: Duration,
+    /// One answer of a sign-in server (V2.6 MCP6 A4).
+    pub answer: Duration,
+    /// How long svapna waits for the browser (V2.6 MCP6 S7).
+    pub sign_in: Duration,
+    /// One connection of the browser (V2.6 MCP6 S8).
+    pub browser: Duration,
 }
 
 impl Default for Limits {
@@ -48,6 +60,10 @@ impl Default for Limits {
             start: Duration::from_secs(30),
             call: Duration::from_mins(5),
             idle: Duration::from_mins(10),
+            find: Duration::from_secs(30),
+            answer: Duration::from_secs(30),
+            sign_in: Duration::from_mins(10),
+            browser: Duration::from_secs(5),
         }
     }
 }
@@ -244,7 +260,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct ToolConnections {
     book: Arc<ToolServerBook>,
     lists: SavedLists,
-    limits: Limits,
+    pub(crate) limits: Limits,
+    pub(crate) sign_ins: SignIns,
     slots: Mutex<HashMap<Key, Arc<Slot>>>,
     /// Slots that are ending.
     ending: Mutex<HashMap<Key, Gone>>,
@@ -284,7 +301,19 @@ impl ToolConnections {
     /// The connections to the servers of `book`; their lists are saved in `home`.
     #[must_use]
     pub fn new(home: &Path, book: Arc<ToolServerBook>, limits: Limits) -> Arc<Self> {
+        Self::with(home, book, limits, Around::default())
+    }
+
+    /// The same, with what a sign-in takes from the PC given.
+    #[must_use]
+    pub fn with(
+        home: &Path,
+        book: Arc<ToolServerBook>,
+        limits: Limits,
+        around: Around,
+    ) -> Arc<Self> {
         Arc::new(Self {
+            sign_ins: SignIns::new(Arc::clone(&book), around, limits.answer),
             book,
             lists: SavedLists::new(home),
             limits,
@@ -299,6 +328,47 @@ impl ToolConnections {
     /// Sets who is told that a server's saved list is new.
     pub fn set_listener(&self, listener: ListListener) {
         *lock(&self.listener) = Some(listener);
+    }
+
+    pub(crate) fn book(&self) -> Arc<ToolServerBook> {
+        Arc::clone(&self.book)
+    }
+
+    /// Tells that something of this server is new.
+    pub(crate) fn tell(&self, server_id: &str) {
+        let listener = lock(&self.listener).clone();
+        if let Some(listener) = listener {
+            listener(server_id);
+        }
+    }
+
+    /// How a server's sign-in stands, for its page; it may read the key store, and it blocks (V2.6 MCP6 part 7).
+    #[must_use]
+    pub fn sign_in_view(
+        &self,
+        project: &ProjectId,
+        server: &ToolServerView,
+    ) -> Option<ToolServerSignIn> {
+        let connection = self.connection(project, &server.server_id);
+        let last = connection.and_then(|connection| Some(connection.failure?.kind));
+        let entry = self.book.sign_in_of(&server.server_id)?;
+        Some(match entry {
+            Ok(entry) => self.sign_ins.view(&entry, &server.name, last)?,
+            Err(_) => SignIns::unavailable(),
+        })
+    }
+
+    /// Hears what a connection to this entry learns of its sign-in.
+    fn hearing(self: &Arc<Self>, entry: &ReadyServer) -> Tell {
+        let (me, id) = (Arc::downgrade(self), entry.server_id.clone());
+        let fingerprint = entry.fingerprint.clone();
+        Arc::new(move |news| {
+            if let Some(me) = me.upgrade()
+                && me.sign_ins.hear(&id, &fingerprint, news)
+            {
+                me.tell(&id);
+            }
+        })
     }
 
     /// What was saved of a server as it is now, and whether it is a program.
@@ -330,10 +400,14 @@ impl ToolConnections {
         server_id: &str,
     ) -> Result<ReadyServer, Fault> {
         let (me, project, id) = (Arc::clone(self), project.clone(), server_id.to_owned());
-        tokio::task::spawn_blocking(move || me.book.open(&project, &id))
-            .await
-            .map_err(|_| Fault::ListUnreadable)?
-            .map_err(Fault::from)
+        let opened = tokio::task::spawn_blocking(move || {
+            let entry = me.book.open(&project, &id).map_err(Fault::from)?;
+            if let Some(sign_in) = me.sign_ins.of(&entry) {
+                sign_in.load()?;
+            }
+            Ok(entry)
+        });
+        opened.await.unwrap_or(Err(Fault::ListUnreadable))
     }
 
     /// The tools of a server for a lookup: a program that isn't running answers from its saved list, and starts only when there is none.
@@ -618,6 +692,10 @@ impl ToolConnections {
         hidden: &[Secret],
     ) -> Result<(Link, bool), Fault> {
         let hides = Hides::new(entry.hidden.iter().chain(hidden).cloned());
+        let hides = hides.and_seen(self.book.seen(&entry.server_id));
+        // Places that hold nothing whole count as no sign-in.
+        let sign_in = self.sign_ins.of(entry).filter(|one| one.kept().is_some());
+        let renewing = sign_in.clone();
         let known = self
             .lists
             .read(&list_of(entry, project))
@@ -635,18 +713,28 @@ impl ToolConnections {
             tokio::select! {
                 biased;
                 fault = slot.is_ended() => fault,
-                () = tokio::time::sleep(limit) => Fault::StartTimedOut {
-                    seconds: limit.as_secs(),
-                    may_download,
-                },
+                () = tokio::time::sleep(limit) => {
+                    if renewing.is_some_and(|sign_in| sign_in.is_renewing()) {
+                        Fault::SignInNotReached
+                    } else {
+                        Fault::StartTimedOut {
+                            seconds: limit.as_secs(),
+                            may_download,
+                        }
+                    }
+                }
             }
         };
         let link = match (&entry.setup, &place) {
             (ReadySetup::Service { address, headers }, _) => {
-                tokio::select! {
-                    biased;
-                    fault = given_up => Err(fault),
-                    link = Link::service(address, headers, hides) => link,
+                let tell = self.hearing(entry);
+                match ServiceClient::new(address, headers, sign_in, tell) {
+                    Ok(client) => tokio::select! {
+                        biased;
+                        fault = given_up => Err(fault),
+                        link = Link::service(client, address, headers, hides) => link,
+                    },
+                    Err(fault) => Err(fault),
                 }
             }
             (ReadySetup::Program { command, args, env }, Some(place)) => {
@@ -672,6 +760,17 @@ impl ToolConnections {
                 .await;
         }
         link.map(|link| (link, saves))
+    }
+
+    /// Saves what a connection without the sign-in found (V2.6 MCP6 S2).
+    pub(crate) async fn save_reading(
+        self: &Arc<Self>,
+        entry: &ReadyServer,
+        project: &ProjectId,
+        outcome: Result<ToolList, &Fault>,
+    ) {
+        self.save(list_of(entry, project), &entry.name, project, outcome)
+            .await;
     }
 
     /// Saves a reading, unless the entry was changed or removed meanwhile (L4).
@@ -702,10 +801,7 @@ impl ToolConnections {
         if !saved.await.unwrap_or(false) {
             return;
         }
-        let listener = lock(&self.listener).clone();
-        if let Some(listener) = listener {
-            listener(&server_id);
-        }
+        self.tell(&server_id);
     }
 
     /// Ends the slots that `which` picks; it returns when their programs are gone.
@@ -781,6 +877,11 @@ impl ToolConnections {
             if let Some(ids) = me.book.ids() {
                 me.lists.keep_only(&ids);
             }
+            if let Some(entries) = me.book.entries() {
+                for id in me.sign_ins.recheck(&entries) {
+                    me.tell(&id);
+                }
+            }
             open.into_iter()
                 .filter(|(key, entry)| {
                     entry.as_ref().is_none_or(|(project, fingerprint)| {
@@ -799,6 +900,7 @@ impl ToolConnections {
 
     /// Ends everything side by side, when svapna quits.
     pub async fn end_all(&self) {
+        self.end_sign_ins().await;
         self.end_where(Why::Stopped, |_, _| true).await;
     }
 

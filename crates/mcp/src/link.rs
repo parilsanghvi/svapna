@@ -26,6 +26,7 @@ use serde_json::{Map, Value};
 use svapna_protocol::Secret;
 use tokio::sync::watch;
 
+use crate::book::Seen;
 use crate::fault::{CallFailure, Fault, server_words, without_escapes};
 use crate::live::MAX_MESSAGE_BYTES;
 use crate::program::{Admitted, Pipes, Program};
@@ -162,22 +163,46 @@ fn only_knows_old(e: &ClientInitializeError) -> bool {
 
 /// Blanks out the values svapna keeps for a server, wherever its words repeat them.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Hides(Arc<Vec<Secret>>);
+pub(crate) struct Hides {
+    /// Known from the start, the longest first.
+    fixed: Arc<Vec<Secret>>,
+    /// Those of its sign-in, which change while it is used (V2.6 MCP6 U9).
+    seen: Option<Seen>,
+}
+
+fn is_long(value: &&Secret) -> bool {
+    value.expose().chars().count() >= MIN_HIDDEN_CHARS
+}
 
 impl Hides {
     pub(crate) fn new(values: impl IntoIterator<Item = Secret>) -> Self {
-        let mut values: Vec<Secret> = values
-            .into_iter()
-            .filter(|v| v.expose().chars().count() >= MIN_HIDDEN_CHARS)
-            .collect();
+        let mut values: Vec<Secret> = values.into_iter().filter(|v| is_long(&v)).collect();
         values.sort_by_key(|v| std::cmp::Reverse(v.expose().len()));
-        Self(Arc::new(values))
+        Self {
+            fixed: Arc::new(values),
+            seen: None,
+        }
+    }
+
+    pub(crate) fn and_seen(self, seen: Seen) -> Self {
+        Self {
+            seen: Some(seen),
+            ..self
+        }
     }
 
     pub(crate) fn blank(&self, text: &str) -> String {
-        self.0.iter().fold(text.to_owned(), |text, value| {
-            text.replace(value.expose(), HIDDEN)
-        })
+        let blanked = |text: String, value: &Secret| text.replace(value.expose(), HIDDEN);
+        let text = match &self.seen {
+            None => text.to_owned(),
+            Some(seen) => {
+                let seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut seen: Vec<Secret> = seen.iter().filter(is_long).cloned().collect();
+                seen.sort_by_key(|v| std::cmp::Reverse(v.expose().len()));
+                seen.iter().fold(text.to_owned(), blanked)
+            }
+        };
+        self.fixed.iter().fold(text, blanked)
     }
 
     fn blank_all(&self, value: &mut Value) {
@@ -198,7 +223,7 @@ impl Hides {
     }
 
     /// Text without kept values and control characters; blanked out twice, so an escape inside a value doesn't hide it.
-    fn clean(&self, text: &str) -> String {
+    pub(crate) fn clean(&self, text: &str) -> String {
         self.blank(&without_escapes(&self.blank(text)))
     }
 
@@ -345,11 +370,11 @@ impl Link {
 
     /// Connects to a service and reads its list.
     pub(crate) async fn service(
+        client: ServiceClient,
         address: &Secret,
         headers: &[(String, Secret)],
         hides: Hides,
     ) -> Result<Self, Fault> {
-        let client = ServiceClient::new(address)?;
         let me = Svapna::default();
         let start = async |how| {
             let config = ServiceClient::config(address, headers)?;

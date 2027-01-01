@@ -15,6 +15,7 @@ mod program;
 mod record;
 mod server;
 mod service;
+mod signin;
 mod tools;
 
 pub use book::{ReadyServer, ReadySetup, StatusListener, ToolServerBook, ToolServerError};
@@ -27,4 +28,5 @@ pub use link::{LeftOut, Part, ToolResult, blank_out};
 pub use live::{Found, Limits, ListListener, Prepared, Shown, ToolConnections, Who};
 pub use program::{Answer, NamedFile, ProgramPlace, StartFiles, StartGate};
 pub use server::sha256_hex;
+pub use signin::{Around, Clock, Lookup};
 pub use tools::{Tool, ToolList};

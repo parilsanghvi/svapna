@@ -1,6 +1,6 @@
 //! The list of tool servers in use (MCP1 R1 to R7, K5 to K7): the accepted list, what changed outside svapna, and every change in one order.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::fs::{File, OpenOptions};
 use std::os::windows::fs::OpenOptionsExt as _;
@@ -24,6 +24,7 @@ use crate::file::{self, EMPTY_LIST, MAX_LIST_BYTES, MAX_SERVERS};
 use crate::kept::{KeptId, KeptValues, NoValue};
 use crate::record::{Record, Unfinished};
 use crate::server::{Arg, Place, Server, Setup, sha256_hex};
+use crate::signin::{Entry, Kept, Places, SignInEntry, SignInFault};
 
 const FILE_SHARE_READ: u32 = 1;
 const FILE_SHARE_DELETE: u32 = 4;
@@ -59,6 +60,10 @@ pub enum ToolServerError {
     KeyNotStored,
     /// The key store can't be read now (K3).
     KeyUnavailable,
+    /// It is a program, which has no sign-in (V2.6 MCP6 S1).
+    NotAService,
+    /// It has an `Authorization` header, so it takes no sign-in (V2.6 MCP6 S1).
+    HasKey,
     /// A file couldn't be read or written.
     Store(StoreError),
 }
@@ -77,12 +82,29 @@ impl fmt::Display for ToolServerError {
             Self::EnterKeyAgain(field) => write!(f, "{field} has to be entered again"),
             Self::KeyNotStored => f.write_str("the key couldn't be stored"),
             Self::KeyUnavailable => f.write_str("the key store can't be read"),
+            Self::NotAService => f.write_str("the MCP server is a program"),
+            Self::HasKey => f.write_str("the MCP server has an Authorization header"),
             Self::Store(e) => e.fmt(f),
         }
     }
 }
 
 impl std::error::Error for ToolServerError {}
+
+/// Why a renewed sign-in wasn't kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum KeepFault {
+    /// The accepted entry doesn't name its places any more.
+    Gone,
+    /// The key store didn't take it.
+    NotStored,
+}
+
+/// The secrets of one server's sign-ins since svapna started, the newest last.
+pub(crate) type Seen = Arc<Mutex<Vec<Secret>>>;
+
+/// The most of them that are remembered.
+const MAX_SEEN: usize = 100;
 
 /// A server as it is used: its values are read, and only for it (K7).
 #[derive(Debug, Clone)]
@@ -97,6 +119,8 @@ pub struct ReadyServer {
     pub setup: ReadySetup,
     /// Its kept values with the parts of them that are secret alone, to blank out of what it sends.
     pub hidden: Vec<Secret>,
+    /// Where its sign-in is kept (V2.6 MCP6).
+    pub(crate) sign_in: Option<Places>,
 }
 
 /// What to connect to or start.
@@ -233,6 +257,7 @@ pub struct ToolServerBook {
     keys: KeptValues,
     inner: Mutex<Inner>,
     listener: Mutex<Option<StatusListener>>,
+    seen: Mutex<HashMap<String, Seen>>,
     #[cfg(feature = "test-support")]
     hook: Mutex<Option<StepHook>>,
 }
@@ -383,6 +408,7 @@ impl ToolServerBook {
             keys: KeptValues::new(keys, home_hash),
             inner: Mutex::new(Inner::default()),
             listener: Mutex::new(None),
+            seen: Mutex::default(),
             #[cfg(feature = "test-support")]
             hook: Mutex::new(None),
         }
@@ -759,6 +785,10 @@ impl ToolServerBook {
             .iter()
             .find(|s| s.id == server_id && s.on && s.shows_in(project.as_str()))
             .ok_or(ToolServerError::OffOrGone)?;
+        self.ready_server(&inner, server)
+    }
+
+    fn ready_server(&self, inner: &Inner, server: &Server) -> Result<ReadyServer, ToolServerError> {
         let mut hidden = Vec::new();
         let setup = self.ready(server, &mut hidden)?;
         Ok(ReadyServer {
@@ -767,6 +797,7 @@ impl ToolServerBook {
             fingerprint: inner.fingerprint(server),
             setup,
             hidden,
+            sign_in: server.sign_in().cloned(),
         })
     }
 
@@ -779,11 +810,326 @@ impl ToolServerBook {
         for server in inner.accepted_servers() {
             if server.shows_in(project.as_str()) {
                 for (value, place) in server.kept() {
-                    let _ = self.kept_value(server, value, place, &mut hidden);
+                    if place != Place::SignIn {
+                        let _ = self.kept_value(server, value, place, &mut hidden);
+                    }
                 }
+                hidden.extend(self.sign_in_secrets(server));
             }
         }
         hidden
+    }
+
+    /// The secrets of a server's sign-in, the newest and those used since svapna started (V2.6 MCP6 U9).
+    fn sign_in_secrets(&self, server: &Server) -> Vec<Secret> {
+        let seen = self.seen(&server.id);
+        let is_first = lock(&seen).is_empty();
+        if let Some(places) = server.sign_in().filter(|_| is_first) {
+            for place in places.both() {
+                if let Ok(Some(kept)) = self.kept_sign_in(server, place) {
+                    self.saw_secrets(&server.id, kept.secrets());
+                }
+            }
+        }
+        let secrets = lock(&seen).clone();
+        secrets
+    }
+
+    /// The list of a server's secrets, which grows with each renewal.
+    pub(crate) fn seen(&self, server_id: &str) -> Seen {
+        let mut seen = lock(&self.seen);
+        Arc::clone(seen.entry(server_id.to_owned()).or_default())
+    }
+
+    /// Notes secrets of a sign-in, before anything can repeat them.
+    pub(crate) fn saw_secrets(&self, server_id: &str, secrets: Vec<Secret>) {
+        let seen = self.seen(server_id);
+        let mut seen = lock(&seen);
+        for secret in secrets {
+            if !seen.contains(&secret) {
+                seen.push(secret);
+            }
+        }
+        let over = seen.len().saturating_sub(MAX_SEEN);
+        seen.drain(..over);
+    }
+
+    /// What one place holds of a sign-in; `None` when it is empty or broken.
+    fn kept_sign_in(&self, server: &Server, place: &str) -> Result<Option<Kept>, NoValue> {
+        let id = kept_id(server, place);
+        match self.keys.read(&id, &server.purpose(Place::SignIn)) {
+            Ok(text) => Ok(Kept::read(&text)),
+            Err(NoValue::EnterAgain) => Ok(None),
+            Err(NoValue::Unavailable) => Err(NoValue::Unavailable),
+        }
+    }
+
+    /// The newest whole sign-in of these places, for the address it was made for; what is older, broken or for another address is emptied (V2.6 MCP6 K4, K5).
+    pub(crate) fn read_sign_in(
+        &self,
+        server_id: &str,
+        places: &Places,
+    ) -> Result<Option<Kept>, NoValue> {
+        let mut inner = lock(&self.inner);
+        self.refresh(&mut inner, false);
+        let accepted = inner.accepted_servers().iter();
+        let Some(server) = accepted
+            .filter(|s| s.id == server_id)
+            .find(|s| s.sign_in() == Some(places))
+        else {
+            return Ok(None);
+        };
+        let address = self.whole_address(server)?;
+        let mut newest: Option<Kept> = None;
+        let mut places_read = Vec::with_capacity(2);
+        for place in places.both() {
+            let kept = self.kept_sign_in(server, place)?;
+            let has_any = kept.is_some() || self.keys.has_any(&kept_id(server, place))?;
+            let kept = kept.filter(|kept| {
+                address.as_deref().is_some_and(|a| kept.is_for(a))
+                    && places.at(kept.number) == place
+            });
+            places_read.push((place, kept.as_ref().map(|kept| kept.number), has_any));
+            if let Some(kept) = kept
+                && newest.as_ref().is_none_or(|n| n.number < kept.number)
+            {
+                newest = Some(kept);
+            }
+        }
+        if inner.state() != ToolServersState::Unreadable {
+            let number = newest.as_ref().map(|kept| kept.number);
+            for (place, its, has_any) in places_read {
+                if has_any && (its.is_none() || its != number) {
+                    self.empty(server, place);
+                }
+            }
+        }
+        Ok(newest)
+    }
+
+    fn empty(&self, server: &Server, place: &str) -> bool {
+        let emptied = self.keys.delete(&kept_id(server, place));
+        if let Err(e) = &emptied {
+            tracing::warn!(server = %server.id, error = %e, "an old sign-in of a tool server could not be deleted");
+        }
+        emptied.is_ok()
+    }
+
+    /// The address with its kept rest; `None` when that isn't there.
+    fn whole_address(&self, server: &Server) -> Result<Option<String>, NoValue> {
+        let Setup::Service { address, rest, .. } = &server.setup else {
+            return Ok(None);
+        };
+        let rest = match rest {
+            None => None,
+            Some(id) => {
+                let id = kept_id(server, id);
+                match self.keys.read(&id, &server.purpose(Place::Rest)) {
+                    Ok(rest) => Some(rest),
+                    Err(NoValue::EnterAgain) => return Ok(None),
+                    Err(NoValue::Unavailable) => return Err(NoValue::Unavailable),
+                }
+            }
+        };
+        let rest = rest.as_ref().map(Secret::expose);
+        Ok(check::whole_address(address, rest))
+    }
+
+    /// Writes a renewed sign-in to the place whose turn it is, and empties the other (V2.6 MCP6 K4, K6).
+    pub(crate) fn keep_sign_in(
+        &self,
+        server_id: &str,
+        places: &Places,
+        kept: &Kept,
+    ) -> Result<(), KeepFault> {
+        let mut inner = lock(&self.inner);
+        self.refresh(&mut inner, false);
+        let accepted = inner.accepted_servers().iter();
+        let server = accepted
+            .filter(|s| s.id == server_id)
+            .find(|s| s.sign_in() == Some(places))
+            .ok_or(KeepFault::Gone)?;
+        let text = kept.text().ok_or(KeepFault::NotStored)?;
+        let (place, other) = (places.at(kept.number), places.at(kept.number + 1));
+        let (id, purpose) = (kept_id(server, place), server.purpose(Place::SignIn));
+        let is_kept = self.empty(server, place)
+            && self.keys.write(&id, &text, &purpose).is_ok()
+            && self.keys.read(&id, &purpose).is_ok_and(|read| read == text);
+        if !is_kept {
+            tracing::warn!(
+                server = server_id,
+                "a renewed sign-in of a tool server could not be stored"
+            );
+            return Err(KeepFault::NotStored);
+        }
+        self.empty(server, other);
+        Ok(())
+    }
+
+    /// The accepted entry for a sign-in, refused as an edit would be (V2.6 MCP6 S1).
+    pub(crate) fn sign_in_entry(
+        &self,
+        project: &ProjectId,
+        server_id: &str,
+    ) -> Result<SignInEntry, ToolServerError> {
+        let mut inner = lock(&self.inner);
+        self.begin(&mut inner)?;
+        let server = Self::find(&inner, server_id)?;
+        let Setup::Service { hides_path, .. } = server.setup else {
+            return Err(ToolServerError::NotAService);
+        };
+        if !server.shows_in(project.as_str()) {
+            return Err(ToolServerError::UnknownServer);
+        }
+        if !server.on {
+            return Err(ToolServerError::OffOrGone);
+        }
+        if server.has_authorization() {
+            return Err(ToolServerError::HasKey);
+        }
+        if !inner.is_untouched(&server) {
+            return Err(ToolServerError::Held);
+        }
+        Ok(SignInEntry {
+            server: self.ready_server(&inner, &server)?,
+            hides_path,
+        })
+    }
+
+    /// An accepted service as its page needs it, also one that is off; `None` for one that takes no sign-in, an error when it has one and the key store can't be read.
+    pub(crate) fn sign_in_of(&self, server_id: &str) -> Option<Result<SignInEntry, NoValue>> {
+        let mut inner = lock(&self.inner);
+        self.refresh(&mut inner, false);
+        let server = Self::find(&inner, server_id).ok()?;
+        let Setup::Service { hides_path, .. } = server.setup else {
+            return None;
+        };
+        if server.has_authorization() {
+            return None;
+        }
+        match self.ready_server(&inner, &server) {
+            Ok(server) => Some(Ok(SignInEntry { server, hides_path })),
+            Err(ToolServerError::KeyUnavailable) if server.sign_in().is_some() => {
+                Some(Err(NoValue::Unavailable))
+            }
+            Err(_) => None,
+        }
+    }
+
+    /// Where a server's sign-in is kept now.
+    pub(crate) fn places_of(&self, server_id: &str) -> Option<Places> {
+        let mut inner = lock(&self.inner);
+        self.refresh(&mut inner, false);
+        let server = Self::find(&inner, server_id).ok()?;
+        server.sign_in().cloned()
+    }
+
+    /// What the sign-ins need to know of each accepted server; `None` while the list can't be read.
+    pub(crate) fn entries(&self) -> Option<HashMap<String, Entry>> {
+        let mut inner = lock(&self.inner);
+        self.refresh(&mut inner, false);
+        (inner.state() != ToolServersState::Unreadable).then(|| {
+            let servers = inner.accepted_servers().iter();
+            servers
+                .map(|s| {
+                    let entry = Entry {
+                        fingerprint: inner.fingerprint(s),
+                        is_on: s.on,
+                        sign_in: s.sign_in().cloned(),
+                    };
+                    (s.id.clone(), entry)
+                })
+                .collect()
+        })
+    }
+
+    /// Keeps a finished sign-in in two new places, if the entry is still the one the user pressed at (V2.6 MCP6 S10).
+    pub(crate) fn finish_sign_in(
+        &self,
+        pressed: &ReadyServer,
+        kept: &Kept,
+    ) -> Result<(), SignInFault> {
+        let mut inner = lock(&self.inner);
+        let inner = &mut *inner;
+        let changed = |_| SignInFault::Changed;
+        self.begin(inner).map_err(changed)?;
+        let old = Self::find(inner, &pressed.server_id).map_err(changed)?;
+        let is_same = inner.fingerprint(&old) == pressed.fingerprint;
+        if !is_same || !old.on || !inner.is_untouched(&old) {
+            return Err(SignInFault::Changed);
+        }
+        let places = Places {
+            first: build::new_id(),
+            second: build::new_id(),
+        };
+        let value = NewValue {
+            id: places.at(kept.number).to_owned(),
+            value: kept.text().ok_or(SignInFault::NotStored)?,
+        };
+        let server = old.clone().with_sign_in(Some(places));
+        let id = kept_id(&server, &value.id);
+        let values = vec![(id, value, server.purpose(Place::SignIn))];
+        let replaced = |text: &str| file::with_replaced(text, &server, &old);
+        let accepted = replaced(inner.accepted_text());
+        let file = Self::file_text(inner).and_then(replaced);
+        let (Some(accepted), Some(file)) = (accepted, file) else {
+            return Err(SignInFault::Changed);
+        };
+        let change = Change {
+            accepted,
+            file: Some(file),
+            values,
+        };
+        self.commit(inner, change).map_err(|e| match e {
+            ToolServerError::Held | ToolServerError::Unreadable => SignInFault::Changed,
+            _ => SignInFault::NotStored,
+        })?;
+        tracing::info!(server = %old.id, change = "signIn", "the tool servers changed");
+        Ok(())
+    }
+
+    /// `toolServers.signOut`: the places of the sign-in go, also while a change is held (V2.6 MCP6 O1).
+    /// # Errors
+    /// [`ToolServerError::UnknownServer`], [`ToolServerError::Unreadable`] or a file's error.
+    pub fn sign_out(&self, server_id: &str) -> Result<(), ToolServerError> {
+        let mut inner = lock(&self.inner);
+        Self::again_if_held(|| {
+            self.begin(&mut inner)?;
+            if Self::find(&inner, server_id)?.sign_in().is_none() {
+                return Ok(());
+            }
+            self.change_entry(&mut inner, server_id, |text| {
+                file::without_sign_in(text, server_id)
+            })
+        })?;
+        tracing::info!(
+            server = server_id,
+            change = "signOut",
+            "the tool servers changed"
+        );
+        Ok(())
+    }
+
+    /// The old sign-in, if the edited entry keeps it: the same whole address and no `Authorization` header (V2.6 MCP6 O3).
+    fn kept_by_edit(&self, old: &Server, new: &Server, entered: &[NewValue]) -> Option<Places> {
+        let places = old.sign_in()?;
+        let rest_of = |server: &Server| match &server.setup {
+            Setup::Service { address, rest, .. } => Some((address.clone(), rest.clone())),
+            Setup::Program { .. } => None,
+        };
+        let (before, after) = (rest_of(old)?, rest_of(new)?);
+        let is_same = before == after || {
+            let rest = after.1.map(|id| {
+                let new = entered.iter().find(|value| value.id == id);
+                new.map(|value| value.value.expose().to_owned())
+            });
+            let whole = match rest {
+                None => check::whole_address(&after.0, None),
+                Some(rest) => rest.and_then(|rest| check::whole_address(&after.0, Some(&rest))),
+            };
+            whole.is_some() && self.whole_address(old).ok().flatten() == whole
+        };
+        (is_same && !new.has_authorization()).then(|| places.clone())
     }
 
     /// One kept value; it goes to `hidden` too, with the parts of it that are secret alone.
@@ -1049,6 +1395,9 @@ impl ToolServerBook {
         let mut chars = 0;
         let mut values = Vec::new();
         for (value, place) in server.kept() {
+            if place == Place::SignIn {
+                continue;
+            }
             let id = kept_id(server, value);
             if let Some(new) = entered.remove(value) {
                 chars += new.value.expose().chars().count();
@@ -1154,6 +1503,8 @@ impl ToolServerBook {
             old: Some(&old),
         };
         let (server, entered) = build::server(sent, origin)?;
+        let sign_in = self.kept_by_edit(&old, &server, &entered);
+        let server = server.with_sign_in(sign_in);
         if server == old {
             return Ok(());
         }

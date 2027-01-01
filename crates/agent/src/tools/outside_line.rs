@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 use svapna_mcp::{LeftOut, Part};
 use svapna_policy::plain_name;
 use svapna_protocol::{
-    OutsideCut, OutsideHow, OutsideLeftOut, OutsideLine, OutsideResult,
+    OutsideCut, OutsideHow, OutsideLeftOut, OutsideLine, OutsideResult, OutsideSignIn,
     ToolServerFaultKind as FaultKind,
 };
 
@@ -32,6 +32,40 @@ pub fn told(facts: &mut Facts, fault: &str, theirs: Option<&str>) {
     if let Some(theirs) = theirs {
         facts.insert("serverText".to_owned(), Value::from(theirs));
     }
+}
+
+/// Whether a fault is about the sign-in at a service, and whether a new sign-in would help (V2.6 MCP6 part 8).
+const fn about_sign_in(fault: FaultKind) -> (bool, bool) {
+    match fault {
+        FaultKind::NeedsSignIn | FaultKind::SignInAgain | FaultKind::NeedsMoreRights => {
+            (true, true)
+        }
+        FaultKind::NotPermitted => (true, false),
+        _ => (false, false),
+    }
+}
+
+/// Notes that a call ended for its sign-in.
+pub fn refused_call(facts: &mut Facts, fault: FaultKind, server_id: &str, server: &str) {
+    if about_sign_in(fault).0 {
+        let fault = serde_json::to_value(fault).unwrap_or_default();
+        facts.insert("faultKind".to_owned(), fault);
+    }
+    needs_sign_in(facts, fault, server_id, server);
+}
+
+/// Notes a server that a sign-in would help, each once.
+pub fn needs_sign_in(facts: &mut Facts, fault: FaultKind, server_id: &str, server: &str) {
+    if !about_sign_in(fault).1 {
+        return;
+    }
+    let mut servers: Vec<OutsideSignIn> = as_wire(facts, "signIn").unwrap_or_default();
+    servers.push(OutsideSignIn {
+        server_id: server_id.to_owned(),
+        server: server.to_owned(),
+    });
+    let servers = serde_json::to_value(servers).unwrap_or_default();
+    facts.insert("signIn".to_owned(), servers);
 }
 
 /// Notes what the agent didn't get of an answer.
@@ -66,12 +100,17 @@ pub fn missing(facts: &mut Facts, parts: &[Part], cut: Option<OutsideCut>, is_em
 #[must_use]
 pub fn how_of(fault: FaultKind) -> OutsideHow {
     match fault {
-        FaultKind::OffOrGone | FaultKind::ChangedWhileWaiting | FaultKind::UnknownTool => {
-            OutsideHow::NotSent
-        }
-        FaultKind::ListUnreadable | FaultKind::KeyUnavailable | FaultKind::EnterKeyAgain => {
-            OutsideHow::Failed
-        }
+        FaultKind::OffOrGone
+        | FaultKind::ChangedWhileWaiting
+        | FaultKind::UnknownTool
+        | FaultKind::NeedsSignIn
+        | FaultKind::SignInAgain => OutsideHow::NotSent,
+        FaultKind::ListUnreadable
+        | FaultKind::KeyUnavailable
+        | FaultKind::EnterKeyAgain
+        | FaultKind::NeedsMoreRights
+        | FaultKind::NotPermitted
+        | FaultKind::SignInNotReached => OutsideHow::Failed,
         FaultKind::NotAllowed => OutsideHow::Denied,
         FaultKind::Stopped => OutsideHow::Stopped,
         _ => OutsideHow::NotStarted,
@@ -106,6 +145,8 @@ pub fn line_of(facts: &Facts) -> OutsideLine {
         left_out: as_wire(facts, "leftOut"),
         cut: as_wire(facts, "cut"),
         is_empty: is_true(facts, "isEmpty"),
+        fault: as_wire(facts, "faultKind"),
+        sign_in: as_wire(facts, "signIn"),
     }
 }
 

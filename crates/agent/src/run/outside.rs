@@ -34,7 +34,9 @@ use crate::shell;
 use crate::tools::input_check::{InputFault, check_input};
 use crate::tools::input_paths::{self, PathNotes};
 use crate::tools::outside::{marked, word_for};
-use crate::tools::outside_line::{Facts, ended, exact, how_of, line_of, missing, told};
+use crate::tools::outside_line::{
+    Facts, ended, exact, how_of, line_of, missing, needs_sign_in, refused_call, told,
+};
 use crate::tools::outside_tools::{
     CallArgs, FIND_TOOL, Find, call_args, find_args, quoted, still_to_fill_in,
 };
@@ -288,6 +290,18 @@ fn words_of<'a>(fault: &'a ToolFault, server: &str, end: &str) -> (String, Optio
         text.push_str(end);
     }
     (text, fault.server_text())
+}
+
+/// Whether a fault's own sentence says all there is, since it is about the sign-in (V2.6 MCP6 part 8).
+const fn is_for_sign_in(fault: &ToolFault) -> bool {
+    matches!(
+        fault,
+        ToolFault::NeedsSignIn
+            | ToolFault::SignInAgain
+            | ToolFault::NeedsMoreRights
+            | ToolFault::NotPermitted
+            | ToolFault::SignInNotReached
+    )
 }
 
 /// Both for the agent, the server's words marked as outside text.
@@ -974,7 +988,7 @@ impl Loop {
         let reading =
             futures_util::future::join_all(uses.iter().map(|(server, used)| async move {
                 let found = used.tools.connections.tools(&used.who(), &server.id).await;
-                (server.name.clone(), found)
+                (server.clone(), found)
             }));
         let Some(read) = self
             .with_start_cards(call, reading, (asks, Tells::First))
@@ -983,11 +997,12 @@ impl Loop {
             return Ok(None);
         };
         let mut lists: Vec<Found> = Vec::new();
-        for (name, found) in read {
+        for (server, found) in read {
             match found {
                 Ok(found) => lists.push(found),
                 Err(fault) => {
-                    let (text, theirs) = words_of(&fault, &name, "");
+                    needs_sign_in(facts, fault.kind(), &server.id, &server.name);
+                    let (text, theirs) = words_of(&fault, &server.name, "");
                     faults.push(for_the_agent((&text, theirs)));
                 }
             }
@@ -1309,6 +1324,7 @@ impl Loop {
             Err(fault) => {
                 let (text, theirs) = self.why_not_open(&fault, &server.name);
                 let how = self.how_not_open(&fault);
+                refused_call(facts, fault.kind(), &server.id, &server.name);
                 Ok(Some(unsent(call, facts, (&text, theirs), how)))
             }
         }
@@ -1323,7 +1339,8 @@ impl Loop {
         if self.is_unanswered(fault) {
             (format!("{NO_ONE}. {NOT_SENT}"), None)
         } else {
-            words_of(fault, server, NOT_SENT)
+            let end = if is_for_sign_in(fault) { "" } else { NOT_SENT };
+            words_of(fault, server, end)
         }
     }
 
@@ -1392,12 +1409,16 @@ impl Loop {
             }
         };
         let may_have_run = result.as_ref().is_err_and(|failed| failed.may_have_run);
-        // The service was gone or proved to be another one, so nothing left this PC.
+        // The service was gone or proved to be another one, so nothing left this PC; or it refused the call for want of a sign-in.
         let is_sent = !result.as_ref().is_err_and(|failed| {
             !failed.may_have_run
                 && matches!(
                     failed.fault,
-                    ToolFault::NotReached { .. } | ToolFault::NotProved
+                    ToolFault::NotReached { .. }
+                        | ToolFault::NotProved
+                        | ToolFault::NeedsSignIn
+                        | ToolFault::SignInAgain
+                        | ToolFault::SignInNotReached
                 )
         });
         facts.insert("sent".to_owned(), Value::Bool(is_sent));
@@ -1428,8 +1449,12 @@ impl Loop {
                     (false, _) if facts.get("sent") == Some(&Value::Bool(true)) => {
                         ("", OutsideHow::Failed)
                     }
+                    (false, _) if is_for_sign_in(&failed.fault) => {
+                        ("", how_of(failed.fault.kind()))
+                    }
                     (false, _) => (NOT_SENT, OutsideHow::NotStarted),
                 };
+                refused_call(facts, failed.fault.kind(), &server.id, &server.name);
                 let (text, theirs) = words_of(&failed.fault, &server.name, end);
                 ended(facts, how);
                 told(facts, &text, theirs);

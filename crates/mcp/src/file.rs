@@ -8,6 +8,7 @@ use toml_edit::{
 
 use crate::check;
 use crate::server::{Arg, Server, Setup};
+use crate::signin::Places;
 
 const LIST_VERSION: i64 = 1;
 const BOM: &str = "\u{feff}";
@@ -74,6 +75,28 @@ fn service_of(t: &dyn TableLike) -> Read<Setup> {
         header: unchanged(check::header(header), header)?,
         key: optional_id(t, "key")?,
         headers: headers_of(t, header)?,
+        sign_in: sign_in_of(t)?,
+    })
+}
+
+/// The two places of a sign-in (V2.6 MCP6 K1).
+fn sign_in_of(t: &dyn TableLike) -> Read<Option<Places>> {
+    let Some(item) = t.get("signIn") else {
+        return Ok(None);
+    };
+    let places = item.as_table_like().ok_or(Fault::BadEntry)?;
+    Ok(Some(Places {
+        first: id_of(text_at(places, "first")?)?,
+        second: id_of(text_at(places, "second")?)?,
+    }))
+}
+
+/// Whether a sign-in may stand in this entry (V2.6 MCP6 K2).
+fn has_room_for_sign_in(server: &Server) -> bool {
+    let kept = server.kept();
+    let is_used_once = |id: &str| kept.iter().filter(|(one, _)| *one == id).count() == 1;
+    server.sign_in().is_none_or(|places| {
+        !server.has_authorization() && places.both().into_iter().all(is_used_once)
     })
 }
 
@@ -157,7 +180,7 @@ fn program_of(t: &dyn TableLike) -> Read<Setup> {
 
 fn server_of(t: &Table) -> Read<Server> {
     let name = text_at(t, "name")?;
-    Ok(Server {
+    let server = Server {
         id: id_of(text_at(t, "id")?)?,
         name: unchanged(check::name(name), name)?,
         project: id_of(text_at(t, "project")?)?,
@@ -166,10 +189,14 @@ fn server_of(t: &Table) -> Read<Server> {
         created_at: text_at(t, "createdAt")?.to_owned(),
         setup: match text_at(t, "kind")? {
             "service" => service_of(t)?,
-            "program" => program_of(t)?,
+            "program" if t.get("signIn").is_none() => program_of(t)?,
             _ => return Err(Fault::BadEntry),
         },
-    })
+    };
+    if !has_room_for_sign_in(&server) {
+        return Err(Fault::BadEntry);
+    }
+    Ok(server)
 }
 
 /// The servers of a list's text, or why it can't be used at all (L3, L3a).
@@ -290,6 +317,13 @@ fn named_values(env: &[(String, Arg)]) -> Toml {
     Toml::InlineTable(table)
 }
 
+fn places_value(places: &Places) -> Toml {
+    let mut table = InlineTable::new();
+    table.insert("first", places.first.as_str().into());
+    table.insert("second", places.second.as_str().into());
+    Toml::InlineTable(table)
+}
+
 /// Writes a server's fields into its table; `old` is what the table holds now.
 fn fill(table: &mut Table, server: &Server, old: Option<&Server>) {
     put(table, "id", server.id.as_str().into());
@@ -305,6 +339,7 @@ fn fill(table: &mut Table, server: &Server, old: Option<&Server>) {
             header,
             key,
             headers,
+            sign_in,
         } => {
             put(table, "kind", "service".into());
             put(table, "address", address.as_str().into());
@@ -320,6 +355,13 @@ fn fill(table: &mut Table, server: &Server, old: Option<&Server>) {
                 table.remove("headers");
             } else if old_headers != headers.as_slice() {
                 put(table, "headers", named_values(headers));
+            }
+            match sign_in {
+                None => {
+                    table.remove("signIn");
+                }
+                Some(_) if old.and_then(Server::sign_in) == sign_in.as_ref() => {}
+                Some(places) => put(table, "signIn", places_value(places)),
             }
         }
         Setup::Program { command, args, env } => {
@@ -364,6 +406,15 @@ pub fn with_switch(text: &str, id: &str, on: bool) -> Option<String> {
     edited(text, |tables| {
         let at = place_of(tables, id)?;
         put(tables.get_mut(at)?, "on", on.into());
+        Some(())
+    })
+}
+
+/// The text with a server's sign-in taken away, its other fields as they are there.
+pub fn without_sign_in(text: &str, id: &str) -> Option<String> {
+    edited(text, |tables| {
+        let at = place_of(tables, id)?;
+        tables.get_mut(at)?.remove("signIn");
         Some(())
     })
 }
