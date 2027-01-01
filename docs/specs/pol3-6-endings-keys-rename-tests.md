@@ -4,19 +4,24 @@ Test agent, 31 Dec 2026. Source: [pol3-6-endings-keys-rename.md](pol3-6-endings-
 
 **A** is the first pull request (window only), **B** the second (daemon and window). Where a case runs: **[C]** app, vitest in jsdom on the fake relay; **[B]** browser, the preview page; **[D]** daemon over the pipe with the stand-in model; **[U]** a unit test; **[R]** real app, the end-of-task look.
 
-Texts are typed in the tests, never imported. **LINE** = "Edits are in the private copy, not yet in your folder." **JUMP** = the button "Jump to newest". **CARDLINE** = the line for a waiting card out of view. **BOX** = the message box.
+Texts are typed in the tests, never imported. **NEWLINE** = "Mark done puts the private copy's edits in your folder." **OLDLINE** = "Edits are in the private copy, not yet in your folder." **LINE** = either of the two. **JUMP** = the button "Jump to newest". **CARDLINE** = the line for a waiting card out of view. **BOX** = the message box.
 
 ## CE1 Where the edited files are (A)
 
-- **T-POL3-01** [C] LINE shows above the three buttons after: a stop by the user, a transient stop, a used-up quota, a second restart, a run that ended waiting on an open task, a failed gate whose card waits; each with one successful `edit_file` and a private copy.
+- **T-POL3-01** [C] NEWLINE, and not OLDLINE, shows above the three buttons after: a stop by the user, a transient stop, a used-up quota, a second restart, a run that ended waiting on an open task; each with one successful `edit_file` and a private copy.
 - **T-POL3-02** [C] The same with `write_file` alone.
 - **T-POL3-03** [C] No LINE: only a shell command; an edit that failed; an edit that was denied; a read alone; no private copy.
 - **T-POL3-04** [C] No LINE while the chat runs, after the task finished, was closed or was discarded.
 - **T-POL3-05** [C] An edit of an earlier, ended task doesn't count for the open one.
-- **T-POL3-06** [C] LINE stands before Mark done in the page, isn't in a live region, and shows once.
-- **T-POL3-07** [C] After the page is loaded again (records replayed) LINE is there as before.
-- **T-POL3-08** [B] 720x480, double text, light and dark: LINE and the three buttons are in view and not cut.
-- **T-POL3-09** [R] The look finds LINE on E7a, E7b, E8a, E8b, E9 and E11b and on no other ending.
+- **T-POL3-06** [C] NEWLINE stands before Mark done in the page, OLDLINE before Close task; each is in no live region and shows once.
+- **T-POL3-07** [C] After the page is loaded again (records replayed) the same LINE is there as before, also while a failed check's card waits.
+- **T-POL3-08** [B] 720x480, double text, light and dark: NEWLINE, the three buttons and Resume are in view and not cut, and NEWLINE is one line high.
+- **T-POL3-09** [R] The look finds NEWLINE on E7a, E8a, E8b, E9 and E11b, OLDLINE on E7b, and neither on any other ending.
+- **T-POL3-87** [C] While a failed check's card waits: OLDLINE and not NEWLINE, the card has "Mark done anyway", and below are Close task and Discard without Mark done. Without a successful edit: the same buttons, no LINE.
+- **T-POL3-88** [C] The card answered: no LINE while the chat runs; when that run stops with the task open, NEWLINE and Mark done, and OLDLINE is gone.
+- **T-POL3-89** [C] Tooltips, to the letter: Mark done, Close task and Discard, with an edit, without one, and (the two that show) while a failed check's card waits.
+- **T-POL3-90** [C] The buttons' accessible names are still exactly "Mark done", "Close task" and "Discard".
+- **T-POL3-91** [C] NEWLINE as drawn is at most 56 characters.
 
 ## CE2 The header (A)
 
@@ -119,7 +124,7 @@ Texts are typed in the tests, never imported. **LINE** = "Edits are in the priva
 
 ## Preview states [B] (acceptance 9)
 
-- **T-POL3-82** A: `stopped-restart` (LINE, Resume), `newest` (JUMP), `keys` (the list), a cut path; each at the normal size and at 720x480 with double text, dark.
+- **T-POL3-82** A: `stopped-restart` (NEWLINE, Resume), `newest` (JUMP), `keys` (the list), a cut path; each at the normal size and at 720x480 with double text, dark.
 - **T-POL3-83** B: the rename field, a named nested repository, the pill for `waitsFor`.
 
 ## Added while the Rust tests of B were written
