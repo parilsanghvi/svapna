@@ -162,12 +162,11 @@ impl<'a> Evaluator<'a> {
         ((j > i).then_some(value), j)
     }
 
-    /// Pushes a decoded code point; NUL or an invalid one makes the word unknown.
+    /// Pushes a decoded code point; the word stays known only for one from 1 to 0x7f, which bash reads the same in every locale.
     fn push_code(&mut self, code: Option<u32>) {
-        match code.and_then(char::from_u32) {
-            Some(c) if c != '\0' => self.out.push(c),
-            _ => self.known = false,
-        }
+        self.known &= code.is_some_and(|c| (1..0x80).contains(&c));
+        self.out
+            .extend(code.and_then(char::from_u32).filter(|c| *c != '\0'));
     }
 
     /// Decodes one escape after a backslash at `i - 1`; returns the index after it.
@@ -198,29 +197,19 @@ impl<'a> Evaluator<'a> {
                 self.push_code(code);
                 next
             }
-            'x' | 'u' | 'U' => {
-                let max = match c {
-                    'x' => 2,
-                    'u' => 4,
-                    _ => 8,
-                };
-                let (code, next) = self.digits(i + 1, max, 16);
-                if code.is_none() {
-                    self.out.push('\\');
-                    self.out.push(c);
-                    return i + 1;
-                }
+            'x' => {
+                let (code, next) = self.digits(i + 1, 2, 16);
+                self.push_code(code);
+                next
+            }
+            'u' | 'U' => {
+                let (code, next) = self.digits(i + 1, if c == 'u' { 4 } else { 8 }, 16);
                 self.push_code(code);
                 next
             }
             'c' => {
-                if let Some(x) = self.chars.get(i + 1) {
-                    self.push_code(Some(u32::from(*x) & 0x1f));
-                    i + 2
-                } else {
-                    self.known = false;
-                    i + 1
-                }
+                self.known = false;
+                i + 1
             }
             other => {
                 self.out.push('\\');

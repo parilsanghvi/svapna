@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use svapna_policy::{
     Action, KnownRun, Mode, ParseCause, ParseIssue, PathProblem, ReasonKind, RuleSet, ShellReport,
-    Verdict, names_interpreter,
+    Verdict, names_interpreter, reads_as_option,
 };
 use svapna_protocol::{
     AutoDegraded, ChatEvent, ChatMode, GateLayerKind, PermissionAnswer, PermissionAnswerResult,
@@ -101,19 +101,23 @@ fn is_script_word(shell: &ShellReport, word: &str) -> bool {
     shell.commands.iter().any(|c| {
         c.words.iter().enumerate().any(|(i, w)| {
             (w == "run" || names_interpreter(w))
-                && scripts_after(&c.words[i + 1..]).any(|w| w == word)
+                && scripts_after(w, &c.words[i + 1..]).any(|w| w == word)
         })
     })
 }
 
 /// The words before the arguments: a word after an option may be its value, so the next may be the script too, but none is after a module or inline code.
-fn scripts_after(words: &[String]) -> impl Iterator<Item = &String> {
+fn scripts_after<'a>(
+    interpreter: &'a str,
+    words: &'a [String],
+) -> impl Iterator<Item = &'a String> {
+    let is_option = |w: &str| reads_as_option(interpreter, w);
     let mut before = "";
     let mut done = false;
     words.iter().filter(move |w| {
-        let option = w.starts_with('-');
+        let option = is_option(w);
         let taken = !done && !option;
-        done |= taken && (!before.starts_with('-') || matches!(before, "-m" | "-c"));
+        done |= taken && (!is_option(before) || matches!(before, "-m" | "-c" | "+c"));
         before = w.as_str();
         taken
     })

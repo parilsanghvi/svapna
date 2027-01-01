@@ -35,5 +35,5 @@ pub use rules::{
     BUILTIN_RULES, BuiltinRule, InvalidRule, RuleProblem, RuleSet, builtin, plain_name,
 };
 pub use secret::is_secret_path;
-pub use shell::analyze::{effective_command, names_interpreter};
+pub use shell::analyze::{effective_command, names_interpreter, reads_as_option};
 pub use shell::rule_words;
