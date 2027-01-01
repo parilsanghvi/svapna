@@ -19,6 +19,7 @@ use crate::permission::{ChatMode, PermissionAnswer, PermissionReason};
 use crate::project_config::{ProjectConfigProposal, ReviewLevel};
 use crate::provider::{AuthStop, DeclineStop, ProviderId};
 use crate::review::{ReviewAnswer, ReviewCardTask, ReviewReason, ReviewSection, TaskReview};
+use crate::tool_servers::{OutsideAsk, OutsideLine, OutsideResult, OutsideStage};
 use crate::workspace::{TaskFlag, WorkspaceState};
 
 /// Params of `chat.create` (M1): the folder the chat works in.
@@ -168,6 +169,9 @@ pub struct ChatInfo {
     /// The model the chat started on, when the menu doesn't have it (Claude C5 W2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_model: Option<String>,
+    /// What it waits for besides a card (pol3 CE5); absent for nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits_for: Option<ChatWaitsFor>,
 }
 
 /// The shell commands and checks run in (O7 P2, P2.3 B2).
@@ -285,6 +289,17 @@ pub enum TaskRunState {
     Finished,
     /// The task's changes were discarded (P2.5 X4); terminal.
     Discarded,
+}
+
+/// What a chat waits for besides a card (pol3 CE5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ChatWaitsFor {
+    /// Its last finished work couldn't be brought into the user's folder.
+    BringBack,
+    /// Its last run ended with a failed check and an open task.
+    FailedCheck,
 }
 
 /// Who closed a task (P2.5 C3).
@@ -627,6 +642,30 @@ pub struct ChatStateChangedParams {
     /// That model's provider.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider: Option<ProviderId>,
+    /// What it waits for besides a card (pol3 CE5); absent for nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits_for: Option<ChatWaitsFor>,
+}
+
+/// Params of `chat.rename` (pol6 RN6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatRenameParams {
+    /// The chat.
+    pub chat_id: String,
+    /// The user's name for it; an empty one brings the automatic title back.
+    pub name: String,
+}
+
+/// Result of `chat.rename`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatRenameResult {
+    /// The chat's title now; absent when it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 /// Params of `chat.toolResult` (P1.6 I5).
@@ -639,6 +678,9 @@ pub struct ChatToolResultParams {
     /// The seq of a `toolResult` event.
     #[ts(type = "number")]
     pub seq: u64,
+    /// Whether the whole kept text of an outside tool's result is wanted too (V2.6 MCP5 D5).
+    #[serde(default)]
+    pub with_kept: bool,
 }
 
 /// Result of `chat.toolResult` (P1.6 I5).
@@ -648,6 +690,10 @@ pub struct ChatToolResultParams {
 pub struct ChatToolResultResult {
     /// The result exactly as given to the model.
     pub model_copy: Value,
+    /// For a use of an outside tool: what was sent and what came back, apart (V2.6 MCP5 D5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub outside: Option<OutsideResult>,
 }
 
 /// Params of the `chat.subscriptionEnded` notification (P1.5 P5).
@@ -726,6 +772,23 @@ pub enum ChatEvent {
         outcome: ToolResultOutcome,
         /// A one-line summary for the collapsed tool line.
         display: String,
+        /// How a use of an outside tool went (V2.6 MCP5 D4).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional = nullable)]
+        outside: Option<OutsideLine>,
+    },
+    /// Where a use of an outside tool is: its program starts, or the call goes out (V2.6 MCP5 D4a).
+    ToolProgress {
+        /// The call.
+        call_id: String,
+        /// The step.
+        stage: OutsideStage,
+        /// The server's name.
+        server: String,
+        /// The tool that is called now.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional = nullable)]
+        tool: Option<String>,
     },
     /// A model message ended; `finishReason` is Gemini's raw reason, or `error` (G3).
     MessageEnded {
@@ -831,6 +894,9 @@ pub enum ChatEvent {
         /// The project check it holds, whose command `summary` shows redacted (O3 P5).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         gate_check: Option<PromptGateCheck>,
+        /// The outside tool it holds, or the program that wants to start (V2.6 MCP3).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        outside: Option<OutsideAsk>,
     },
     /// A prompt or init offer was answered (P2.4 A3, N2).
     PermissionAnswered {
@@ -1010,6 +1076,12 @@ pub enum ChatEvent {
         gate: Option<TaskGate>,
         /// The commit's flags (P2.2 K6).
         flags: Vec<TaskFlag>,
+        /// The nested repositories the commit left out, at most 5; absent for none (pol3 CE3).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        nested_left_out: Option<Vec<String>>,
+        /// How many more there were; absent for none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        nested_left_out_more: Option<u32>,
         /// The task's model usage, agent and judge apart (A3 U2).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         usage: Option<TaskUsage>,

@@ -1813,44 +1813,26 @@ test("U4-86 a long chat", async () => {
   only(r, "long-list-skips", "tab-order");
 });
 
-const cutOf = (r, name) =>
-  r.lines.find((l) => l.startsWith(`CUT ${name}:`)) ?? "";
-const CUT = (all) => `Tab walked 75 of ${all} stops`;
-
-test("U4-99 more than 150 stops are walked in part, and said", async () => {
-  const r = await judged([], ["stops-150", "stops-151", "row-100-no-ring"]);
-  assert.equal(cutOf(r, "good"), "");
-  assert.equal(cutOf(r, "stops-150"), "");
-  assert.equal(cutOf(r, "stops-151"), `CUT stops-151: ${CUT(151)}`);
-  assert.equal(cutOf(r, "row-100-no-ring"), `CUT row-100-no-ring: ${CUT(205)}`);
+// B2 TB6: a long list is one stop, so nothing is left out of the walk; New chat is stop 1, so row 59 is stop 60.
+test("U4-99 every stop is walked, and more than 150 fail", async () => {
+  const r = await judged(
+    [
+      ["stops-151", "tab-trap: no end after 150 stops"],
+      ["row-60-no-ring", 'tab-ring: button.no-ring "Row 60"'],
+      ["row-100-no-ring", 'tab-ring: button.no-ring "Row 100"'],
+      ["row-100-same-ring", 'tab-ring: button.same-ring "Row 100"'],
+      ["row-100-see-through", 'tab-view: button.see-through "Row 100"'],
+      ["stops-first", "tab-ring: ", "New chat"],
+    ],
+    ["stops-150"],
+  );
+  only(r, "stops-151", "tab-trap");
+  assert.ok(!r.lines.some((l) => l.startsWith("CUT ")));
 });
 
-// New chat is stop 1, so row 59 is stop 60; of 205 stops, row 190 is the 15th from the end.
-test("U4-99 a fault well inside what is walked", async () => {
-  await judged([
-    ["stops-first", "tab-ring: ", "New chat"],
-    ["row-58-no-ring", 'tab-ring: button.no-ring "Row 58"'],
-    ["row-59-no-ring", 'tab-ring: button.no-ring "Row 59"'],
-    ["row-58-same-ring", 'tab-ring: button.same-ring "Row 58"'],
-    ["row-191-no-ring", 'tab-ring: button.no-ring "Row 191"'],
-    ["row-191-see-through", 'tab-view: button.see-through "Row 191"'],
-    ["stops-last", 'tab-ring: button.send.no-ring "Send"'],
-  ]);
-});
-
-test("U4-99 a fault at the 60th stop", async () => {
-  await judged([
-    ["row-59-same-ring", 'tab-ring: button.same-ring "Row 59"'],
-    ["row-59-see-through", 'tab-view: button.see-through "Row 59"'],
-  ]);
-});
-
-test("U4-99 a fault at the 15th stop from the end", async () => {
-  await judged([
-    ["row-190-no-ring", 'tab-ring: button.no-ring "Row 190"'],
-    ["row-190-same-ring", 'tab-ring: button.same-ring "Row 190"'],
-    ["row-190-see-through", 'tab-view: button.see-through "Row 190"'],
-  ]);
+test("U4-99 a list that arrows move through is one stop, however long", async () => {
+  const r = await judged([], ["one-stop-200"]);
+  assert.ok(r.passed("one-stop-200"), r.fail("one-stop-200"));
 });
 
 test("U4-87 every size, on a fresh load", async () => {
@@ -1870,7 +1852,7 @@ test("U4-87 every size, on a fresh load", async () => {
 test("U4-88 the walk always ends", async () => {
   const start = Date.now();
   await judged([
-    ["grows", "tab-trap: no end after 600 stops"],
+    ["grows", "tab-trap: no end after 150 stops"],
     ["vanishes", "tab-order: "],
   ]);
   assert.ok(Date.now() - start < 120_000);
@@ -2076,4 +2058,160 @@ test("U4-121 the command box fits above the pinned buttons, and no smaller than 
     }
     assert.equal((await at(720, 480, 14, "320px")).whole, false);
   });
+});
+
+const LAYOUTS = [
+  [1440, 900, 14],
+  [1000, 700, 14],
+  [720, 480, 14],
+  [1000, 700, 28],
+  [720, 480, 28],
+];
+
+// Runs `look` in the page of a state at every size, and hands its answer to `judge`.
+async function laidOut(states, look, judge, settled = () => true) {
+  await withSite(built, async (browser, url) => {
+    for (const state of states) {
+      for (const [width, height, px] of LAYOUTS) {
+        const page = await browser.newPage({ viewport: { width, height } });
+        await page.addInitScript((size) => {
+          document.addEventListener("readystatechange", () => {
+            document.documentElement.style.fontSize = `${size}px`;
+          });
+        }, px);
+        await page.goto(`${url}${state}`);
+        await page.waitForSelector("html[data-ready]", { state: "attached" });
+        await page.waitForTimeout(500);
+        await page
+          .waitForFunction(settled, null, { timeout: 10_000 })
+          .catch(() => undefined);
+        const at = await page.evaluate(look);
+        await page.close();
+        judge(
+          at,
+          `${state}, ${width}x${height}, ${px} px: ${JSON.stringify(at)}`,
+        );
+      }
+    }
+  });
+}
+
+test("T-B2-39 the find bar is one line above the chat and covers nothing", async () => {
+  await laidOut(
+    ["find", "find-code", "find-result"],
+    () => {
+      const box = (s) => document.querySelector(s).getBoundingClientRect();
+      const parts = [
+        ...document.querySelectorAll(
+          ".find-bar input, .find-bar .find-count, .find-bar button",
+        ),
+      ].map((el) => el.getBoundingClientRect());
+      const pane = box(".rows");
+      const now = document
+        .querySelector(".find-boxes > div")
+        ?.getBoundingClientRect();
+      return {
+        parts: parts.length,
+        oneLine:
+          Math.max(...parts.map((r) => r.top)) <
+          Math.min(...parts.map((r) => r.bottom)),
+        inside: parts.every((r) => r.left >= 0 && r.right <= innerWidth),
+        above: box(".find-place").bottom <= pane.top + 1,
+        now:
+          now !== undefined && now.bottom > pane.top && now.top < pane.bottom,
+        marks: CSS.highlights.get("find-now")?.size ?? 0,
+      };
+    },
+    (at, where) => {
+      assert.deepEqual(
+        at,
+        {
+          parts: 5,
+          oneLine: true,
+          inside: true,
+          above: true,
+          now: true,
+          marks: 1,
+        },
+        where,
+      );
+    },
+    () => document.querySelector(".find-boxes > div") !== null,
+  );
+});
+
+test("T-B2-51 the search page has its box and first rows in view, and nothing wider than the page", async () => {
+  await laidOut(
+    ["search", "search-many"],
+    () => {
+      const page = document.querySelector(".search-page");
+      const seen = page.getBoundingClientRect();
+      const rects = (s) =>
+        [...page.querySelectorAll(s)].map((el) => el.getBoundingClientRect());
+      const input = rects("input")[0];
+      return {
+        top: page.scrollTop,
+        input: input.top >= seen.top && input.bottom <= seen.bottom,
+        rows: rects(".search-chat, .search-line").filter(
+          (r) => r.top >= seen.top && r.bottom <= seen.bottom,
+        ).length,
+        wide: page.scrollWidth > page.clientWidth,
+      };
+    },
+    (at, where) => {
+      assert.ok(at.top === 0 && at.input && !at.wide, where);
+      assert.ok(at.rows >= 2, where);
+    },
+  );
+});
+
+test("T-B2-67 the file list has a place of its own, with whole names", async () => {
+  await laidOut(
+    ["files", "files-one", "files-cut", "files-card"],
+    () => {
+      const list = document.querySelector(".file-list");
+      const at = list.getBoundingClientRect();
+      const box = document
+        .querySelector(".composer textarea")
+        .getBoundingClientRect();
+      const pane = document.querySelector(".rows").getBoundingClientRect();
+      const rows = [...list.querySelectorAll(".file-row")];
+      const whole = rows.filter((row) => {
+        const r = row.getBoundingClientRect();
+        return r.top >= at.top - 1 && r.bottom <= at.bottom + 1;
+      });
+      const cut = (el) => el.scrollWidth > el.clientWidth + 1;
+      return {
+        rows: rows.length,
+        whole: whole.length,
+        box: box.top >= at.bottom - 1 && box.bottom <= innerHeight,
+        above: pane.bottom <= at.top + 1,
+        scrolls: list.scrollWidth <= list.clientWidth + 1,
+        names: rows.every((row) => {
+          const name = row.querySelector(".file-name");
+          const folder = row.querySelector(".file-folder");
+          return (
+            !cut(name) ||
+            folder.textContent === "" ||
+            folder.getBoundingClientRect().width > 0
+          );
+        }),
+        bar: getComputedStyle(
+          list.querySelector('.file-row[aria-selected="true"]'),
+        ).boxShadow,
+        half: [...document.querySelectorAll(".rows [data-card] button")].some(
+          (el) => {
+            const r = el.getBoundingClientRect();
+            return r.top < pane.bottom - 1 && r.bottom > pane.bottom + 1;
+          },
+        ),
+      };
+    },
+    (at, where) => {
+      assert.ok(at.box && at.above && at.scrolls && at.names, where);
+      assert.ok(at.whole >= Math.min(at.rows, 3), where);
+      assert.notEqual(at.bar, "none", where);
+      assert.equal(at.half, false, where);
+    },
+  );
 });

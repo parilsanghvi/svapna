@@ -39,8 +39,8 @@ pub use repair::{RepairSettings, repair_history, repair_onboarding, repair_tail,
 pub use rules::{RulesBook, RulesError, RulesView};
 pub use run::{
     AnswerRequest, EventSink, HeldKeysSource, InitFuture, InitGit, MarkDone, MarkDoneFault,
-    OpenAsk, RunEnd, RunMode, RunOutcome, RunServices, RunSettings, RunWorkspace, TaskRun,
-    Writable, run_task,
+    OpenAsk, OutsideTools, RunEnd, RunMode, RunOutcome, RunServices, RunSettings, RunWorkspace,
+    TaskRun, Writable, run_task,
 };
 pub use tail::{RunStart, Tail, is_provider_error_stop};
 

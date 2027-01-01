@@ -100,11 +100,13 @@ fn come_back_exactly(mut w: W) {
     let mut wrong = Vec::new();
     let mut all = Vec::new();
     for (n, text) in odd.into_iter().enumerate() {
+        // A ticked value can't be empty (C4).
+        let ticked = if text.is_empty() { KEY } else { text };
         let server = NewToolServer {
             name: format!("P{n}"),
-            ..both(text, text)
+            ..both(text, ticked)
         };
-        all.push((w.add(&server), text));
+        all.push((w.add(&server), given(text, ticked)));
     }
     for step in ["added", "another server renamed", "a restart"] {
         match step {
@@ -112,10 +114,10 @@ fn come_back_exactly(mut w: W) {
             "a restart" => w = w.restart(),
             _ => {}
         }
-        for (id, text) in &all {
+        for (id, entered) in &all {
             let now = w.given(id);
-            if now != given(text, text) {
-                wrong.push(format!("{step}: {text:?} became {now:?}"));
+            if now != *entered {
+                wrong.push(format!("{step}: {entered:?} became {now:?}"));
             }
         }
     }
@@ -372,7 +374,14 @@ fn t54_the_same_limits() {
             "a\r\nb".to_owned(),
             String::new(),
         ] {
-            let id = w.add(&with_values(vec![enter("LEVEL", &text)]));
+            let sent = with_values(vec![enter("LEVEL", &text)]);
+            let is_ticked = tick == "ticked";
+            if text.is_empty() && is_ticked {
+                let e = w.book.add(&pa(), &sent).expect_err("an empty secret");
+                assert_eq!(said(&e), "env.LEVEL Empty");
+                continue;
+            }
+            let id = w.add(&sent);
             assert!(
                 w.given(&id) == format!("npx | LEVEL={text}"),
                 "{tick}: {} bytes came back otherwise",

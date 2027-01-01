@@ -54,6 +54,8 @@ const SET = [
   "check",
   "panel-left",
   "book-open",
+  "arrow-up",
+  "arrow-down",
 ];
 const SIGNS = "⚙ + ▸ ▾ × ⋯ ✓";
 
@@ -115,8 +117,8 @@ const DONE = finishedG({ gate: gateOf({ layers: [LT_P] }) });
 const icons = (root: ParentNode = document) =>
   Array.from(root.querySelectorAll<SVGElement>("svg"));
 
-describe("U3-35 ten icons, one file, no package (IC1, M5 PG1, Claude C5 W3)", () => {
-  test("one file draws exactly the ten, and a screen uses each", () => {
+describe("U3-35 twelve icons, one file, no package (IC1, M5 PG1, B2 FC1, Claude C5 W3)", () => {
+  test("one file draws exactly these, and a screen uses each", () => {
     const drawing = Object.entries(sources)
       .filter(([, code]) => /<(svg|path|circle|rect)\b/.test(code))
       .map(([path]) => path);

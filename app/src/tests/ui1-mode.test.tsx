@@ -321,7 +321,7 @@ describe("U1-32 a changed notice (MO5, MO6, A4 I2)", () => {
     await click(ind());
     expect(notice()).toBeNull();
     expect(checkedItems()).toEqual(["Auto"]);
-    expect(item("Auto").textContent).toBe(`${MO3}${MO4}`);
+    expect(item("Auto").textContent).toBe(`${MO3} ${MO4}`);
     await click(item("Auto"));
     expect(notice()).not.toBeNull();
     await click(noticeButton("Turn on Auto"));

@@ -428,13 +428,7 @@ const throughStops = (run, state, walk) => async (page, wrong, now) => {
     await page.emulateMedia({ colorScheme: scheme });
     await drawn(page);
     const last = i === walk.looks.length - 1;
-    const { faults, cut } = await keyboardFaults(page, {
-      narrow: walk.narrow,
-      last,
-    });
-    if (cut !== null) {
-      run.cut.set(state, cut);
-    }
+    const faults = await keyboardFaults(page, { narrow: walk.narrow, last });
     for (const fault of faults) {
       access(run, state, wrong, now.look, fault);
     }
@@ -535,7 +529,7 @@ function loadsOf(run, state) {
         ),
     ];
   }
-  const walks = WALKS.map(
+  const walks = (run.states[state]?.dragged === true ? [] : WALKS).map(
     (walk) => (worker) =>
       visit(
         run,
@@ -629,7 +623,6 @@ export async function check({
     axe,
     exceptions,
     excused: new Map(),
-    cut: new Map(),
     unsure: new Map(),
     unread: new Set(),
   };
@@ -727,9 +720,6 @@ export async function check({
     const [first] = what;
     const more = what.size > 1 ? ` | and ${what.size - 1} more` : "";
     lines.push(`UNSURE ${where}: ${first}${more}`);
-  }
-  for (const [state, [walked, all]] of run.cut) {
-    lines.push(`CUT ${state}: Tab walked ${walked} of ${all} stops`);
   }
   for (const { rule, on, reason } of LEFT_OUT) {
     lines.push(`LEFT OUT ${rule}${on === null ? "" : ` on ${on}`}: ${reason}`);

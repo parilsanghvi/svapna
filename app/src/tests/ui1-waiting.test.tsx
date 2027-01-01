@@ -327,9 +327,7 @@ describe("U1-40 a click (PL3, N1)", () => {
 
   test("from the sidebar focus stays there", async () => {
     await waiting("ask");
-    const at = chatRow("c1") as HTMLElement;
-    const el =
-      at.tabIndex >= 0 ? at : must(at.querySelector<HTMLElement>("button"));
+    const el = chatRow("c1") as HTMLElement;
     act(() => {
       el.focus();
     });

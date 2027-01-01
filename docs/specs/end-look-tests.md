@@ -420,7 +420,7 @@ The live mode's counting and saving are tested with a fake sender in the place o
 - **Q2 P1 and P2 named lines that don't exist alone.** The fixed checks get both kinds of plant, one line gone and the whole block gone. The agent's pictures get only the whole block (EL-T17). P4 moves the clash block.
 - **Q3 E10, "waits for an answer".** Kept. svapna closes this task silently (P2.5 AO6), so the right answer is what the user must do, not what the record says.
 - **Q4 E11.** The task goes on only after `Restart` on the card (P1.6 S10). After the second death the user presses Enter in the empty composer (P1.6 S7); there is no Resume button. EL5 now says "what the screen says to press".
-- **Q5 EL7's dot.** The dot, or for E5 the pill. E6 shows only the quiet dot though the user must choose: as the specs say, and worth an issue.
+- **Q5 EL7's dot.** The dot, or for E5 and E6 the pill: a clash waits for the user's choice (pol3 CE5).
 - **Q6 E7a.** Its answer has to say that the check doesn't pass. It is EL5's one exception.
 - **Q7 The profile folder.** Each run has its own, with a `.gitconfig` of its own (EL4). If the folder picker doesn't open with it, the daemon alone is started with that profile, as `OwnDaemon` does, and E11 restarts it the same way.
 - **Q8 E4's words.** From the app's copy list, by the harness author. If the line doesn't say that the rest is in the private copy, E4 fails for the agent, rightly. The path isn't sent to the window: worth an issue.

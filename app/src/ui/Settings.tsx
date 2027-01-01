@@ -28,6 +28,7 @@ import {
   SETTINGS_COPY,
 } from "../model/copy";
 import { DREAM_COPY } from "../model/dreamCopy";
+import { SERVER_COPY } from "../model/serverCopy";
 import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { covered } from "./Cards";
@@ -45,6 +46,7 @@ import {
   showWholeOnTab,
 } from "./parts/Field";
 import { RulesSection } from "./RulesList";
+import { ServersSection } from "./servers/Page";
 import { CopyButton } from "./Workspace";
 
 export type ErrorAt = (field: string) => string | null;
@@ -709,9 +711,16 @@ export function SettingsPage({
   const form = useAppState(store, () => store.configForm(projectId));
   const heading = useRef<HTMLHeadingElement>(null);
   const page = useRef<HTMLElement>(null);
+  // Back from a page the settings lead to: at the section it was opened from.
   useEffect(() => {
-    heading.current?.focus();
-  }, []);
+    const at = store.getSnapshot().settingsPlace;
+    const section =
+      at === null
+        ? null
+        : page.current?.querySelector<HTMLElement>(`[data-section="${at}"]`);
+    (section ?? heading.current)?.focus({ preventScroll: section != null });
+    section?.scrollIntoView({ block: "start" });
+  }, [store]);
   const titleId = useId();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -782,6 +791,7 @@ export function SettingsPage({
                       { id: "newChats", label: SETTINGS_COPY.newChats },
                     ]),
                 { id: "work", label: DREAM_COPY["PB1.link"] },
+                { id: "servers", label: SERVER_COPY["in.title"] },
                 { id: "rules", label: RULES_LIST_COPY.title },
               ]}
             />
@@ -803,6 +813,7 @@ export function SettingsPage({
               />
             )}
             <PreferencesBox store={store} projectId={projectId} />
+            <ServersSection store={store} projectId={projectId} />
             <RulesSection store={store} projectId={projectId} />
             {path !== null && (
               <RunAgain store={store} projectId={projectId} folder={path} />

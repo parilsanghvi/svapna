@@ -14,6 +14,8 @@ test-support = ["svapna-winsys/test-support"]
 [dependencies]
 # One-pass redaction: every occurrence of every value, overlaps included (P2.3 O4).
 aho-corasick = "1.1.5"
+# Reads the lists of several outside tool servers at once (V2.6 MCP3 F2).
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 # Temporary file names for edits and writes (P2.4 L8).
 getrandom = "0.4.4"
 # Walking folders with git's ignore rules, and gitignore-style globs (P1.4
@@ -34,6 +36,8 @@ sha2 = "0.11.3"
 svapna-policy = { path = "../policy" }
 # Auto mode's judge, its input and the class table (A3 F1, J, T2).
 svapna-judge = { path = "../judge" }
+# The outside tool servers the user added (V2.6 MCP3).
+svapna-mcp = { path = "../mcp" }
 # A task's memory, read only: the reader and the text of an entry (M3).
 svapna-memory = { path = "../memory" }
 svapna-protocol = { path = "../protocol" }

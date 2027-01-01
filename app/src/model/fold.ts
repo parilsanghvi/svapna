@@ -1,5 +1,5 @@
 // TR1: the display rows built from a view's rows in their own step: runs of tool calls as tool groups (TF1 to TF6), finish summaries as closing messages (TC1, TC2).
-import type { AskRow, Row } from "./chat";
+import { type AskRow, type Row, isOutsideTool } from "./chat";
 import { TOOL_GROUP_COPY } from "./copy";
 import { type Ways, providerOf } from "./models";
 import type { UndoState } from "./store";
@@ -127,6 +127,11 @@ export function toolGroupCounts(rows: Row[]): ToolGroupCounts {
   counts.edited = paths.edited.size;
   return counts;
 }
+
+// V2.6 MCP5: what goes to an MCP server, and the answer to its card, are never folded away.
+const isOwnLine = (row: Row): boolean =>
+  (row.kind === "tool" && isOutsideTool(row.name)) ||
+  (row.kind === "ask" && row.outside !== null);
 
 // TF4: a group with nothing to count shows its rows unfolded.
 export function hasCounts(counts: ToolGroupCounts): boolean {
@@ -286,6 +291,12 @@ function taskStart(rows: Row[], end: number): number {
   }
   return start;
 }
+
+// V2.6 MCP5 D6: the calls to MCP tools that went out since the last task ended; Discard can't take them back.
+export const sentCalls = (rows: Row[]): number =>
+  rows
+    .slice(taskStart(rows, rows.length))
+    .filter((row) => row.kind === "tool" && row.outside?.sent === true).length;
 
 // P2.5 AO4: the end of a task that only answered shows its memories, if any; one that wrote no answer keeps its line.
 function onlyAnswered(rows: Row[], end: number, row: TaskEndRow): boolean {
@@ -485,7 +496,7 @@ export function displayRows(
       }
       continue;
     }
-    if (row.kind !== "tool" && !joins(row)) {
+    if ((row.kind !== "tool" && !joins(row)) || isOwnLine(row)) {
       if (row.kind === "taskEnd") {
         afterAnswer = onlyAnswered(rows, i, row);
         if (afterAnswer) {
@@ -525,7 +536,8 @@ export function displayRows(
       const next = rows[end];
       if (
         next === undefined ||
-        (next.kind !== "tool" && next.kind !== "ask" && !joins(next))
+        (next.kind !== "tool" && next.kind !== "ask" && !joins(next)) ||
+        isOwnLine(next)
       ) {
         break;
       }

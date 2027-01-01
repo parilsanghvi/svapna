@@ -202,6 +202,7 @@ impl R {
                 clones_root: self.root.path.clone(),
                 global_excludes: None,
             },
+            outside: None,
             gate: svapna_agent::gate::GateSeams::default(),
             completion: Arc::new(completion),
             auto: AutoServices {

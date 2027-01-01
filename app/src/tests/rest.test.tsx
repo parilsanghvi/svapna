@@ -67,7 +67,11 @@ const TASK: ChatEvent[] = [
 function finished(
   by: "agent" | "user",
   closedAs: "done" | "abandoned",
-  o: { commit?: string; files?: number; flags?: TaskFlag[] } = {},
+  o: {
+    commit?: string | undefined;
+    files?: number;
+    flags?: TaskFlag[];
+  } = {},
 ): ChatEvent {
   const e: ChatEvent = {
     type: "taskFinished",
@@ -443,7 +447,7 @@ describe("T: tasks", () => {
       ],
       [
         finished("user", "abandoned", { commit: COMMIT, files: 1 }),
-        "Closed as abandoned",
+        "Closed, edits kept in the private copy",
         "1 file changed · 9f8e7d6 · No checks ran",
         null,
       ],
@@ -633,9 +637,22 @@ describe("T: tasks", () => {
   });
 
   test("T-P2.6-74 each action sends its method once; the divider comes from the event", async () => {
-    for (const [label, method, by, closedAs, title] of [
-      ["Mark done", "task.markDone", "user", "done", "Marked done"],
-      ["Close task", "task.close", "user", "abandoned", "Closed as abandoned"],
+    for (const [label, method, closedAs, commit, title] of [
+      ["Mark done", "task.markDone", "done", COMMIT, "Marked done"],
+      [
+        "Close task",
+        "task.close",
+        "abandoned",
+        COMMIT,
+        "Closed, edits kept in the private copy",
+      ],
+      [
+        "Close task",
+        "task.close",
+        "abandoned",
+        undefined,
+        "Closed as abandoned",
+      ],
     ] as const) {
       const s = await chat(TASK);
       const d = s.fr.hold(method);
@@ -643,11 +660,12 @@ describe("T: tasks", () => {
       await click(buttonNamed(label));
       expect(s.fr.requests(method)).toEqual([{ chatId: "c1" }]);
       expect(buttonNamed(label).disabled).toBe(true);
-      d.resolve({ taskId: "t1", commit: COMMIT });
+      d.resolve({ taskId: "t1", commit });
       await settle();
       expect(document.querySelector(".task-divider")).toBeNull();
+      const files = commit === undefined ? 0 : 3;
       await push(s, [
-        ev("c1", 8, finished(by, closedAs, { commit: COMMIT })),
+        ev("c1", 8, finished("user", closedAs, { commit, files })),
         ev("c1", 9, { type: "taskState", taskId: "t1", state: "finished" }),
       ]);
       expect(taskTitle()).toBe(title);
@@ -772,27 +790,27 @@ describe("W: workspace header", () => {
     const rows: [Record<string, unknown>, string][] = [
       [
         {},
-        "Working on a private copy from main at a1b2c3d · 3 changed files copied in, 1.1 MB",
+        "Working on a private copy from main at a1b2c3d · 3 changed files of yours copied in, 1.1 MB",
       ],
       [
         { sourceBranch: null },
-        "Working on a private copy at a1b2c3d · 3 changed files copied in, 1.1 MB",
+        "Working on a private copy at a1b2c3d · 3 changed files of yours copied in, 1.1 MB",
       ],
       [
         { report: { copied: 0, deleted: 0, bytes: 0, skipped: [] } },
-        "Working on a private copy from main at a1b2c3d · nothing to copy in",
+        "Working on a private copy from main at a1b2c3d · no changed files of yours to copy in",
       ],
       [
         { report: { copied: 2, deleted: 1, bytes: 2048, skipped: [] } },
-        "Working on a private copy from main at a1b2c3d · 3 changed files copied in, 2.0 KB",
+        "Working on a private copy from main at a1b2c3d · 3 changed files of yours copied in, 2.0 KB",
       ],
       [
         { report: { copied: 1, deleted: 0, bytes: 10, skipped: [] } },
-        "Working on a private copy from main at a1b2c3d · 1 changed file copied in, 0.0 KB",
+        "Working on a private copy from main at a1b2c3d · 1 changed file of yours copied in, 0.0 KB",
       ],
       [
         { sourceBranch: "ma\u202ein" },
-        "Working on a private copy from ma<U+202E>in at a1b2c3d · 3 changed files copied in, 1.1 MB",
+        "Working on a private copy from ma<U+202E>in at a1b2c3d · 3 changed files of yours copied in, 1.1 MB",
       ],
     ];
     for (const [patch, line] of rows) {

@@ -24,7 +24,10 @@ pub const PROJECT_SETTINGS_LABEL: &str = "Project settings";
 /// The heading of the root profile's slot (M3 RS3).
 pub const MEMORY_LABEL: &str = "Memory";
 
-/// The three slots (C1); the pending list is never filled yet.
+/// The heading of the outside tool servers' slot (V2.6 MCP3 T2).
+pub const OUTSIDE_LABEL: &str = "Outside tools";
+
+/// The slots (C1); the pending list is never filled yet.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Slots {
     /// The root profile: the user's and the project's root memories (M3 RS).
@@ -33,14 +36,17 @@ pub struct Slots {
     pub pending_list: String,
     /// The project config summary.
     pub project_config: String,
+    /// The outside tool servers the task can use (V2.6 MCP3 T2).
+    pub outside: String,
 }
 
 impl Slots {
-    fn labelled(&self) -> [(&'static str, &str); 3] {
+    fn labelled(&self) -> [(&'static str, &str); 4] {
         [
             (MEMORY_LABEL, self.root_profile.as_str()),
             ("Pending list", self.pending_list.as_str()),
             (PROJECT_SETTINGS_LABEL, self.project_config.as_str()),
+            (OUTSIDE_LABEL, self.outside.as_str()),
         ]
     }
 }
@@ -86,7 +92,7 @@ pub enum OverBudget {
     History,
 }
 
-/// The sizes of the slots with their budgets, in C1's order.
+/// The sizes of the slots that have a budget, in C1's order.
 fn slot_sizes(slots: &Slots, budgets: &ContextBudgets) -> [(u64, u64); 3] {
     [
         (estimate_text(&slots.root_profile), budgets.root_profile),
@@ -107,7 +113,8 @@ pub fn history_budget(
         + slot_sizes(slots, budgets)
             .iter()
             .map(|(s, _)| s)
-            .sum::<u64>();
+            .sum::<u64>()
+        + estimate_text(&slots.outside);
     context_tokens.map_or(budgets.history, |size| {
         budgets.history.min(
             size.saturating_sub(others)

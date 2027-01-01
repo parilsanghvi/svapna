@@ -10,6 +10,7 @@ import {
 } from "react";
 import type { ProviderId } from "../generated/ProviderId";
 import type { RulesStatusParams } from "../generated/RulesStatusParams";
+import { liveAsk } from "../model/chat";
 import {
   AUTO_COPY,
   CARD_COPY,
@@ -26,6 +27,7 @@ import { needsCount } from "../model/dreamNote";
 import { PAGE_COPY, SIGN_COPY, wordsText } from "../model/memoryCopy";
 import { PROVIDERS, PROVIDER_NAME, providerOf } from "../model/models";
 import { isWaiting } from "../model/review";
+import { SERVER_COPY } from "../model/serverCopy";
 import {
   type AppStore,
   type SidebarEntry,
@@ -33,12 +35,17 @@ import {
   useAppState,
 } from "../model/store";
 import { Escaped } from "./AskCard";
-import { fallbackFocus } from "./Cards";
+import { sidebarPlace } from "./Cards";
 import { HeldConfigLine } from "./HeldConfig";
+import { RowOrName, beginRename } from "./Rename";
 import { Button } from "./parts/Button";
 import { Icon } from "./parts/Icon";
 import { Menu } from "./parts/Menu";
 import { Notice } from "./parts/Notice";
+import { StopList } from "./parts/StopList";
+
+// TB1: where Tab enters the list while a chat is open.
+const SIDEBAR_HOME = [".chat-row.open", ".holds-open .group-toggle"];
 
 const STATE_LABEL: Record<string, string> = {
   running: "working",
@@ -80,6 +87,9 @@ function RowMenu({
   onClose: () => void;
 }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const canRename = useAppState(store, (s) =>
+    s.sidebar[chatId]?.info.kind === "chat" ? store.canRename(chatId) : null,
+  );
   return (
     <Menu
       className="row-menu"
@@ -91,6 +101,19 @@ function RowMenu({
       }
       onClose={onClose}
       items={[
+        ...(canRename === null
+          ? []
+          : [
+              {
+                id: "rename",
+                label: SIDEBAR_COPY.rename,
+                hint: "F2",
+                disabled: !canRename,
+                onChoose: () => {
+                  beginRename(store, chatId);
+                },
+              },
+            ]),
         {
           id: "newHere",
           label: SIDEBAR_COPY.newHere,
@@ -112,53 +135,13 @@ function RowMenu({
   );
 }
 
-// U5: Up, Down, Home and End move focus between the chat rows; Enter or a click opens one.
-function moveFocus(e: React.KeyboardEvent<HTMLUListElement>): void {
-  const rows = [
-    ...e.currentTarget.querySelectorAll<HTMLButtonElement>(".chat-row"),
-  ];
-  const at = rows.findIndex((row) => row === document.activeElement);
-  if (at < 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) {
-    return;
-  }
-  const to =
-    e.key === "ArrowDown"
-      ? Math.min(at + 1, rows.length - 1)
-      : e.key === "ArrowUp"
-        ? Math.max(at - 1, 0)
-        : e.key === "Home"
-          ? 0
-          : e.key === "End"
-            ? rows.length - 1
-            : null;
-  if (to === null) {
-    return;
-  }
-  e.preventDefault();
-  rows[to]?.focus();
-}
-
-// U5: a row removed while it holds focus hands focus to the composer, or the open row when a card waits.
-function keepFocus(el: HTMLLIElement) {
-  return () => {
-    if (!el.contains(document.activeElement)) {
-      return;
-    }
-    queueMicrotask(() => {
-      if (document.activeElement === document.body) {
-        fallbackFocus()?.focus();
-      }
-    });
-  };
-}
-
 // Sidebar T2: when the chat was last active, falling back to its creation for an older daemon.
-function activityOf(info: SidebarEntry["info"]): string {
+export function activityOf(info: SidebarEntry["info"]): string {
   return info.lastActivityAt ?? info.createdAt;
 }
 
 // Sidebar T4: "now", minutes, hours, a weekday within the week, then the date.
-function ago(at: string, now: number): string {
+export function ago(at: string, now: number): string {
   const t = new Date(at).getTime();
   if (Number.isNaN(t)) {
     return at;
@@ -177,6 +160,25 @@ function ago(at: string, now: number): string {
     return new Date(t).toLocaleDateString(undefined, { weekday: "short" });
   }
   return new Date(t).toLocaleDateString(undefined, { dateStyle: "medium" });
+}
+
+// pol6 RN3: the whole title, which the row may cut, above the folder.
+function rowTip(info: SidebarEntry["info"]): string {
+  const folder = escapedText(info.folder, true);
+  return info.title == null
+    ? folder
+    : `${escapedText(info.title, true)}\n${folder}`;
+}
+
+function isRenameKey(e: React.KeyboardEvent): boolean {
+  return (
+    e.key === "F2" &&
+    !e.repeat &&
+    !e.ctrlKey &&
+    !e.altKey &&
+    !e.shiftKey &&
+    !e.metaKey
+  );
 }
 
 interface Group {
@@ -211,13 +213,28 @@ function groupsOf(sidebar: Record<string, SidebarEntry>): Group[] {
   return groups.sort((a, b) => b.latest.localeCompare(a.latest));
 }
 
+// pol5 KY1: the chats as the sidebar lists them, a closed group's passed over but for the open chat.
+export function chatOrder(
+  sidebar: Record<string, SidebarEntry>,
+  collapsed: ReadonlySet<string>,
+  open: string | null,
+): string[] {
+  return groupsOf(sidebar).flatMap((group) =>
+    group.entries
+      .map((entry) => entry.info.chatId)
+      .filter((id) => id === open || !collapsed.has(group.projectId)),
+  );
+}
+
 // UI-3 NL2a: the page under a slid-over sidebar is off, so Tab goes round inside it.
 function wrapTab(e: React.KeyboardEvent<HTMLElement>): void {
-  if (e.key !== "Tab") {
+  if (e.key !== "Tab" || e.ctrlKey) {
     return;
   }
   const stops = [
-    ...e.currentTarget.querySelectorAll<HTMLElement>("button:enabled"),
+    ...e.currentTarget.querySelectorAll<HTMLElement>(
+      'button:enabled:not([tabindex="-1"])',
+    ),
   ];
   const [from, to] = e.shiftKey
     ? [stops[0], stops.at(-1)]
@@ -265,7 +282,6 @@ const ChatGroup = memo(
     const newestFolder = group.entries[0]?.info.folder ?? group.path;
     return (
       <li
-        ref={keepFocus}
         className={open !== null ? "chat-group holds-open" : "chat-group"}
         data-project={group.projectId}
       >
@@ -275,7 +291,8 @@ const ChatGroup = memo(
             className="group-toggle"
             title={escapedText(group.path, true)}
             aria-expanded={!shut}
-            onClick={() => {
+            onClick={(e) => {
+              e.currentTarget.focus();
               onToggle(group.projectId);
             }}
           >
@@ -336,64 +353,82 @@ const ChatGroup = memo(
               return (
                 <li
                   key={info.chatId}
-                  ref={keepFocus}
                   className={isOpen ? "chat-item open" : "chat-item"}
                   data-chat={info.chatId}
-                >
-                  <Button
-                    className={isOpen ? "chat-row open" : "chat-row"}
-                    title={escapedText(info.folder, true)}
-                    aria-current={isOpen ? "page" : undefined}
-                    onClick={() => {
-                      onChosen();
-                      store.openChat(info.chatId);
-                    }}
-                    onContextMenu={(e) => {
+                  onKeyDown={(e) => {
+                    if (isRenameKey(e)) {
+                      e.preventDefault();
+                      beginRename(store, info.chatId);
+                    }
+                  }}
+                  onContextMenu={(e) => {
+                    if (
+                      e.target instanceof Element &&
+                      e.target.closest('input, [role="menu"]') === null
+                    ) {
                       e.preventDefault();
                       setMenu({ chatId: info.chatId, from: "row" });
-                    }}
+                    }
+                  }}
+                >
+                  <RowOrName
+                    store={store}
+                    chatId={info.chatId}
+                    placeholder={escapedText(folder, true)}
                   >
-                    <span className="chat-line">
-                      {finished[info.chatId] === true && (
-                        <>
-                          <span className="finished-dot">
-                            <span className="sr-only">
-                              {SIDEBAR_COPY.finished}
-                            </span>
-                          </span>{" "}
-                        </>
-                      )}
-                      <span className="chat-folder chat-title">
-                        <Escaped text={title} />
-                      </span>
-                    </span>
-                    <span className="chat-meta">
-                      <span className="chat-created">
-                        {ago(activityOf(info), now)}
-                        {elsewhere && (
+                    <Button
+                      className={isOpen ? "chat-row open" : "chat-row"}
+                      title={rowTip(info)}
+                      aria-current={isOpen ? "page" : undefined}
+                      onClick={() => {
+                        onChosen();
+                        store.openChat(info.chatId);
+                      }}
+                    >
+                      <span className="chat-line">
+                        {finished[info.chatId] === true && (
                           <>
-                            {" · "}
-                            <span className="chat-where">
-                              <Escaped text={folder} />
-                            </span>
+                            <span className="finished-dot">
+                              <span className="sr-only">
+                                {SIDEBAR_COPY.finished}
+                              </span>
+                            </span>{" "}
                           </>
                         )}
-                      </span>
-                      {isWaiting(info) ? (
-                        <span className="state waiting">{CARD_COPY.badge}</span>
-                      ) : unsent[info.chatId] !== undefined ? (
-                        <span className="state waiting">
-                          {CARD_COPY.unsent}
+                        <span className="chat-folder chat-title">
+                          <Escaped text={title} />
                         </span>
-                      ) : (
-                        info.state !== "idle" && (
-                          <span className={`state ${info.state}`}>
-                            {STATE_LABEL[info.state] ?? info.state}
+                      </span>
+                      <span className="chat-meta">
+                        <span className="chat-created">
+                          {ago(activityOf(info), now)}
+                          {elsewhere && (
+                            <>
+                              {" · "}
+                              <span className="chat-where">
+                                <Escaped text={folder} />
+                              </span>
+                            </>
+                          )}
+                        </span>
+                        {isWaiting(info) ? (
+                          <span className="state waiting">
+                            {CARD_COPY.badge}
                           </span>
-                        )
-                      )}
-                    </span>
-                  </Button>
+                        ) : unsent[info.chatId] !== undefined ? (
+                          <span className="state waiting">
+                            {CARD_COPY.unsent}
+                          </span>
+                        ) : (
+                          info.state !== "idle" && (
+                            <span className={`state ${info.state}`}>
+                              {STATE_LABEL[info.state] ?? info.state}
+                            </span>
+                          )
+                        )}
+                      </span>
+                    </Button>
+                  </RowOrName>
                   <span className="row-actions">
                     <Button
                       kind="ghost"
@@ -472,7 +507,10 @@ export function Sidebar({
   const open = useAppState(store, (s) =>
     s.mainView.kind === "chat" ? s.openChatId : null,
   );
-  const settings = useAppState(store, () => store.settingsProject());
+  const settings = useAppState(
+    store,
+    () => store.settingsProject() ?? store.serversProject(),
+  );
   const memory = useAppState(store, ({ mainView: v }) =>
     v.kind !== "memory"
       ? null
@@ -557,7 +595,11 @@ export function Sidebar({
           </Button>
         )}
       </div>
-      <ul onKeyDown={moveFocus}>
+      <StopList
+        rows=".group-head, .chat-item"
+        home={SIDEBAR_HOME}
+        empty={sidebarPlace}
+      >
         {groups.map((group) => {
           const holds = (chatId: string | null | undefined) =>
             group.entries.some((e) => e.info.chatId === chatId);
@@ -581,7 +623,7 @@ export function Sidebar({
             />
           );
         })}
-      </ul>
+      </StopList>
       <div className="sidebar-foot">
         <Button
           kind="ghost"
@@ -728,6 +770,30 @@ const CONNECTION_LABEL: Record<string, string> = {
   quit: "Quitting",
 };
 
+const LOW_CHAT_REM = 20.5;
+
+// In a low window the card for an MCP tool takes the room of the notice above the message box (V2.6 MCP5 B4); the height is the one of the styles.
+function useIsChatLow(isAsked: boolean): boolean {
+  const [isLow, setIsLow] = useState(false);
+  useEffect(() => {
+    const chat = document.querySelector(".chat");
+    if (!isAsked || chat === null || typeof ResizeObserver === "undefined") {
+      return undefined;
+    }
+    const watch = new ResizeObserver(() => {
+      const rem = parseFloat(
+        getComputedStyle(document.documentElement).fontSize,
+      );
+      setIsLow(chat.clientHeight < LOW_CHAT_REM * rem);
+    });
+    watch.observe(chat);
+    return () => {
+      watch.disconnect();
+    };
+  }, [isAsked]);
+  return isAsked && isLow;
+}
+
 export function StatusLine({
   store,
   hidden,
@@ -756,6 +822,21 @@ export function StatusLine({
   const needs = useAppState(store, () => store.needsElsewhere());
   const hasUnsent = useAppState(store, () => store.hasUnsentElsewhere());
   const named = useAppState(store, () => store.heldShown());
+  const isUnreadable = useAppState(
+    store,
+    (s) => s.servers.status?.state === "unreadable",
+  );
+  const waitsUnseen = useIsChatLow(
+    useAppState(
+      store,
+      (s) =>
+        (s.servers.status?.state === "changedOutside" ||
+          s.servers.status?.state === "unreadable") &&
+        s.mainView.kind === "chat" &&
+        s.openChatId !== null &&
+        (liveAsk(s.views[s.openChatId])?.outside ?? null) !== null,
+    ),
+  );
   // Claude C5 U1: the open chat's provider first.
   const provider = useAppState(store, (s) => {
     const model =
@@ -817,6 +898,17 @@ export function StatusLine({
             {hasUnsent
               ? SIDEBAR_COPY.needs(needs)
               : SIDEBAR_COPY.waiting(needs)}
+          </Button>
+        )}
+        {waitsUnseen && (
+          <Button
+            kind="link"
+            className="held-small"
+            onClick={() => {
+              store.openHeldServers();
+            }}
+          >
+            {SERVER_COPY[isUnreadable ? "bad.lineCard" : "held.lineCard"]}
           </Button>
         )}
         <span className={`conn ${connection}`}>

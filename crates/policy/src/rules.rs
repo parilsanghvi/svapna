@@ -119,10 +119,12 @@ pub enum RuleProblem {
     EmptyPattern,
     /// The glob does not compile.
     BadGlob,
-    /// The tool class is not `read`, `write` or `shell`.
+    /// The tool class is not one svapna knows.
     UnknownClass,
     /// A path pattern on a shell rule, or a shell pattern on a file rule.
     PatternMismatch,
+    /// An outside rule whose server isn't an id, or whose other fields don't fit its verdict (V2.6 MCP4 M2).
+    BadOutside,
     /// A rule given as a project rule claims to be built in.
     BuiltinSource,
     /// An earlier rule in the set has the same id.
@@ -148,6 +150,8 @@ pub(crate) enum Compiled {
         args: Vec<String>,
         exact: bool,
     },
+    /// Judged by its caller, never by the engine.
+    Outside,
 }
 
 /// A valid user rule.
@@ -165,6 +169,11 @@ pub struct RuleSet {
     rules: Vec<Rule>,
     compiled: Vec<CompiledRule>,
     invalid: Vec<InvalidRule>,
+}
+
+/// Whether a text is a UUID as svapna writes one: in small letters, with its hyphens.
+fn is_plain_uuid(text: &str) -> bool {
+    uuid::Uuid::try_parse(text).is_ok_and(|id| id.to_string() == text)
 }
 
 /// Checks one rule (R6).
@@ -199,6 +208,28 @@ fn compile(rule: &Rule) -> Result<CompiledRule, RuleProblem> {
                 args: args.clone(),
                 exact: *exact,
             }
+        }
+        (
+            ToolClass::Outside,
+            RulePattern::Outside {
+                server,
+                tool,
+                entry,
+                version,
+            },
+        ) => {
+            let is_given = |field: &Option<String>| field.as_ref().is_some_and(|f| !f.is_empty());
+            let fits = if rule.verdict == Decision::Allow {
+                is_plain_uuid(&rule.id) && [tool, entry, version].into_iter().all(is_given)
+            } else {
+                // A name no tool has would look like a block and be none.
+                tool.as_ref()
+                    .is_none_or(|tool| !tool.is_empty() && !tool.contains('*'))
+            };
+            if !fits || !is_plain_uuid(server) {
+                return Err(RuleProblem::BadOutside);
+            }
+            Compiled::Outside
         }
         _ => return Err(RuleProblem::PatternMismatch),
     };
@@ -309,6 +340,20 @@ fn quote(word: &str) -> String {
     }
 }
 
+/// A tool's name with everything but visible ASCII as a code, so that two names that look the same don't (V2.6 MCP4 U3).
+#[must_use]
+pub fn plain_name(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars() {
+        if c.is_ascii_graphic() && c != '\\' {
+            out.push(c);
+        } else {
+            out.extend(c.escape_unicode());
+        }
+    }
+    out
+}
+
 impl fmt::Display for RulePattern {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -327,6 +372,10 @@ impl fmt::Display for RulePattern {
                 }
                 Ok(())
             }
+            Self::Outside { server, tool, .. } => match tool {
+                Some(tool) => write!(f, "{server}: {}", plain_name(tool)),
+                None => write!(f, "{server}: every tool"),
+            },
         }
     }
 }

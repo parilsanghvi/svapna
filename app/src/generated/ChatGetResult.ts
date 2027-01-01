@@ -3,6 +3,7 @@ import type { AutoDegraded } from "./AutoDegraded";
 import type { ChatKind } from "./ChatKind";
 import type { ChatMode } from "./ChatMode";
 import type { ChatState } from "./ChatState";
+import type { ChatWaitsFor } from "./ChatWaitsFor";
 import type { ProviderId } from "./ProviderId";
 import type { StoredChatEvent } from "./StoredChatEvent";
 import type { WorkspaceState } from "./WorkspaceState";
@@ -110,4 +111,8 @@ provider: ProviderId | null,
 /**
  * The model the chat started on, when the menu doesn't have it (Claude C5 W2).
  */
-startModel?: string | null, };
+startModel?: string | null, 
+/**
+ * What it waits for besides a card (pol3 CE5); absent for nothing.
+ */
+waitsFor?: ChatWaitsFor | null, };

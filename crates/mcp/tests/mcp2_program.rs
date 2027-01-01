@@ -7,7 +7,7 @@ use std::os::windows::fs::OpenOptionsExt as _;
 use std::os::windows::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value, json};
 
@@ -79,6 +79,13 @@ fn millis(value: &Value) -> Duration {
     Duration::from_millis(value.as_u64().unwrap_or(0))
 }
 
+fn wait_for(sign: &Path) {
+    let since = Instant::now();
+    while !sign.exists() && since.elapsed() < SLEEP {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 struct Program {
     dir: PathBuf,
     plan: Value,
@@ -139,6 +146,10 @@ impl Program {
         if self.plan["made"] == true {
             std::fs::write("made.txt", std::process::id().to_string()).expect("made.txt");
         }
+        if self.plan["next"].is_object() {
+            let next = self.plan["next"].to_string();
+            std::fs::write(self.dir.join("plan.json"), next).expect("the next start's plan");
+        }
         self.report(args);
         if let Some(text) = self.plan["errors"].as_str() {
             eprint!("{text}");
@@ -150,6 +161,12 @@ impl Program {
             write_line(banner.as_bytes());
         }
         std::thread::sleep(millis(&self.plan["readyMs"]));
+        if let Some(sign) = self.plan["tells"].as_str() {
+            std::fs::write(sign, "here").expect("the sign");
+        }
+        if let Some(sign) = self.plan["waitsFor"].as_str() {
+            wait_for(Path::new(sign));
+        }
         let mut log = File::create(self.file("log")).expect("the log");
         for line in std::io::stdin().lock().lines() {
             let Ok(line) = line else { break };
@@ -171,6 +188,11 @@ impl Program {
 
     fn era(&self) -> &str {
         self.plan["era"].as_str().unwrap_or("new")
+    }
+
+    /// The version it speaks when it is an old one.
+    fn version(&self) -> &str {
+        self.plan["version"].as_str().unwrap_or("2025-11-25")
     }
 
     fn good(&self, id: &Value, mut result: Value) -> Value {
@@ -203,14 +225,14 @@ impl Program {
                     }),
                 )),
                 "old" => say(&unknown()),
-                "listsOld" => say(&refused("2025-11-25")),
+                "listsOld" => say(&refused(self.version())),
                 "noneShared" => say(&refused("2099-01-01")),
                 _ => {}
             },
             Some("initialize") if self.era() != "silent" => say(&self.good(
                 id,
                 json!({
-                    "protocolVersion": "2025-11-25", "capabilities": { "tools": { "listChanged": true } },
+                    "protocolVersion": self.version(), "capabilities": { "tools": { "listChanged": true } },
                     "serverInfo": { "name": "fp", "version": "1" },
                 }),
             )),
@@ -248,6 +270,10 @@ impl Program {
                 say(&good);
             }
             "exit" => std::process::exit(3),
+            "hold" => {
+                wait_for(&self.dir.join("go"));
+                say(&good);
+            }
             "junk" => {
                 write_line(b"this line is no JSON {");
                 say(&good);

@@ -6,12 +6,14 @@ use std::sync::Arc;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use svapna_mcp::{Fault, Limits, Refused, ToolConnections, ToolServerBook, ToolServerError};
+use svapna_mcp::{Fault, Limits, Refused, Tool, ToolConnections, ToolServerBook, ToolServerError};
+use svapna_policy::plain_name;
 use svapna_protocol::{
-    InvalidParamsData, InvalidParamsReason as Reason, ToolServersAddParams, ToolServersAddResult,
-    ToolServersDecideParams, ToolServersDone, ToolServersEditParams, ToolServersListParams,
-    ToolServersListRead, ToolServersRefreshParams, ToolServersRefreshResult,
-    ToolServersRemoveParams, ToolServersSetOnParams, ToolServersStatus, method,
+    InvalidParamsData, InvalidParamsReason as Reason, ToolServerTool, ToolServerView,
+    ToolServersAddParams, ToolServersAddResult, ToolServersDecideParams, ToolServersDone,
+    ToolServersEditParams, ToolServersListParams, ToolServersListRead, ToolServersRefreshParams,
+    ToolServersRefreshResult, ToolServersRemoveParams, ToolServersSetOnParams, ToolServersStatus,
+    ToolServersToolsParams, ToolServersToolsResult, method,
 };
 use svapna_store::{ProjectId, Store};
 
@@ -79,17 +81,48 @@ fn done(outcome: Result<(), ToolServerError>) -> Result<ToolServersDone, ChatErr
     outcome.map(|()| ToolServersDone {}).map_err(refused)
 }
 
-/// Where the projects of a held change are, which only the store knows.
+/// Where a server's project is, which only the store knows.
+fn place(store: &Store, server: &mut ToolServerView) {
+    server.project_folder = ProjectId::parse(&server.project_id)
+        .ok()
+        .and_then(|project| store.load_project(&project).ok())
+        .map(|project| project.last_known_path);
+}
+
+/// The projects of a held change.
 fn place_projects(store: &Store, status: &mut ToolServersStatus) {
     for change in status.changes.iter_mut().flatten() {
-        change.project_folder = change
-            .after
-            .as_ref()
-            .or(change.before.as_ref())
-            .and_then(|server| ProjectId::parse(&server.project_id).ok())
-            .and_then(|project| store.load_project(&project).ok())
-            .map(|project| project.last_known_path);
+        for server in [&mut change.before, &mut change.after]
+            .into_iter()
+            .flatten()
+        {
+            place(store, server);
+        }
+        let shown = change.after.as_ref().or(change.before.as_ref());
+        change.project_folder = shown.and_then(|server| server.project_folder.clone());
     }
+}
+
+/// The most of a tool's description on the page (V2.6 MCP5 D1).
+const MAX_DESCRIPTION_CHARS: usize = 2_000;
+
+/// `toolServers.tools`: the saved list, without inputs.
+fn tools(shared: &Shared, p: &ToolServersToolsParams) -> Result<ToolServersToolsResult, ChatError> {
+    let project = known_project(shared, &p.project_id)?;
+    let list = shared.tool_connections.saved_tools(&project, &p.server_id);
+    let shown = |tool: Tool| {
+        let whole = tool.description.unwrap_or_default();
+        let end = whole.char_indices().nth(MAX_DESCRIPTION_CHARS);
+        let kept = end.map_or(whole.as_str(), |(end, _)| &whole[..end]);
+        ToolServerTool {
+            name: plain_name(&tool.name),
+            description: (!kept.is_empty()).then(|| kept.to_owned()),
+            is_cut: kept.len() < whole.len(),
+        }
+    };
+    Ok(ToolServersToolsResult {
+        tools: list.map(|list| list.tools.into_iter().map(shown).collect()),
+    })
 }
 
 /// `toolServers.changed` to every connection, latest only (R2).
@@ -178,6 +211,7 @@ pub async fn answer(
                 let mut result = shared.tool_servers.list(&project);
                 place_projects(&shared.store, &mut result.status);
                 for server in &mut result.servers {
+                    place(&shared.store, server);
                     server.connection = shared
                         .tool_connections
                         .connection(&project, &server.server_id);
@@ -227,11 +261,17 @@ pub async fn answer(
             .await
         }
         method::TOOL_SERVERS_REFRESH => refresh(shared, params).await,
+        method::TOOL_SERVERS_TOOLS => {
+            run(shared, params, |shared, p: ToolServersToolsParams| {
+                tools(shared, &p)
+            })
+            .await
+        }
         _ => return None,
     };
     let changes = !matches!(
         name,
-        method::TOOL_SERVERS_LIST | method::TOOL_SERVERS_REFRESH
+        method::TOOL_SERVERS_LIST | method::TOOL_SERVERS_REFRESH | method::TOOL_SERVERS_TOOLS
     );
     if changes && outcome.is_ok() {
         let connections = Arc::clone(&shared.tool_connections);

@@ -10,8 +10,16 @@
 #[expect(dead_code, reason = "the fixture module is shared with the P1.4 tests")]
 #[path = "../p1_4/fixture.rs"]
 mod fixture;
+#[expect(
+    dead_code,
+    reason = "the P2.2 harness serves its own target; this one uses part of it"
+)]
+#[path = "../p2_2/h.rs"]
+mod lab;
 
 mod a_pure;
 mod b_scripts;
 mod c_order;
+mod d_cut_off;
+mod d_hash;
 mod s_static;

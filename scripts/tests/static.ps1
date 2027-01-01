@@ -1344,7 +1344,7 @@ Test-Case 'T-P1.0-64' 'every dependency is recorded for the crate that uses it; 
         }
     }
     # P1.6 adds the markdown renderer, GFM, the virtualiser (S4) and the test agent's component test tools (C16).
-    $prodAllowed = @('react', 'react-dom', '@tauri-apps/api', 'react-markdown', 'remark-gfm', '@tanstack/react-virtual')
+    $prodAllowed = @('react', 'react-dom', '@tauri-apps/api', 'react-markdown', 'remark-gfm', '@tanstack/react-virtual', 'highlight.js', 'lowlight')
     $devAllowed = @('@tauri-apps/cli', 'vite', '@vitejs/plugin-react', 'typescript', 'eslint', '@eslint/js', 'typescript-eslint', '@eslint-community/eslint-plugin-eslint-comments', 'prettier', 'vitest', '@types/react', '@types/react-dom', '@testing-library/react', '@testing-library/dom', 'jsdom')
     foreach ($d in (Get-NpmDeps 'dependencies')) { if ($prodAllowed -notcontains $d.Name) { "npm dependency $($d.Name) is not on the scaffold allowlist" } }
     foreach ($d in (Get-NpmDeps 'devDependencies')) { if ($devAllowed -notcontains $d.Name) { "npm devDependency $($d.Name) is not on the allowlist" } }
@@ -3357,7 +3357,7 @@ Test-Case 'T-P1.0-305..307 (unit)' '#[path] may leave the crate and selects pair
     $live = Get-LiveMap
     if (@($live.Unmappable).Count) { "305: the live tree has unmappable targets: $(@($live.Unmappable) -join '; ')" }
     $sel = Get-LiveSelection @(New-Rec 'crates/agent/tests/p2_2/h.rs')
-    $want = @('svapna-agent/catch_up', 'svapna-agent/i187', 'svapna-agent/i304', 'svapna-agent/o2', 'svapna-agent/o3', 'svapna-agent/p2_2', 'svapna-agent/p2_8', 'svapna-agent/perf_probe', 'svapna-agent/perf_same', 'svapna-daemon/p2_2', 'svapna-daemon/perf_log', 'svapna-policy/a1') | Sort-Object
+    $want = @('svapna-agent/a3', 'svapna-agent/catch_up', 'svapna-agent/i187', 'svapna-agent/i304', 'svapna-agent/o2', 'svapna-agent/o3', 'svapna-agent/p2_2', 'svapna-agent/p2_8', 'svapna-agent/perf_probe', 'svapna-agent/perf_same', 'svapna-daemon/p2_2', 'svapna-daemon/perf_log', 'svapna-policy/a1') | Sort-Object
     if ((@($sel.TestPairs) -join ',') -cne ($want -join ',') -or @(Get-WholeCrates $sel).Count) { "305: crates/agent/tests/p2_2/h.rs selects whole '$((Get-WholeCrates $sel) -join ', ')' and pairs '$(@($sel.TestPairs) -join ', ')', expected only '$($want -join ', ')'" }
     foreach ($m in @('include!("gen/a.rs")', 'include_str!("gen/b.rs")', 'include_bytes!("gen/c.rs")')) {
         $f = New-WFiles
@@ -4440,7 +4440,7 @@ Test-Case 'T-P1.6-172' 'no raw HTML paths in the frontend; markdown with raw HTM
     foreach ($d in (Get-NpmDeps 'dependencies')) { if ($d.Name -in @('rehype-raw', 'rehype-react')) { "raw HTML renderer dependency: $($d.Name)" } }
 }
 
-Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plugin APIs; both allow-lists hold P2.6 L1, the two from O6, the two from O9, M4''s 28, catch-up''s chat.moveBranch, D10b''s 26, MCP1''s seven and Claude''s three (N2, A2, A7; P2.6 L1; O6 P8; O9 L3, RW4; M4 WT5; catch-up M1; V2.5 D10b; V2.6 MCP1; Claude C3 K2, C4 S1, J1)' {
+Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plugin APIs; both allow-lists hold P2.6 L1, the two from O6, the two from O9, M4''s 28, catch-up''s chat.moveBranch, D10b''s 26, MCP1''s seven, pol6''s chat.rename, B2''s four and Claude''s three (N2, A2, A7; P2.6 L1; O6 P8; O9 L3, RW4; M4 WT5; catch-up M1; V2.5 D10b; V2.6 MCP1; Claude C3 K2, C4 S1, J1)' {
     foreach ($f in (Get-AppSources)) {
         $t = Read-Text $f
         foreach ($m in [regex]::Matches($t, 'invoke(<[^>]*>)?\(\s*"([^"]+)"')) {
@@ -4451,7 +4451,7 @@ Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plu
         if ($t -match '"chat\.get"') { "${f}: names chat.get (A7)" }
         if ($t -match '"daemon\.shutdown"|"provider\.setKey"') { "${f}: names a method outside the allow-list" }
     }
-    # P1.6 A2's list plus P2.6 L1 (the card slice's two, then the rest of the package's six), then P2.8 A2, then A3 M5 and S8, then O1 P7, then O3 P8, then O6 P8, then O9 L3 and RW4, then M4 WT5 (PR1's nine, then PR2's 17, then PR3's two), then catch-up M1, then V2.5 D10b (the 26 of D6, D9 and D10a), then V2.6 MCP1 (the seven for tool servers), then Claude C3 K2 and C4 S1, J1 (the keys and the models); a later package adds its methods here.
+    # P1.6 A2's list plus P2.6 L1 (the card slice's two, then the rest of the package's six), then P2.8 A2, then A3 M5 and S8, then O1 P7, then O3 P8, then O6 P8, then O9 L3 and RW4, then M4 WT5 (PR1's nine, then PR2's 17, then PR3's two), then catch-up M1, then V2.5 D10b (the 26 of D6, D9 and D10a), then V2.6 MCP1 (the seven for tool servers), then B2 (find, search and files), then Claude C3 K2 and C4 S1, J1 (the keys and the models); a later package adds its methods here.
     $l1 = @(
         'chat.cancel', 'chat.create', 'chat.list', 'chat.queue', 'chat.resume', 'chat.send', 'chat.subscribe', 'chat.toolResult', 'chat.unqueue', 'chat.unsubscribe', 'project.answer', 'project.resolve', 'provider.hasKey'
         'permission.answer', 'rules.remove'
@@ -4466,11 +4466,13 @@ Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plu
         'memory.acknowledge', 'memory.cancelCheck', 'memory.checkCodeRefs', 'memory.checkOutside', 'memory.create', 'memory.delete', 'memory.deletePreview', 'memory.edit', 'memory.group', 'memory.head', 'memory.pin', 'memory.recheck', 'memory.relink', 'memory.restore', 'memory.restorePreview', 'memory.revert', 'memory.startFresh'
         'memory.chatNotices', 'memory.counts'
         'chat.moveBranch'
+        'chat.rename'
+        'chat.files', 'chat.find', 'chat.search', 'chat.stopSearch'
         'dream.now', 'dream.status', 'pending.add', 'pending.drop', 'pending.list', 'project.preferences', 'project.setPreferences'
         'dream.notes', 'dream.noteSeen', 'dream.runs', 'dream.run', 'dream.marks', 'dream.memory', 'dream.items', 'dream.report'
         'dream.consent', 'dream.settings', 'dream.setSettings', 'dream.stop', 'dream.startFresh'
         'dream.reject', 'dream.dropRejection', 'dream.accept', 'dream.undoPreview', 'dream.undo', 'chat.deletePreview'
-        'toolServers.acceptChange', 'toolServers.add', 'toolServers.edit', 'toolServers.list', 'toolServers.putBack', 'toolServers.remove', 'toolServers.setOn'
+        'toolServers.acceptChange', 'toolServers.add', 'toolServers.edit', 'toolServers.list', 'toolServers.putBack', 'toolServers.refresh', 'toolServers.remove', 'toolServers.setOn', 'toolServers.tools'
         'chat.setModel', 'models.set', 'provider.removeKey'
     )
     $want = @($l1 | Sort-Object)
@@ -4666,10 +4668,10 @@ Test-Case 'T-L-38' 'the installer release config holds only the allowed keys and
     if ((ConvertTo-JsonText (Get-Prop $wv 'type')) -cne '"downloadBootstrapper"') { 'webviewInstallMode.type is not "downloadBootstrapper"' }
     if ((ConvertTo-JsonText (Get-Prop $wv 'silent')) -cne 'true') { 'webviewInstallMode.silent is not true' }
     $n = Get-Prop $w 'nsis'
-    Test-OnlyKeys $n 'nsis' @('installMode', 'compression', 'installerHooks', 'customLanguageFiles')
-    $wantN = [ordered]@{ installMode = '"currentUser"'; compression = '"zlib"'; installerHooks = '"installer-hooks.nsh"'; customLanguageFiles = '{"English":"installer-english.nsh"}' }
+    Test-OnlyKeys $n 'nsis' @('installMode', 'compression', 'installerHooks', 'installerIcon', 'uninstallerIcon', 'headerImage', 'sidebarImage', 'customLanguageFiles')
+    $wantN = [ordered]@{ installMode = '"currentUser"'; compression = '"zlib"'; installerHooks = '"installer-hooks.nsh"'; installerIcon = '"icons/icon.ico"'; uninstallerIcon = '"icons/icon.ico"'; headerImage = '"icons/installer-header.bmp"'; sidebarImage = '"icons/installer-side.bmp"'; customLanguageFiles = '{"English":"installer-english.nsh"}' }
     foreach ($k in $wantN.Keys) { if ((ConvertTo-JsonText (Get-Prop $n $k)) -cne $wantN[$k]) { "nsis.$k is $(ConvertTo-JsonText (Get-Prop $n $k)), expected $($wantN[$k])" } }
-    foreach ($f in @('app/src-tauri/installer-hooks.nsh', 'app/src-tauri/installer-english.nsh')) { if (-not (Test-Path -LiteralPath (Join-Path $root $f))) { "$f is missing" } }
+    foreach ($f in @('app/src-tauri/installer-hooks.nsh', 'app/src-tauri/installer-english.nsh', 'app/src-tauri/icons/icon.ico', 'app/src-tauri/icons/installer-header.bmp', 'app/src-tauri/icons/installer-side.bmp')) { if (-not (Test-Path -LiteralPath (Join-Path $root $f))) { "$f is missing" } }
 }
 
 # ci.ps1's Test-ReleaseConfig, loaded from its AST and run against fixture folders.
@@ -4725,6 +4727,10 @@ Test-Case 'T-L-39 (unit)' 'ci.ps1''s release config check passes the committed f
         'active as a string'                    = { param($o) $o.bundle.active = 'true' }
         'externalBin another binary'            = { param($o) $o.bundle.externalBin = @('binaries/svapna-daemon', 'binaries/other') }
         'installerHooks another file'           = { param($o) $o.bundle.windows.nsis.installerHooks = 'other.nsh' }
+        'installerIcon another file'            = { param($o) $o.bundle.windows.nsis.installerIcon = 'other.ico' }
+        'uninstallerIcon another file'          = { param($o) $o.bundle.windows.nsis.uninstallerIcon = 'other.ico' }
+        'headerImage another file'              = { param($o) $o.bundle.windows.nsis.headerImage = '../other.bmp' }
+        'sidebarImage another file'             = { param($o) $o.bundle.windows.nsis.sidebarImage = 'other.bmp' }
         'a second language file'                = { param($o) & $add $o.bundle.windows.nsis.customLanguageFiles 'French' 'fr.nsh' }
         'empty publisher'                       = { param($o) $o.bundle.publisher = ' ' }
         'version'                               = { param($o) & $add $o 'version' '9.9.9' }

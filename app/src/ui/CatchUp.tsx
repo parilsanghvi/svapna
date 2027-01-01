@@ -19,7 +19,7 @@ import { SKIP_COPY, SKIP_UNKNOWN } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { Button } from "./parts/Button";
-import { Fold } from "./parts/Fold";
+import { Fold, useDetail } from "./parts/Fold";
 
 const FIRST_ROWS = 10;
 
@@ -115,7 +115,7 @@ export function PickedUp({
   store: AppStore;
   chatId: string;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useDetail();
   const folder = useFolder(store, chatId);
   return (
     <div className="row tool-group picked-up">

@@ -86,6 +86,8 @@ pub struct Shared {
     pub auto: Arc<crate::auto::AutoHub>,
     /// The active onboarding chat of each project (O7 G5).
     pub onboarding: crate::onboarding::OnboardingHub,
+    /// The kept lists of files, and the test hook of find and search (b2).
+    pub finding: crate::finding::FindingHub,
     /// Project memory (M4 UP2).
     pub memory: crate::memory::MemoryHub,
     /// The waiting list and the preferences boxes (V2.5 D9).
@@ -98,6 +100,8 @@ pub struct Shared {
 
 /// The shell commands run in, found now if it was not yet (P2.3 B3). Blocking.
 pub fn shell_of(shared: &Shared) -> Arc<svapna_agent::shell::Shell> {
+    #[cfg(feature = "test-support")]
+    crate::test_support::before_shell_search(&shared.home);
     let (shell, found) = {
         let mut slot = shared
             .shell
@@ -107,6 +111,8 @@ pub fn shell_of(shared: &Shared) -> Arc<svapna_agent::shell::Shell> {
             (Arc::clone(shell), false)
         } else {
             let shell = Arc::new(svapna_agent::shell::Shell::detect());
+            #[cfg(feature = "test-support")]
+            let shell = crate::test_support::shell_found(&shared.home, shell);
             *slot = Some(Arc::clone(&shell));
             (shell, true)
         }
@@ -183,6 +189,7 @@ pub async fn serve(shared: Arc<Shared>, pipe: NamedPipeServer, conn: u64, pid: O
         memory_calls: crate::memory::MemoryCalls::default(),
         opening: JoinSet::new(),
         waiting: JoinSet::new(),
+        readings: crate::finding::Readings::default(),
     };
     let reason = if *shutdown.borrow_and_update() {
         "daemon shutting down"
@@ -259,6 +266,8 @@ struct Connection {
     opening: JoinSet<Opening>,
     /// The waiting list's methods running for this connection, which may wait for a dream (V2.5 D9).
     waiting: JoinSet<Waiting>,
+    /// This window's `chat.find` and `chat.search` that go on (b2 FC7, SE4).
+    readings: crate::finding::Readings,
 }
 
 /// A method that ran beside the connection's loop: its request's id, its name and what came of it.
@@ -494,6 +503,7 @@ impl Connection {
                     let outcome = chats::set_model(&self.shared, params.as_ref()).await;
                     self.reply_chat(id, method::CHAT_SET_MODEL, outcome).await;
                 }
+                method::CHAT_RENAME => self.rename(id, params).await,
                 method::RULES_REMOVE => {
                     let outcome = chats::rules_remove(&self.shared, params.as_ref()).await;
                     self.reply_chat(id, method::RULES_REMOVE, outcome).await;
@@ -558,7 +568,7 @@ impl Connection {
         }
     }
 
-    /// `projectConfig.get`, `set` and `acknowledge` (O1 P1 to P3), `rules.list` and `rules.add` (O9 RW1, RW2), `dream.*` and `window.open` (V2.5 D6), `toolServers.*` (V2.6 MCP1), then the waiting list's (V2.5 D9) and `memory.*` (M4 SV2), both answered later; any other method is not found.
+    /// `projectConfig.get`, `set` and `acknowledge` (O1 P1 to P3), `rules.list` and `rules.add` (O9 RW1, RW2), `dream.*` and `window.open` (V2.5 D6), `toolServers.*` (V2.6 MCP1), then the waiting list's (V2.5 D9), find, search and files (b2) and `memory.*` (M4 SV2), all answered later; any other method is not found.
     async fn project_method(&mut self, id: RequestId, method: &str, params: Option<Value>) {
         let params = params.as_ref();
         let outcome = match method {
@@ -580,6 +590,17 @@ impl Connection {
             }
             _ if let Some(name) = crate::pending::method_of(method) => {
                 let run = crate::pending::run(Arc::clone(&self.shared), name, params.cloned());
+                self.waiting.spawn(async move { (id, name, run.await) });
+                return;
+            }
+            _ if let Some((name, run)) = crate::finding::start(
+                &self.shared,
+                &mut self.readings,
+                &self.outbox,
+                method,
+                params,
+            ) =>
+            {
                 self.waiting.spawn(async move { (id, name, run.await) });
                 return;
             }
@@ -680,6 +701,11 @@ impl Connection {
         let shared = Arc::clone(&self.shared);
         let sent = chats::queue(&shared, self.conn, &self.outbox, params.as_ref()).await;
         self.sent(id, method::CHAT_QUEUE, sent).await;
+    }
+
+    async fn rename(&mut self, id: RequestId, params: Option<Value>) {
+        let outcome = chats::rename(&self.shared, params.as_ref()).await;
+        self.reply_chat(id, method::CHAT_RENAME, outcome).await;
     }
 
     /// `provider.hasKey` (P1.6 I6): whether the home-scoped entry holds a key, nothing else.

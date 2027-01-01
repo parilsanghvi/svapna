@@ -66,12 +66,12 @@ pub enum ToolServerError {
 impl fmt::Display for ToolServerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unreadable => f.write_str("the list of tool servers can't be read"),
-            Self::Held => f.write_str("the list of tool servers changed outside svapna"),
-            Self::UnknownServer => f.write_str("no such tool server"),
-            Self::OffOrGone => f.write_str("the tool server is off or gone"),
-            Self::OutOfDate => f.write_str("the tool server was changed meanwhile"),
-            Self::HashMismatch => f.write_str("the list of tool servers changed again"),
+            Self::Unreadable => f.write_str("the list of MCP servers can't be read"),
+            Self::Held => f.write_str("the list of MCP servers changed outside svapna"),
+            Self::UnknownServer => f.write_str("no such MCP server"),
+            Self::OffOrGone => f.write_str("the MCP server is off or gone"),
+            Self::OutOfDate => f.write_str("the MCP server was changed meanwhile"),
+            Self::HashMismatch => f.write_str("the list of MCP servers changed again"),
             Self::NotOffered => f.write_str("there is no list to put back"),
             Self::Refused(refused) => write!(f, "{} can't be used", refused.field),
             Self::EnterKeyAgain(field) => write!(f, "{field} has to be entered again"),
@@ -106,8 +106,8 @@ pub enum ReadySetup {
     Service {
         /// The whole address.
         address: Secret,
-        /// The header with the key, if there is one.
-        header: Option<(String, Secret)>,
+        /// Its headers: the one with the key first, if there is one.
+        headers: Vec<(String, Secret)>,
     },
     /// A program.
     Program {
@@ -658,6 +658,21 @@ impl ToolServerBook {
     /// What an approval names of a server in use and whether it is a program, or `None` when it is off, gone or not in the project.
     #[must_use]
     pub fn fingerprint(&self, project: &ProjectId, server_id: &str) -> Option<(String, bool)> {
+        self.entry_if(project, server_id, |server| server.on)
+    }
+
+    /// As [`ToolServerBook::fingerprint`], also of a server that is off.
+    #[must_use]
+    pub fn entry(&self, project: &ProjectId, server_id: &str) -> Option<(String, bool)> {
+        self.entry_if(project, server_id, |_| true)
+    }
+
+    fn entry_if(
+        &self,
+        project: &ProjectId,
+        server_id: &str,
+        fits: fn(&Server) -> bool,
+    ) -> Option<(String, bool)> {
         let mut inner = lock(&self.inner);
         self.refresh(&mut inner, false);
         if inner.state() == ToolServersState::Unreadable {
@@ -666,7 +681,7 @@ impl ToolServerBook {
         let server = inner
             .accepted_servers()
             .iter()
-            .find(|s| s.id == server_id && s.on && s.shows_in(project.as_str()))?;
+            .find(|s| s.id == server_id && fits(s) && s.shows_in(project.as_str()))?;
         let is_program = matches!(server.setup, Setup::Program { .. });
         Some((inner.fingerprint(server), is_program))
     }
@@ -683,6 +698,30 @@ impl ToolServerBook {
                 .map(|s| s.id.clone())
                 .collect()
         })
+    }
+
+    /// The accepted servers a project has, by id and name, each with whether it is on; `None` while the list can't be read.
+    #[must_use]
+    pub fn of_project(&self, project: &ProjectId) -> Option<Vec<(String, String, bool)>> {
+        let mut inner = lock(&self.inner);
+        self.refresh(&mut inner, false);
+        (inner.state() != ToolServersState::Unreadable).then(|| {
+            let servers = inner.accepted_servers().iter();
+            servers
+                .filter(|s| s.shows_in(project.as_str()))
+                .map(|s| (s.id.clone(), s.name.clone(), s.on))
+                .collect()
+        })
+    }
+
+    /// The ids and names of all accepted servers, and whether the list is as the user left it: it can be read and holds no change that waits.
+    #[must_use]
+    pub fn names(&self) -> (Vec<(String, String)>, bool) {
+        let mut inner = lock(&self.inner);
+        self.refresh(&mut inner, false);
+        let servers = inner.accepted_servers().iter();
+        let names = servers.map(|s| (s.id.clone(), s.name.clone())).collect();
+        (names, inner.state() == ToolServersState::Ok)
     }
 
     /// The services in use, each with the project it was added in.
@@ -731,25 +770,53 @@ impl ToolServerBook {
         })
     }
 
+    /// The kept values of every server the project has, on or off, with the parts of them that are secret alone; one that can't be read now is left out.
+    #[must_use]
+    pub fn values_to_hide(&self, project: &ProjectId) -> Vec<Secret> {
+        let mut inner = lock(&self.inner);
+        self.refresh(&mut inner, false);
+        let mut hidden = Vec::new();
+        for server in inner.accepted_servers() {
+            if server.shows_in(project.as_str()) {
+                for (value, place) in server.kept() {
+                    let _ = self.kept_value(server, value, place, &mut hidden);
+                }
+            }
+        }
+        hidden
+    }
+
+    /// One kept value; it goes to `hidden` too, with the parts of it that are secret alone.
+    fn kept_value(
+        &self,
+        server: &Server,
+        value: &str,
+        place: Place<'_>,
+        hidden: &mut Vec<Secret>,
+    ) -> Result<Secret, NoValue> {
+        let splits: &[char] = match place {
+            Place::Rest => &['/', '?', '&', '=', '#'],
+            Place::Argument => &['='],
+            Place::Header(_) => &[' '],
+            _ => &[],
+        };
+        let kept = self
+            .keys
+            .read(&kept_id(server, value), &server.purpose(place))?;
+        let parts = kept.expose().split(splits);
+        hidden.extend(parts.map(|part| Secret::new(part.to_owned())));
+        hidden.push(kept.clone());
+        Ok(kept)
+    }
+
     fn ready(
         &self,
         server: &Server,
         hidden: &mut Vec<Secret>,
     ) -> Result<ReadySetup, ToolServerError> {
         let mut read = |value: &str, place: Place<'_>, field: &str| {
-            let splits: &[char] = match place {
-                Place::Rest => &['/', '?', '&', '=', '#'],
-                Place::Argument => &['='],
-                _ => &[],
-            };
-            let kept = self
-                .keys
-                .read(&kept_id(server, value), &server.purpose(place))
-                .map_err(|e| no_value(e, field))?;
-            let parts = kept.expose().split(splits);
-            hidden.extend(parts.map(|part| Secret::new(part.to_owned())));
-            hidden.push(kept.clone());
-            Ok::<_, ToolServerError>(kept)
+            self.kept_value(server, value, place, hidden)
+                .map_err(|e| no_value(e, field))
         };
         match &server.setup {
             Setup::Service {
@@ -757,6 +824,7 @@ impl ToolServerBook {
                 rest,
                 header,
                 key,
+                headers,
                 ..
             } => {
                 let rest = rest
@@ -769,12 +837,21 @@ impl ToolServerBook {
                     .as_ref()
                     .map(|id| read(id, Place::Key, "key"))
                     .transpose()?;
+                let mut ready: Vec<(String, Secret)> = Vec::with_capacity(headers.len() + 1);
+                if let Some(key) = key {
+                    let value = check::header_value(header, key.expose());
+                    ready.push((header.clone(), Secret::new(value)));
+                }
+                for (name, value) in headers {
+                    let value = match value {
+                        Arg::Text(text) => Secret::new(text.clone()),
+                        Arg::Kept(id) => read(id, Place::Header(name), &format!("headers.{name}"))?,
+                    };
+                    ready.push((name.clone(), value));
+                }
                 Ok(ReadySetup::Service {
                     address: Secret::new(whole),
-                    header: key.map(|key| {
-                        let value = check::header_value(header, key.expose());
-                        (header.clone(), Secret::new(value))
-                    }),
+                    headers: ready,
                 })
             }
             Setup::Program { command, args, env } => {

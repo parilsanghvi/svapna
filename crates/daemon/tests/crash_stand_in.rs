@@ -8,6 +8,8 @@ use std::time::Duration;
 use serde_json::Value;
 use svapna_store::{Clock as _, SystemClock};
 
+#[path = "a3/book.rs"]
+mod book;
 #[path = "../../agent/tests/look/fingerprint.rs"]
 mod fingerprint;
 #[expect(
@@ -49,13 +51,16 @@ fn append(path: &Path, line: &str) {
 
 use std::collections::VecDeque;
 
+use svapna_agent::auto::{AutoBook, AutoSeams};
+use svapna_daemon_lib::AutoSetup;
 use svapna_daemon_lib::provider::clock::BoxFuture;
 use svapna_daemon_lib::provider::gemini::ENDPOINT;
 use svapna_daemon_lib::provider::{
     GeminiOptions, HttpRequest, HttpResponse, Jitter, KeyStore as _, MemoryKeyStore,
     ReqwestTransport, ResponseBody, TokioClock, Transport, TransportError,
 };
-use svapna_daemon_lib::test_support::{TestDaemon, TestParts};
+use svapna_daemon_lib::test_support::{TestDaemon, TestOptions, TestParts};
+use svapna_store::seams::{Fault, FileStep, Hooked, on_file_steps};
 
 struct NoJitter;
 
@@ -84,8 +89,14 @@ impl Transport for Scripted {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .pop_front();
+        // A3 kills: a reply that names its request's path answers no other request.
+        let path = reply.as_ref().and_then(|r| r["path"].as_str());
+        let fits = path.is_none_or(|p| p == request.path);
+        if !fits {
+            append(&self.log, &format!("WRONG {}", request.path));
+        }
         Box::pin(async move {
-            let Some(reply) = reply else {
+            let Some(reply) = reply.filter(|_| fits) else {
                 return Err(TransportError::Connect);
             };
             let steps: VecDeque<Value> = reply["steps"]
@@ -216,6 +227,49 @@ fn live_parts(home: &Path) -> Result<Option<(live::Live<ReqwestTransport>, Strin
     )))
 }
 
+/// A3 kills: with `SVAPNA_TEST_STOP_AT` as `before <type>` or `after <type>`, stops for good at that record of a chat's messages and says so.
+fn stop_at(home: &Path) -> Option<Hooked> {
+    let at = std::env::var("SVAPNA_TEST_STOP_AT").ok()?;
+    let (when, kind) = at.split_once(' ').expect("before or after a type");
+    let (after, kind) = (when == "after", kind.to_owned());
+    let hook = move |file: &Path, step: FileStep<'_>| -> Option<Fault> {
+        let line = match step {
+            FileStep::Write(line) if !after => line,
+            FileStep::Written(line) if after => line,
+            _ => return None,
+        };
+        let record: Value = serde_json::from_slice(line).unwrap_or_default();
+        if file.ends_with("messages.jsonl") && record["type"] == kind.as_str() {
+            let mut out = std::io::stdout();
+            let _ = writeln!(out, "stopped {at}");
+            let _ = out.flush();
+            loop {
+                std::thread::park();
+            }
+        }
+        None
+    };
+    Some(on_file_steps(home, Box::new(hook)))
+}
+
+/// A3 kills: once `control\book` is there, writes the live task book to `standin-book.json`.
+fn give_book(home: &Path, live: &Mutex<Option<AutoBook>>) {
+    let asked = home.join("control").join("book");
+    if !asked.exists() {
+        return;
+    }
+    let live = live
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(live) = live.as_ref() {
+        let whole = home.join("standin-book.json");
+        let part = home.join("standin-book.part");
+        let _ = std::fs::write(&part, book::fields(live).to_string());
+        let _ = std::fs::rename(&part, &whole);
+        let _ = std::fs::remove_file(&asked);
+    }
+}
+
 fn scripted() -> ! {
     let home = PathBuf::from(std::env::var_os("SVAPNA_HOME").expect("SVAPNA_HOME"));
     let marks = marks();
@@ -252,7 +306,9 @@ fn scripted() -> ! {
         // End look EL4: copies outside the data folder, as in the real app, or the read tools refuse them.
         let clones =
             std::env::var_os("SVAPNA_TEST_CLONES").map_or_else(|| home.join("svwt"), PathBuf::from);
-        let daemon = TestDaemon::start_with_clones(
+        let _stop = stop_at(&home);
+        let live_book: Arc<Mutex<Option<AutoBook>>> = Arc::default();
+        let daemon = TestDaemon::start_with_options(
             &home,
             TestParts {
                 keys: Arc::new(keys),
@@ -263,11 +319,22 @@ fn scripted() -> ! {
                 resume_gate: None,
                 tool_hook: None,
             },
-            None,
-            clones,
+            TestOptions {
+                clones_root: Some(clones),
+                auto: Some(AutoSetup {
+                    elevated: Some(false),
+                    seams: AutoSeams {
+                        live_book: Some(Arc::clone(&live_book)),
+                        ..AutoSeams::default()
+                    },
+                    ..AutoSetup::default()
+                }),
+                ..TestOptions::default()
+            },
         )
         .expect("start");
         while daemon.is_running() {
+            give_book(&home, &live_book);
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     });

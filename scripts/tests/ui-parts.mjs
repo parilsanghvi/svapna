@@ -169,16 +169,22 @@ export async function firstFrame(page) {
   const PRESSES = [
     ["running", "[data-ask-live] button", "permission.answer", "push"],
     ["running", "[data-ask-live] button", "permission.answer", "y"],
-    ["table", '[role="menu"] button', "chat.create", ".sidebar .row-more"],
+    [
+      "table",
+      '[role="menu"] button',
+      "chat.create",
+      ".sidebar .row-more",
+      "New chat in this folder",
+    ],
     ["review", ".review-card ul .fold", "review.diff", ".review-card .fold"],
   ];
-  for (const [state, what, method, how] of PRESSES) {
+  for (const [state, what, method, how, name = ""] of PRESSES) {
     wrong.push(
       ...(await eachState(page, [state], async () => {
         await page.evaluate(() => document.activeElement?.blur());
         const before = sent(method);
         const [first, last, hit] = await page.evaluate(
-          ([selector, by, event]) =>
+          ([selector, by, event, text]) =>
             new Promise((done) => {
               const live = by === "push" || by === "y";
               const place = (el) => {
@@ -187,8 +193,10 @@ export async function firstFrame(page) {
               };
               let tries = 0;
               const frame = () => {
-                const el = document.querySelector(selector);
-                if (el === null) {
+                const el = [...document.querySelectorAll(selector)].find((e) =>
+                  e.textContent.startsWith(text),
+                );
+                if (el === undefined) {
                   tries++;
                   if (tries > 120) {
                     done([null, null, false]);
@@ -223,7 +231,7 @@ export async function firstFrame(page) {
               }
               requestAnimationFrame(frame);
             }),
-          [what, how, ASKED],
+          [what, how, ASKED, name],
         );
         const count = sent(method) - before;
         const moved =

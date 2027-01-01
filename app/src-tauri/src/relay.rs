@@ -13,9 +13,8 @@ use svapna_ipc::{
     CallError, Client, ConnectError, ConnectNotice, Connection, NotificationQueue, Notifications,
 };
 use svapna_protocol::{
-    ChatListParams, ChatListResult, ChatState, ErrorObject, HelloResult, Notification,
-    ProviderId, ProviderSetKeyParams, Secret, ShutdownReason, WindowOpenParams, WindowOpenResult,
-    method,
+    ChatListParams, ChatListResult, ChatState, ErrorObject, HelloResult, Notification, ProviderId,
+    ProviderSetKeyParams, Secret, ShutdownReason, WindowOpenParams, WindowOpenResult, method,
 };
 use tokio::sync::mpsc;
 
@@ -23,7 +22,7 @@ use tokio::sync::mpsc;
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// The only methods `daemon_request` forwards (A2, P2.6 L1, P2.8 A2, O1 P7, O6 P8, O7 P6, O9 RW4, M4 WT5, V2.5 D9 E4).
-pub const ALLOWED_METHODS: [&str; 98] = [
+pub const ALLOWED_METHODS: [&str; 105] = [
     method::PROJECT_RESOLVE,
     method::PROJECT_ANSWER,
     method::CHAT_CREATE,
@@ -36,11 +35,16 @@ pub const ALLOWED_METHODS: [&str; 98] = [
     method::CHAT_QUEUE,
     method::CHAT_UNQUEUE,
     method::CHAT_TOOL_RESULT,
+    method::CHAT_FIND,
+    method::CHAT_SEARCH,
+    method::CHAT_STOP_SEARCH,
+    method::CHAT_FILES,
     method::CHAT_DELETE,
     method::CHAT_DELETE_PREVIEW,
     method::CHAT_SET_MODE,
     method::CHAT_SET_MODEL,
     method::MODELS_SET,
+    method::CHAT_RENAME,
     method::PERMISSION_ANSWER,
     method::RULES_LIST,
     method::RULES_ADD,
@@ -53,6 +57,8 @@ pub const ALLOWED_METHODS: [&str; 98] = [
     method::TOOL_SERVERS_REMOVE,
     method::TOOL_SERVERS_ACCEPT_CHANGE,
     method::TOOL_SERVERS_PUT_BACK,
+    method::TOOL_SERVERS_REFRESH,
+    method::TOOL_SERVERS_TOOLS,
     method::TASK_MARK_DONE,
     method::TASK_CLOSE,
     method::TASK_DISCARD,
@@ -363,6 +369,9 @@ struct State {
     first_batch: bool,
     quitting: bool,
     clicked: Option<String>,
+    drag: Option<bool>,
+    dropped: Option<Dropped>,
+    drops: u64,
 }
 
 impl State {
@@ -421,6 +430,27 @@ fn error_daemon(e: &ConnectError) -> Option<&HelloResult> {
     }
 }
 
+/// How long a dropped folder has to answer (B1 DR5).
+pub const DROP_CHECK: Duration = Duration::from_secs(3);
+
+enum Dropped {
+    Folder(String),
+    Other,
+    Slow,
+}
+
+/// The folder a drop brought: exactly one path, and a folder; a device path is refused unread (B1 DR2, DR5).
+#[must_use]
+pub fn dropped_folder(paths: &[PathBuf]) -> Option<String> {
+    let [path] = paths else {
+        return None;
+    };
+    let text = path.to_str()?;
+    let same = text.replace('/', r"\");
+    let is_device = same.starts_with(r"\\.\") || same.starts_with(r"\\?\");
+    (!is_device && path.is_absolute() && path.is_dir()).then(|| text.to_owned())
+}
+
 fn notification_item(n: &Notification) -> Value {
     json!({ "kind": "notification", "method": n.method, "params": n.params })
 }
@@ -455,6 +485,9 @@ impl Relay {
                 first_batch: false,
                 quitting: false,
                 clicked: None,
+                drag: None,
+                dropped: None,
+                drops: 0,
             }),
             commands,
             receiver: Mutex::new(Some(receiver)),
@@ -520,6 +553,17 @@ impl Relay {
             if let Some(id) = st.clicked.take() {
                 items.push(json!({ "kind": "waitingClicked", "pendingAskId": id }));
             }
+            if let Some(over) = st.drag.take() {
+                items.push(json!({ "kind": "folderDrag", "over": over }));
+            }
+            if let Some(dropped) = st.dropped.take() {
+                let (path, slow) = match dropped {
+                    Dropped::Folder(path) => (Some(path), false),
+                    Dropped::Other => (None, false),
+                    Dropped::Slow => (None, true),
+                };
+                items.push(json!({ "kind": "folderDropped", "path": path, "slow": slow }));
+            }
             while items.len() < BATCH_MAX {
                 let Some(n) = st.queue.pop() else {
                     break;
@@ -572,6 +616,34 @@ impl Relay {
     /// A4 W4: a click on the waiting notification for `pending_ask_id`; the window opens that chat as Ctrl+J does, the latest click only.
     pub fn waiting_clicked(&self, pending_ask_id: String) {
         self.lock().clicked = Some(pending_ask_id);
+        self.flush();
+    }
+
+    /// Something is dragged over the window, or no longer (B1 DR3, DR5).
+    pub fn folder_drag(&self, over: bool) {
+        self.lock().drag = Some(over);
+        self.flush();
+    }
+
+    /// A drop on the window: `check` runs off its thread and has [`DROP_CHECK`] to answer; only the latest drop counts (B1 DR5).
+    pub async fn folder_dropped(&self, check: impl FnOnce() -> Option<String> + Send + 'static) {
+        let drop = {
+            let mut st = self.lock();
+            st.drops += 1;
+            st.drops
+        };
+        let answer = tokio::task::spawn_blocking(check);
+        let dropped = tokio::select! {
+            found = answer => found.ok().flatten().map_or(Dropped::Other, Dropped::Folder),
+            () = self.parts.clock.sleep(DROP_CHECK) => Dropped::Slow,
+        };
+        {
+            let mut st = self.lock();
+            if st.drops != drop {
+                return;
+            }
+            st.dropped = Some(dropped);
+        }
         self.flush();
     }
 

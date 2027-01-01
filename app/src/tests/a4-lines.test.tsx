@@ -713,8 +713,13 @@ describe("Protocol and must-nots", () => {
       [
         ...D10B_METHODS,
         "autoNotice.acknowledge",
+        "chat.files",
+        "chat.find",
         "chat.moveBranch",
         "chat.setModel",
+        "chat.rename",
+        "chat.search",
+        "chat.stopSearch",
         "gate.answer",
         "memory.acknowledge",
         "memory.cancelCheck",
@@ -760,10 +765,12 @@ describe("Protocol and must-nots", () => {
         "toolServers.edit",
         "toolServers.list",
         "toolServers.putBack",
+        "toolServers.refresh",
         "toolServers.remove",
         "toolServers.setOn",
+        "toolServers.tools",
       ].sort(),
-    ); // O1 P7 added its three after A4, O3 P8 gate.answer, O6 P8 the review's two, O7 P6 onboarding.start, O9 L3 and RW4 the rules list's two, M4 WT5 memory's 28, catch-up M1 chat.moveBranch, V2.5 D10b its 26, V2.6 MCP1 seven, Claude C3 and C4 three
+    ); // O1 P7 added its three after A4, O3 P8 gate.answer, O6 P8 the review's two, O7 P6 onboarding.start, O9 L3 and RW4 the rules list's two, M4 WT5 memory's 28, catch-up M1 chat.moveBranch, V2.5 D10b its 26, V2.6 MCP1 seven and MCP5 two, pol6 RN6 chat.rename, B2 CB1 its four, Claude C3 and C4 three
     expect(
       beforeA3.filter(
         (m) => !(ALLOWED_METHODS as readonly string[]).includes(m),
@@ -859,6 +866,10 @@ describe("Protocol and must-nots", () => {
     expect(files.length).toBeGreaterThan(10);
     for (const [f, src] of files) {
       for (const lit of literals(lessAllowRules(src))) {
+        // The name of a fault, not copy (V2.6 MCP5).
+        if (/^(\w+\.)?notProved$/.test(lit)) {
+          continue;
+        }
         expect(overclaims(lit), `${f}: ${lit.slice(0, 80)}`).toBeNull();
       }
     }

@@ -12,6 +12,8 @@ const DRAWINGS = {
   "chevron-right": <path d="m9 18 6-6-6-6" />,
   "chevron-left": <path d="m15 18-6-6 6-6" />,
   "chevron-down": <path d="m6 9 6 6 6-6" />,
+  "arrow-up": <path d="m5 12 7-7 7 7M12 19V5" />,
+  "arrow-down": <path d="M12 5v14M19 12l-7 7-7-7" />,
   "book-open": (
     <>
       <path d="M12 7v14" />

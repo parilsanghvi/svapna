@@ -95,12 +95,12 @@ describe("T-D10b-57 before the switch-on", () => {
     expect(writes(s)).toEqual([]);
   });
 
-  test("the command list knows one command", async () => {
+  test("the command list doesn't know /dream now", async () => {
     await openD(offWorld());
     await say("/");
-    expect(options()).toHaveLength(1);
     shows(document.querySelector('[role="option"]'), w("CP1.remember"));
-    await say("/d");
+    expect(options().join(" ")).not.toMatch(/dream/i);
+    await say("/dr");
     expect(options()).toEqual([]);
   });
 

@@ -54,6 +54,8 @@ pub struct Outline {
     pub failed_runs: u32,
     /// How often svapna stopped the agent for repeating a call that fails.
     pub loop_stops: u32,
+    /// How many calls of outside tools failed; nothing else of them is ever read (V2.6 MCP3 O3).
+    pub outside_failed: u32,
     /// Whether the user discarded it.
     pub discarded: bool,
     /// Whether the user kept it in the private copy.
@@ -162,6 +164,7 @@ impl Chat {
                 gate_runs: facts_of.gate.runs.len(),
                 failed_runs: facts_of.gate.failed_runs,
                 loop_stops: heard.stops.get(&task.id).copied().unwrap_or(0),
+                outside_failed: failed.outside.get(&task.id).copied().unwrap_or(0),
                 discarded: facts_of.end == End::Discarded,
                 kept: is_kept(facts_of),
                 undone: shown.contains(&CorrectedBy::Undone),
@@ -445,18 +448,28 @@ fn spans(record: &Map<String, Value>) -> Option<Vec<Span>> {
         .collect()
 }
 
-/// The commands of `log.jsonl` that ended with another exit code than 0.
+/// The commands of `log.jsonl` that ended with another exit code than 0, and how many calls of outside tools failed.
 #[derive(Default)]
 struct Failed {
     /// By task, in the order they first failed.
     commands: BTreeMap<String, Vec<(String, u32)>>,
+    /// By task, the calls of outside tools.
+    outside: BTreeMap<String, u32>,
     is_odd: bool,
 }
 
 impl Failed {
     fn take(&mut self, record: &Map<String, Value>) -> ControlFlow<()> {
-        let is_shell =
-            text(record, "type") == Some("toolCall") && text(record, "name") == Some("run_shell");
+        let is_call = text(record, "type") == Some("toolCall");
+        if is_call
+            && text(record, "name") == Some("call_tool")
+            && text(record, "outcome") == Some("error")
+            && record.get("outside").and_then(|o| o.get("sent")) == Some(&Value::Bool(true))
+            && let Some(task) = text(record, "taskId")
+        {
+            *self.outside.entry(task.to_owned()).or_default() += 1;
+        }
+        let is_shell = is_call && text(record, "name") == Some("run_shell");
         let code = record.get("exitCode").and_then(Value::as_i64);
         if !is_shell || code.is_none_or(|code| code == 0) {
             return ControlFlow::Continue(());

@@ -13,17 +13,21 @@ import {
 import {
   type Row,
   firstWaiting,
+  isReplayed,
   isWorking,
+  isOutsideTool,
   liveAsk,
   pendingReview,
   runStart,
   waitingGate,
 } from "../model/chat";
-import { displayRows } from "../model/fold";
+import { type DisplayRow, displayRows } from "../model/fold";
+import { appKeyOf } from "../model/keys";
 import { datesAbove } from "../model/times";
 import {
   AUTO_COPY,
   CARD_COPY,
+  JUMP_COPY,
   LIVE_COPY,
   START_COPY,
   WAITING_LINE,
@@ -34,6 +38,7 @@ import {
 } from "../model/copy";
 import { MODEL_COPY, WAY_COPY } from "../model/modelCopy";
 import { HELIUM, type Way, type Ways, modelName } from "../model/models";
+import { SEARCH_COPY } from "../model/search";
 import { type AppStore, useAppState } from "../model/store";
 import { AskView, Escaped, inView, useAskKeys } from "./AskCard";
 import {
@@ -43,18 +48,24 @@ import {
   OtherBranch,
   PickedUp,
 } from "./CatchUp";
+import { FindBar } from "./find/FindBar";
 import { useFadeArrivedRows, useLiveSpan } from "./arrivals";
+import { fallbackFocus } from "./Cards";
 import { folderName } from "./Chrome";
 import { GateCard } from "./Gate";
 import { NotedRow } from "./dreams/Noted";
 import { Helped, TaskNotice } from "./memory/Helped";
+import { keysStandDown } from "./Keys";
 import { ProposalRow } from "./Onboarding";
 import { Button } from "./parts/Button";
 import { Fold } from "./parts/Fold";
+import { Icon } from "./parts/Icon";
 import { ReviewCard } from "./Review";
 import { DateLine, RowTime } from "./RowTime";
 import { TaskActions, TaskDiscarded, TaskEnd } from "./Tasks";
 import { ToolGroupLine } from "./ToolGroup";
+import { OutsideToolLine } from "./OutsideLine";
+import { useToolLine } from "./toolLine";
 import { CopyButton, readOnlyLine } from "./Workspace";
 
 const WRITE_TOOLS = ["edit_file", "write_file", "run_shell"];
@@ -88,10 +99,12 @@ function TryAgain({
   store,
   chatId,
   stopId,
+  label,
 }: {
   store: AppStore;
   chatId: string;
   stopId: string;
+  label: string;
 }) {
   const ref = useRef<HTMLButtonElement>(null);
   const off = useAppState(
@@ -116,7 +129,7 @@ function TryAgain({
         void store.tryAgain(chatId, stopId);
       }}
     >
-      {CARD_COPY.tryAgain}
+      {label}
     </Button>
   );
 }
@@ -154,7 +167,18 @@ function StopRow({
             ways={ways}
           />
         ) : (
-          canTry && <TryAgain store={store} chatId={chatId} stopId={row.id} />
+          canTry && (
+            <TryAgain
+              store={store}
+              chatId={chatId}
+              stopId={row.id}
+              label={
+                row.reason === "interruptedByRestart"
+                  ? CARD_COPY.resume
+                  : CARD_COPY.tryAgain
+              }
+            />
+          )
         )}
       </div>
     </>
@@ -305,7 +329,7 @@ function ToolLine({
   chatId: string;
   store: AppStore;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, toggleOpen] = useToolLine(store, chatId, row.id);
   const key =
     row.resultSeq === null ? null : `${chatId}:${String(row.resultSeq)}`;
   const result = useAppState(store, (s) =>
@@ -319,26 +343,31 @@ function ToolLine({
       : null;
   });
   const verdict = row.verdict;
+  const { resultSeq } = row;
+  const isBlocked = verdict?.outcome === "blocked";
+  useEffect(() => {
+    if (open && !isBlocked && resultSeq !== null) {
+      void store.fetchToolResult(chatId, resultSeq);
+    }
+  }, [store, chatId, open, isBlocked, resultSeq]);
   if (verdict?.outcome === "blocked") {
     return (
-      <BlockedLine row={row} label={verdict.label} repeat={verdict.repeat} />
+      <BlockedLine
+        row={row}
+        label={verdict.label}
+        repeat={verdict.repeat}
+        open={open}
+        onToggle={toggleOpen}
+      />
     );
   }
-  const toggle = () => {
-    setOpen(!open);
-    if (!open && row.resultSeq !== null) {
-      void store.fetchToolResult(chatId, row.resultSeq);
-    }
-  };
   const label =
     refused ?? row.display ?? row.label ?? pendingToolLabel(row.name);
-  // O9 G4: its line and result carry check output and the completion judge's reasons.
-  const finish = row.name === "finish_task";
   return (
     <div className={`row tool ${row.outcome ?? "pending"}`}>
       <Fold
         open={open}
-        onToggle={toggle}
+        onToggle={toggleOpen}
         line={
           <>
             <Escaped text={label} oneLine />
@@ -363,11 +392,11 @@ function ToolLine({
             <Escaped text={JSON.stringify(row.args, null, 2)} />
           </pre>
           {row.resultSeq !== null && (
-            <pre>
-              {finish && result !== undefined ? (
-                <Escaped text={result} />
+            <pre data-tool-result="">
+              {result === undefined ? (
+                LIVE_COPY.loading
               ) : (
-                (result ?? LIVE_COPY.loading)
+                <Escaped text={result} />
               )}
             </pre>
           )}
@@ -383,21 +412,22 @@ function BlockedLine({
   row,
   label,
   repeat,
+  open,
+  onToggle,
 }: {
   row: Extract<Row, { kind: "tool" }>;
   label: string;
   repeat: boolean;
+  open: boolean;
+  onToggle: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const action =
     row.name === "run_shell" ? row.args.command : (row.args.path ?? null);
   return (
     <div className="row tool error blocked">
       <Fold
         open={open}
-        onToggle={() => {
-          setOpen(!open);
-        }}
+        onToggle={onToggle}
         line={<Escaped text={AUTO_COPY.blockedLabel(label)} />}
       >
         <div className="tool-detail">
@@ -471,14 +501,22 @@ const RowView = memo(function RowView({
       ) : (
         <div className="answer">
           <div className="row model">
-            <MarkdownText text={row.text} onLink={store.openUrl} />
+            <MarkdownText
+              text={row.text}
+              done={row.done}
+              onLink={store.openUrl}
+            />
           </div>
           {copy && <CopyButton text={row.text} />}
           <RowTime at={row.at} onHover />
         </div>
       );
     case "tool":
-      return <ToolLine row={row} chatId={chatId} store={store} />;
+      return isOutsideTool(row.name) ? (
+        <OutsideToolLine row={row} chatId={chatId} store={store} />
+      ) : (
+        <ToolLine row={row} chatId={chatId} store={store} />
+      );
     case "retry":
       return live ? (
         <Countdown row={row} />
@@ -531,7 +569,7 @@ const Closing = memo(function Closing({
   return (
     <div className="answer">
       <div className="row model">
-        <MarkdownText text={text} onLink={store.openUrl} />
+        <MarkdownText text={text} done onLink={store.openUrl} />
       </div>
       {copy && <CopyButton text={text} />}
       <RowTime at={at} onHover />
@@ -539,7 +577,93 @@ const Closing = memo(function Closing({
   );
 });
 
+// One display row, on the page or drawn for find.
+function ShownRow({
+  shown,
+  live,
+  copy,
+  chatId,
+  stopId,
+  store,
+  onToggleGroup,
+}: {
+  shown: DisplayRow;
+  live: boolean;
+  copy: boolean;
+  chatId: string;
+  stopId: string;
+  store: AppStore;
+  onToggleGroup: (groupId: string) => void;
+}): ReactElement {
+  switch (shown.kind) {
+    case "toolGroup":
+      return (
+        <ToolGroupLine
+          group={shown.group}
+          open={shown.open}
+          onToggle={onToggleGroup}
+        />
+      );
+    case "closing":
+      return (
+        <Closing text={shown.text} at={shown.at} copy={copy} store={store} />
+      );
+    case "helped":
+      return (
+        <div className="row task-divider quiet-end">
+          <Helped
+            store={store}
+            chatId={chatId}
+            row={shown.row.id}
+            memories={shown.row.memories}
+            more={shown.row.memoriesMore}
+          />
+        </div>
+      );
+    case "row":
+      return (
+        <RowView
+          row={shown.row}
+          live={live}
+          afterAnswer={shown.afterAnswer === true}
+          copy={copy}
+          asNote={shown.asNote === true}
+          isLeft={shown.isLeft === true}
+          ways={shown.ways}
+          chatId={chatId}
+          store={store}
+        />
+      );
+    case "ways":
+      return (
+        <WaysRow
+          store={store}
+          chatId={chatId}
+          stopId={stopId}
+          ways={shown.ways}
+        />
+      );
+  }
+}
+
+const NEAR_END = 32;
+
+function distanceToEnd(el: HTMLElement): number {
+  return el.scrollHeight - el.scrollTop - el.clientHeight;
+}
+
+// pol4 JN1: changes when a row is added or the newest text, call or row goes on, not when an older one is answered or undone.
+function endOf(rows: readonly Row[]): readonly unknown[] {
+  return [
+    rows.length,
+    rows.at(-1),
+    rows.findLast((r) => r.kind === "text"),
+    rows.findLast((r) => r.kind === "tool"),
+  ];
+}
+
 const NO_OPEN_GROUPS: Readonly<Record<string, true>> = {};
+const NO_ROWS: Row[] = [];
 
 // U6: a dot and the seconds since the run started, only when this window saw it start; the seconds stop while the window is hidden.
 function WorkingLine({ store, chatId }: { store: AppStore; chatId: string }) {
@@ -615,6 +739,34 @@ function NewChatText({ store, chatId }: { store: AppStore; chatId: string }) {
   );
 }
 
+// pol4 JN4: the focus goes to the message box with it, so it never falls to nothing.
+function JumpToNewest({ onJump }: { onJump: () => void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const button = ref.current;
+    return () => {
+      if (document.activeElement === button) {
+        const box = document.querySelector<HTMLElement>(".composer textarea");
+        (box ?? fallbackFocus())?.focus();
+      }
+    };
+  }, []);
+  return (
+    <div className="waiting-slot">
+      <Button
+        ref={ref}
+        className="jump"
+        onMouseDown={(e) => {
+          e.preventDefault();
+        }}
+        onClick={onJump}
+      >
+        <Icon name="chevron-down" /> {JUMP_COPY}
+      </Button>
+    </div>
+  );
+}
+
 function lineFor(row: Row): readonly [string, string] {
   switch (row.kind) {
     case "gateCard":
@@ -626,6 +778,36 @@ function lineFor(row: Row): readonly [string, string] {
         ? WAITING_LINE.init
         : WAITING_LINE.permission;
   }
+}
+
+function isHeldEnd(row: Row): boolean {
+  return (
+    row.kind === "taskEnd" &&
+    ["held", "clash", "otherBranch"].includes(row.bringBack?.state ?? "")
+  );
+}
+
+// pol5 KY4: the first line in view and how far it is scrolled past; a call in a group stands for its group's line.
+function firstLine(
+  el: HTMLElement,
+  items: readonly DisplayRow[],
+): { key: string; above: number } | null {
+  const top = el.getBoundingClientRect().top;
+  const slot = [...el.querySelectorAll<HTMLElement>(".row-slot")].find(
+    (s) => s.getBoundingClientRect().bottom > top,
+  );
+  let at = Number(slot?.dataset.index ?? -1);
+  const shown = items[at];
+  if (slot === undefined || shown === undefined) {
+    return null;
+  }
+  if (shown.kind !== "row" || !shown.inGroup) {
+    return { key: shown.key, above: top - slot.getBoundingClientRect().top };
+  }
+  while (at > 0 && items[at]?.kind !== "toolGroup") {
+    at -= 1;
+  }
+  return { key: items[at]?.key ?? shown.key, above: 0 };
 }
 
 export function ChatRows({
@@ -660,6 +842,8 @@ export function ChatRows({
     [rows, state, openGroups, undos, model, stopId, ways],
   );
   const dates = useMemo(() => datesAbove(items), [items]);
+  const latestItems = useRef(items);
+  latestItems.current = items;
   // TF2: opening or closing a group keeps its line where it is; sticking to the bottom resumes once the reader scrolls back down.
   const toggleGroup = useCallback(
     (groupId: string) => {
@@ -712,6 +896,12 @@ export function ChatRows({
     running ? null : review,
   ].filter((r) => r !== null);
   const [hiddenId, setHiddenId] = useState<string | null>(null);
+  // pol4 JN1: what stood at the end when the reader was last there.
+  const seenEnd = useRef<{
+    chatId: string;
+    end: readonly unknown[];
+  } | null>(null);
+  const [hasNewer, setHasNewer] = useState(false);
   const waitingLine = useRef<HTMLButtonElement>(null);
   const focusCard = useRef<string | null>(null);
   const cardEl = (id: string) =>
@@ -720,6 +910,16 @@ export function ChatRows({
     ].find((el) => el.dataset.card === id) ?? null;
   // UI-1 PL1, PL4: the first waiting card that P2.6 P3's test calls out of view.
   const look = () => {
+    const scroller = parent.current;
+    if (scroller !== null) {
+      const isAtEnd = atBottom.current || distanceToEnd(scroller) < NEAR_END;
+      const end = endOf(rows ?? []);
+      if (isAtEnd || seenEnd.current?.chatId !== chatId) {
+        seenEnd.current = { chatId, end };
+      }
+      const seen = seenEnd.current.end;
+      setHasNewer(!isAtEnd && end.some((part, i) => part !== seen[i]));
+    }
     const out = cards.find((c) => !inView(cardEl(c.id), parent.current));
     // AC3: the line stays while it has the focus, so that never falls to nothing.
     if (out !== undefined || document.activeElement !== waitingLine.current) {
@@ -747,7 +947,14 @@ export function ChatRows({
   const followAfter = useRef(false);
   const tallCard = (el: HTMLElement) => {
     const card = el.querySelector<HTMLElement>("[data-ask-live]");
-    return card !== null && card.offsetHeight > el.clientHeight ? card : null;
+    if (card === null) {
+      return null;
+    }
+    // The first line of an MCP tool's card says whose tool it is, so the chat's end never cuts it off (V2.6 MCP5).
+    const isCutOff =
+      card.classList.contains("out-card") &&
+      topOf(el, card) < el.scrollHeight - el.clientHeight;
+    return card.offsetHeight > el.clientHeight || isCutOff ? card : null;
   };
   const topOf = (el: HTMLElement, card: HTMLElement) =>
     el.scrollTop +
@@ -795,6 +1002,33 @@ export function ChatRows({
       latestStick.current(el);
     }
   }, [items, total, working, checking, waiting, view?.pending]);
+  // pol5 KY4: Ctrl+O keeps the line at the top of the view where it is.
+  const anchor = useRef<{ key: string; above: number } | null>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (appKeyOf(e) !== "tools" || e.repeat || keysStandDown()) {
+        return;
+      }
+      const el = parent.current;
+      if (el !== null && !atBottom.current) {
+        anchor.current = firstLine(el, latestItems.current);
+      }
+      store.toggleToolDetails(chatId);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [store, chatId]);
+  useLayoutEffect(() => {
+    const was = anchor.current;
+    anchor.current = null;
+    const at = was === null ? -1 : items.findIndex((d) => d.key === was.key);
+    const start = virtualizer.getOffsetForIndex(at, "start")?.[0];
+    if (was !== null && at >= 0 && start !== undefined) {
+      virtualizer.scrollToOffset(start + was.above);
+    }
+  }, [items, virtualizer]);
   useLayoutEffect(() => {
     latestLook.current();
   });
@@ -832,6 +1066,35 @@ export function ChatRows({
       store.revealed();
     }
   }, [reveal, waitingCard, items, store, virtualizer]);
+  // pol3 CE5: a chat that waits without a card shows the task it couldn't bring back, else its end.
+  const waitsFor = useAppState(
+    store,
+    (s) => s.sidebar[chatId]?.info.waitsFor ?? null,
+  );
+  useEffect(() => {
+    const el = parent.current;
+    if (
+      !reveal ||
+      waitingCard !== null ||
+      waitsFor === null ||
+      el === null ||
+      !isReplayed(view)
+    ) {
+      return;
+    }
+    const at =
+      waitsFor === "bringBack"
+        ? items.findLastIndex((d) => d.kind === "row" && isHeldEnd(d.row))
+        : -1;
+    if (at >= 0) {
+      atBottom.current = at === items.length - 1;
+      virtualizer.scrollToIndex(at, { align: "center" });
+    } else {
+      atBottom.current = true;
+      latestStick.current(el);
+    }
+    store.revealed();
+  }, [reveal, waitingCard, waitsFor, view, items, store, virtualizer]);
   // M5 TL3: back from a memory, the link that opened it is in view with the focus, once the rows above it have their real heights.
   const place = useAppState(store, (s) =>
     s.chatPlace?.chatId === chatId ? s.chatPlace : null,
@@ -907,11 +1170,25 @@ export function ChatRows({
     };
   }, [wanted, items, store, virtualizer]);
   const lastSeq = view?.lastSeq ?? 0;
-  return (
+  const drawn = (shown: DisplayRow, live: boolean, copy: boolean) => (
+    <ShownRow
+      shown={shown}
+      live={live}
+      copy={copy}
+      chatId={chatId}
+      stopId={stopId ?? ""}
+      store={store}
+      onToggleGroup={toggleGroup}
+    />
+  );
+  const isFinding = useAppState(store, (s) => s.finding !== null);
+  const isFromSearch = useAppState(store, (s) => s.search?.backFrom === chatId);
+  const boxes = useRef<HTMLDivElement>(null);
+  const pane = (
     <div className="rows-pane">
       <div
         ref={parent}
-        className={cards.length > 0 ? "rows with-card" : "rows"}
+        className={cards.length > 0 || hasNewer ? "rows with-card" : "rows"}
         onScroll={(e) => {
           const el = e.currentTarget;
           // A scroll the resize itself caused can arrive before the observer; only the observer may answer it.
@@ -919,7 +1196,7 @@ export function ChatRows({
             const card = tallCard(el);
             atBottom.current =
               card === null
-                ? el.scrollHeight - el.scrollTop - el.clientHeight < 32
+                ? distanceToEnd(el) < NEAR_END
                 : Math.abs(el.scrollTop - (stuckTop.current ?? -1)) <= 1;
             followAfter.current &&= card !== null && inView(card, el);
           }
@@ -942,65 +1219,18 @@ export function ChatRows({
               return null;
             }
             const date = dates.get(shown.key);
-            let content: ReactElement;
-            if (shown.kind === "toolGroup") {
-              content = (
-                <ToolGroupLine
-                  group={shown.group}
-                  open={shown.open}
-                  onToggle={toggleGroup}
-                />
-              );
-            } else if (shown.kind === "closing") {
-              content = (
-                <Closing
-                  text={shown.text}
-                  at={shown.at}
-                  copy={!inRun.has(shown.rowId)}
-                  store={store}
-                />
-              );
-            } else if (shown.kind === "helped") {
-              content = (
-                <div className="row task-divider quiet-end">
-                  <Helped
-                    store={store}
-                    chatId={chatId}
-                    row={shown.row.id}
-                    memories={shown.row.memories}
-                    more={shown.row.memoriesMore}
-                  />
-                </div>
-              );
-            } else if (shown.kind === "ways") {
-              content = (
-                <WaysRow
-                  store={store}
-                  chatId={chatId}
-                  stopId={stopId ?? ""}
-                  ways={shown.ways}
-                />
-              );
-            } else {
-              const row = shown.row;
-              const live =
-                row.kind === "retry" &&
-                row.seq === lastSeq &&
-                state === "running";
-              content = (
-                <RowView
-                  row={row}
-                  live={live}
-                  afterAnswer={shown.afterAnswer === true}
-                  copy={!inRun.has(row.id)}
-                  asNote={shown.asNote === true}
-                  isLeft={shown.isLeft === true}
-                  ways={shown.ways}
-                  chatId={chatId}
-                  store={store}
-                />
-              );
-            }
+            const isLive =
+              shown.kind === "row" &&
+              shown.row.kind === "retry" &&
+              shown.row.seq === lastSeq &&
+              state === "running";
+            const content = drawn(
+              shown,
+              isLive,
+              shown.kind === "closing"
+                ? !inRun.has(shown.rowId)
+                : shown.kind === "row" && !inRun.has(shown.row.id),
+            );
             return (
               <div
                 key={item.key}
@@ -1037,6 +1267,18 @@ export function ChatRows({
         <TaskActions store={store} chatId={chatId} />
         <div className="rows-spare" />
       </div>
+      {hidden === undefined && hasNewer && (
+        <JumpToNewest
+          onJump={() => {
+            const el = parent.current;
+            if (el !== null) {
+              atBottom.current = true;
+              stick(el);
+              look();
+            }
+          }}
+        />
+      )}
       {hidden !== undefined && (
         <div className="waiting-slot">
           <Button
@@ -1059,6 +1301,49 @@ export function ChatRows({
           </Button>
         </div>
       )}
+      {isFinding && <div ref={boxes} className="find-boxes" aria-hidden />}
     </div>
+  );
+  return (
+    <>
+      {(isFinding || isFromSearch) && (
+        <div className="find-place">
+          {isFromSearch && (
+            <div className="find-back">
+              <Button
+                kind="ghost"
+                className="back flush"
+                onClick={() => {
+                  store.backToSearch();
+                }}
+              >
+                {SEARCH_COPY.backToSearch}
+              </Button>
+            </div>
+          )}
+          {isFinding && (
+            <FindBar
+              store={store}
+              chatId={chatId}
+              rows={rows ?? NO_ROWS}
+              running={state === "running"}
+              undos={undos}
+              isReady={isReplayed(view)}
+              list={{
+                scroller: parent,
+                boxes,
+                atBottom,
+                items,
+                scrollTo: (at) => {
+                  virtualizer.scrollToIndex(at, { align: "center" });
+                },
+                draw: (shown) => drawn(shown, false, false),
+              }}
+            />
+          )}
+        </div>
+      )}
+      {pane}
+    </>
   );
 }

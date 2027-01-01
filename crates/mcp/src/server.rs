@@ -12,6 +12,7 @@ use svapna_protocol::{
 use crate::check;
 
 /// The SHA-256 of `bytes` in lowercase hex.
+#[must_use]
 pub fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
@@ -21,7 +22,7 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
         })
 }
 
-/// One argument or environment value: in plain, or the id of a kept one.
+/// One argument, environment value or header: in plain, or the id of a kept one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub enum Arg {
     Text(String),
@@ -46,6 +47,8 @@ pub enum Setup {
         rest: Option<String>,
         header: String,
         key: Option<String>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        headers: Vec<(String, Arg)>,
     },
     Program {
         command: String,
@@ -72,6 +75,7 @@ pub struct Server {
 pub enum Place<'a> {
     Key,
     Rest,
+    Header(&'a str),
     Argument,
     Env(&'a str),
 }
@@ -97,10 +101,15 @@ impl Server {
     /// The kept values it names, with their places.
     pub fn kept(&self) -> Vec<(&str, Place<'_>)> {
         match &self.setup {
-            Setup::Service { rest, key, .. } => {
+            Setup::Service {
+                rest, key, headers, ..
+            } => {
                 let rest = rest.iter().map(|id| (id.as_str(), Place::Rest));
                 let key = key.iter().map(|id| (id.as_str(), Place::Key));
-                rest.chain(key).collect()
+                let headers = headers
+                    .iter()
+                    .filter_map(|(name, value)| Some((value.kept()?, Place::Header(name))));
+                rest.chain(key).chain(headers).collect()
             }
             Setup::Program { args, env, .. } => {
                 let args = args
@@ -123,6 +132,7 @@ impl Server {
         let place = match place {
             Place::Key => "header".to_owned(),
             Place::Rest => "addressRest".to_owned(),
+            Place::Header(name) => format!("header\n{}", name.to_lowercase()),
             Place::Argument => "argument".to_owned(),
             Place::Env(name) => format!("env\n{}", name.to_uppercase()),
         };
@@ -149,12 +159,20 @@ impl Server {
                 rest,
                 header,
                 key,
+                headers,
             } => ToolServerSetup::Service {
                 address: address.clone(),
                 address_secret: *hides_path,
                 address_rest: rest.as_ref().map(|id| kept(id, Place::Rest)),
                 header: header.clone(),
                 key: key.as_ref().map(|id| kept(id, Place::Key)),
+                headers: headers
+                    .iter()
+                    .map(|(name, value)| ToolServerEnv {
+                        name: name.clone(),
+                        value: shown(value, Place::Header(name)),
+                    })
+                    .collect(),
             },
             Setup::Program { command, args, env } => ToolServerSetup::Program {
                 command: command.clone(),
@@ -173,6 +191,7 @@ impl Server {
             hash: self.hash(),
             name: self.name.clone(),
             project_id: self.project.clone(),
+            project_folder: None,
             all_projects: self.all_projects,
             on: self.on,
             created_at: self.created_at.clone(),

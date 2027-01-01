@@ -1,4 +1,4 @@
-//! P1.6 relay cases against the relay core (C26) with test parts, an in-process daemon (`TestDaemon`) and a test-owned fake daemon, written by the test agent from p1.6-app-tests.md (T-P1.6-18, 20, 22, 30, 32, 53, 89 to 95, 99, 100, 102, 104, 166, 169, 174, 177, 191, 225 to 230), and from p2.6-cards-tests.md and p2.6-rest-tests.md (T-P2.6-49, 50, 52, 61). Nothing touches the real home, the Credential Manager or the network.
+//! P1.6 relay cases against the relay core (C26) with test parts, an in-process daemon (`TestDaemon`) and a test-owned fake daemon, written by the test agent from p1.6-app-tests.md (T-P1.6-18, 20, 22, 30, 32, 53, 89 to 95, 99, 100, 102, 104, 166, 169, 174, 177, 191, 225 to 230), and from p2.6-cards-tests.md and p2.6-rest-tests.md (T-P2.6-49, 50, 52, 61), and from b1-quick-wins-tests.md (T-B1-32 to 34, 45, 46). Nothing touches the real home, the Credential Manager or the network.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_collect,
@@ -26,6 +26,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use svapna_app_lib::relay::{
     BoxFuture, Clock, Connector, Dialogs, EventSink, Opener, QuitOutcome, Relay, RelayParts,
+    dropped_folder,
 };
 use svapna_daemon_lib::provider::{KeyStore as _, MemoryKeyStore, TokioClock};
 use svapna_daemon_lib::test_support::{TestDaemon, TestOptions, TestParts};
@@ -2164,8 +2165,8 @@ fn t_p26_50_lists_agree() {
     assert_eq!(rust_only, [""; 0], "only the relay lets these through");
     assert_eq!(
         window.len(),
-        98,
-        "P2.6 L1's 21, P2.8 A2's task.bringBack, the catch-up's chat.moveBranch, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, O6 P8's review.answer and review.diff, O7 P6's onboarding.start, O9 RW4's rules.list and rules.add, M4 WT5's 28 memory methods, V2.5 D10b's 26 for the dream screens, V2.6 MCP1's seven for the tool servers, and Claude C3 and C4's provider.removeKey, chat.setModel and models.set"
+        105,
+        "P2.6 L1's 21, P2.8 A2's task.bringBack, the catch-up's chat.moveBranch, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, O6 P8's review.answer and review.diff, O7 P6's onboarding.start, O9 RW4's rules.list and rules.add, M4 WT5's 28 memory methods, V2.5 D10b's 26 for the dream screens, V2.6 MCP1's seven and MCP5's two for the tool servers, pol6 RN6's chat.rename, B2 CB1's four, and Claude C3 and C4's provider.removeKey, chat.setModel and models.set"
     );
     for m in [
         "permission.answer",
@@ -2174,6 +2175,11 @@ fn t_p26_50_lists_agree() {
         "rules.remove",
         "chat.delete",
         "chat.setMode",
+        "chat.rename",
+        "chat.find",
+        "chat.search",
+        "chat.stopSearch",
+        "chat.files",
         "chat.setModel",
         "models.set",
         "provider.removeKey",
@@ -2505,4 +2511,228 @@ async fn t_m4_39_the_latest_memory_status() {
     let never = rig(d.home());
     until("a first batch", || !lock(&never.sink.batches).is_empty()).await;
     assert_eq!(never.sink.notes("memory.status"), Vec::<Value>::new());
+}
+
+/// What the window hears about drags and drops, in order.
+fn drops(sink: &Sink) -> Vec<Value> {
+    let about = |i: &Value| i["kind"] == "folderDrag" || i["kind"] == "folderDropped";
+    sink.items().into_iter().filter(about).collect()
+}
+
+fn dropped(path: Option<&str>, slow: bool) -> Value {
+    json!({ "kind": "folderDropped", "path": path, "slow": slow })
+}
+
+fn over(over: bool) -> Value {
+    json!({ "kind": "folderDrag", "over": over })
+}
+
+/// T-B1-32 (B1 DR5, DR1): one folder passes the check, its path as Windows gave it.
+#[test]
+fn t_b1_32_one_folder_passes() {
+    let mut root = Root::new("b1r32");
+    let deep = vec!["d".repeat(60); 6].join("\\");
+    let mut paths: Vec<PathBuf> = [
+        "plain",
+        "with space",
+        "é \u{1F600}",
+        "a&b 'c' %41 #1",
+        "notes.txt",
+        &deep,
+    ]
+    .iter()
+    .map(|name| root.dir(name))
+    .collect();
+    assert!(paths[5].as_os_str().len() > 260);
+    let target = paths[0].display().to_string();
+    paths.push(root.junction("link", &target));
+    let drive = paths[0].ancestors().last().expect("a drive");
+    paths.push(drive.to_path_buf());
+    for path in paths {
+        let text = path.to_str().expect("text").to_owned();
+        assert_eq!(dropped_folder(&[path]), Some(text));
+    }
+    // A share counts as the dialog counts it: when it can be opened. A PC without the share has nothing to compare.
+    let share = PathBuf::from(r"\\localhost\C$\Windows");
+    assert_eq!(
+        dropped_folder(std::slice::from_ref(&share)).is_some(),
+        share.is_dir()
+    );
+}
+
+/// T-B1-33 (B1 DR2, DR5, N2): anything but one folder gives no path.
+#[test]
+fn t_b1_33_everything_else_gives_no_path() {
+    use std::os::windows::ffi::OsStringExt as _;
+    let mut root = Root::new("b1r33");
+    let folder = root.dir("one");
+    let other = root.dir("two");
+    let file = root.write("file.txt", "x");
+    let gone = root.dir("gone");
+    let target = gone.display().to_string();
+    let dangling = root.junction("dangling", &target);
+    std::fs::remove_dir(&gone).expect("remove");
+    let mut broken: Vec<u16> = r"C:\b".encode_utf16().collect();
+    broken.push(0xD800);
+    let text = folder.to_str().expect("text");
+    let mut rows: Vec<(&str, Vec<PathBuf>)> = vec![
+        ("nothing", vec![]),
+        ("a file", vec![file.clone()]),
+        ("no ending", vec![root.write("file", "x")]),
+        ("a zip file", vec![root.write("a.zip", "PK")]),
+        ("a shortcut", vec![root.write("one.lnk", "L")]),
+        ("two folders", vec![folder.clone(), other]),
+        ("a folder and a file", vec![folder.clone(), file.clone()]),
+        ("a file and a folder", vec![file, folder.clone()]),
+        ("the same twice", vec![folder.clone(), folder.clone()]),
+        ("a thousand", vec![folder.clone(); 1000]),
+        ("deleted", vec![gone]),
+        ("a link to nothing", vec![dangling]),
+        (
+            "not text",
+            vec![PathBuf::from(std::ffi::OsString::from_wide(&broken))],
+        ),
+        ("empty", vec![PathBuf::new()]),
+        ("relative", vec![PathBuf::from("src")]),
+        ("a drive's own folder", vec![PathBuf::from("C:")]),
+        ("no drive", vec![PathBuf::from(r"\Windows")]),
+    ];
+    for start in [r"\\.\", r"\\?\", "//./", "//?/", r"\/.\", r"/\?/"] {
+        rows.push((start, vec![PathBuf::from(format!("{start}{text}"))]));
+    }
+    for (what, paths) in rows {
+        assert_eq!(dropped_folder(&paths), None, "{what}");
+    }
+}
+
+/// T-B1-34 (B1 DR3, DR5): the drag is told as it is, with no path; a drop's folder or nothing follows, and what waits is told once, the newest.
+#[tokio::test]
+async fn t_b1_34_the_drags_events() {
+    let root = Root::new("b1r34");
+    let r = rig(&root.path);
+    r.relay.folder_drag(true);
+    until("over", || drops(&r.sink) == [over(true)]).await;
+    r.relay.folder_drag(false);
+    until("left", || drops(&r.sink).len() == 2).await;
+    r.relay.folder_dropped(|| Some(r"C:\work".to_owned())).await;
+    until("a folder", || drops(&r.sink).len() == 3).await;
+    r.relay.folder_dropped(|| None).await;
+    until("no folder", || drops(&r.sink).len() == 4).await;
+    let told = [
+        over(true),
+        over(false),
+        dropped(Some(r"C:\work"), false),
+        dropped(None, false),
+    ];
+    assert_eq!(drops(&r.sink), told);
+
+    let held = rig_with(&root.path, Arc::new(TestClock::new()), false);
+    until("a first batch", || !lock(&held.sink.batches).is_empty()).await;
+    for on in [true, false, true, false] {
+        held.relay.folder_drag(on);
+    }
+    held.relay.folder_dropped(|| None).await;
+    held.relay.folder_dropped(|| Some("C:\\b".to_owned())).await;
+    assert_eq!(drops(&held.sink), Vec::<Value>::new());
+    let first = lock(&held.sink.batches)[0]["batchId"].as_u64().expect("id");
+    held.relay.ack(first);
+    assert_eq!(
+        drops(&held.sink),
+        [over(false), dropped(Some("C:\\b"), false)]
+    );
+}
+
+/// T-B1-45 (B1 DR2, DR5): a folder has 3 seconds to answer; the drag is told meanwhile, and an answer that comes later says nothing.
+#[tokio::test]
+async fn t_b1_45_a_folder_that_does_not_answer() {
+    let root = Root::new("b1r45");
+    let clock = TestClock::new();
+    let r = rig_with(&root.path, Arc::new(clock.clone()), true);
+    let (answer, wait) = std::sync::mpsc::channel::<()>();
+    let relay = Arc::clone(&r.relay);
+    let check = tokio::spawn(async move {
+        let late = move || {
+            let _ = wait.recv();
+            Some(r"\\silent\share".to_owned())
+        };
+        relay.folder_dropped(late).await;
+    });
+    until("the check runs", || clock.sleeping()).await;
+    r.relay.folder_drag(true);
+    r.relay.folder_drag(false);
+    until("the drag", || drops(&r.sink).last() == Some(&over(false))).await;
+    clock.advance(Duration::from_millis(2_999));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!check.is_finished(), "not before 3 seconds");
+    clock.advance(Duration::from_millis(1));
+    check.await.expect("the check ends");
+    until("slow", || {
+        drops(&r.sink).last() == Some(&dropped(None, true))
+    })
+    .await;
+    let before = drops(&r.sink).len();
+    answer.send(()).expect("the check still waits");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(drops(&r.sink).len(), before, "a late answer says nothing");
+}
+
+/// T-B1-46 (B1 DR5): only the latest drop counts, whether the earlier check answers later or never.
+#[tokio::test]
+async fn t_b1_46_only_the_latest_drop_counts() {
+    for never in [false, true] {
+        let root = Root::new("b1r46");
+        let clock = TestClock::new();
+        let r = rig_with(&root.path, Arc::new(clock.clone()), true);
+        let (answer, wait) = std::sync::mpsc::channel::<()>();
+        let relay = Arc::clone(&r.relay);
+        let first = tokio::spawn(async move {
+            let late = move || {
+                let _ = wait.recv();
+                Some(r"C:\first".to_owned())
+            };
+            relay.folder_dropped(late).await;
+        });
+        until("the first check runs", || clock.sleeping()).await;
+        r.relay
+            .folder_dropped(|| Some(r"C:\second".to_owned()))
+            .await;
+        let second = [dropped(Some(r"C:\second"), false)];
+        until("the second", || drops(&r.sink) == second).await;
+        if never {
+            clock.advance(Duration::from_secs(3));
+            first.await.expect("the first check ends");
+            let _ = answer.send(());
+        } else {
+            answer.send(()).expect("the first check still waits");
+            first.await.expect("the first check ends");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(drops(&r.sink), second, "never: {never}");
+    }
+}
+
+/// T-B2-79 (R1): the four methods reach the daemon under their exact names; names that only look like them are refused by the relay.
+#[tokio::test]
+async fn t_b2_79_only_the_exact_names() {
+    let d = D::start("b2r79");
+    let f = F0::new("b2r79");
+    let r = rig(d.home());
+    run(&r);
+    connected(&r).await;
+    let chat = create(&r, &f.repo).await;
+    for (method, params) in [
+        ("chat.find", json!({ "chatId": chat, "query": "a" })),
+        ("chat.search", json!({ "query": "a" })),
+        ("chat.stopSearch", json!({})),
+        ("chat.files", json!({ "chatId": chat, "query": "" })),
+    ] {
+        let answer = r.relay.request(method, params.clone()).await;
+        assert!(answer.is_ok(), "{method}: {answer:?}");
+        let (first, rest) = method.rsplit_once('.').expect("two parts");
+        let capital = format!("{first}.{}{}", rest[..1].to_uppercase(), &rest[1..]);
+        for near in [capital, format!("{method} "), format!("{method}.x")] {
+            let refused = r.relay.request(&near, params.clone()).await;
+            assert_eq!(refused.expect_err("refused").code, -32601, "{near}");
+        }
+    }
 }

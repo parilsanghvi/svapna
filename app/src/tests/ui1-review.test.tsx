@@ -534,7 +534,7 @@ describe("U1-20 the tick (RV3)", () => {
   test.each<[string, string, ChatEvent[]]>([
     [
       "abandoned with changes",
-      "Closed as abandoned",
+      "Closed, edits kept in the private copy",
       [finished(null, { by: "user", closedAs: "abandoned" })],
     ],
     [

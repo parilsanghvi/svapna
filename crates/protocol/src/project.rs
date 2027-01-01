@@ -257,6 +257,10 @@ pub enum InvalidParamsReason {
     DreamStateBusy,
     /// `pending.*`, `project.setPreferences`, `project.preferences`: what dreams remember, or the box's file, can't be used (D9 M5).
     DreamStateUnavailable,
+    /// `chat.find`, `chat.search`, `chat.files`: the words are too long, or there are none or too many (b2 FC7, SE4, AT5).
+    InvalidQuery,
+    /// `chat.find`, `chat.search`: the same window asked again before the answer (b2 FC7, SE4).
+    Superseded,
     /// `toolServers.*`: the accepted list has no server with that id (V2.6 MCP1).
     UnknownServer,
     /// `toolServers.add`, `toolServers.edit`: `data.field` breaks a rule, named in `data.problem` (V2.6 MCP1 C5).

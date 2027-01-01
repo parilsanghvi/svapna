@@ -90,6 +90,27 @@ pub(crate) struct ChildEnv {
     pub(crate) redactions: Vec<Redaction>,
 }
 
+impl ChildEnv {
+    /// Redacts these too, those that are long enough, without taking a variable away.
+    pub(crate) fn also_hide(&mut self, values: &[Secret]) {
+        for value in values.iter().map(Secret::expose) {
+            if value.chars().count() >= MIN_SECRET_CHARS {
+                push_unique(&mut self.redactions, value, "tool server key");
+            }
+        }
+        longest_first(&mut self.redactions);
+    }
+}
+
+fn longest_first(redactions: &mut [Redaction]) {
+    redactions.sort_by(|a, b| {
+        b.value
+            .len()
+            .cmp(&a.value.len())
+            .then_with(|| a.value.cmp(&b.value))
+    });
+}
+
 /// Builds the child's environment from the daemon's (E1, E2, E4) and the redaction list (E3).
 pub(crate) fn child_env(
     base: impl IntoIterator<Item = (OsString, OsString)>,
@@ -127,18 +148,19 @@ pub(crate) fn child_env(
     for (name, value) in &named {
         push_unique(&mut redactions, value, name);
     }
-    redactions.sort_by(|a, b| {
-        b.value
-            .len()
-            .cmp(&a.value.len())
-            .then_with(|| a.value.cmp(&b.value))
-    });
+    longest_first(&mut redactions);
     vars.extend(
         ADDED
             .iter()
             .map(|(name, value)| (OsString::from(name), OsString::from(value))),
     );
     ChildEnv { vars, redactions }
+}
+
+/// The environment of an agent process as it is now.
+#[must_use]
+pub fn environment(held: &[Secret]) -> Vec<(OsString, OsString)> {
+    child_env(std::env::vars_os(), held).vars
 }
 
 /// A command's redaction list as it is now, each value with its name; no memory may hold one either (E3, M4 SL1).

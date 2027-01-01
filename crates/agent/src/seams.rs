@@ -1,4 +1,4 @@
-//! Test-only counters and hooks for perf PR 2C (Q15, Q29), built only with the `test-support` feature; each thread has its own but [`ObjectReads`].
+//! Test-only counters and hooks for perf PR 2C (Q15, Q29), built only with the `test-support` feature; each thread has its own but [`ObjectReads`] and [`HeldHook`].
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -277,6 +277,41 @@ pub fn take_object_reads(root: &Path) -> ObjectReads {
 
 pub(crate) fn object_read(root: &Path, f: impl FnOnce(&mut ObjectReads)) {
     f(object_reads().entry(root.to_path_buf()).or_default());
+}
+
+/// Called with a run file's path once it is held, before any of it is read (A3 S2, S3).
+pub type HeldHook = Box<dyn FnMut(&Path) + Send>;
+
+static HELD: Mutex<Vec<(PathBuf, HeldHook)>> = Mutex::new(Vec::new());
+
+/// Removes its hook when dropped.
+#[derive(Debug)]
+pub struct HeldHooked(PathBuf);
+
+impl Drop for HeldHooked {
+    fn drop(&mut self) {
+        let mut hooks = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+        hooks.retain(|(under, _)| *under != self.0);
+    }
+}
+
+/// Calls `hook` for each run file under `folder`, on any thread, until the guard is dropped; one hook a folder, and it must not wait.
+#[must_use]
+pub fn on_held(folder: &Path, hook: HeldHook) -> HeldHooked {
+    let mut hooks = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+    hooks.retain(|(under, _)| under != folder);
+    hooks.push((folder.to_path_buf(), hook));
+    HeldHooked(folder.to_path_buf())
+}
+
+pub(crate) fn held(path: &Path) {
+    let mut hooks = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+    let ours = |under: &Path| {
+        crate::auto::scripts::relative(&path.to_string_lossy(), &under.to_string_lossy())
+    };
+    if let Some((_, hook)) = hooks.iter_mut().find(|(under, _)| ours(under).is_some()) {
+        hook(path);
+    }
 }
 
 /// Copy-in's counts since the last call, then reset (Z6.7).

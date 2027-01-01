@@ -591,7 +591,7 @@ describe("T-CU-62 finished work held for the branch", () => {
 
 describe("T-CU-64 the header", () => {
   const header = () => words(document.querySelector(".ws-line > span"));
-  const COPIED = "3 changed files copied in, 1.1 MB";
+  const COPIED = "3 changed files of yours copied in, 1.1 MB";
   const TODAY = `Working on a private copy from main at aaaa111 · ${COPIED}`;
 
   test("it follows chat.workspace, from the chat's branch to the folder's and back", async () => {
@@ -714,7 +714,7 @@ describe("T-CU-65 the button and an old chat", () => {
       ]),
     );
     expect(words(document.querySelector(".ws-line > span"))).toBe(
-      "Working on a private copy from main at aaaa111 · 3 changed files copied in, 1.1 MB",
+      "Working on a private copy from main at aaaa111 · 3 changed files of yours copied in, 1.1 MB",
     );
     expect(moveButtons()).toHaveLength(0);
     expect(document.querySelector(".catch-up, .picked-up")).toBeNull();
