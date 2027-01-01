@@ -158,9 +158,9 @@ async fn t18_at_the_same_moment() {
         );
         let won = [&left, &right].map(|r| r.get("result").is_some());
         assert!(won[0] != won[1], "{round}: {left} {right}");
-        let lost = if won[0] { &right } else { &left };
-        let why = reason(lost);
-        assert!(matches!(why, Some("unknownCard" | "chatBusy")), "{lost}");
+        let refused = if won[0] { &right } else { &left };
+        let why = reason(refused);
+        assert!(matches!(why, Some("unknownCard" | "chatBusy")), "{refused}");
         ended(&g, &chat, last).await;
         assert_eq!(accepted(&g, &chat).len(), known + 1, "{round}");
         let mode = if won[0] { "ask" } else { "acceptEdits" };

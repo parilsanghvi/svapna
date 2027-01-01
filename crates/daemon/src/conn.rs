@@ -530,7 +530,6 @@ impl Connection {
                     self.reply_chat(id, method::TASK_BRING_BACK, outcome).await;
                 }
                 method::GATE_ANSWER => self.gate_answer(id, params).await,
-                method::PLAN_ACCEPT => self.plan_accept(id, params).await,
                 _ => self.auto_method(id, &method, params).await,
             },
         }
@@ -542,9 +541,10 @@ impl Connection {
         self.reply_chat(id, method::CHAT_SET_MODEL, outcome).await;
     }
 
-    /// `autoNotice.acknowledge` and `permission.scriptText` (A3 M5, S8), `chat.moveBranch` (catch-up M1), `review.answer` and `review.diff` (O6 P3, P4), then the project's methods.
+    /// `autoNotice.acknowledge` and `permission.scriptText` (A3 M5, S8), `chat.moveBranch` (catch-up M1), `review.answer` and `review.diff` (O6 P3, P4), `plan.accept` (b7 PL5), then the project's methods.
     async fn auto_method(&mut self, id: RequestId, method: &str, params: Option<Value>) {
         match method {
+            method::PLAN_ACCEPT => self.plan_accept(id, params).await,
             method::AUTO_NOTICE_ACKNOWLEDGE => {
                 let outcome = crate::auto::acknowledge(&self.shared, params.as_ref()).await;
                 self.reply_chat(id, method::AUTO_NOTICE_ACKNOWLEDGE, outcome)

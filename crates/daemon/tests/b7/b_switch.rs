@@ -31,7 +31,7 @@ async fn t06_during_a_run() {
     }
 
     g.mode(&mut c, &chat, "ask").await;
-    let known = results(&g, &chat);
+    let known = result_count(&g, &chat);
     let hold = held(&g, &mut c, &chat, calls(&[edit(), plan("late")])).await;
     g.mode(&mut c, &chat, "plan").await;
     hold.add_permits(1);
@@ -50,7 +50,7 @@ async fn t06_during_a_run() {
         ("ask", ed("src/b.txt", "b1", "B1"), 1),
     ] {
         g.mode(&mut c, &chat, "plan").await;
-        let known = results(&g, &chat);
+        let known = result_count(&g, &chat);
         let hold = held(&g, &mut c, &chat, calls(&[plan("too late"), call])).await;
         g.mode(&mut c, &chat, mode).await;
         hold.add_permits(1);

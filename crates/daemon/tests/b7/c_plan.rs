@@ -58,11 +58,11 @@ async fn t10_the_notes_and_the_cache() {
     want.push("began");
     assert_eq!(notes(&g), want);
     let last = g.d.tt.model_requests().pop().expect("a request");
-    let list = last.body["contents"].as_array().expect("contents");
-    let [.., results, note] = list.as_slice() else {
-        panic!("{list:#?}");
+    let sent = last.body["contents"].as_array().expect("contents");
+    let [.., told, note] = sent.as_slice() else {
+        panic!("{sent:#?}");
     };
-    assert_eq!(results["parts"].as_array().map(Vec::len), Some(3));
+    assert_eq!(told["parts"].as_array().map(Vec::len), Some(3));
     assert_eq!(note["parts"][0]["text"], BEGAN_NOTE);
 
     let hold = held(&g, &mut c, &chat, read()).await;
@@ -184,7 +184,7 @@ async fn t14_a_turn_with_a_plan() {
         ),
     ];
     for (parts, want, text) in rows {
-        let (known, sent) = (results(&g, &chat), requests(&g));
+        let (known, sent) = (result_count(&g, &chat), requests(&g));
         to_plan_by(&g, &mut c, &chat, &parts).await;
         let name = |name: &&str| {
             if name.is_empty() {
@@ -205,14 +205,14 @@ async fn t14_a_turn_with_a_plan() {
     }
     let stored = plans(&g, &chat).len();
 
-    let known = results(&g, &chat);
+    let known = result_count(&g, &chat);
     g.d.tt.push(calls(&[plan(&long), rd("src/a.txt")]));
     let ev = quiet(&g, &mut c, &chat).await;
     let got = results_after(&g, &chat, known);
     assert_eq!((got[0].1.as_str(), got[1].1.as_str()), ("error", "ok"));
     assert_ne!(end_state(&ev)["state"], "waiting", "the run went on");
 
-    let known = results(&g, &chat);
+    let known = result_count(&g, &chat);
     g.d.tt
         .push(calls(&[plan("good"), call("read_file", &json!({}))]));
     quiet(&g, &mut c, &chat).await;

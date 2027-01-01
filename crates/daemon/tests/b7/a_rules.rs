@@ -20,7 +20,7 @@ async fn t02_edits_are_refused() {
     for mode in ["ask", "acceptEdits", "auto"] {
         g.mode(&mut c, &chat, mode).await;
         g.mode(&mut c, &chat, "plan").await;
-        let known = results(&g, &chat);
+        let known = result_count(&g, &chat);
         g.d.tt.push(calls(&[
             rd("src/a.txt"),
             call("list", &json!({ "path": "." })),
@@ -154,7 +154,9 @@ async fn t04_two_answers() {
     seed(&g, &chat);
     let rules = rules_text(&g.d, &chat.project);
     g.mode(&mut c, &chat, "plan").await;
-    g.begin(&mut c, &chat, vec![calls(&[sh("echo hi")])]).await;
+    // A command that no rule covers: in Ask its card offers a rule too (T-B7-07).
+    g.begin(&mut c, &chat, vec![calls(&[sh("printf hi")])])
+        .await;
     let waiting = card(&mut c, &chat, "permissionAsked").await;
     asks_in_plan(&waiting);
     for mode in ["plan", "ask", "auto"] {
@@ -174,16 +176,17 @@ async fn t04_two_answers() {
     assert_eq!(g.auto.fj.calls(), 0);
     g.audit_asked(&chat, &ev);
 
-    let outside = g.w.victim.join("notes.txt").display().to_string();
+    // A file each: after a "Deny" the same file's next card offers no rule, in any mode.
     let mut cards = Vec::new();
-    for mode in ["ask", "plan"] {
+    for (mode, name) in [("ask", "notes.txt"), ("plan", "other.txt")] {
         g.mode(&mut c, &chat, mode).await;
+        let outside = g.w.victim.join(name).display().to_string();
         g.d.tt.push(calls(&[rd(&outside)]));
         let ev = run_with(&g.d, &mut c, &chat.id, always("deny")).await;
         let asks = asked(&ev);
         assert_eq!(asks.len(), 1, "{mode}");
-        let parts = ["offers", "reasons", "alwaysAllow"].map(|k| asks[0][k].clone());
-        cards.push(parts);
+        let rule = word(&asks[0]["alwaysAllow"]).replace(name, "");
+        cards.push((asks[0]["offers"].clone(), asks[0]["reasons"].clone(), rule));
     }
     assert_eq!(cards[0], cards[1]);
 }
@@ -226,7 +229,7 @@ async fn t05_finishing() {
     let ev = quiet(&g, &mut c, &chat).await;
     assert_eq!(end_state(&ev)["state"], "waiting");
     let gate_card = g.card(&chat);
-    assert_eq!(gate_card["plan"], "ok", "showPlan as before");
+    assert_eq!(gate_card["plan"], "shown", "showPlan as before");
     assert!(!waits(&mut c, &chat).await);
     is_over(&g, &mut c, &chat, &word(&gate_card["cardId"])).await;
     g.d.tt.push(calls(&[ed("src/b.txt", "b1", "B1")]));

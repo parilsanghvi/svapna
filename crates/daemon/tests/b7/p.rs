@@ -104,7 +104,7 @@ pub fn results_after(g: &G, chat: &Chat, known: usize) -> Vec<Res> {
     results_of(&g.d, &chat.id).split_off(known)
 }
 
-pub fn results(g: &G, chat: &Chat) -> usize {
+pub fn result_count(g: &G, chat: &Chat) -> usize {
     results_of(&g.d, &chat.id).len()
 }
 

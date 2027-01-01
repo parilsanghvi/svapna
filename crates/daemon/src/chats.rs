@@ -182,6 +182,10 @@ struct ChatRt {
 
 /// What a chat's records say it waits for besides a card (pol3 CE5).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each says one thing about the records, and any of them can hold"
+)]
 struct Rest {
     /// The last brought-back or held event is a held one.
     is_held: bool,

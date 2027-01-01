@@ -129,15 +129,13 @@ struct PromptSpec {
     offers: Vec<PermissionAnswer>,
     /// The mode P5 judges the answer in.
     mode: Mode,
-    /// Raised while the chat is in Auto.
-    in_auto: bool,
+    /// The chat's mode when it was raised.
+    raised_in: ChatMode,
     key: String,
     /// G3's flag.
     git: bool,
     /// G2's prompt: an allow once runs with git's login.
     g2: bool,
-    /// Raised because the chat is in Plan (b7 MD3).
-    in_plan: bool,
 }
 
 /// A script as its prompt showed it, for P5's checks.
@@ -280,7 +278,7 @@ async fn plan_began(watch: Option<watch::Receiver<ChatMode>>) {
         return std::future::pending().await;
     };
     if rx.wait_for(|mode| *mode == ChatMode::Plan).await.is_err() {
-        std::future::pending().await
+        std::future::pending::<()>().await;
     }
 }
 
@@ -915,11 +913,10 @@ impl Loop {
                 },
                 stop,
                 mode,
-                in_auto,
+                raised_in: chat_mode,
                 key: key.clone(),
                 git,
                 g2: false,
-                in_plan: asks_in_plan,
             };
             let code_step = if live || unreadable {
                 "code"
@@ -1243,11 +1240,10 @@ impl Loop {
             offers: auto::offers(Some(&stop), &verdict, offer, table),
             stop: Some(stop),
             mode: Mode::Ask,
-            in_auto: true,
+            raised_in: ChatMode::Auto,
             key: key.to_owned(),
             git,
             g2: false,
-            in_plan: false,
         };
         let step_line = if was_denied || sticky {
             AutoLine::new("sticky", key, &verdict.evidence)
@@ -1558,7 +1554,7 @@ impl Loop {
             .get("description")
             .and_then(Value::as_str)
             .map(str::to_owned);
-        let (views, shown) = if spec.in_auto {
+        let (views, shown) = if spec.raised_in == ChatMode::Auto {
             let paths = unpinned_paths(&judged.verdict);
             self.script_views(paths, judged.files, judged.context.workspace)
                 .await
@@ -1571,7 +1567,7 @@ impl Loop {
             call_id: call.call_id.clone(),
             tool: name.clone(),
             summary,
-            reasons: if spec.in_plan {
+            reasons: if spec.raised_in == ChatMode::Plan && name == RUN_SHELL {
                 let asks = permit::ask_kinds(&verdict).into_iter();
                 std::iter::once(PermissionReason::PlanMode)
                     .chain(asks)
@@ -1613,8 +1609,8 @@ impl Loop {
             spec.stop,
             Some(PromptStop::DeniedInTask {} | PromptStop::BlockedInTask {})
         );
-        let key =
-            (spec.in_auto || c6 || answer == PermissionAnswer::Deny).then(|| spec.key.clone());
+        let key = (spec.raised_in == ChatMode::Auto || c6 || answer == PermissionAnswer::Deny)
+            .then(|| spec.key.clone());
         let answered =
             |rule_id: Option<String>, pins: Option<Vec<ScriptPin>>| ChatEvent::PermissionAnswered {
                 ask_id: ask_id.clone(),
@@ -1628,7 +1624,7 @@ impl Loop {
             let _ = request.reply.send(finish(None));
             return Ok(Asked::Fail(failure(&name, USER_DENIED, "denied").run));
         }
-        let mode = if spec.in_auto {
+        let mode = if spec.raised_in == ChatMode::Auto {
             spec.mode
         } else {
             match self.rec.sink.mode(&self.rec.chat_id) {
@@ -1699,7 +1695,7 @@ impl Loop {
         }
         let g2 = spec.g2 && answer == PermissionAnswer::AllowOnce;
         let auto_now = self.rec.sink.mode(&self.rec.chat_id) == ChatMode::Auto;
-        let login_off = !g2 && (spec.in_auto || auto_now);
+        let login_off = !g2 && (spec.raised_in == ChatMode::Auto || auto_now);
         let mut plan = Plan::of(again, login_off);
         plan.is_answered = true;
         Ok(Asked::Run(Box::new(plan)))

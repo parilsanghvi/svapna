@@ -135,13 +135,13 @@ async fn t22_plans_over_a_restart() {
         let chat = g.chat(&mut c).await;
         g.mode(&mut c, &chat, "plan").await;
         let id = to_plan_by(&g, &mut c, &chat, &turn).await;
-        let results = seqs(&g, &chat, "toolResult");
+        let told = seqs(&g, &chat, "toolResult");
         let last = last_seq(&g, &chat);
         let at = match row {
             "ended" => Cut::After(seqs(&g, &chat, "messageEnded")[0]),
             "stored" => Cut::After(seqs(&g, &chat, "planProposed")[0]),
-            "one result" => Cut::After(results[0]),
-            "both results" => Cut::After(results[1]),
+            "one result" => Cut::After(told[0]),
+            "both results" => Cut::After(told[1]),
             "message" => {
                 g.d.tt.push(say("ok"));
                 quiet(&g, &mut c, &chat).await;
