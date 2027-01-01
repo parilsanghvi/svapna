@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 use serde_json::{Map, Value};
 use svapna_protocol::{Secret, ToolServerConnection, ToolServerFailure};
 use svapna_store::{ProjectId, rfc3339_utc};
-use tokio::sync::{Mutex as AsyncMutex, watch};
+use tokio::sync::{Mutex as AsyncMutex, OnceCell, watch};
 use tokio::time::Instant;
 
 use crate::book::{ReadyServer, ReadySetup, ToolServerBook};
@@ -21,6 +21,9 @@ use crate::tools::ToolList;
 
 /// The largest message taken from a server (part 6).
 pub(crate) const MAX_MESSAGE_BYTES: usize = 8 * 1024 * 1024;
+
+/// One reading of a service's list, and what came of it.
+type Reading = OnceCell<Result<(), Fault>>;
 
 /// Told of a server whose saved list or failure is new.
 pub type ListListener = Arc<dyn Fn(&str) + Send + Sync>;
@@ -247,6 +250,8 @@ pub struct ToolConnections {
     ending: Mutex<HashMap<Key, Gone>>,
     /// The entries whose list is being read for the first time.
     first_readings: Mutex<HashSet<String>>,
+    /// The readings for a page that are going on, by server and entry.
+    readings: Mutex<HashMap<(String, String), Arc<Reading>>>,
     listener: Mutex<Option<ListListener>>,
 }
 
@@ -286,6 +291,7 @@ impl ToolConnections {
             slots: Mutex::default(),
             ending: Mutex::default(),
             first_readings: Mutex::default(),
+            readings: Mutex::default(),
             listener: Mutex::default(),
         })
     }
@@ -425,6 +431,26 @@ impl ToolConnections {
         if matches!(entry.setup, ReadySetup::Program { .. }) {
             return Err(Fault::NeedsOwnCopy);
         }
+        // After Save both the window and the daemon ask, so whoever comes second waits for the same reading.
+        let key = (entry.server_id.clone(), entry.fingerprint.clone());
+        let reading = Arc::clone(lock(&self.readings).entry(key.clone()).or_default());
+        let read = reading.get_or_init(|| self.read_for_page(project, entry));
+        let read = read.await.clone();
+        let mut readings = lock(&self.readings);
+        if readings
+            .get(&key)
+            .is_some_and(|now| Arc::ptr_eq(now, &reading))
+        {
+            readings.remove(&key);
+        }
+        read
+    }
+
+    async fn read_for_page(
+        self: &Arc<Self>,
+        project: &ProjectId,
+        entry: ReadyServer,
+    ) -> Result<(), Fault> {
         let (book, at) = (Arc::clone(&self.book), project.clone());
         let hidden = tokio::task::spawn_blocking(move || book.values_to_hide(&at)).await;
         let Ok(hidden) = hidden else {

@@ -270,6 +270,8 @@ function Detail({
   const { input, fault, serverText: theirs, kept } = result ?? {};
   const isUse = how !== "lookup" && how !== "search" && how !== "read";
   const named = { server: <Named text={server} /> };
+  // Of the calls that failed unsent, only an input that doesn't fit has words besides svapna's sentence.
+  const isMisfit = how === "failed" && !sent;
   if (!isUse || result === undefined) {
     return (
       <pre>
@@ -293,7 +295,7 @@ function Detail({
         </p>
       )}
       {theirs != null && theirs !== "" && (
-        <Theirs server={server} k="line.wrote">
+        <Theirs server={server} k={isMisfit ? "line.misfit" : "line.wrote"}>
           <pre>
             <Named text={theirs} lines />
           </pre>

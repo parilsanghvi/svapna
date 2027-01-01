@@ -267,7 +267,23 @@ export class ServersBook {
     const project = this.host.shown() ?? this.host.chat() ?? "";
     const { [project]: own } = this.host.servers().lists;
     this.patch({ lists: own === undefined ? {} : { [project]: own } });
-    this.reload();
+    void this.reloadWithTools();
+  }
+
+  // A changed entry starts without tools, so the ones on the page are asked for again (B10).
+  private async reloadWithTools(): Promise<void> {
+    const project = this.host.shown();
+    if (project === null) {
+      this.reload();
+      return;
+    }
+    await this.loadFully(project);
+    const { lists, tools } = this.host.servers();
+    for (const { serverId } of lists[project] ?? []) {
+      if (serverId in tools) {
+        void this.loadTools(project, serverId);
+      }
+    }
   }
 
   onListRead({ serverId }: ToolServersListRead): void {

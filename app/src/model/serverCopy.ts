@@ -438,6 +438,8 @@ export const SERVER_COPY = {
   "line.answer": "{server} answered. These are its own words:",
   "line.nothing": "{server} sent an empty answer.",
   "line.wrote": "{server} wrote this:",
+  "line.misfit":
+    "svapna's check against {server}'s description found this, partly in {server}'s words:",
   "line.rule": "It ran without a card, because you allowed this tool before.",
   "line.look":
     "svapna doesn't know how this call ended. Look on {server} before you try it again.",
