@@ -138,7 +138,7 @@ async fn t08_no_key_nothing_lost() {
         if restarts {
             drop(c);
             t = t.restart(&how).await;
-            c = t.client().await;
+            c = t.window(&chat).await;
         }
         let other = crate::support::canary_key();
         set_key(&mut c, GEMINI, &other).await;
@@ -279,7 +279,7 @@ async fn t45_a_chat_made_before_there_is_any_key() {
         if row.restarts {
             drop(c);
             t = t.restart(&how).await;
-            c = t.client().await;
+            c = t.window(&chat).await;
         }
         for provider in row.keys {
             let key = if *provider == CLAUDE {

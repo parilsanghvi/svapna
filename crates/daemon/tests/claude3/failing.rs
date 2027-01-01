@@ -151,7 +151,8 @@ async fn c6_t02_the_same_with_a_rule_for_the_command() {
         }
         is_unanswered(&t, &chat, cause, row);
     }
-    let long = format!("echo ruled {}", "x".repeat(5_000));
+    let words = vec!["x".repeat(100); 50];
+    let long = format!("echo ruled {}", words.join(" "));
     let before = checked_on_claude(&t).len();
     let events = tries(&t, &mut c, &chat, &long, Vec::new()).await;
     asks_because(&card(&events), "inputTooLarge");

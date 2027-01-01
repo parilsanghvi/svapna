@@ -19,6 +19,13 @@ fn child(name: &str, vars: &[(&str, String)]) -> Output {
     let exe = std::env::current_exe().expect("this test");
     let mut again = Command::new(exe);
     again.args([name, "--exact", "--nocapture", "--test-threads=1"]);
+    let inherited = std::env::vars_os().map(|(name, _)| name);
+    for name in inherited.filter(|name| {
+        let name = name.to_string_lossy().to_uppercase();
+        name.starts_with("ANTHROPIC_")
+    }) {
+        again.env_remove(name);
+    }
     again.env(CHILD, "1");
     again.envs(vars.iter().map(|(name, value)| (*name, value)));
     again.output().expect("a child")
@@ -100,7 +107,7 @@ async fn t05_commands_never_see_svapnas_keys() {
         for name in &want {
             assert!(seen.contains(name), "{model}: {name} is the user's own");
         }
-        assert_eq!(seen.len(), want.len(), "{model}: a variable too many");
+        assert_eq!(seen.len(), want.len(), "{model}: one too many: {seen:?}");
         assert!(output.contains("held: [redacted:svapna key]"), "{model}");
         t.wait_idle(&chat).await;
         for key in &keys {
