@@ -114,6 +114,7 @@ const busy =
     "init",
     "many-notices",
     "long-chat-live",
+    "newest",
     "waiting-two",
     "waiting-long",
     "status-long",
@@ -243,6 +244,43 @@ I'll make the edit now. See [the RFC](https://www.rfc-editor.org/rfc/rfc9110#fie
 const ALIGNED_TABLE = `| none | left | centre | right |
 | --- | :--- | :---: | ---: |
 | a wide first cell | a wide second cell | a wide third cell | a wide last cell |`;
+
+// B1 HL: the languages svapna's users meet most, a block without a language, and one still being written.
+const CODE_ANSWER = `The parts that change:
+
+\`\`\`ts
+// Waits as long as the server asks for.
+export async function retry(attempt: number): Promise<string> {
+  const wait = attempt === 0 ? 250 : 2 ** attempt;
+  return await call(\`/v1/models?try=\${String(wait)}\`, { signal: null });
+}
+\`\`\`
+
+\`\`\`python
+@dataclass
+class Retry:
+    """How often a call is tried again."""
+    attempts: int = 5
+
+    def wait(self, attempt: int) -> float:
+        return min(30.0, 0.25 * 2 ** attempt)  # seconds
+\`\`\`
+
+\`\`\`powershell
+Get-ChildItem -Path "E:\\svapna" -Recurse | Where-Object { $_.Length -gt 1MB }
+\`\`\`
+
+\`\`\`diff
+- let wait = 250;
++ let wait = retry_after.unwrap_or(250);
+\`\`\`
+
+\`\`\`
+plain text, no language named
+\`\`\`
+
+\`\`\`json
+{ "retries": 5, "jitter": true, "note": "still being written`;
 
 const PROPOSAL: ProjectConfigProposal = {
   test: [
@@ -1282,7 +1320,7 @@ function events(): ChatEvent[] {
   if (isDreams(scenario)) {
     return dreamEvents(scenario);
   }
-  if (scenario.startsWith("long-chat")) {
+  if (scenario.startsWith("long-chat") || scenario === "newest") {
     return longChat();
   }
   // UI-3 U3-77: a new chat whose private copy is ready.
@@ -1360,7 +1398,9 @@ function events(): ChatEvent[] {
           ? ALIGNED_TABLE
           : scenario === "long-content"
             ? LONG_CONTENT
-            : LONG_MARKDOWN,
+            : scenario === "code"
+              ? CODE_ANSWER
+              : LONG_MARKDOWN,
     },
     { type: "partEnd", messageId: "m2", partIndex: 0 },
     {
@@ -1584,6 +1624,28 @@ function events(): ChatEvent[] {
             : "Gemini had a problem or the connection dropped. Finished steps are kept. Press Try again, or send a message.",
       },
       { type: "taskState", taskId: "t2", state: "stopped", reason },
+    );
+  }
+  if (scenario === "stopped-restart") {
+    list.push(
+      {
+        type: "toolResult",
+        callId: "k4",
+        name: "edit_file",
+        outcome: "ok",
+        display: "edit crates/daemon/src/model.rs (+12 -3)",
+      },
+      {
+        type: "error",
+        kind: "interruptedByRestart",
+        message: "svapna was restarted while answering.",
+      },
+      {
+        type: "taskState",
+        taskId: "t2",
+        state: "stopped",
+        reason: "interruptedByRestart",
+      },
     );
   }
   if (scenario === "stopped") {
@@ -2177,6 +2239,15 @@ class MockRelay implements Relay {
         this.push([note("projectConfig.status", CONFIG_STATUS)]);
       });
     }
+    if (scenario === "drop" || scenario === "drop-refused") {
+      soon(400, () => {
+        this.push([
+          scenario === "drop"
+            ? { kind: "folderDrag", over: true }
+            : { kind: "folderDropped", path: null, slow: false },
+        ]);
+      });
+    }
     if (scenario === "notices") {
       soon(50, () => {
         this.push([
@@ -2353,6 +2424,36 @@ if (notSent) {
       send("c4", "Round to cents"),
     ];
     return Promise.all([...elsewhere, send("c1", "Also add a test")]);
+  });
+}
+if (scenario === "newest") {
+  soon(600, () => {
+    const rows = document.querySelector(".rows");
+    if (rows !== null) {
+      rows.scrollTop = rows.scrollHeight - 4 * rows.clientHeight;
+    }
+    window.setTimeout(() => {
+      relay.add([
+        { type: "messageStarted", messageId: "newest", role: "model" },
+        {
+          type: "textDelta",
+          messageId: "newest",
+          partIndex: 0,
+          text: "The tests pass now.",
+        },
+      ]);
+    }, 200);
+  });
+}
+if (scenario === "rename") {
+  soon(300, () => {
+    store.startRename("c1");
+    store.editRename("c1", "Backoff that honours Retry-After");
+  });
+}
+if (scenario === "keys") {
+  soon(300, () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "F1" }));
   });
 }
 if (scenario === "clash-brought") {

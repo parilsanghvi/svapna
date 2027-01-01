@@ -58,6 +58,11 @@ export function reviewParts(row: ReviewCardRow): ReviewPart[] {
   ];
 }
 
+// pol3 CE7: whether the card has one section, but for the whole change.
+export function isOnlySection(parts: readonly ReviewPart[]): boolean {
+  return parts.filter((p) => p.id !== WHOLE_CHANGE).length === 1;
+}
+
 // O9 V5: what a file shows counts as looked at, a hidden secret's line included; a loading or failed diff doesn't.
 function hasArrived(diff: DiffState | undefined): boolean {
   return (
@@ -199,6 +204,9 @@ export function isWaiting(info: ChatInfo): boolean {
   return (
     info.pendingAsk ||
     ((info.pendingReviewId != null || info.pendingGateCardId != null) &&
-      info.state !== "running")
+      info.state !== "running") ||
+    (info.waitsFor != null &&
+      info.state !== "running" &&
+      info.state !== "interrupted")
   );
 }

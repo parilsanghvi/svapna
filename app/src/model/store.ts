@@ -18,9 +18,12 @@ import type { ChatInfo } from "../generated/ChatInfo";
 import type { ChatListResult } from "../generated/ChatListResult";
 import type { ChatQueueChangedParams } from "../generated/ChatQueueChangedParams";
 import type { ChatState } from "../generated/ChatState";
+import type { ChatRenameResult } from "../generated/ChatRenameResult";
 import type { ChatStateChangedParams } from "../generated/ChatStateChangedParams";
 import type { ChatSubscribeResult } from "../generated/ChatSubscribeResult";
 import type { ChatToolResultResult } from "../generated/ChatToolResultResult";
+import type { ToolServersListRead } from "../generated/ToolServersListRead";
+import type { ToolServersStatus } from "../generated/ToolServersStatus";
 import type { ChatUnqueueResult } from "../generated/ChatUnqueueResult";
 import type { ChatWorkspaceParams } from "../generated/ChatWorkspaceParams";
 import type { ConfigWarningParams } from "../generated/ConfigWarningParams";
@@ -30,6 +33,7 @@ import type { DreamStatus } from "../generated/DreamStatus";
 import type { MemoryScope } from "../generated/MemoryScope";
 import type { NewRule } from "../generated/NewRule";
 import type { OnboardingStartResult } from "../generated/OnboardingStartResult";
+import type { OutsideResult } from "../generated/OutsideResult";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PermissionScriptTextResult } from "../generated/PermissionScriptTextResult";
 import type { PendingChangedParams } from "../generated/PendingChangedParams";
@@ -51,6 +55,7 @@ import type { WorkspaceState } from "../generated/WorkspaceState";
 import type { SubscriptionEndedParams } from "../generated/SubscriptionEndedParams";
 import type { TaskBringBackResult } from "../generated/TaskBringBackResult";
 import type { UsageTotalsParams } from "../generated/UsageTotalsParams";
+import type { UserMessageSpan } from "../generated/UserMessageSpan";
 import type {
   AllowedMethod,
   BatchItem,
@@ -71,6 +76,7 @@ import {
   modeAt,
   pendingReview,
 } from "./chat";
+import { displayRows } from "./fold";
 import {
   type Part,
   backOnBranchParts,
@@ -85,6 +91,7 @@ import {
 } from "./config";
 import {
   DELETE_COPY,
+  DROP_COPY,
   REVIEW_COPY,
   RULES_LIST_COPY,
   bringBackErrorCopy,
@@ -94,9 +101,11 @@ import {
   requestErrorCopy,
   reviewDiffErrorCopy,
   reviewErrorCopy,
+  SIDEBAR_COPY,
   settingsErrorCopy,
   taskErrorCopy,
 } from "./copy";
+import { escapedText } from "./escape";
 import { NO_PICKS, type Picks, choicesOf, pick } from "./clash";
 import { Draft } from "./draft";
 import {
@@ -120,6 +129,7 @@ import {
   visitOf,
 } from "./memory";
 import { MemoryPages } from "./memoryPages";
+import { NO_SERVERS, ServersBook, type ServersState } from "./servers";
 import { DreamPages, type PagesHost } from "./dreamPages";
 import { type Target, learningPage } from "./dreamNote";
 import { NotedThings } from "./noted";
@@ -208,6 +218,14 @@ export interface RulesAck {
 export type MainView =
   | { kind: "chat" }
   | { kind: "settings"; projectId: string }
+  | {
+      kind: "servers";
+      projectId: string;
+      origin: MemoryOrigin;
+      hasForm: boolean;
+      // The held change over an open form.
+      showsChange: boolean;
+    }
   | { kind: "onboardingForm"; projectId: string }
   | { kind: "memory"; scope: MemoryScope; page: MemoryPage }
   | { kind: "dreams"; page: DreamPage };
@@ -299,6 +317,13 @@ export type ScriptText =
 
 export type AutoAvailability = "off" | "dev" | "on";
 
+// pol6 RN2: a chat's name field, kept while it is open, saving or failed.
+export interface ChatRename {
+  from: string;
+  text: string;
+  phase: "open" | "saving" | "failed";
+}
+
 // What a request in a chat was for; sending and queueing are one kind (pol2 WE2).
 export type RequestKind = "send" | "resume" | "mode";
 
@@ -330,6 +355,8 @@ export interface AppState {
   pendingAsk: { askId: string; folder: string } | null;
   folderWarnings: Record<string, ProjectWarningParams>;
   banner: string | null;
+  // B1 DR3: something is dragged over the window and a drop would count.
+  folderDrag: boolean;
   composerErrors: Record<string, ComposerError>;
   // The chats with "not sent" on their row, by the failure's number (pol2 WE4).
   unsent: Record<string, number>;
@@ -339,6 +366,8 @@ export interface AppState {
   keyCardClosedAt: string | null;
   keySaved: boolean;
   toolResults: Record<string, string>;
+  // What a use of an MCP tool sent and got, by the same key (V2.6 MCP5 D5).
+  outsideResults: Record<string, OutsideResult>;
   answers: Record<string, AnswerState>;
   gateAnswers: Record<string, GateAnswerState>;
   reviewAnswers: Record<string, ReviewAnswerState>;
@@ -367,6 +396,8 @@ export interface AppState {
   rules: Record<string, RulesStatusParams>;
   rulesAck: Record<string, RulesAck>;
   toolGroups: Record<string, Record<string, true>>;
+  toolLines: Record<string, Record<string, true>>;
+  renames: Record<string, ChatRename>;
   autoAvailability: AutoAvailability;
   noticeAcks: Record<string, number | null>;
   degraded: Record<string, readonly string[]>;
@@ -386,6 +417,9 @@ export interface AppState {
   onboardingDrafts: Record<string, OnboardingDraft | null>;
   onboardingForm: OnboardingForm | null;
   settingsReturn: SettingsReturn;
+  // The section of the settings page to come back to.
+  settingsPlace: "servers" | null;
+  servers: ServersState;
   draftDeleted: boolean;
   // UI-2 UC6: the chats whose own unused delete is unanswered.
   leaving: Record<string, true>;
@@ -421,6 +455,7 @@ const initial: AppState = {
   keyCardClosedAt: null,
   keySaved: false,
   toolResults: {},
+  outsideResults: {},
   answers: {},
   gateAnswers: {},
   reviewAnswers: {},
@@ -449,6 +484,8 @@ const initial: AppState = {
   rules: {},
   rulesAck: {},
   toolGroups: {},
+  toolLines: {},
+  renames: {},
   autoAvailability: "off",
   noticeAcks: {},
   degraded: {},
@@ -468,9 +505,12 @@ const initial: AppState = {
   onboardingDrafts: {},
   onboardingForm: null,
   settingsReturn: "chat",
+  settingsPlace: null,
+  servers: NO_SERVERS,
   draftDeleted: false,
   leaving: {},
   composerFocus: 0,
+  folderDrag: false,
   memory: NO_MEMORY,
   chatPlace: null,
   dreams: NO_DREAMS,
@@ -524,6 +564,10 @@ export function sameFolder(a: string, b: string): boolean {
   return key(a) === key(b);
 }
 
+// pol6 RN3: what the daemon cleans to nothing.
+const NOTHING_TO_SEE =
+  /^(?:\u034f|[\s\p{Cc}\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff])*$/u;
+
 const NONE: ReadonlySet<string> = new Set();
 const NO_DIFFS: DiffStates = new Map();
 const DIFFS_AT_ONCE = 4;
@@ -554,6 +598,8 @@ export class AppStore {
   private readonly runningNow = new Set<string>();
   private readonly deleting = new Set<string>();
   private readonly deletedIds = new Set<string>();
+  private readonly shownRenames = new Set<string>();
+  private readonly fetching = new Set<string>();
   private readonly seenAskIds = new Set<string>();
   private listedSinceConnect = false;
   private isListed = false;
@@ -620,6 +666,20 @@ export class AppStore {
   };
   readonly dreaming: DreamPages = new DreamPages(this.dreamsHost);
   readonly noted: NotedThings = new NotedThings(this.dreamsHost);
+
+  readonly mcp: ServersBook = new ServersBook({
+    req: (method, params) => this.req(method, params),
+    connected: () => this.state.connection === "connected",
+    servers: () => this.state.servers,
+    set: (servers) => {
+      this.set({ servers });
+    },
+    shown: () => this.serversProject() ?? this.settingsProject(),
+    chat: () => this.heldShown(),
+  });
+  // An open form with unsaved input; it asks before anything takes its place (V2.6 MCP5).
+  private hold: ((go: () => unknown) => void) | null = null;
+  private isLeaving = false;
 
   constructor(
     readonly relay: Relay,
@@ -838,6 +898,10 @@ export class AppStore {
       this.onConnection(item);
     } else if (item.kind === "waitingClicked") {
       this.openWaitingAsk(item.pendingAskId);
+    } else if (item.kind === "folderDrag") {
+      this.set({ folderDrag: item.over && this.takesDrop() });
+    } else if (item.kind === "folderDropped") {
+      this.folderDropped(item.path, item.slow);
     } else {
       this.onNotification(item.method, item.params);
     }
@@ -961,6 +1025,7 @@ export class AppStore {
     this.memory.onConnected();
     this.noted.onConnected();
     this.dreaming.onConnected();
+    this.mcp.onConnected();
     if (
       this.state.deleteConfirm !== null &&
       this.state.deleteAsk.phase === "reading"
@@ -1128,6 +1193,14 @@ export class AppStore {
       case "dream.changed":
         this.dreaming.onChanged();
         return;
+      case "toolServers.changed":
+        this.mcp.onChanged(params as ToolServersStatus);
+        this.reloadShownRules();
+        return;
+      case "toolServers.listRead":
+        this.mcp.onListRead(params as ToolServersListRead);
+        this.reloadShownRules();
+        return;
       case "pending.changed":
         this.noted.onChanged((params as PendingChangedParams).projectId);
         return;
@@ -1231,12 +1304,13 @@ export class AppStore {
       lastSeq: p.lastSeq,
       pendingAsk: p.pendingAsk,
       lastActivityAt: p.lastActivityAt ?? known.info.lastActivityAt ?? null,
-      title: p.title ?? known.info.title ?? null,
+      title: p.title === "" ? null : (p.title ?? known.info.title ?? null),
       pendingAskId: p.pendingAskId ?? null,
       pendingAskMode: p.pendingAskMode ?? null,
       pendingReviewId: p.pendingReviewId ?? null,
       pendingReviewMode: p.pendingReviewMode ?? null,
       pendingGateCardId: p.pendingGateCardId ?? null,
+      waitsFor: p.waitsFor ?? null,
       openTask: known.info.openTask && !closedByDraft,
     };
     this.noteWaiting(p.chatId, isWaiting(info));
@@ -1457,7 +1531,37 @@ export class AppStore {
   }
 
   // S5, N5, C5: only the chat on screen is subscribed; a chat coming back keeps its rows and catches up.
+  holdLeaving(hold: ((go: () => unknown) => void) | null): void {
+    this.hold = hold;
+  }
+
+  // The user leaves the form; one that is still there afterwards, such as after a folder that wasn't picked, is held again.
+  async leaveHeld(go: () => unknown): Promise<void> {
+    this.isLeaving = true;
+    try {
+      await go();
+    } finally {
+      this.isLeaving = false;
+    }
+  }
+
+  // Whether an open form keeps the page; it goes on with `go` once the user leaves the form.
+  private isHeldBack(go: () => unknown): boolean {
+    if (this.hold === null || this.isLeaving) {
+      return false;
+    }
+    this.hold(go);
+    return true;
+  }
+
   openChat(chatId: string): void {
+    if (
+      this.isHeldBack(() => {
+        this.openChat(chatId);
+      })
+    ) {
+      return;
+    }
     if (this.state.mainView.kind !== "chat" || this.state.draftDeleted) {
       this.set({ mainView: { kind: "chat" }, draftDeleted: false });
     }
@@ -1516,6 +1620,7 @@ export class AppStore {
     return (
       info?.kind === "chat" &&
       info.title == null &&
+      this.state.renames[chatId] === undefined &&
       info.state !== "running" &&
       info.state !== "interrupted" &&
       (view === undefined ||
@@ -1639,6 +1744,9 @@ export class AppStore {
 
   // S3: the native folder picker, then chat.create; a pending ask shows the project card; nothing while not connected.
   async newChat(): Promise<void> {
+    if (this.isHeldBack(() => this.newChat())) {
+      return;
+    }
     if (this.state.connection !== "connected") {
       return;
     }
@@ -1651,10 +1759,51 @@ export class AppStore {
 
   // F3: a new chat in a folder that is already open, with no picker, then S3; nothing while not connected.
   async newChatIn(folder: string): Promise<void> {
+    if (this.isHeldBack(() => this.newChatIn(folder))) {
+      return;
+    }
     if (this.state.connection !== "connected" || this.staysOn(folder)) {
       return;
     }
     await this.createIn(folder);
+  }
+
+  // The page hears no pointer during a drag, so one that moves means the drag is over (B1 DR3).
+  endDrag(): void {
+    this.set({ folderDrag: false });
+  }
+
+  private takesDrop(): boolean {
+    return (
+      this.state.connection === "connected" &&
+      document.querySelector("dialog[open]") === null
+    );
+  }
+
+  // B1 DR1, DR2, DR4: one dropped folder does what picking it does.
+  private folderDropped(path: string | null, slow: boolean): void {
+    this.set({ folderDrag: false });
+    if (!this.takesDrop()) {
+      return;
+    }
+    if (path === null) {
+      this.set({ banner: slow ? DROP_COPY.slow : DROP_COPY.notOne });
+      return;
+    }
+    void this.newChatIn(path);
+  }
+
+  // B1 UP3, UP4: the newest message in the chat's records, or none while they are still read or messages are queued.
+  lastSent(chatId: string): readonly UserMessageSpan[] | null {
+    const view = this.state.views[chatId];
+    const row = view?.rows.findLast((r) => r.kind === "user");
+    const read =
+      view !== undefined &&
+      view.replayTo !== null &&
+      view.lastSeq >= view.replayTo;
+    return row?.kind === "user" && read && view.pending.length === 0
+      ? row.spans
+      : null;
   }
 
   // F3: Ctrl+Shift+N starts a new chat in the open chat's folder.
@@ -2190,6 +2339,14 @@ export class AppStore {
     return this.settingsProject() ?? this.formProject();
   }
 
+  // To the change of the MCP servers' list, from a chat.
+  openHeldServers(): void {
+    const project = this.heldShown();
+    if (project !== null) {
+      this.openServers(project);
+    }
+  }
+
   // UI-1 HC3: the project whose held settings the main pane already names.
   heldShown(): string | null {
     const { mainView, openChatId, sidebar, views } = this.state;
@@ -2246,7 +2403,9 @@ export class AppStore {
       info?.kind === "chat" &&
       info.state === "stopped" &&
       view?.taskOpen === true &&
-      (view.lastStop === "transient" || view.lastStop === "rateLimited");
+      (view.lastStop === "transient" ||
+        view.lastStop === "rateLimited" ||
+        view.lastStop === "interruptedByRestart");
     return canHelp ? view.stopId : null;
   }
 
@@ -2300,7 +2459,10 @@ export class AppStore {
         state === "stopped" &&
         view?.lastStop === "interruptedByRestart"
       ) {
-        await this.resume(chatId);
+        const stopId = this.stopToTry(chatId);
+        await (stopId === null
+          ? this.resume(chatId)
+          : this.tryAgain(chatId, stopId));
       }
       return;
     }
@@ -2742,8 +2904,12 @@ export class AppStore {
   }
 
   // P2.6 P7, O9 V9: Ctrl+J opens the chat waiting longest and brings its card into view; nothing when none waits.
+  // pol3 CE5: from a chat that waits, on to the next one.
   openLongestWaiting(): void {
-    this.revealFirst(this.waitingChats());
+    const waiting = this.waitingChats();
+    const shown = this.shownChat();
+    const at = shown === null ? -1 : waiting.indexOf(shown);
+    this.revealFirst([...waiting.slice(at + 1), ...waiting.slice(0, at + 1)]);
   }
 
   private shownChat(): string | null {
@@ -2823,6 +2989,13 @@ export class AppStore {
 
   // O9 V8: with a review card's id, the view waits for that card to be drawn.
   private reveal(chatId: string, reviewCardId: string | null = null): void {
+    if (
+      this.isHeldBack(() => {
+        this.reveal(chatId, reviewCardId);
+      })
+    ) {
+      return;
+    }
     this.set({ reveal: chatId, revealReview: reviewCardId });
     this.openChat(chatId);
   }
@@ -2843,6 +3016,135 @@ export class AppStore {
         ? without(groups, groupId)
         : { ...groups, [groupId]: true as const };
     this.set({ toolGroups: { ...this.state.toolGroups, [chatId]: next } });
+  }
+
+  toggleToolLine(chatId: string, rowId: string): void {
+    const lines = this.state.toolLines[chatId] ?? {};
+    const next =
+      lines[rowId] === true
+        ? without(lines, rowId)
+        : { ...lines, [rowId]: true as const };
+    this.set({ toolLines: { ...this.state.toolLines, [chatId]: next } });
+  }
+
+  // pol5 KY4: closes every open tool group and call, or opens the groups when none is open.
+  toggleToolDetails(chatId: string): void {
+    const { views, toolGroups, toolLines } = this.state;
+    const lines = toolLines[chatId] ?? {};
+    const shown = displayRows(
+      views[chatId]?.rows ?? [],
+      this.chatState(chatId) === "running",
+      toolGroups[chatId] ?? {},
+    );
+    const isAnyOpen = shown.some((d) =>
+      d.kind === "toolGroup"
+        ? d.open
+        : d.kind === "row" && lines[d.row.id] === true,
+    );
+    const groups = shown.flatMap((d) =>
+      d.kind === "toolGroup" && !isAnyOpen
+        ? [[d.group.id, true as const] as const]
+        : [],
+    );
+    this.set({
+      toolGroups: { ...toolGroups, [chatId]: Object.fromEntries(groups) },
+      toolLines: { ...toolLines, [chatId]: {} },
+    });
+  }
+
+  // pol6 RN1: not for a setup chat, and not with an older daemon.
+  canRename(chatId: string): boolean {
+    return (
+      this.state.connection === "connected" &&
+      this.state.notice !== "olderDaemonBusy" &&
+      this.state.renames[chatId]?.phase !== "saving" &&
+      this.state.sidebar[chatId]?.info.kind === "chat"
+    );
+  }
+
+  startRename(chatId: string): void {
+    if (!this.canRename(chatId) || this.state.renames[chatId] !== undefined) {
+      return;
+    }
+    const from = this.state.sidebar[chatId]?.info.title ?? "";
+    this.setRename(chatId, { from, text: from, phase: "open" });
+  }
+
+  editRename(chatId: string, text: string): void {
+    const rename = this.state.renames[chatId];
+    if (rename !== undefined && rename.phase !== "saving") {
+      this.setRename(chatId, { ...rename, text });
+    }
+  }
+
+  cancelRename(chatId: string): void {
+    if (this.state.renames[chatId]?.phase !== "saving") {
+      this.set({ renames: without(this.state.renames, chatId) });
+    }
+  }
+
+  renameShown(chatId: string, isShown: boolean): void {
+    if (isShown) {
+      this.shownRenames.add(chatId);
+    } else {
+      this.shownRenames.delete(chatId);
+    }
+  }
+
+  private setRename(chatId: string, rename: ChatRename): void {
+    this.set({ renames: { ...this.state.renames, [chatId]: rename } });
+  }
+
+  // pol6 RN2, RN2a, RN8: Enter or leaving the field; after a failure only Enter tries again.
+  async saveRename(chatId: string, byEnter: boolean): Promise<void> {
+    const rename = this.state.renames[chatId];
+    if (
+      rename === undefined ||
+      rename.phase === "saving" ||
+      (rename.phase === "failed" && !byEnter)
+    ) {
+      return;
+    }
+    if (
+      rename.text === rename.from ||
+      (!byEnter && NOTHING_TO_SEE.test(rename.text))
+    ) {
+      this.cancelRename(chatId);
+      return;
+    }
+    this.setRename(chatId, { ...rename, phase: "saving" });
+    try {
+      const { title } = await this.req<ChatRenameResult>("chat.rename", {
+        chatId,
+        name: rename.text,
+      });
+      const entry = this.state.sidebar[chatId];
+      this.set({
+        renames: without(this.state.renames, chatId),
+        ...(entry !== undefined && {
+          sidebar: {
+            ...this.state.sidebar,
+            [chatId]: {
+              ...entry,
+              info: { ...entry.info, title: title ?? null },
+            },
+          },
+        }),
+      });
+    } catch (e) {
+      const info = this.state.sidebar[chatId]?.info;
+      if (info === undefined || reasonOf(e) === "unknownChat") {
+        this.set({ renames: without(this.state.renames, chatId) });
+        return;
+      }
+      this.setRename(chatId, { ...rename, phase: "failed" });
+      if (!this.shownRenames.has(chatId)) {
+        const title = info.title ?? info.folder;
+        this.set({
+          banner: SIDEBAR_COPY.renameFailedAt(escapedText(title, true)),
+        });
+      }
+    }
   }
 
   modeOf(chatId: string): ChatMode | null {
@@ -3444,6 +3746,7 @@ export class AppStore {
       composerErrors: without(this.state.composerErrors, chatId),
       unsent: without(this.state.unsent, chatId),
       tryingAgain: without(this.state.tryingAgain, chatId),
+      renames: without(this.state.renames, chatId),
     };
     if (this.state.openChatId === chatId) {
       if (own) {
@@ -3542,6 +3845,13 @@ export class AppStore {
     page: MemoryPage = { kind: "list" },
     title: string | null = null,
   ): void {
+    if (
+      this.isHeldBack(() => {
+        this.openMemory(scope, place, page, title);
+      })
+    ) {
+      return;
+    }
     this.hideReviewSecrets();
     this.dreaming.leftNote();
     this.memory.start(scope, this.originNow(place), page, title);
@@ -3572,6 +3882,8 @@ export class AppStore {
           projectId: mainView.projectId,
           back: settingsReturn,
         };
+      case "servers":
+        return mainView.origin;
       default:
         return mainView.kind === "onboardingForm" && form !== null
           ? { kind: "form" }
@@ -3602,6 +3914,13 @@ export class AppStore {
 
   // V2.5 D10b DP1: in place of what was there, as the Memory page.
   openDreams(): void {
+    if (
+      this.isHeldBack(() => {
+        this.openDreams();
+      })
+    ) {
+      return;
+    }
     this.hideReviewSecrets();
     this.dreaming.leftNote();
     this.dreaming.start({ kind: "dreams" }, this.originNow(null));
@@ -3650,6 +3969,7 @@ export class AppStore {
       });
       void this.loadConfig(projectId);
       void this.loadRules(projectId);
+      void this.mcp.load(projectId);
     } else if (origin.kind === "form" && form !== null) {
       const { projectId } = form;
       this.set({ mainView: { kind: "onboardingForm", projectId } });
@@ -3740,7 +4060,12 @@ export class AppStore {
 
   // O9 S1, S3: the page opens in place of the chat, which stays subscribed behind it.
   openSettings(projectId: string): void {
-    if (this.settingsProject() === projectId) {
+    if (
+      this.settingsProject() === projectId ||
+      this.isHeldBack(() => {
+        this.openSettings(projectId);
+      })
+    ) {
       return;
     }
     this.clearCallError(projectId);
@@ -3748,6 +4073,7 @@ export class AppStore {
     const settingsReturn = this.returnFromSettings();
     this.set({
       mainView: { kind: "settings", projectId },
+      settingsPlace: null,
       draftDeleted: false,
       settingsReturn,
       configForms: {
@@ -3765,6 +4091,66 @@ export class AppStore {
     });
     void this.loadConfig(projectId);
     void this.loadRules(projectId);
+    void this.mcp.load(projectId);
+  }
+
+  serversProject(): string | null {
+    const view = this.state.mainView;
+    return view.kind === "servers" ? view.projectId : null;
+  }
+
+  // V2.6 MCP5: the MCP servers page; Back leads to what it was opened from.
+  openServers(projectId: string): void {
+    const { mainView } = this.state;
+    if (mainView.kind === "servers") {
+      return;
+    }
+    this.hideReviewSecrets();
+    const origin = this.originNow(null);
+    this.set({
+      mainView: {
+        kind: "servers",
+        projectId,
+        origin,
+        hasForm: false,
+        showsChange: false,
+      },
+      draftDeleted: false,
+    });
+    this.mcp.open(projectId);
+  }
+
+  // "See the change": over an open form, or on the page itself.
+  showServerChange(shows: boolean): void {
+    const { mainView } = this.state;
+    if (mainView.kind === "servers") {
+      this.set({ mainView: { ...mainView, showsChange: shows } });
+    }
+  }
+
+  noteServerForm(hasForm: boolean): void {
+    const { mainView } = this.state;
+    if (mainView.kind === "servers") {
+      this.set({ mainView: { ...mainView, hasForm, showsChange: false } });
+    }
+  }
+
+  wantsServerChange(): boolean {
+    const { mainView, servers } = this.state;
+    return (
+      mainView.kind === "servers" &&
+      mainView.origin.kind !== "settings" &&
+      servers.status !== null &&
+      servers.status.state !== "ok"
+    );
+  }
+
+  leaveServers(): void {
+    const { mainView } = this.state;
+    if (mainView.kind === "servers") {
+      this.set({ settingsPlace: "servers" });
+      this.leaveMemory(mainView.origin);
+    }
   }
 
   // M5 PG3: a memory page whose Back leads to settings adds no step.
@@ -3774,6 +4160,10 @@ export class AppStore {
     switch (mainView.kind) {
       case "settings":
         return settingsReturn;
+      case "servers":
+        return mainView.origin.kind === "settings"
+          ? this.settingsBack(mainView.origin.back)
+          : "chat";
       case "memory":
         return memory.trail.length === 1 && memory.origin.kind === "settings"
           ? this.settingsBack(memory.origin.back)
@@ -4074,6 +4464,14 @@ export class AppStore {
     this.set({ rulesForms: { ...this.state.rulesForms, [projectId]: f } });
   }
 
+  // The rules list says how a rule's server is and whether it has the tool (V2.6 MCP5 B10).
+  private reloadShownRules(): void {
+    const project = this.settingsProject();
+    if (project !== null) {
+      void this.loadRules(project);
+    }
+  }
+
   // O9 R1: the project's rules, only the newest answer counting.
   private async loadRules(projectId: string): Promise<void> {
     if (this.state.connection !== "connected") {
@@ -4193,17 +4591,29 @@ export class AppStore {
     return error === null;
   }
 
-  async fetchToolResult(chatId: string, seq: number): Promise<void> {
+  async fetchToolResult(
+    chatId: string,
+    seq: number,
+    isOutside = false,
+  ): Promise<void> {
     const key = `${chatId}:${String(seq)}`;
-    if (this.state.toolResults[key] !== undefined) {
+    if (key in this.state.toolResults || this.fetching.has(key)) {
       return;
     }
+    this.fetching.add(key);
     let text: string;
     try {
       const r = await this.req<ChatToolResultResult>("chat.toolResult", {
         chatId,
         seq,
+        ...(isOutside && { withKept: true }),
       });
+      if (r.outside != null) {
+        const { outside } = r;
+        this.set({
+          outsideResults: { ...this.state.outsideResults, [key]: outside },
+        });
+      }
       const copy = r.modelCopy as {
         output?: unknown;
         message?: unknown;
@@ -4217,6 +4627,8 @@ export class AppStore {
       }
     } catch (e) {
       text = requestErrorCopy(e);
+    } finally {
+      this.fetching.delete(key);
     }
     this.set({ toolResults: { ...this.state.toolResults, [key]: text } });
   }

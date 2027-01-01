@@ -1,12 +1,14 @@
-//! P1.6 ipc cases (I1 `connect_existing`, I2 the bounded notification queue, I3 `quit_mismatched`), written by the test agent from p1.6-app-tests.md (T-P1.6-65 to 73), P2.6's (T-P2.6-62, 63 from p2.6-rest-tests.md) and O1's T-O1-66. A test-owned fake daemon serves each temp home's pipe; nothing touches the real home.
+//! P1.6 ipc cases (I1 `connect_existing`, I2 the bounded notification queue, I3 `quit_mismatched`), written by the test agent from p1.6-app-tests.md (T-P1.6-65 to 73), P2.6's (T-P2.6-62, 63 from p2.6-rest-tests.md) O1's T-O1-66 and issue 142's T-SR-18 to 23 from i142-small-repairs-tests.md. A test-owned fake daemon serves each temp home's pipe; nothing touches the real home.
 
+use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use svapna_ipc::{
-    ClientConfig, ConnectError, ConnectNotice, NOTIFICATION_BOUND, NotificationQueue,
+    ClientConfig, ConnectError, ConnectNotice, Connection, NOTIFICATION_BOUND, NotificationQueue,
     OwnerCheckError, connect_existing, quit_mismatched,
 };
 use svapna_protocol::{BuildVersion, JsonRpcVersion, Notification, PROTOCOL_VERSION};
@@ -57,6 +59,7 @@ enum Hello {
     Ready(&'static str, &'static str, u32),
     Mismatch(&'static str, &'static str, u32),
     Reject,
+    Accept(&'static str),
     Refused(bool),
     Silent,
 }
@@ -87,6 +90,8 @@ impl Log {
 
 struct Fake {
     log: Log,
+    tokens: Log,
+    rejected: Log,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -96,11 +101,56 @@ impl Drop for Fake {
     }
 }
 
+impl Fake {
+    /// Waits until the client has been sent `count` rejections.
+    async fn rejections(&self, count: usize) {
+        let start = Instant::now();
+        while self.rejected.all().len() < count {
+            assert!(
+                start.elapsed() < Duration::from_secs(30),
+                "the client got {} rejections, not {count}",
+                self.rejected.all().len()
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+}
+
 fn version(semver: &str, build: &str) -> Value {
     json!({ "semver": semver, "buildId": build })
 }
 
-/// A fake daemon on the home's pipe: answers hello per `mode`, `daemon.shutdown` with `{}` (then stops serving), pushes `pushes` after a successful hello.
+/// What the fake answers to `daemon.hello`, followed by the notifications it pushes.
+fn hello_answer(mode: &Hello, rid: &Value, token: &str, pushes: &[Value]) -> Vec<Value> {
+    let error = |code: i32, message: &str| json!({ "jsonrpc": "2.0", "id": rid, "error": { "code": code, "message": message } });
+    let ready = |s: &str, b: &str, n: u32| {
+        let mut out = vec![
+            json!({ "jsonrpc": "2.0", "id": rid, "result": { "protocolVersion": PROTOCOL_VERSION, "daemonVersion": version(s, b), "runningTasks": n } }),
+        ];
+        out.extend(pushes.iter().cloned());
+        out
+    };
+    match mode {
+        Hello::Ready(s, b, n) => ready(s, b, *n),
+        Hello::Accept(good) if token == *good => ready("1.0.0", "client", 0),
+        Hello::Reject | Hello::Accept(_) => vec![error(-32002, "handshake rejected")],
+        Hello::Mismatch(s, b, n) => {
+            let mut answer = error(-32003, "protocol version mismatch");
+            answer["error"]["data"] = json!({ "protocolVersion": PROTOCOL_VERSION + 7, "daemonVersion": version(s, b), "runningTasks": n });
+            vec![answer]
+        }
+        Hello::Refused(null_id) => {
+            let mut answer = error(-32004, "caller refused");
+            if *null_id {
+                answer["id"] = Value::Null;
+            }
+            vec![answer]
+        }
+        Hello::Silent => Vec::new(),
+    }
+}
+
+/// A fake daemon on the home's pipe: answers hello per `mode` and records its token, `daemon.shutdown` with `{}` (then stops serving), pushes `pushes` after a successful hello.
 fn fake(home: &Path, mode: Hello, pushes: Vec<Value>) -> Fake {
     let pipe = svapna_ipc::home::pipe_name_for_home(home).expect("pipe");
     std::fs::write(home.join("daemon").join("token"), "fake-token").expect("token");
@@ -110,6 +160,8 @@ fn fake(home: &Path, mode: Hello, pushes: Vec<Value>) -> Fake {
         .create(&pipe)
         .expect("create the fake pipe");
     let task_log = log.clone();
+    let (tokens, rejected) = (Log::default(), Log::default());
+    let (task_tokens, task_rejected) = (tokens.clone(), rejected.clone());
     let stop = Arc::new(tokio::sync::Notify::new());
     let task = tokio::spawn(async move {
         let mut conn_id = 0usize;
@@ -118,16 +170,18 @@ fn fake(home: &Path, mode: Hello, pushes: Vec<Value>) -> Fake {
                 r = server.connect() => r,
                 () = stop.notified() => return,
             };
-            if accepted.is_err() {
-                return;
-            }
             let Ok(next) = ServerOptions::new().create(&pipe) else {
                 return;
             };
             let conn = std::mem::replace(&mut server, next);
+            // A client that opened the pipe and closed it again at once.
+            if accepted.is_err() {
+                continue;
+            }
             conn_id += 1;
             let id = conn_id;
             let log = task_log.clone();
+            let (tokens, rejected) = (task_tokens.clone(), task_rejected.clone());
             let mode = mode.clone();
             let pushes = pushes.clone();
             let stop = Arc::clone(&stop);
@@ -150,21 +204,15 @@ fn fake(home: &Path, mode: Hello, pushes: Vec<Value>) -> Fake {
                     let rid = msg["id"].clone();
                     let mut out = Vec::new();
                     let mut quit = false;
+                    let mut reject = false;
                     match method.as_str() {
-                        "daemon.hello" => match &mode {
-                            Hello::Ready(s, b, n) => {
-                                out.push(json!({ "jsonrpc": "2.0", "id": rid, "result": { "protocolVersion": PROTOCOL_VERSION, "daemonVersion": version(s, b), "runningTasks": n } }));
-                                out.extend(pushes.iter().cloned());
-                            }
-                            Hello::Mismatch(s, b, n) => out.push(json!({ "jsonrpc": "2.0", "id": rid, "error": { "code": -32003, "message": "protocol version mismatch", "data": { "protocolVersion": PROTOCOL_VERSION + 7, "daemonVersion": version(s, b), "runningTasks": n } } })),
-                            Hello::Reject => out.push(json!({ "jsonrpc": "2.0", "id": rid, "error": { "code": -32002, "message": "handshake rejected" } })),
-                            Hello::Refused(null_id) => {
-                                let id = if *null_id { Value::Null } else { rid.clone() };
-                                out.push(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32004, "message": "caller refused" } }));
-                                quit = true;
-                            }
-                            Hello::Silent => {}
-                        },
+                        "daemon.hello" => {
+                            let token = msg["params"]["token"].as_str().unwrap_or_default();
+                            tokens.push(id, token);
+                            out = hello_answer(&mode, &rid, token, &pushes);
+                            quit = matches!(mode, Hello::Refused(_));
+                            reject = out.first().is_some_and(|a| a["error"]["code"] == -32002);
+                        }
                         "daemon.shutdown" => {
                             out.push(json!({ "jsonrpc": "2.0", "id": rid, "result": {} }));
                             quit = true;
@@ -179,6 +227,9 @@ fn fake(home: &Path, mode: Hello, pushes: Vec<Value>) -> Fake {
                         }
                     }
                     let _ = write.flush().await;
+                    if reject {
+                        rejected.push(id, "rejected");
+                    }
                     if quit {
                         stop.notify_one();
                         return;
@@ -187,7 +238,12 @@ fn fake(home: &Path, mode: Hello, pushes: Vec<Value>) -> Fake {
             });
         }
     });
-    Fake { log, task }
+    Fake {
+        log,
+        tokens,
+        rejected,
+        task,
+    }
 }
 
 fn pipe_exists(home: &Path) -> bool {
@@ -341,6 +397,343 @@ async fn t68_handshake_errors() {
         "{:?}",
         r.err()
     );
+}
+
+const OLD: &str = "old-token";
+const NEW: &str = "new-token";
+const THIRD: &str = "third-token";
+/// SR5's 4 s wait: every run that waits it out takes at least this long.
+const WAIT_FLOOR: Duration = Duration::from_millis(3_900);
+/// The best of up to three runs ends by then: well before the 10 s start window.
+const WAIT_CEILING: Duration = Duration::from_secs(9);
+/// "At once" on a busy runner, for the best of up to three runs: well under the 4 s wait.
+const AT_ONCE: Duration = Duration::from_secs(2);
+
+struct Call {
+    result: Result<Connection, ConnectError>,
+    took: Duration,
+    ended: Instant,
+}
+
+async fn call(config: ClientConfig) -> Call {
+    let start = Instant::now();
+    let result = connect_existing(config).await;
+    let ended = Instant::now();
+    Call {
+        result,
+        took: ended.duration_since(start),
+        ended,
+    }
+}
+
+/// A home with OLD in its token file and a fake daemon that takes only NEW.
+fn after_a_crash(label: &str) -> (Temp, PathBuf, Fake) {
+    let home = Temp::new(label);
+    let f = fake(&home.0, Hello::Accept(NEW), vec![]);
+    let token = home.0.join("daemon").join("token");
+    std::fs::write(&token, OLD).expect("old token");
+    (home, token, f)
+}
+
+/// Repeats a file action another program may block for a moment.
+async fn insist<T>(what: &str, mut act: impl FnMut() -> std::io::Result<T>) -> T {
+    let start = Instant::now();
+    loop {
+        match act() {
+            Ok(done) => return done,
+            Err(e) => assert!(start.elapsed() < Duration::from_secs(5), "{what}: {e}"),
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+/// Writes the token as the daemon does (H2): a temporary file renamed into place.
+async fn put(token: &Path, value: &str) {
+    let temp = token.with_extension("test-tmp");
+    std::fs::write(&temp, value).expect("write the temporary token");
+    insist("put the token in place", || std::fs::rename(&temp, token)).await;
+}
+
+async fn delete(token: &Path) {
+    insist("delete the token", || std::fs::remove_file(token)).await;
+}
+
+/// Opens the token file so nobody else can read it.
+async fn lock(token: &Path) -> std::fs::File {
+    insist("lock the token", || {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .share_mode(0)
+            .open(token)
+    })
+    .await
+}
+
+/// T-SR-18 (SR5, K20): a second wrong token is the handshake error right after its hello, not after the 4 s.
+#[tokio::test]
+async fn t_sr_18_another_wrong_token() {
+    let mut after = Vec::new();
+    for attempt in 0..3 {
+        let (home, token, f) = after_a_crash(&format!("sr18-{attempt}"));
+        let (c, ()) = tokio::join!(call(config(&home.0)), async {
+            f.rejections(1).await;
+            put(&token, THIRD).await;
+        });
+        assert!(
+            matches!(c.result, Err(ConnectError::HandshakeRejected)),
+            "{:?}",
+            c.result
+        );
+        assert_eq!(f.tokens.methods(), [OLD, THIRD], "run {attempt}");
+        let late = c.ended.duration_since(f.tokens.all()[1].2);
+        after.push(late);
+        if late < AT_ONCE {
+            break;
+        }
+    }
+    assert!(
+        after.iter().any(|d| *d < AT_ONCE),
+        "from the second hello to the error: {after:?}"
+    );
+}
+
+/// T-SR-19 (a) (SR5, K20): the token file deleted after the rejection and written again with the new token: connected.
+#[tokio::test]
+async fn t_sr_19_deleted_then_written() {
+    let (home, token, f) = after_a_crash("sr19a");
+    let (c, ()) = tokio::join!(call(config(&home.0)), async {
+        f.rejections(1).await;
+        delete(&token).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        put(&token, NEW).await;
+    });
+    assert!(c.result.is_ok(), "{:?}", c.result);
+    assert_eq!(f.tokens.methods(), [OLD, NEW]);
+}
+
+/// T-SR-19 (b, c) (SR5, K20): the last read decides the error after 4 s: a file never written again is the token-file error, the rejected token back again the handshake error, with one hello either way.
+#[tokio::test]
+async fn t_sr_19_last_read_decides() {
+    for back in [false, true] {
+        let mut took = Vec::new();
+        for attempt in 0..3 {
+            let (home, token, f) = after_a_crash(&format!("sr19-{back}-{attempt}"));
+            let (c, ()) = tokio::join!(call(config(&home.0)), async {
+                f.rejections(1).await;
+                delete(&token).await;
+                if back {
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                    put(&token, OLD).await;
+                }
+            });
+            let expected = match &c.result {
+                Err(ConnectError::TokenUnreadable(e)) => {
+                    !back && e.kind() == std::io::ErrorKind::NotFound
+                }
+                Err(ConnectError::HandshakeRejected) => back,
+                _ => false,
+            };
+            assert!(expected, "written back {back}: {:?}", c.result);
+            assert_eq!(f.tokens.methods(), [OLD], "written back {back}");
+            assert!(
+                c.took >= WAIT_FLOOR,
+                "written back {back}: gave up after {:?}",
+                c.took
+            );
+            took.push(c.took);
+            if c.took < WAIT_CEILING {
+                break;
+            }
+        }
+        assert!(
+            took.iter().any(|d| *d < WAIT_CEILING),
+            "written back {back}: {took:?}"
+        );
+    }
+}
+
+/// T-SR-20 (SR5, C0, K18): the server is checked again before the second read: a refusal there is the check's own error, and the new token is never sent.
+#[tokio::test]
+async fn t_sr_20_second_server_check_fails() {
+    let (home, token, f) = after_a_crash("sr20");
+    let checks = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&checks);
+    let mut cfg = config(&home.0);
+    cfg.owner_check = Arc::new(move |_: std::os::windows::io::BorrowedHandle<'_>| {
+        if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+            return Ok(());
+        }
+        std::fs::write(&token, NEW).expect("new token");
+        Err(OwnerCheckError::NotCurrentUser)
+    });
+    let c = call(cfg).await;
+    assert!(
+        matches!(
+            c.result,
+            Err(ConnectError::PipeOwnerRefused(
+                OwnerCheckError::NotCurrentUser
+            ))
+        ),
+        "{:?}",
+        c.result
+    );
+    assert_eq!(checks.load(Ordering::SeqCst), 2, "server checks");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(f.tokens.methods(), [OLD], "NEW was sent");
+}
+
+/// T-SR-21 (b) (SR5, P1.6 I1): the daemon ends after the rejection: a call that may not start one says no daemon is running.
+#[tokio::test]
+async fn t_sr_21_daemon_ends() {
+    let (home, _token, f) = after_a_crash("sr21b");
+    let tokens = f.tokens.clone();
+    let (c, ()) = tokio::join!(call(config(&home.0)), async move {
+        f.rejections(1).await;
+        drop(f);
+    });
+    assert!(
+        matches!(c.result, Err(ConnectError::NotRunning)),
+        "{:?}",
+        c.result
+    );
+    assert_eq!(tokens.methods(), [OLD]);
+}
+
+/// T-SR-22 (a) (SR5, K20): a token file locked for 300 ms after the rejection, then holding the new token: connected.
+#[tokio::test]
+async fn t_sr_22_locked_then_written() {
+    use std::io::Write as _;
+    let (home, token, f) = after_a_crash("sr22a");
+    let (c, ()) = tokio::join!(call(config(&home.0)), async {
+        f.rejections(1).await;
+        let mut held = lock(&token).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        held.set_len(0).expect("empty the token");
+        held.write_all(NEW.as_bytes()).expect("write the token");
+    });
+    assert!(c.result.is_ok(), "{:?}", c.result);
+    assert_eq!(f.tokens.methods(), [OLD, NEW]);
+}
+
+/// T-SR-22 (c) (SR5, K20): a token file emptied after the rejection counts as unreadable and is waited for: once it holds the new token, connected.
+#[tokio::test]
+async fn t_sr_22_empty_then_written() {
+    let (home, token, f) = after_a_crash("sr22c");
+    let (c, ()) = tokio::join!(call(config(&home.0)), async {
+        f.rejections(1).await;
+        put(&token, "").await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        put(&token, NEW).await;
+    });
+    assert!(c.result.is_ok(), "{:?}", c.result);
+    assert_eq!(f.tokens.methods(), [OLD, NEW]);
+}
+
+/// T-SR-22 (d) (SR5, K20): a token file left empty past the 4 s is the token-file error, with one hello.
+#[tokio::test]
+async fn t_sr_22_empty_past_the_wait() {
+    let mut took = Vec::new();
+    for attempt in 0..3 {
+        let (home, token, f) = after_a_crash(&format!("sr22d-{attempt}"));
+        let (c, ()) = tokio::join!(call(config(&home.0)), async {
+            f.rejections(1).await;
+            put(&token, "").await;
+        });
+        assert!(
+            matches!(c.result, Err(ConnectError::TokenUnreadable(_))),
+            "{:?}",
+            c.result
+        );
+        assert_eq!(f.tokens.methods(), [OLD], "run {attempt}");
+        assert!(c.took >= WAIT_FLOOR, "gave up after {:?}", c.took);
+        took.push(c.took);
+        if c.took < WAIT_CEILING {
+            break;
+        }
+    }
+    assert!(took.iter().any(|d| *d < WAIT_CEILING), "{took:?}");
+}
+
+/// T-SR-22 (b) (SR5, K20): a token file locked past the 4 s is the token-file error, with one hello.
+#[tokio::test]
+async fn t_sr_22_locked_past_the_wait() {
+    let mut took = Vec::new();
+    for attempt in 0..3 {
+        let (home, token, f) = after_a_crash(&format!("sr22b-{attempt}"));
+        let (c, held) = tokio::join!(call(config(&home.0)), async {
+            f.rejections(1).await;
+            lock(&token).await
+        });
+        drop(held);
+        assert!(
+            matches!(c.result, Err(ConnectError::TokenUnreadable(_))),
+            "{:?}",
+            c.result
+        );
+        assert_eq!(f.tokens.methods(), [OLD], "run {attempt}");
+        assert!(c.took >= WAIT_FLOOR, "gave up after {:?}", c.took);
+        took.push(c.took);
+        if c.took < WAIT_CEILING {
+            break;
+        }
+    }
+    assert!(took.iter().any(|d| *d < WAIT_CEILING), "{took:?}");
+}
+
+/// T-SR-23 (a) (SR5, K20): a file that can't be read before any rejection is the token-file error at once, with no hello.
+#[tokio::test]
+async fn t_sr_23_unreadable_before_any_rejection() {
+    let mut took = Vec::new();
+    for attempt in 0..3 {
+        let (home, token, f) = after_a_crash(&format!("sr23a-{attempt}"));
+        let held = lock(&token).await;
+        let c = call(config(&home.0)).await;
+        drop(held);
+        assert!(
+            matches!(c.result, Err(ConnectError::TokenUnreadable(_))),
+            "{:?}",
+            c.result
+        );
+        assert!(f.tokens.methods().is_empty(), "a hello was sent");
+        took.push(c.took);
+        if c.took < AT_ONCE {
+            break;
+        }
+    }
+    assert!(took.iter().any(|d| *d < AT_ONCE), "{took:?}");
+}
+
+/// T-SR-23 (b) (SR5, K7, P2.4 C1): a version mismatch and `CallerRefused` end the call at once, with one hello.
+#[tokio::test]
+async fn t_sr_23_never_retried() {
+    for refused in [false, true] {
+        let mut took = Vec::new();
+        for attempt in 0..3 {
+            let home = Temp::new(&format!("sr23b-{refused}-{attempt}"));
+            let mode = if refused {
+                Hello::Refused(false)
+            } else {
+                Hello::Mismatch("2.0.0", "new", 0)
+            };
+            let f = fake(&home.0, mode, vec![]);
+            let c = call(config(&home.0)).await;
+            let expected = match &c.result {
+                Err(ConnectError::CallerRefused) => refused,
+                Err(ConnectError::NewerDaemonIncompatible { .. }) => !refused,
+                _ => false,
+            };
+            assert!(expected, "refused {refused}: {:?}", c.result);
+            assert_eq!(f.tokens.methods().len(), 1, "refused {refused}");
+            took.push(c.took);
+            if c.took < AT_ONCE {
+                break;
+            }
+        }
+        assert!(
+            took.iter().any(|d| *d < AT_ONCE),
+            "refused {refused}: {took:?}"
+        );
+    }
 }
 
 /// T-P1.6-68 (c) (I1): a daemon that never answers hello gives `HandshakeTimedOut` (the client's 10 s handshake timeout).

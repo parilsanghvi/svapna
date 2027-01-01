@@ -75,6 +75,10 @@ pub struct Shared {
     pub rules: Arc<svapna_agent::RulesBook>,
     /// Every project's config (O1 I).
     pub project_configs: Arc<svapna_agent::ProjectConfigBook>,
+    /// The outside tool servers and their keys (V2.6 MCP1).
+    pub tool_servers: Arc<svapna_mcp::ToolServerBook>,
+    /// The connections to them (V2.6 MCP2).
+    pub tool_connections: Arc<svapna_mcp::ToolConnections>,
     /// The shell commands run in, found once at start and again when a workspace becomes ready (P2.3 B3).
     pub shell: std::sync::Mutex<Option<Arc<svapna_agent::shell::Shell>>>,
     /// Auto's notices, degraded causes and judge (A3).
@@ -488,6 +492,7 @@ impl Connection {
                     let outcome = chats::set_mode(&self.shared, params.as_ref()).await;
                     self.reply_chat(id, method::CHAT_SET_MODE, outcome).await;
                 }
+                method::CHAT_RENAME => self.rename(id, params).await,
                 method::RULES_REMOVE => {
                     let outcome = chats::rules_remove(&self.shared, params.as_ref()).await;
                     self.reply_chat(id, method::RULES_REMOVE, outcome).await;
@@ -552,7 +557,7 @@ impl Connection {
         }
     }
 
-    /// `projectConfig.get`, `set` and `acknowledge` (O1 P1 to P3), `rules.list` and `rules.add` (O9 RW1, RW2), `dream.*` and `window.open` (V2.5 D6), then the waiting list's (V2.5 D9) and `memory.*` (M4 SV2), both answered later; any other method is not found.
+    /// `projectConfig.get`, `set` and `acknowledge` (O1 P1 to P3), `rules.list` and `rules.add` (O9 RW1, RW2), `dream.*` and `window.open` (V2.5 D6), `toolServers.*` (V2.6 MCP1), then the waiting list's (V2.5 D9) and `memory.*` (M4 SV2), both answered later; any other method is not found.
     async fn project_method(&mut self, id: RequestId, method: &str, params: Option<Value>) {
         let params = params.as_ref();
         let outcome = match method {
@@ -588,9 +593,15 @@ impl Connection {
                 return;
             }
             _ => {
-                self.reply_error(Some(id), Some(method), ErrorCode::MethodNotFound)
-                    .await;
-                return;
+                if let Some(outcome) =
+                    crate::tool_servers::answer(&self.shared, method, params).await
+                {
+                    outcome
+                } else {
+                    self.reply_error(Some(id), Some(method), ErrorCode::MethodNotFound)
+                        .await;
+                    return;
+                }
             }
         };
         self.reply_chat(id, method, outcome).await;
@@ -667,6 +678,11 @@ impl Connection {
         let shared = Arc::clone(&self.shared);
         let sent = chats::queue(&shared, self.conn, &self.outbox, params.as_ref()).await;
         self.sent(id, method::CHAT_QUEUE, sent).await;
+    }
+
+    async fn rename(&mut self, id: RequestId, params: Option<Value>) {
+        let outcome = chats::rename(&self.shared, params.as_ref()).await;
+        self.reply_chat(id, method::CHAT_RENAME, outcome).await;
     }
 
     /// `provider.hasKey` (P1.6 I6): whether the home-scoped entry holds a key, nothing else.
@@ -941,6 +957,19 @@ impl Connection {
         for status in held.unwrap_or_default() {
             self.notify(
                 method::PROJECT_CONFIG_STATUS,
+                serde_json::to_value(status).unwrap_or(Value::Null),
+            )
+            .await;
+        }
+        // V2.6 MCP1: a held or unreadable list of tool servers, or a key that is still stored.
+        let shared = Arc::clone(&self.shared);
+        let servers = tokio::task::spawn_blocking(move || {
+            crate::tool_servers::greeting(&shared.tool_servers, &shared.store)
+        })
+        .await;
+        if let Ok(Some(status)) = servers {
+            self.notify(
+                method::TOOL_SERVERS_CHANGED,
                 serde_json::to_value(status).unwrap_or(Value::Null),
             )
             .await;

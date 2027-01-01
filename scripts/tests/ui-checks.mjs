@@ -535,7 +535,7 @@ function loadsOf(run, state) {
         ),
     ];
   }
-  const walks = WALKS.map(
+  const walks = (run.states[state]?.dragged === true ? [] : WALKS).map(
     (walk) => (worker) =>
       visit(
         run,

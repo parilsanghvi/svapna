@@ -1420,6 +1420,7 @@ $helperTargets = @{
     'svapna-winsys' = @('p2_3_spy')
     'svapna-store' = @('m1_spy')
     'svapna-memory' = @('m1_read_spy', 'm1_cut')
+    'svapna-mcp' = @('mcp2_program')
 }
 
 # C24.18: test targets that read other test files as text, with the folders and files they read; they run when a changed file lies there.
@@ -1794,10 +1795,12 @@ function Test-ReleaseConfig {
                     if (-not (& $same (& $get $wv 'silent') $true)) { $bad.Add('webviewInstallMode.silent is not true') }
                 }
                 $n = & $get $w 'nsis'
-                if (& $only $n 'bundle.windows.nsis' @('installMode', 'compression', 'installerHooks', 'customLanguageFiles')) {
+                if (& $only $n 'bundle.windows.nsis' @('installMode', 'compression', 'installerHooks', 'installerIcon', 'uninstallerIcon', 'headerImage', 'sidebarImage', 'customLanguageFiles')) {
                     if (-not (& $same (& $get $n 'installMode') 'currentUser')) { $bad.Add('nsis.installMode is not "currentUser"') }
                     if (-not (& $same (& $get $n 'compression') 'zlib')) { $bad.Add('nsis.compression is not "zlib"') }
                     if (-not (& $same (& $get $n 'installerHooks') 'installer-hooks.nsh')) { $bad.Add('nsis.installerHooks is not "installer-hooks.nsh"') }
+                    $pictures = [ordered]@{ installerIcon = 'icons/icon.ico'; uninstallerIcon = 'icons/icon.ico'; headerImage = 'icons/installer-header.bmp'; sidebarImage = 'icons/installer-side.bmp' }
+                    foreach ($k in $pictures.Keys) { if (-not (& $same (& $get $n $k) $pictures[$k])) { $bad.Add("nsis.$k is not `"$($pictures[$k])`" (B1 IN1, IN2)") } }
                     $lang = & $get $n 'customLanguageFiles'
                     if (& $only $lang 'nsis.customLanguageFiles' @('English')) {
                         if (-not (& $same (& $get $lang 'English') 'installer-english.nsh')) { $bad.Add('nsis.customLanguageFiles.English is not "installer-english.nsh"') }

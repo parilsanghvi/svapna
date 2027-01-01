@@ -1,5 +1,5 @@
 // The inline confirmation a destructive action asks once (P2.6 T4, O9 R4).
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { Button } from "./parts/Button";
 import { Panel } from "./parts/Panel";
 
@@ -13,7 +13,7 @@ export function Confirm({
   onClose,
 }: {
   label: string;
-  text: string;
+  text: ReactNode;
   confirm: string;
   cancel: string;
   disabled: boolean;

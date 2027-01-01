@@ -30,6 +30,12 @@ pub fn is_parser_target(target: &str) -> bool {
     target == "brush_parser" || target.starts_with("brush_parser::")
 }
 
+/// Whether an event comes from the MCP library, whose events hold addresses and a server's own words; both stay out of the diagnostics log (V2.6 MCP2 part 10).
+#[must_use]
+pub fn is_tool_library_target(target: &str) -> bool {
+    target == "rmcp" || target.starts_with("rmcp::")
+}
+
 /// Writes each event as one JSON line.
 struct JsonFileLayer {
     file: Mutex<File>,
@@ -38,7 +44,9 @@ struct JsonFileLayer {
 impl<S: Subscriber> Layer<S> for JsonFileLayer {
     fn enabled(&self, metadata: &Metadata<'_>, _ctx: Context<'_, S>) -> bool {
         // P2.4 L10: the shell parser's own events can carry command text.
-        *metadata.level() <= Level::INFO && !is_parser_target(metadata.target())
+        *metadata.level() <= Level::INFO
+            && !is_parser_target(metadata.target())
+            && !is_tool_library_target(metadata.target())
     }
 
     fn on_event(&self, event: &Event<'_>, _ctx: Context<'_, S>) {

@@ -20,6 +20,7 @@ mod o7;
 mod perf_gold;
 mod perf_probe;
 mod perf_stream;
+mod pol3;
 mod projects;
 mod recorder_exe;
 mod sidebar;

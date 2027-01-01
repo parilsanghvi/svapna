@@ -17,6 +17,7 @@ use windows_sys::Win32::System::Threading::{
 use crate::create::{
     ChildHandles, NewProcess, create, env_key, environment_block, open_null, pipe,
 };
+use crate::folders::system_windows_dir;
 use crate::job::KillOnCloseJob;
 use crate::{fsinfo, wide};
 
@@ -39,6 +40,8 @@ pub enum Stdio {
 #[derive(Debug)]
 pub struct JobCommand {
     inner: Command,
+    exact_env: Option<Vec<(OsString, OsString)>>,
+    batch: bool,
     stdin: Stdio,
     stdout: Stdio,
     stderr: Stdio,
@@ -49,10 +52,31 @@ impl JobCommand {
     pub fn new(program: impl AsRef<OsStr>) -> Self {
         Self {
             inner: Command::new(program),
+            exact_env: None,
+            batch: false,
             stdin: Stdio::Null,
             stdout: Stdio::Null,
             stderr: Stdio::Null,
         }
+    }
+
+    /// Gives the program exactly these variables, instead of this process's own with changes.
+    pub fn exact_env(&mut self, vars: Vec<(OsString, OsString)>) -> &mut Self {
+        self.exact_env = Some(vars);
+        self
+    }
+
+    /// Lets a batch file start, through the system's `cmd.exe` with every argument quoted for it (V2.6 MCP2 P2).
+    pub fn allow_batch(&mut self) -> &mut Self {
+        self.batch = true;
+        self
+    }
+
+    /// Starts it windowless inside `jobs`, outermost first, from the moment it exists.
+    /// # Errors
+    /// Fails if the process can't be created; [`io::ErrorKind::InvalidInput`] when the program, an argument or a variable can't be passed on as it is.
+    pub fn start_in(&self, jobs: &[&KillOnCloseJob]) -> io::Result<JobChild> {
+        self.start(jobs)
     }
 
     /// Adds one argument.
@@ -117,11 +141,17 @@ impl JobCommand {
         if !program.is_absolute() {
             return Err(refused("the program is not an absolute path"));
         }
-        if is_batch_file(program) {
-            return Err(refused("batch files are not started"));
-        }
-        let application = wide(no_nul(program.as_os_str())?);
-        let mut command_line = command_line(program.as_os_str(), self.inner.get_args())?;
+        let name = no_nul(program.as_os_str())?;
+        let args = self.inner.get_args();
+        let (application, mut command_line) = if is_batch_file(program) {
+            if !self.batch {
+                return Err(refused("batch files are not started"));
+            }
+            let cmd = system_windows_dir()?.join("System32").join("cmd.exe");
+            (wide(cmd.as_os_str()), batch_line(name, args)?)
+        } else {
+            (wide(name), command_line(name, args)?)
+        };
         let current_dir = self.inner.get_current_dir().map(folder).transpose()?;
         let environment = environment_block(&self.environment()?);
         let (child_in, stdin) = input(&self.stdin)?;
@@ -150,8 +180,15 @@ impl JobCommand {
         })
     }
 
-    /// This process's environment with the command's changes.
+    /// The exact variables, or this process's environment with the command's changes.
     fn environment(&self) -> io::Result<Vec<(OsString, OsString)>> {
+        if let Some(vars) = &self.exact_env {
+            for (name, value) in vars {
+                no_nul(name)?;
+                no_nul(value)?;
+            }
+            return Ok(vars.clone());
+        }
         let mut vars: Vec<(OsString, OsString)> = std::env::vars_os().collect();
         for (name, value) in self.inner.get_envs() {
             let key = env_key(no_nul(name)?);
@@ -323,5 +360,56 @@ fn command_line<'a>(
         }
     }
     line.push(0);
+    Ok(line)
+}
+
+/// The `cmd.exe` line for a batch file, quoted by the rules of Rust's own library; what those can't quote is refused.
+fn batch_line<'a>(script: &OsStr, args: impl Iterator<Item = &'a OsStr>) -> io::Result<Vec<u16>> {
+    const QUOTE: u16 = b'"' as u16;
+    const BACKSLASH: u16 = b'\\' as u16;
+    const PERCENT: u16 = b'%' as u16;
+    let script: Vec<u16> = script.encode_wide().collect();
+    if script.contains(&QUOTE) || script.contains(&PERCENT) || script.last() == Some(&BACKSLASH) {
+        return Err(refused("this path can't be given to cmd.exe as it is"));
+    }
+    let mut line: Vec<u16> = "cmd.exe /e:ON /v:OFF /d /c \"\"".encode_utf16().collect();
+    line.extend(script);
+    line.push(QUOTE);
+    for arg in args {
+        line.push(u16::from(b' '));
+        let units: Vec<u16> = no_nul(arg)?.encode_wide().collect();
+        if units.iter().any(|unit| [0x0A, 0x0D].contains(unit)) {
+            return Err(refused("a line break can't be given to a batch file"));
+        }
+        let plain = |unit: &u16| {
+            u8::try_from(*unit)
+                .is_ok_and(|b| b.is_ascii_alphanumeric() || br"#$*+-./:?@\_".contains(&b))
+        };
+        let quoted =
+            units.is_empty() || units.last() == Some(&BACKSLASH) || !units.iter().all(plain);
+        if quoted {
+            line.push(QUOTE);
+        }
+        let mut backslashes = 0;
+        for unit in units {
+            if unit == BACKSLASH {
+                backslashes += 1;
+            } else {
+                if unit == QUOTE {
+                    line.extend(std::iter::repeat_n(BACKSLASH, backslashes));
+                    line.push(QUOTE);
+                } else if unit == PERCENT {
+                    line.extend("%%cd:~,".encode_utf16());
+                }
+                backslashes = 0;
+            }
+            line.push(unit);
+        }
+        if quoted {
+            line.extend(std::iter::repeat_n(BACKSLASH, backslashes));
+            line.push(QUOTE);
+        }
+    }
+    line.extend([QUOTE, 0]);
     Ok(line)
 }

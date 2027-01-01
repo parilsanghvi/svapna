@@ -274,6 +274,36 @@ pub fn rules_state_path(root: &Path, project: &ProjectId) -> PathBuf {
     rules_dir(root).join(format!("{}.state.json", project.as_str()))
 }
 
+/// `tools-approved\<projectId>\`: the tools of outside servers as the user approved them, a file per rule (V2.6 MCP4 M5).
+#[must_use]
+pub fn approved_tools_dir(root: &Path, project: &ProjectId) -> PathBuf {
+    root.join("tools-approved").join(project.as_str())
+}
+
+/// `tool-servers.toml`: the outside tool servers the user added, for all projects (V2.6 MCP1 W2).
+#[must_use]
+pub fn tool_servers_path(root: &Path) -> PathBuf {
+    root.join("tool-servers.toml")
+}
+
+/// `tool-servers.state.json`: the list of tool servers svapna last wrote or the user accepted (V2.6 MCP1 R1).
+#[must_use]
+pub fn tool_servers_record_path(root: &Path) -> PathBuf {
+    root.join("tool-servers.state.json")
+}
+
+/// `tool-lists\`: what each tool server said it can do (V2.6 MCP2 L4).
+#[must_use]
+pub fn tool_lists_dir(root: &Path) -> PathBuf {
+    root.join("tool-lists")
+}
+
+/// `tool-lists\<list>.json`: a service's id, or a program's with its project.
+#[must_use]
+pub fn tool_list_path(root: &Path, list: &str) -> PathBuf {
+    tool_lists_dir(root).join(format!("{list}.json"))
+}
+
 /// `auto\`: each project's Auto notice acknowledgement (A3 M4).
 #[must_use]
 pub fn auto_dir(root: &Path) -> PathBuf {
