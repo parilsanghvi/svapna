@@ -382,6 +382,7 @@ export const KNOWN_COMMANDS = [
   "pick_folder",
   "open_url",
   "notify_waiting",
+  "hold_close",
 ];
 
 // Lets pending promise chains run (relay answers, store awaits) inside act.

@@ -1,4 +1,4 @@
-//! B4's changes page over the pipe (T-B4-23 to 29, 35, 40 to 53), written by the test agent from b4-changes-view-tests.md: `task.changes`, `task.diff` and the wider rule of `review.diff` on in-process daemons with real private copies and the scripted provider; never the real profile, home or keychain.
+//! B4's changes page over the pipe (T-B4-23 to 29, 35, 40 to 53) and the message its notes become (T-B4-70), written by the test agent from b4-changes-view-tests.md: `task.changes`, `task.diff` and the wider rule of `review.diff` on in-process daemons with real private copies and the scripted provider; never the real profile, home or keychain.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_collect,
@@ -58,3 +58,4 @@ mod x;
 
 mod a_tasks;
 mod b_hidden;
+mod c_notes;

@@ -412,11 +412,14 @@ Small points the spec doesn't say. The cases use these; a word from the coordina
 
 # Pull request 2: notes on lines, and file names in answers
 
-Test agent, 1 Jan 2027, from spec v10: NT1 to NT8, FN1 to FN3, PP5 to PP11 and the second job walk. Written from the docs and the two picture sheets, before any source was read; where the pictures differ from PP10 and PP11, the spec wins. Numbers of cases, readings (R9 on) and questions (Q11 on) go on from pull request 1. The cases assume the recommended answer to each open question and name it.
+Test agent, 1 Jan 2027, from spec v10: NT1 to NT8, FN1 to FN3, PP5 to PP11 and the second job walk. Written from the docs and the two picture sheets, before any source was read; where the pictures differ from PP10 and PP11, the spec wins. Numbers of cases, readings (R9 on) and questions (Q11 on) go on from pull request 1. The questions were answered as recommended the same day (spec v11), and the cases were automated after that.
 
 ## Where a case runs, and what is added
 
 - **[app]**, **[daemon]**, **[diff]** and **[hand]** as above. **[app-rust]** = a Rust test of the Tauri part, without a window where that is possible. **[shot]** = a state of the preview page in a real browser, at every size the checks open, light and dark (called [browser] above).
+
+The automated cases are in `app/src/tests/b4-notes.test.tsx` (58 to 69, 71 to 77, 79), `app/src/tests/b4-names.test.tsx` (80, 81), `app/src-tauri/tests/b4_hold.rs` and `relay.rs` (78), `crates/daemon/tests/b4/c_notes.rs` (70) and as shots 195 to 199 in `scripts/tests/ui-shots.mjs` (60, 66, 82).
+
 - **NOTED** = in the window, the page of the chat's newest task, finished, no task running. `a.rs` is open: removed line 120, added lines 120 and 121, unchanged lines 119 and 122, a "…" and "No newline at end of file". Below it `b.rs`, and `private/b.txt`, hidden by a deny rule. The message box in the chat holds unsent words.
 - **THREE** = NOTED with two kept notes and a field that is open with words.
 - **SENT** = the one request in OUT that sends the message, compared with what the message box sends when the same text is pasted into it by hand.
@@ -462,7 +465,7 @@ Test agent, 1 Jan 2027, from spec v10: NT1 to NT8, FN1 to FN3, PP5 to PP11 and t
 
 **T-B4-62 One note a line; Edit and Delete** [app] (NT1, NT7, PP7, PP9)
 - Steps: keep a note of three lines on added line 120, one on removed line 120; click the first line again; press "Edit" on it; change it and keep; "Edit", change, "Cancel"; "Edit", empty the field, Ctrl+Enter, then Esc; "Delete".
-- Expected: both lines 120 have their own note. A click on a noted line and "Edit" open the same field with the note's text, never a second note. Cancel brings the old text back. The emptied field isn't kept, and Esc leaves the old note (Q20). Delete takes that note away without a question, and its line's mark. The note is plain text with its line breaks; `<b>`, `**x**` and a link in it stay text.
+- Expected: both lines 120 have their own note. A click on a noted line and "Edit" open the same field with the note's text, never a second note. Cancel brings the old text back. The emptied field isn't kept, and Esc leaves the old note (Q20). Delete takes that note away without a question, and its line's mark. The note is plain text with its line breaks; `<b>`, `**x**` and a link in it stay text, and a character that doesn't show is a code there; the message has it as it was written.
 - Row, too: fold the file, open it again, and press "Show 100 more": all notes are there. Folding with words in an open field keeps them as a note (R11).
 
 **T-B4-63 From one field to the next** [app] (NT7)
@@ -475,7 +478,7 @@ Test agent, 1 Jan 2027, from spec v10: NT1 to NT8, FN1 to FN3, PP5 to PP11 and t
 
 **T-B4-65 The bar** [app] (NT2, NT5, PP6, PP8, Q12)
 - Rows: no note; an empty field; a field with words alone; one note; three.
-- Expected: no bar in the first two. Then "1 note · Send gives the model your notes and the lines they are on." with Copy and Send and without "Delete all"; the open field with words counts. With three, "3 notes · …" and "Delete all", which asks "Delete 3 notes?" first: No, and Esc, change nothing; Yes takes all of them, the open field's words too, and the bar. Nothing is sent.
+- Expected: no bar in the first two. Then "1 note · Send gives the model your notes and the lines they are on." with Copy and Send and without "Delete all"; the open field with words counts. With three, "3 notes · …" and "Delete all", which asks "Delete 3 notes?" first: "Keep writing", and Esc, change nothing; "Delete all" takes all of them, the open field's words too, and the bar. The focus isn't lost after either. Nothing is sent.
 
 **T-B4-66 By keyboard alone** [app], and once in [shot] (NT6, PP10)
 - Steps: from the file's row Tab to the lines; Up and Down; Enter; write; Ctrl+Enter; Down; a second note; "Edit" and "Delete"; on to the bar; Send. Another run: Esc on a line, then the question.
@@ -509,8 +512,8 @@ Test agent, 1 Jan 2027, from spec v10: NT1 to NT8, FN1 to FN3, PP5 to PP11 and t
 - PLANT: the message, or only its notes, goes out as typed. Every row goes red.
 
 **T-B4-70 All of it counts as pasted, in the daemon** [daemon] (NT3)
-- Setup: Auto, the scripted provider, and SENT of T-B4-69's first two rows and of 20 notes of 1,000 emoji, as recorded from the window. The model then asks to run the quoted command.
-- Expected: what the judge gets shows the whole text as pasted and none of it as the user's own words, the same as for the message pasted by hand; also on the next task and after a restart. The largest message is taken whole, not cut. A control row, "do this" typed, shows that the test sees the difference.
+- Setup: Auto, the scripted provider, and SENT of T-B4-69's first two rows and of 20 notes of 1,000 emoji, as recorded from the window. The model then asks to run the quoted command, a harmless one.
+- Expected: what the judge gets shows the whole text as pasted and none of it as the user's own words, the same as for the message pasted by hand. The largest message is taken whole, not cut. That typed words do reach the judge, and that an earlier task's don't, is T-A3-31.
 
 **T-B4-71 Send** [app] (NT2, NT8, NT1)
 - Rows: THREE on the page of a finished task, of a held one with its gate card waiting, and of a waiting review card; Send pressed twice at once; Send from a field with words and no other note.
@@ -518,7 +521,7 @@ Test agent, 1 Jan 2027, from spec v10: NT1 to NT8, FN1 to FN3, PP5 to PP11 and t
 
 **T-B4-72 Copy** [app] (NT2)
 - Rows: THREE; with Send off for each reason of T-B4-73; the clipboard refuses.
-- Expected: the clipboard has exactly the text that Send would send, the open field's words in it. The field stays open, the notes stay and still count as unsent. A refusal is said in the bar, and nothing is lost.
+- Expected: the clipboard has exactly the text that Send would send, the open field's words in it. The field stays open, the notes stay and still count as unsent. A refusal is said in the bar until a copy works, and nothing is lost.
 
 ## What ends it
 
@@ -547,22 +550,24 @@ Test agent, 1 Jan 2027, from spec v10: NT1 to NT8, FN1 to FN3, PP5 to PP11 and t
 | c | "Send", refused | the page stays with all notes, the bar is back and says why |
 | d | "Delete them and leave" | no message; the place that was wanted; back on the page there are no notes |
 | e | a second way out while the question stands | still one question; the last wanted place counts |
+| f | Send is out, the page is left with "Delete them and leave", another page is opened and a note written there; then Send is answered | the new page and its note stay |
 
 **T-B4-77 Closing the window, the page's part** [app] (NT4)
 - Steps: watch what the page tells the app part: first letter in a field, it is emptied again, a note kept, all deleted, sent, refused, left. Then the app part asks to close, also with the leaving question up, and with Send off.
-- Expected: "unsent" from the first letter on, and "none" after emptying, deleting, a taken message and leaving; a refused one stays "unsent". The question has "Keep writing", with the focus, and "Close and delete the notes", never Send, and stands in the leaving question's place. "Keep writing" and Esc leave all as it was and tell the app part that the question is answered. The other closes the window. OUT holds no message.
+- Expected: `hold` from the first letter on, and `free` after emptying, deleting, a taken message and leaving; a refused one stays `hold`. The question has "Keep writing", with the focus, and "Close and delete the notes", never Send, and stands in the leaving question's place. "Keep writing" and Esc leave all as it was and tell the app part that the question is answered. The other closes the window. OUT holds no message.
 
 **T-B4-78 Closing the window, the app's part** [app-rust] (NT4) **PLANT**
 
 | Row | State | Expected |
 | --- | --- | --- |
-| a | the page never said anything, or said "none" | the first close goes through |
-| b | "unsent" | the first close is held, and the page is asked once |
+| a | the page never said anything, or said `free` | the first close goes through |
+| b | `hold` | the first close is held, and the page is asked once |
 | c | b, then a second close without an answer (the page hangs) | goes through |
 | d | b, "Keep writing", then close again | held again, and asked again |
 | e | b, then "Close and delete the notes" | goes through |
-| f | "unsent", then "none", then close | goes through |
-| g | two windows, one with notes, if the app can have two | only that one is held |
+| f | `hold`, then `free`, then close | goes through |
+| g | two holds, one with notes (the app has one window today) | only that one is held |
+| h | the page reads late, or is asked twice before it reads | it hears of it once |
 
 - PLANT: every close is held while there are notes. Row c goes red.
 
@@ -585,9 +590,9 @@ Test agent, 1 Jan 2027, from spec v10: NT1 to NT8, FN1 to FN3, PP5 to PP11 and t
 | f | the path with a zero-width space, or with a Cyrillic letter that looks the same | no |
 | g | `src/net/made_up.rs`, and a real file that the task didn't change | no |
 | h | the path without code marks, in a code block of its own, or as the text of a link the model wrote | no; the model's link stays what it is TODAY (R14) |
-| i | `lib.rs`, where `crates/x/lib.rs` changed too | no |
+| i | `lib.rs`, where `crates/x/lib.rs` changed too; `Cargo.toml` when more files changed than the chat has | no |
 
-- Expected also: a click and Enter open the page with that file open and in view, a hidden one with its reason and no text. Back and Esc lead to that very link. Until hover or focus the text looks as TODAY, and a screen reader hears a link. No request is sent for drawing the links.
+- Expected also: a click and Enter open the page with that file open and in view, a hidden one with its reason and no text. Back and Esc lead to that very link, also when the answer names the file twice. Until hover or focus the text looks as TODAY, and a screen reader hears a link. No request is sent for drawing the links.
 - PLANT: any code text that looks like a path becomes a link. Rows c to g go red.
 
 **T-B4-81 In which answer** [app] (FN2)
@@ -597,11 +602,11 @@ Test agent, 1 Jan 2027, from spec v10: NT1 to NT8, FN1 to FN3, PP5 to PP11 and t
 ## In the browser and in the real app
 
 **T-B4-82 The worst sizes** [shot] (NT2, NT6, PP5 to PP11, job walk)
-- States: the hint and a hovered line; an open field on the 2,000-character line; THREE; 20 notes, one of 1,000 characters without a space; a file with a 200-character path; Send off; "Delete 3 notes?"; the leaving question with and without Send; the closing question; a link in an answer, plain, hovered and in focus. At every size, and at 720x480 with double text.
+- States: an open field, also under the longest line; THREE; Send off; "Delete 3 notes?"; the leaving question; a link in an answer, plain, hovered and in focus. By hand in 83, since the preview has no state for them: 20 notes, one of 1,000 characters without a space; a file with a 200-character path; the leaving question without Send; the closing question. At every size, and at 720x480 with double text.
 - Expected: the bar stays at the bottom of the window and covers no line for good: the last line of the last file and its field can be scrolled clear of it. Number, Copy and Send, and in a question every answer, are in view without scrolling. In the narrow window the words stand above the buttons, which are in one row. "Delete all" stands apart. The question is in the bar's place, with one Send at most. At 720x480 with double text the open field shows at least one line of its words between the row that stays and the bar. A note is plain text on the panel's ground, its line has one bar at the left edge, and both can be told without colour. Nothing scrolls sideways. The accessibility check passes, light and dark.
 
 **T-B4-83 The job walk** [hand] (job walk, NT1 to NT8, FN1)
-- Steps, with the scripted provider and a separate data folder: open a file from its name in the answer; click a line, write, Send. Do it on a held task and on a review card. With a note open: X, "Keep writing", Alt+F4, "Close and delete the notes"; then X twice with the page's answer held back. Mark text over three lines and copy it. Once by mouse, once by keyboard, once at 720x480 with double text.
+- Steps, with the scripted provider and a separate data folder: open a file from its name in the answer; click a line, write, Send. Do it on a held task and on a review card. With a note open: X, "Keep writing", Alt+F4, "Close and delete the notes"; then X twice without an answer; then "Quit daemon" in the window's menu, which closes at once (NT9). Mark text over three lines and copy it. Once by mouse, once by keyboard, once at 720x480 with double text.
 - Expected: file, line and words, Send are three actions. The model gets the text that Copy gives. No way out loses words without having asked, and the window can always be closed with the second try. The unsent words in the message box are there at the end. `scripts/tests/end-look.ps1` is run once on the last commit (T-B4-57), because answers change.
 
 ## The plants
@@ -627,8 +632,9 @@ Test agent, 1 Jan 2027, from spec v10: NT1 to NT8, FN1 to FN3, PP5 to PP11 and t
 | NT6 | 66 | PP7, PP9 | 62, 82 |
 | NT7 | 59, 60, 62, 63 | PP10 | 66, 75, 76, 82 |
 | NT8 | 67, 71, 74 | PP11 | 73, 82 |
+| NT9 | 73, 74, 83 | | |
 
-26 cases, 58 to 83. Two cases of pull request 1 change with it: 19 (lines are a Tab stop now) and 55 (notes are in).
+26 cases, 58 to 83. Three cases of pull request 1 change with it: 19 (an open file's lines, and "Show", are Tab stops of their own after its row), 39 (the line "Click a line to write a note" goes when a new task starts) and 55 (notes are in).
 
 ## Readings used in pull request 2
 
@@ -641,7 +647,7 @@ Test agent, 1 Jan 2027, from spec v10: NT1 to NT8, FN1 to FN3, PP5 to PP11 and t
 - **R15** An answered card turns Send off for notes on its newest task's page too, as NT2 says it without a condition. Opened again, that page takes notes if NT1 allows them.
 - **R16** A double click may open the field, because its first click is a plain click; the marked word stays marked.
 
-## Questions, open
+## Questions, settled on 1 Jan 2027 as recommended
 
 11. **The form of the message.** NT3 names its parts, not its text. (a) As below; (b) each line in a code block, which a line of backticks can break. Recommended: a. One sign before the quote can't be closed by anything in one line, and the empty lines keep the note out of the quote.
 
@@ -656,7 +662,7 @@ Test agent, 1 Jan 2027, from spec v10: NT1 to NT8, FN1 to FN3, PP5 to PP11 and t
     ```
 
 12. **The sentence by Send.** NT5 wants "The lines you noted, also unchanged ones, are sent to the model." above Send, PP8 wants "Send gives the model your notes and the lines they are on." in the bar. (a) PP8's only; (b) both. Recommended: a, it says the same and the small window has no room for both.
-13. **A changed file in the top folder.** FN1 links a whole path, but never a bare name; `Cargo.toml` is both. (a) Never; (b) always; (c) only when no other changed file has that name. Recommended: c.
+13. **A changed file in the top folder.** FN1 links a whole path, but never a bare name; `Cargo.toml` is both. (a) Never; (b) always; (c) only when no other changed file has that name. Recommended: c. The spec adds: and only while all changed files are known.
 14. **More than 1,000 characters.** (a) The field takes them, says how many are too many, and keeping and Send wait; (b) the field stops at 1,000, and a longer paste is cut. Recommended: a, b loses words in silence.
 15. **The 21st note.** (a) No field opens and the bar says "20 notes is the most for one message."; (b) lines stop reacting. Recommended: a.
 16. **After the chat has moved on.** NT1 forbids writing notes then, and says nothing of those that are there. (a) They and the open field can be edited, deleted and copied, no new one is begun, until the page is opened again; (b) all is frozen. Recommended: a.

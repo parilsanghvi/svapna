@@ -82,7 +82,8 @@ export const MarkdownText = memo(function MarkdownText({
       if (files === null || typeof path !== "string") {
         return <code {...rest}>{children}</code>;
       }
-      const key = `change:in:${files.taskId}:${path}`;
+      const nth = Number(node?.properties.dataNth);
+      const key = `change:in:${files.taskId}:${path}${nth > 1 ? `#${String(nth)}` : ""}`;
       return (
         <Button
           kind="ghost"

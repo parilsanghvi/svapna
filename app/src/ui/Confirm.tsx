@@ -41,6 +41,13 @@ export function Confirm({
       });
     };
   }, []);
+  // `first` can go while it has the focus.
+  const hasFirst = first !== undefined;
+  useLayoutEffect(() => {
+    if (!hasFirst && document.activeElement === document.body) {
+      cancelButton.current?.focus();
+    }
+  }, [hasFirst]);
   // T4: Esc closes the confirmation before anything else but a menu open over it (UI-1 LY5), so it never stops the answer.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

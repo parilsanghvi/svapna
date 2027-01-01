@@ -141,7 +141,7 @@ import { DreamPages, type PagesHost } from "./dreamPages";
 import { type Target, learningPage } from "./dreamNote";
 import type { AnswerFiles } from "./fileNames";
 import { NotedThings } from "./noted";
-import { NOTES_COPY, notesOff } from "./notes";
+import { NOTES_COPY, hasMovedOn } from "./notes";
 import {
   type ActionId,
   modeOfAction,
@@ -157,6 +157,7 @@ import {
   type ChangesState,
   cardFiles,
   changesErrorCopy,
+  momentOf,
   overCopy,
 } from "./changes";
 import {
@@ -3991,6 +3992,7 @@ export class AppStore {
         shown:
           Math.max(1, Math.ceil((at + 1) / CHANGES_AT_ONCE)) * CHANGES_AT_ONCE,
         open: new Set(first === null ? [] : [first]),
+        start: momentOf(view),
         diffs: NO_DIFFS,
       },
     });
@@ -4181,16 +4183,26 @@ export class AppStore {
     }
   }
 
+  // NT1: a note can be written without a connection too.
+  takesNotes(): boolean {
+    const { changes, views } = this.state;
+    return (
+      changes !== null &&
+      !hasMovedOn(
+        views[changes.chatId],
+        this.chatState(changes.chatId),
+        changes,
+      )
+    );
+  }
+
+  // NT2: why Send is off.
   notesOff(): string | null {
-    const { changes, views, connection } = this.state;
-    return changes === null
-      ? null
-      : notesOff(
-          views[changes.chatId],
-          this.chatState(changes.chatId),
-          changes.of,
-          connection === "connected",
-        );
+    return !this.takesNotes()
+      ? NOTES_COPY.movedOn
+      : this.state.connection === "connected"
+        ? null
+        : NOTES_COPY.offline;
   }
 
   // NT2, NT3: the notes as one pasted message; why it couldn't go out, or null once it has.

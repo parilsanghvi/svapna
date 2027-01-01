@@ -1,7 +1,11 @@
 // Notes on the lines of a change: what the changes page holds of them, and the one message they become (b4 NT).
 import type { ChatState } from "../generated/ChatState";
-import type { ChangeLine, ChangesOf } from "./changes";
-import { overCopy } from "./changes";
+import {
+  type ChangeLine,
+  type ChangesState,
+  momentOf,
+  overCopy,
+} from "./changes";
 import type { ChatView } from "./chat";
 import { escapePieces, escapedText } from "./escape";
 
@@ -46,6 +50,7 @@ export const NOTES_COPY = {
   sends: "Send gives the model your notes and the lines they are on.",
   movedOn: "The chat has moved on, so they can only be copied.",
   offline: "svapna isn't connected, so they can't be sent now.",
+  noted: "Has a note",
   notSent: "svapna couldn't send them.",
   notCopied: "svapna couldn't copy them.",
   full: `${String(NOTES_MAX)} notes is the most for one message.`,
@@ -124,24 +129,23 @@ export function notesLeft(count: number): number | null {
   return count >= LEFT_SHOWN_FROM ? NOTES_MAX - count : null;
 }
 
-// NT1, NT2: why no note can be written or sent now; null when it can.
-export function notesOff(
+// NT1, NT2, NT9: whether no new note can be written, and none sent, on this page any more.
+export function hasMovedOn(
   view: ChatView | undefined,
   state: ChatState | null,
-  of: ChangesOf,
-  isConnected: boolean,
-): string | null {
-  const hasMovedOn =
+  { of, start }: ChangesState,
+): boolean {
+  const now = momentOf(view);
+  return (
     state === "running" ||
     state === "interrupted" ||
+    view === undefined ||
+    view.deleted ||
     overCopy(view, of) !== null ||
-    (of.kind === "finished" &&
-      Object.keys(view?.taskIds ?? {}).at(-1) !== of.taskId);
-  return hasMovedOn
-    ? NOTES_COPY.movedOn
-    : isConnected
-      ? null
-      : NOTES_COPY.offline;
+    now.newestTask !== start.newestTask ||
+    (start.card !== null && now.card !== start.card) ||
+    (of.kind === "finished" && now.newestTask !== of.taskId)
+  );
 }
 
 const SIDE = {

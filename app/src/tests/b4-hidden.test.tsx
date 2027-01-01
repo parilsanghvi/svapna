@@ -15,6 +15,7 @@ import {
   HeldDiffs,
   KEEP,
   KINDS,
+  NOTE,
   PRIVATE,
   REST,
   SAYS,
@@ -773,7 +774,8 @@ test("T-B4-38 opened while there is no connection, it says so and has the chat's
 test("T-B4-39 a new task in the chat changes nothing on a finished task's page", async () => {
   const s = await open(task());
   await fromTask();
-  const before = pg().textContent;
+  const before = pg().textContent.replace(NOTE.hint, "");
+  expect(pg().textContent).toContain(NOTE.hint);
   await tell(
     s,
     said("u2"),

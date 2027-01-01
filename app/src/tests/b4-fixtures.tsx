@@ -1,5 +1,5 @@
 // B4 fixtures: chats with finished, held and reviewed tasks, and the changes page as a case reads and uses it (b4-changes-view-tests.md).
-import { act, waitFor } from "@testing-library/react";
+import { act, fireEvent, waitFor } from "@testing-library/react";
 import { beforeEach, expect, vi } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatState } from "../generated/ChatState";
@@ -10,7 +10,14 @@ import type { ReviewSection } from "../generated/ReviewSection";
 import type { ReviewSectionKind } from "../generated/ReviewSectionKind";
 import type { TaskChange } from "../generated/TaskChange";
 import { must } from "./a4-fixtures";
-import { Deferred, type FakeRelay, rpcError, settle } from "./harness";
+import {
+  Deferred,
+  type FakeRelay,
+  composer,
+  rpcError,
+  settle,
+  type,
+} from "./harness";
 import {
   COPY,
   START,
@@ -18,7 +25,9 @@ import {
   type Setup9,
   WRITES,
   button,
+  buttons,
   click,
+  fill,
   finishedG,
   openC3,
   sent,
@@ -488,3 +497,109 @@ export async function openStore(run: () => void): Promise<void> {
   act(run);
   await settle();
 }
+
+// NOTED of the test cases: lines 118 to 123 of `a.rs`, a file after it and a hidden one.
+export const NOTED_FILES: TaskChange[] = [
+  file("a.rs", { added: 2, removed: 1 }),
+  file("b.rs", { added: 1, removed: 1 }),
+  file(PRIVATE, { hidden: "denyRule" }),
+];
+export const A_TEXT = patch(
+  [
+    "@@ -118,5 +118,6 @@",
+    " fn send() {",
+    "   for attempt in 0..3 {",
+    "-    let wait = backoff(attempt);",
+    "+    let wait = backoff(attempt, after);",
+    "+    debug(wait);",
+    "     sleep(wait);",
+    " }",
+    "\\ No newline at end of file",
+  ].join("\n"),
+  "a.rs",
+);
+export const NOTED_DIFFS = {
+  "a.rs": () => diffOf("a.rs", { text: A_TEXT }),
+  [PRIVATE]: hiddenDiff("denyRule"),
+} satisfies Diffs;
+export const NOTE = {
+  hint: "Click a line to write a note",
+  sends: "Send gives the model your notes and the lines they are on.",
+  moved: "The chat has moved on, so they can only be copied.",
+  offline: "svapna isn't connected, so they can't be sent now.",
+  full: "20 notes is the most for one message.",
+  stay: "Keep writing",
+  leave: "Delete them and leave",
+  close: "Close and delete the notes",
+};
+export const UNSENT = "not sent yet";
+
+// The page of a finished task, open at `a.rs`, with words in the chat's message box.
+export async function noted(
+  configure: (fr: FakeRelay) => void = serve({ t1: NOTED_FILES }, NOTED_DIFFS),
+  events: ChatEvent[] = task("t1", NOTED_FILES),
+): Promise<Setup9> {
+  const s = await open(events, configure);
+  type(composer(), UNSENT);
+  await fromTask("a.rs");
+  return s;
+}
+
+// A line by its number and sign, such as `120+` or `119 `.
+export const lineOf = (path: string, mark: string): HTMLElement =>
+  must(
+    Array.from(
+      row(path).querySelectorAll<HTMLElement>(".change-line[data-at]"),
+    ).find(
+      (el) =>
+        `${el.children[0]?.textContent ?? ""}${el.children[1]?.textContent ?? ""}` ===
+        mark,
+    ),
+  );
+export const boxes = (): HTMLTextAreaElement[] =>
+  Array.from(
+    maybePage()?.querySelectorAll<HTMLTextAreaElement>(".note textarea") ?? [],
+  );
+export const box = (): HTMLTextAreaElement => must(boxes()[0]);
+export const write = (words: string): Promise<void> => fill(box(), words);
+export async function keep(): Promise<void> {
+  act(() => {
+    fireEvent.keyDown(box(), { key: "Enter", ctrlKey: true });
+  });
+  await settle();
+}
+export async function note(
+  mark: string,
+  words: string,
+  path = "a.rs",
+): Promise<void> {
+  await click(lineOf(path, mark));
+  await write(words);
+  await keep();
+}
+// The kept notes on the page, each as the line before it and its words.
+export const keptNotes = (): string[] =>
+  Array.from(pg().querySelectorAll(".note p:first-child")).map((p) => {
+    const line = must(p.closest(".note")).previousElementSibling;
+    const [n, sign] = Array.from(must(line).children).map((e) => e.textContent);
+    return `${n ?? ""}${sign ?? ""} ${p.textContent}`;
+  });
+export const maybeBar = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>(".notes-bar");
+export const bar = (): HTMLElement => must(maybeBar());
+export const barButtons = (): string[] =>
+  Array.from(bar().querySelectorAll("button")).map((b) => text(b));
+export const barSays = (): string => text(bar().querySelector(".note-says"));
+export const inBar = (name: string): HTMLButtonElement => button(bar(), name);
+export const sends = (): HTMLButtonElement[] => buttons(bar(), "Send");
+// THREE: two kept notes and a field that is open with words.
+export async function three(): Promise<void> {
+  await note("120+", "first");
+  await note("120-", "second");
+  await click(lineOf("a.rs", "121+"));
+  await write("third");
+}
+export const messages = (s: Setup9): unknown[] =>
+  sent(s, "chat.send").map((p) => p.message);
+export const holds = (s: Setup9): unknown[] =>
+  s.fr.commands("hold_close").map((c) => (c.params as { hold: string }).hold);

@@ -882,7 +882,10 @@ describe("T-B4-19 by keyboard alone", () => {
     expect(isOpen("f/000.rs")).toBe(true);
     await key("ArrowLeft");
     expect(isOpen("f/000.rs")).toBe(false);
-    expect(row("f/002.rs").querySelectorAll("[tabindex='0']")).toHaveLength(0);
+    const own = row("f/002.rs").querySelectorAll("[tabindex='0']");
+    expect(Array.from(own).map((el) => el.className)).toEqual([
+      expect.stringContaining("change-line"),
+    ]);
   });
 
   test.each(["a task", "a card"])(
@@ -901,7 +904,7 @@ describe("T-B4-19 by keyboard alone", () => {
     },
   );
 
-  test("an open hidden file's Show is reached from its row, and the focus stays there after it", async () => {
+  test("an open hidden file's Show is a Tab stop after its row, and the focus goes to the row after it", async () => {
     const files = [file("a"), file(ENV, { hidden: "secretName" })];
     await open(
       heldTask(2),
@@ -913,8 +916,10 @@ describe("T-B4-19 by keyboard alone", () => {
     });
     await key("ArrowDown");
     await click(fold(ENV));
-    await key("ArrowRight");
-    expect(focused()).toBe(show(ENV));
+    expect(stops()).toEqual([button(pg(), SAYS.back), fold(ENV), show(ENV)]);
+    act(() => {
+      show(ENV).focus();
+    });
     await click(show(ENV));
     expect(focused()).toBe(fold(ENV));
   });

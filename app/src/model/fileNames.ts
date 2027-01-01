@@ -33,7 +33,11 @@ interface Hast {
   children?: Hast[];
 }
 
-function mark(node: Hast, paths: ReadonlySet<string>): void {
+function mark(
+  node: Hast,
+  paths: ReadonlySet<string>,
+  seen: Map<string, number>,
+): void {
   if (node.tagName === "pre" || node.tagName === "a") {
     return;
   }
@@ -44,18 +48,24 @@ function mark(node: Hast, paths: ReadonlySet<string>): void {
       only?.value !== undefined &&
       paths.has(only.value)
     ) {
-      node.properties = { ...node.properties, dataFile: only.value };
+      const nth = (seen.get(only.value) ?? 0) + 1;
+      seen.set(only.value, nth);
+      node.properties = {
+        ...node.properties,
+        dataFile: only.value,
+        dataNth: nth,
+      };
     }
     return;
   }
   for (const child of node.children ?? []) {
-    mark(child, paths);
+    mark(child, paths, seen);
   }
 }
 
 // FN1, FN3: marks the code text that is exactly the path of a changed file.
 export function markFiles({ paths }: { paths: ReadonlySet<string> }) {
   return (tree: Hast): void => {
-    mark(tree, paths);
+    mark(tree, paths, new Map());
   };
 }

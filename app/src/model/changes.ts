@@ -19,6 +19,19 @@ export type ChangesOf =
   | { kind: "held"; taskId: string }
   | { kind: "card"; cardId: string };
 
+export interface ChatMoment {
+  newestTask: string | null;
+  // The review or gate card that waits.
+  card: string | null;
+}
+
+export function momentOf(view: ChatView | undefined): ChatMoment {
+  return {
+    newestTask: Object.keys(view?.taskIds ?? {}).at(-1) ?? null,
+    card: pendingReview(view)?.cardId ?? waitingGate(view)?.cardId ?? null,
+  };
+}
+
 export interface ChangesState {
   // Tells a late answer from one of this opening.
   key: number;
@@ -38,6 +51,8 @@ export interface ChangesState {
   // How many of a card's files are shown, which are all at hand.
   shown: number;
   open: ReadonlySet<string>;
+  // The chat when it was opened: notes go out only while it is the same.
+  start: ChatMoment;
   // A card's diffs are in the card's own record instead.
   diffs: DiffStates;
 }

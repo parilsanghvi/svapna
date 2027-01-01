@@ -4379,6 +4379,8 @@ Test-Case 'T-P1.2-01 (static)' 'P1.2 tests never point a store or daemon at the 
 $a2Commands = @('daemon_request', 'set_key', 'daemon_status', 'attach_events', 'ack_events', 'daemon_restart', 'quit_old_daemon', 'open_diagnostics_log', 'pick_folder', 'open_url')
 # A4 W1, PR2: the one command A4 adds, granted as allow-notify-waiting.
 $a2Commands += 'notify_waiting'
+# B4 NT4: the page says whether the window's next close asks first.
+$a2Commands += 'hold_close'
 
 function Get-QuotedList([string]$Text, [string]$Pattern) {
     $m = [regex]::Match($Text, $Pattern)

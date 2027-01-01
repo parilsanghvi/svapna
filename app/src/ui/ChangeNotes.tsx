@@ -125,16 +125,32 @@ export function NotesBar({
   notes,
   paths,
   setNotes,
+  onEmpty,
 }: {
   store: AppStore;
   notes: Notes;
   paths: readonly string[];
   setNotes: (notes: Notes) => void;
+  // Takes the focus once every note is deleted.
+  onEmpty: () => void;
 }) {
   const off = useAppState(store, () => store.notesOff());
   const [asking, setAsking] = useState<Asking | null>(null);
   const [isSending, setIsSending] = useState(false);
   const [wrong, setWrong] = useState<string | null>(null);
+  const removeAll = useRef<HTMLButtonElement>(null);
+  // The button that asked is drawn anew when the answer was no.
+  const asked = useRef<Asking["kind"] | null>(null);
+  useLayoutEffect(() => {
+    if (
+      asking === null &&
+      asked.current === "all" &&
+      document.activeElement === document.body
+    ) {
+      removeAll.current?.focus();
+    }
+    asked.current = asking?.kind ?? null;
+  }, [asking]);
   const all = allNotes(notes);
   const count = all.length;
   const hasNotes = count > 0;
@@ -168,7 +184,11 @@ export function NotesBar({
     setAsking(null);
     setWrong(null);
     setIsSending(true);
+    const { key } = store.getSnapshot().changes ?? {};
     const why = await store.sendNotes(text());
+    if (store.getSnapshot().changes?.key !== key) {
+      return;
+    }
     setIsSending(false);
     if (why === null) {
       await store.leaveHeld(() => {
@@ -203,6 +223,7 @@ export function NotesBar({
             cancel={NOTES_COPY.stay}
             disabled={false}
             onConfirm={() => {
+              onEmpty();
               setNotes(NO_NOTES);
             }}
             onClose={stay}
@@ -238,6 +259,7 @@ export function NotesBar({
             </span>
             {count > 1 && (
               <Button
+                ref={removeAll}
                 kind="ghost"
                 className="apart"
                 onClick={() => {
@@ -251,6 +273,7 @@ export function NotesBar({
               onClick={() => {
                 void navigator.clipboard.writeText(text()).then(
                   () => {
+                    setWrong(null);
                     announce(NOTES_COPY.copied);
                   },
                   () => {

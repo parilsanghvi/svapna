@@ -7663,6 +7663,271 @@ async function changesLinks(page) {
   });
 }
 
+// B4 PP5 to PP11, NT2: the notes' bar, or the question in its place, stands under the page with all its buttons whole, in one row and under its words in a narrow window; there is one Send at most.
+const notesFit = (page) =>
+  page.evaluate(() => {
+    const bad = [];
+    const bar = document.querySelector(".notes-bar");
+    const el = document.querySelector(".changes-page");
+    const box = bar.getBoundingClientRect();
+    const view = el.getBoundingClientRect();
+    const foot = document.querySelector("footer.statusbar");
+    if (view.bottom > box.top + 1) {
+      bad.push("the bar covers the page");
+    }
+    if (Math.abs(box.bottom - foot.getBoundingClientRect().top) > 1) {
+      bad.push("the bar isn't at the bottom");
+    }
+    if (el.scrollWidth > el.clientWidth || bar.scrollWidth > bar.clientWidth) {
+      bad.push("it scrolls sideways");
+    }
+    const buttons = [...bar.querySelectorAll("button")];
+    const at = buttons.map((b) => b.getBoundingClientRect());
+    buttons.forEach((b, i) => {
+      const hit = document.elementFromPoint(
+        at[i].left + at[i].width / 2,
+        at[i].top + at[i].height / 2,
+      );
+      if (
+        !b.contains(hit) ||
+        at[i].right > box.right ||
+        at[i].left < box.left
+      ) {
+        bad.push(`${b.textContent} isn't whole in view`);
+      }
+    });
+    if (at.some((a) => Math.abs(a.top - at[0].top) > 1)) {
+      bad.push("its buttons aren't in one row");
+    }
+    if (buttons.filter((b) => b.textContent === "Send").length > 1) {
+      bad.push("there are two Send buttons");
+    }
+    const words = bar.querySelector(".note-says, .confirm p");
+    const said = words.getBoundingClientRect();
+    const rem = Number.parseFloat(
+      getComputedStyle(document.documentElement).fontSize,
+    );
+    if (view.width < 30 * rem && said.bottom > at[0].top + 1) {
+      bad.push("its words aren't above its buttons");
+    }
+    if (said.height === 0 || words.scrollWidth > words.clientWidth + 1) {
+      bad.push("its words are cut");
+    }
+    for (const line of document.querySelectorAll(".change-line")) {
+      const next = line.nextElementSibling;
+      const has = next?.classList.contains("note") === true;
+      if ((getComputedStyle(line).boxShadow !== "none") !== has) {
+        bad.push(`a line's mark is wrong: ${line.textContent.slice(0, 40)}`);
+      }
+    }
+    for (const note of document.querySelectorAll(".note")) {
+      const { right } = note.getBoundingClientRect();
+      if (right > view.right || note.scrollWidth > note.clientWidth) {
+        bad.push("a note passes its edge");
+      }
+    }
+    return [...new Set(bad)];
+  });
+
+const notesWritten = (page) =>
+  page.locator(".notes-bar").waitFor({ timeout: 5000 });
+
+// What is between the open file's row and the bar, and the part of `selector` that is seen there.
+const notesSeen = (page, selector) =>
+  page.evaluate((sel) => {
+    const el =
+      sel === null ? document.activeElement : document.querySelector(sel);
+    const box = el.getBoundingClientRect();
+    const view = document
+      .querySelector(".changes-page")
+      .getBoundingClientRect();
+    const head = document
+      .querySelector(".change-head.open")
+      .getBoundingClientRect();
+    const top = Math.max(box.top, view.top, head.bottom);
+    return {
+      seen: Math.round(Math.min(box.bottom, view.bottom) - top),
+      whole: Math.round(box.height),
+      line: Number.parseFloat(getComputedStyle(el).lineHeight),
+    };
+  }, selector);
+
+async function changesNotes(page) {
+  await notesWritten(page);
+  await page.waitForTimeout(300);
+  const wrong = await notesFit(page);
+  const all = page.locator(".notes-bar button", { hasText: "Delete all" });
+  if ((await all.count()) > 0) {
+    await all.click();
+    await page.locator(".notes-bar [role=alertdialog]").waitFor();
+    wrong.push(...(await notesFit(page)).map((w) => `Delete all: ${w}`));
+    await page.keyboard.press("Escape");
+  }
+  await page
+    .locator(".changes-page")
+    .evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await page.waitForTimeout(200);
+  wrong.push(...(await notesFit(page)).map((w) => `at the end: ${w}`));
+  return wrong;
+}
+
+// B4 NT1, job walk: an open field shows at least a line of its words between the file's row and the bar, also under the longest line.
+async function changesNoteField(page) {
+  await notesWritten(page);
+  await page.waitForTimeout(300);
+  const wrong = [];
+  const look = async (where) => {
+    const { seen, line } = await notesSeen(page, ".note textarea");
+    if (seen < line) {
+      wrong.push(
+        `${where}: ${seen} px of the field are seen, a line is ${line}`,
+      );
+    }
+  };
+  await look("as written");
+  const longest = await page.evaluate(() => {
+    const lines = [...document.querySelectorAll(".change-line[data-at]")];
+    lines.sort((a, b) => b.textContent.length - a.textContent.length);
+    lines[0].focus();
+    return lines[0].textContent.length;
+  });
+  if (longest < 1000) {
+    wrong.push(`the longest line has ${longest} characters`);
+  }
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(200);
+  await look("under the longest line");
+  return wrong;
+}
+
+// B4 NT7 (T-B4-60): with a real mouse, marked text can be copied without its numbers and opens no field, nor does the click that ends the mark; the next click does.
+async function changesMark(page) {
+  await notesWritten(page);
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  const wrong = [];
+  const fields = () => page.locator(".note textarea").count();
+  const spot = async (n) => {
+    const text = page.locator(".change-line[data-at] .change-text").nth(n);
+    await text.scrollIntoViewIfNeeded();
+    const box = await text.boundingBox();
+    return [box.x + 4, box.y + box.height / 2, box.x + box.width / 2];
+  };
+  const last = (await page.locator(".change-line[data-at]").count()) - 2;
+  await spot(last);
+  const from = await spot(last - 3);
+  const to = await spot(last - 1);
+  await page.mouse.move(from[0], from[1]);
+  await page.mouse.down();
+  await page.mouse.move(to[2], to[1], { steps: 5 });
+  await page.mouse.up();
+  const marked = await page.evaluate(() => String(window.getSelection()));
+  if (marked.trim() === "" || /\d/.test(marked)) {
+    wrong.push(`the marked text is ${JSON.stringify(marked.slice(0, 80))}`);
+  }
+  if ((await fields()) > 0) {
+    wrong.push("marking text opens a field");
+  }
+  await page.mouse.click(from[0], from[1]);
+  if ((await fields()) > 0) {
+    wrong.push("the click that ends the mark opens a field");
+    await page.keyboard.press("Escape");
+  }
+  await page.waitForTimeout(600);
+  await page.mouse.click(from[0], from[1]);
+  if ((await fields()) !== 1) {
+    wrong.push("a plain click opens no field");
+  }
+  return wrong;
+}
+
+// B4 NT6 (T-B4-66): real keys go from the file's row through its lines to a field and back, and what has the focus is in view.
+async function changesNoteKeys(page) {
+  await notesWritten(page);
+  await page.waitForTimeout(300);
+  const wrong = [];
+  const at = (sel) =>
+    page.evaluate((s) => document.activeElement.matches(s), sel);
+  const look = async (where) => {
+    const { seen, whole } = await notesSeen(page, null);
+    if (seen < whole - 1) {
+      wrong.push(`${where}: ${seen} of ${whole} px are seen`);
+    }
+  };
+  await page.evaluate(() => {
+    document.querySelector(".change-head.open .fold").focus();
+  });
+  await page.keyboard.press("Tab");
+  if (!(await at(".change-line[data-at]"))) {
+    wrong.push("Tab doesn't go from the row to its lines");
+  }
+  for (const key of ["ArrowDown", "ArrowUp"]) {
+    for (let i = 0; i < 12; i += 1) {
+      await page.keyboard.press(key);
+      if (!(await at(".change-line[data-at]"))) {
+        wrong.push(`${key} leaves the lines`);
+      }
+      if (
+        i > 2 &&
+        (await page.evaluate(() => document.activeElement.textContent.length)) <
+          200
+      ) {
+        await look(`${key} ${i + 1}`);
+      }
+    }
+  }
+  for (let i = 0; i < 8; i += 1) {
+    await page.keyboard.press("ArrowDown");
+  }
+  const line = await page.evaluate(() => document.activeElement.dataset.at);
+  await page.keyboard.press("Enter");
+  if (!(await at("textarea"))) {
+    wrong.push("Enter opens no field");
+  }
+  await page.keyboard.type("words");
+  await page.keyboard.press("Control+Enter");
+  const back = await page.evaluate(() => document.activeElement.dataset.at);
+  if (line === undefined || back !== line) {
+    wrong.push(`after Ctrl+Enter the focus is at ${back}, not ${line}`);
+  }
+  return [...new Set(wrong)];
+}
+
+// B4 FN2 (T-B4-82): a file's name in an answer looks as other code until the pointer or the focus is on it, and stays in its answer.
+async function changesNames(page) {
+  const wrong = [];
+  const link = page.locator(".answer .file-name").first();
+  await link.scrollIntoViewIfNeeded();
+  const look = () =>
+    link.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const answer = el.closest(".answer").getBoundingClientRect();
+      return {
+        lined: getComputedStyle(el).textDecorationLine,
+        inside: box.left >= answer.left - 1 && box.right <= answer.right + 1,
+        height: el.closest("p").getBoundingClientRect().height,
+      };
+    });
+  const plain = await look();
+  await link.hover();
+  const hovered = await look();
+  await page.mouse.move(1, 1);
+  await page.keyboard.press("Tab");
+  await link.focus();
+  const focused = await look();
+  if (plain.lined !== "none") {
+    wrong.push("the name looks like a link at first");
+  }
+  for (const [how, { lined, height }] of Object.entries({ hovered, focused })) {
+    if (lined !== "underline" || height !== plain.height) {
+      wrong.push(`${how}: ${lined}, ${height} px high, not ${plain.height}`);
+    }
+  }
+  if (!plain.inside) {
+    wrong.push("the name leaves its answer");
+  }
+  return wrong;
+}
+
 const SHOTS = [
   { name: "01-chat-light", s: "chat", w: 1440, h: 900 },
   { name: "02-chat-dark", s: "chat", w: 1440, h: 900, scheme: "dark" },
@@ -8666,6 +8931,20 @@ const SHOTS = [
       })),
     ),
   ),
+  ...["light", "dark"].flatMap((scheme) =>
+    ["changes-note", "changes-notes", "changes-leave", "changes-moved"].flatMap(
+      (s) =>
+        MEMORY_SIZES.map(([w, h, px]) => ({
+          name: `195-${s}-${w}-${px}-${scheme}`,
+          s,
+          w,
+          h,
+          rootFont: `${px}px`,
+          scheme,
+          steps: changesNotes,
+        })),
+    ),
+  ),
   ...[14, 28].flatMap((px) =>
     Object.entries({
       "191-changes-row": ["changes", changesRowStays],
@@ -8676,6 +8955,10 @@ const SHOTS = [
       "194-changes-links-gate": ["stage1", changesLinks],
       "194-changes-links-review": ["review-inspect", changesLinks],
       "194-changes-links-full": ["review-full", changesLinks],
+      "196-changes-note-field": ["changes-note", changesNoteField],
+      "197-changes-note-mark": ["changes-note", changesMark],
+      "198-changes-note-keys": ["changes-notes", changesNoteKeys],
+      "199-changes-names": ["stage1-settled", changesNames],
     }).map(([name, [s, steps]]) => ({
       name: `${name}-${px}`,
       s,

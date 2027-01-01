@@ -2625,6 +2625,35 @@ async fn t_b1_34_the_drags_events() {
     );
 }
 
+fn asked(sink: &Sink) -> Vec<Value> {
+    let about = |i: &Value| i["kind"] == "closeHeld";
+    sink.items().into_iter().filter(about).collect()
+}
+
+/// T-B4-78 (B4 NT4): the page is told once that the window was asked to close, also when it reads late.
+#[tokio::test]
+async fn t_b4_78_the_page_hears_of_a_held_close() {
+    let item = json!({ "kind": "closeHeld" });
+    let root = Root::new("b4r78");
+    let r = rig(&root.path);
+    r.relay.close_held();
+    until("asked", || asked(&r.sink).len() == 1).await;
+    r.relay.folder_drag(true);
+    until("the next batch", || !drops(&r.sink).is_empty()).await;
+    assert_eq!(asked(&r.sink), [item.clone()], "said once");
+    r.relay.close_held();
+    until("asked again", || asked(&r.sink).len() == 2).await;
+
+    let late = rig_with(&root.path, Arc::new(TestClock::new()), false);
+    until("a first batch", || !lock(&late.sink.batches).is_empty()).await;
+    late.relay.close_held();
+    late.relay.close_held();
+    assert_eq!(asked(&late.sink), Vec::<Value>::new());
+    let first = lock(&late.sink.batches)[0]["batchId"].as_u64().expect("id");
+    late.relay.ack(first);
+    assert_eq!(asked(&late.sink), [item]);
+}
+
 /// T-B1-45 (B1 DR2, DR5): a folder has 3 seconds to answer; the drag is told meanwhile, and an answer that comes later says nothing.
 #[tokio::test]
 async fn t_b1_45_a_folder_that_does_not_answer() {

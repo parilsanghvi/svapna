@@ -135,6 +135,7 @@ describe("Hygiene", () => {
       "pick_folder",
       "open_url",
       "notify_waiting",
+      "hold_close",
     ];
     const lib = await readRepo("app/src-tauri/src/lib.rs");
     const handlers = must(/generate_handler!\[([\s\S]*?)#\[cfg/.exec(lib)?.[1]);

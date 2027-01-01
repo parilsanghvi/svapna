@@ -46,6 +46,9 @@ import { StopList } from "./parts/StopList";
 const LINES_AT_ONCE = 300;
 const CAN_OBSERVE = "IntersectionObserver" in window;
 
+// NT7: a click that makes or takes away a mark is no click on a line.
+const isMarked = () => window.getSelection()?.isCollapsed === false;
+
 interface LineNotes {
   canNote: boolean;
   kept: readonly ChangeNote[];
@@ -89,6 +92,7 @@ const Line = memo(function Line({
       data-at={at}
       role={canNote ? "button" : undefined}
       tabIndex={isStop ? 0 : -1}
+      aria-description={isNoted ? NOTES_COPY.noted : undefined}
     >
       <span className="change-n">{n}</span>
       <span>{sign}</span>
@@ -116,6 +120,7 @@ const Lines = memo(function Lines({
   );
   const box = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
+  const hadMark = useRef(false);
   const hasMore = drawn < lines.length;
   useEffect(() => {
     const el = end.current;
@@ -190,9 +195,12 @@ const Lines = memo(function Lines({
       ref={box}
       className="change-lines"
       onKeyDown={onKeyDown}
+      onMouseDown={() => {
+        hadMark.current = isMarked();
+      }}
       onClick={(e) => {
         const at = placeOf(e.target);
-        if (at !== null && window.getSelection()?.isCollapsed !== false) {
+        if (at !== null && !hadMark.current && !isMarked()) {
           open(at);
         }
       }}
@@ -405,7 +413,7 @@ export function ChangesPage({ store }: { store: AppStore }) {
 
 function Page({ store }: { store: AppStore }) {
   const [notes, setNotes] = useState(NO_NOTES);
-  const canNote = useAppState(store, () => store.notesOff() === null);
+  const canNote = useAppState(store, () => store.takesNotes());
   const keptOf = useMemo(() => {
     const byPath = new Map<string, ChangeNote[]>();
     for (const note of notes.kept) {
@@ -579,6 +587,17 @@ function Page({ store }: { store: AppStore }) {
         notes={notes}
         paths={files.map(({ path }) => path)}
         setNotes={setNotes}
+        onEmpty={() => {
+          const at = notes.kept[0];
+          const row = [
+            ...(page.current?.querySelectorAll<HTMLElement>("[data-path]") ??
+              []),
+          ].find((el) => el.dataset.path === at?.path);
+          (
+            row?.querySelector<HTMLElement>(`[data-at="${String(at?.at)}"]`) ??
+            title.current
+          )?.focus();
+        }}
       />
     </>
   );
