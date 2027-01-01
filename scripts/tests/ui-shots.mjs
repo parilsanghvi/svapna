@@ -7635,6 +7635,135 @@ async function changesShow(page) {
   return wrong;
 }
 
+// B7 CD1 to CD3: a waiting plan ends with Accept, the small menu and the line under them, whole and in view, above the message box.
+const planEnd = (page) =>
+  page.evaluate(() => {
+    const wrong = window.fits();
+    const card = document
+      .querySelector("[data-card] .plan-text")
+      ?.closest("[data-card]");
+    if (card === null || card === undefined) {
+      return [...wrong, "no plan that waits"];
+    }
+    const [accept, after] = card.querySelectorAll(".actions button");
+    const box = document.querySelector(".composer textarea");
+    wrong.push(
+      ...window.seen(accept, "Accept"),
+      ...window.seen(after, "the small menu's button"),
+      ...window.seen(card.querySelector(":scope > .quiet"), "the line"),
+      ...window.seen(box, "the message box"),
+    );
+    const edge = card.getBoundingClientRect();
+    for (const part of card.querySelectorAll(".plan-text *")) {
+      const at = part.getBoundingClientRect();
+      const isOwn = part.closest("pre, table, .md-table") !== null;
+      if (!isOwn && at.width > 0 && at.right > edge.right + 0.5) {
+        wrong.push(`${part.tagName} leaves the card: ${at.right}`);
+      }
+    }
+    return [...new Set(wrong)];
+  });
+
+// B7 CD1, CD3: reached by Tab from the text, the small menu opens inside the window, each of its entries is reached by key, Escape gives the focus back, and only Accept accepts.
+async function planFits(page) {
+  await scrollRows(page, 1e7);
+  const wrong = say("the end", await planEnd(page));
+  const after = page.locator("[data-card] .plan-anchor > button");
+  await page.locator("[data-card] .actions > button").first().focus();
+  await page.keyboard.press("Tab");
+  const focus = await after.evaluate((el) => {
+    const { outlineStyle, outlineWidth } = getComputedStyle(el);
+    return {
+      isOn: el === document.activeElement,
+      isShown: outlineStyle !== "none" && outlineWidth !== "0px",
+    };
+  });
+  if (!focus.isOn || !focus.isShown) {
+    wrong.push(`Tab after Accept: ${JSON.stringify(focus)}`);
+  }
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(200);
+  const entries = page.locator('.plan-menu [role="menuitemradio"]');
+  const names = ["Ask:", "Accept edits:", "Auto:"];
+  await page.keyboard.press("Home");
+  for (const name of names) {
+    const fault = await page.evaluate((want) => {
+      const el = document.activeElement;
+      return el.textContent.startsWith(want)
+        ? window.seen(el, want)
+        : [`${want} isn't reached: ${el.textContent.slice(0, 40)}`];
+    }, name);
+    wrong.push(...say("the small menu", fault));
+    await page.keyboard.press("ArrowDown");
+  }
+  if ((await entries.count()) !== names.length) {
+    wrong.push(`the small menu has ${await entries.count()} entries`);
+  }
+  const menu = await page.evaluate(() => {
+    const r = document.querySelector(".plan-menu").getBoundingClientRect();
+    const isIn =
+      r.left >= 0 &&
+      r.top >= 0 &&
+      r.right <= window.innerWidth &&
+      r.bottom <= window.innerHeight;
+    return isIn
+      ? []
+      : [
+          `leaves the window: ${[r.left, r.top, r.right, r.bottom].map(Math.round).join(" ")}`,
+        ];
+  });
+  wrong.push(...say("the small menu", menu));
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
+  if (!(await after.evaluate((el) => el === document.activeElement))) {
+    wrong.push("Escape doesn't give the focus back");
+  }
+  return wrong;
+}
+
+// B7 CD4: Ctrl+J leads from the end of a long plan to its title, and nothing leaves the window there.
+async function planShown(page) {
+  const wrong = await planFits(page);
+  await scrollRows(page, 1e7);
+  await page.keyboard.press("Control+j");
+  await page.waitForTimeout(500);
+  const top = await page.evaluate(() => [
+    ...window.fits(),
+    ...window.seen(
+      document.querySelector("[data-card] [data-card-start]"),
+      "the title",
+    ),
+  ]);
+  return [...wrong, ...say("after Ctrl+J", top)];
+}
+
+// B7 CD5: an answered plan is one line that opens the text, with no Accept in it.
+async function planFolded(page) {
+  const wrong = [];
+  for (const words of ["Plan not accepted", "You accepted this plan"]) {
+    const fold = page.locator("button[aria-expanded]", { hasText: words });
+    if ((await fold.count()) !== 1) {
+      wrong.push(`${await fold.count()} lines say ${words}`);
+      continue;
+    }
+    await fold.click();
+    await page.waitForTimeout(200);
+    const bad = await fold.evaluate((el) => {
+      const text = el.closest("[data-row]").querySelector(".plan-text");
+      const names = [...text.querySelectorAll("button")].map((b) =>
+        b.textContent.trim(),
+      );
+      return [
+        ...window.fits(),
+        ...(text.getBoundingClientRect().height > 0 ? [] : ["it stays shut"]),
+        ...(names.includes("Accept") ? ["it has Accept"] : []),
+      ];
+    });
+    wrong.push(...say(words, bad));
+  }
+  return wrong;
+}
+
 // B4 CV6: the links on a gate card and on a review card's rows stay inside their card and push no path off it.
 async function changesLinks(page) {
   for (const fold of await page
@@ -8967,6 +9096,23 @@ const SHOTS = [
       rootFont: `${px}px`,
       steps,
     })),
+  ),
+  ...["light", "dark"].flatMap((scheme) =>
+    Object.entries({
+      "200-plan": planFits,
+      "201-plan-long": planShown,
+      "202-plan-answered": planFolded,
+    }).flatMap(([name, steps]) =>
+      MEMORY_SIZES.map(([w, h, px]) => ({
+        name: `${name}-${w}-${px}-${scheme}`,
+        s: name.slice(4),
+        w,
+        h,
+        rootFont: `${px}px`,
+        scheme,
+        steps,
+      })),
+    ),
   ),
   ...DREAM_SHOTS,
 ];

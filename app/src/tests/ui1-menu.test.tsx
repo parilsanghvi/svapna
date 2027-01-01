@@ -245,21 +245,21 @@ describe("U1-07 menu keys (LY5)", () => {
 });
 
 describe("U1-28 the mode menu's keys (MO4, LY5)", () => {
-  const all = ["Ask", "Accept edits", "Auto"];
+  const all = ["Plan", "Ask", "Accept edits", "Auto"];
   const at = () => all.findIndex((m) => focused()?.startsWith(`${m}:`));
 
   test("it opens on the current mode; Up, Down, Home and End move and stay at the ends", async () => {
     await twoChats();
     await openMenu("c2", "mode");
-    expect(items()).toHaveLength(3);
-    expect(at()).toBe(1);
+    expect(items()).toHaveLength(4);
+    expect(at()).toBe(2);
     for (const [k, to] of [
-      ["ArrowDown", 2],
-      ["ArrowDown", 2],
-      ["ArrowUp", 1],
+      ["ArrowDown", 3],
+      ["ArrowDown", 3],
+      ["ArrowUp", 2],
       ["Home", 0],
       ["ArrowUp", 0],
-      ["End", 2],
+      ["End", 3],
     ] as const) {
       await press(k);
       expect(at(), k).toBe(to);
@@ -272,7 +272,7 @@ describe("U1-28 the mode menu's keys (MO4, LY5)", () => {
     await press("Home");
     await press(k);
     expect(menu()).toBeNull();
-    expect(modes(s.fr)).toEqual(["ask"]);
+    expect(modes(s.fr)).toEqual(["plan"]);
   });
 
   test("while disconnected focus is on the menu itself, and keys send nothing, then or after a reconnect", async () => {

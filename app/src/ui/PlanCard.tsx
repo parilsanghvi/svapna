@@ -1,5 +1,6 @@
 // The agent's plan, with Accept at its end (b7 CD).
 import { useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { ChatMode } from "../generated/ChatMode";
 import { type PlanCardRow, isReplayed } from "../model/chat";
 import { MODE_COPY, MODE_LABEL, PLAN_COPY } from "../model/copy";
@@ -136,28 +137,31 @@ function ModeAfter({
       >
         {PLAN_COPY.then} {MODE_LABEL[mode]} <Icon name="chevron-down" />
       </Button>
-      {open && (
-        <Menu
-          label={PLAN_COPY.menu}
-          className="mode-menu plan-menu"
-          opener={() => button.current}
-          onClose={() => {
-            setOpen(false);
-          }}
-          items={AFTER.filter((m) => m !== "auto" || offered).map((m) => ({
-            id: m,
-            label: (
-              <>
-                <strong>{MODE_LABEL[m]}:</strong> {MODE_COPY[m]}
-              </>
-            ),
-            checked: m === mode,
-            onChoose: () => {
-              store.choosePlanMode(chatId, planId, m);
-            },
-          }))}
-        />
-      )}
+      {/* A row is moved by a transform, which would hold a fixed menu. */}
+      {open &&
+        createPortal(
+          <Menu
+            label={PLAN_COPY.menu}
+            className="mode-menu plan-menu"
+            opener={() => button.current}
+            onClose={() => {
+              setOpen(false);
+            }}
+            items={AFTER.filter((m) => m !== "auto" || offered).map((m) => ({
+              id: m,
+              label: (
+                <>
+                  <strong>{MODE_LABEL[m]}:</strong> {MODE_COPY[m]}
+                </>
+              ),
+              checked: m === mode,
+              onChoose: () => {
+                store.choosePlanMode(chatId, planId, m);
+              },
+            }))}
+          />,
+          document.body,
+        )}
     </div>
   );
 }

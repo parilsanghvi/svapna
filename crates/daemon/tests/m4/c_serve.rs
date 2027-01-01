@@ -164,7 +164,7 @@ async fn t21_no_such_tool() {
         let list = text.split("the tools are ").nth(1).expect("the list");
         let list = list.split('"').next().expect("its end");
         assert!(!list.contains("memory."), "{name}: {list}");
-        let tail = "run_shell, finish_task, memory_open and memory_applied";
+        let tail = "run_shell, finish_task, propose_plan, memory_open and memory_applied";
         assert!(list.ends_with(tail), "{name}: {list}");
     }
     for request in w.tt.model_requests() {

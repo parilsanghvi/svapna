@@ -1,6 +1,6 @@
-# Plan mode (B7): test cases (written from the spec, before any code)
+# Plan mode (B7): test cases
 
-Test agent, 1 Jan 2027. Source: [b7-plan-mode.md](b7-plan-mode.md) v4: MD1 to MD5, PL1 to PL8, CD1 to CD5, the question for Paril and the veto list (V1 to V7). No source code and no existing test was read. "(Qn)" points to an open question at the end: the row is written with the recommended answer. "(Rn)" points to a reading listed before the questions.
+Written by the test agent from [b7-plan-mode.md](b7-plan-mode.md) v4 on 1 Jan 2027, before any code; brought in line with v6 the same day, when the cases were automated. The eight questions were all answered with the recommended way (A), and the readings R1 to R5 stand. "(Qn)" and "(Rn)" point to them.
 
 ## Where a case runs
 
@@ -12,15 +12,29 @@ Test agent, 1 Jan 2027. Source: [b7-plan-mode.md](b7-plan-mode.md) v4: MD1 to MD
 
 PR 1 (daemon): 01 to 22, without the [app] parts of 04, 09 and 12. PR 2 (window): those parts and 23 to 31.
 
-## Shared test daemons
+## Where the cases are automated
 
-Each is one test function with one daemon; its cases are rows run one after another, each in its own chat. A step waits for a record, an answer or a seam (a point where the test holds the daemon), never for a fixed time.
-
-| Daemon | Cases |
+| File | Cases |
 | --- | --- |
-| **D-MODE** | 02 to 08 |
-| **D-PLAN** | 10, 11, 13 (c, d), 14, 15, 17 to 21 |
-| **D-RESTART** | 22 |
+| `crates/agent/tests/b7/main.rs` | 01 c and d, 13 a and b, 16 |
+| `crates/agent/tests/o1/a_read.rs`, `crates/daemon/tests/o1/a_methods.rs` | 09: rows that were there before and hold as they are |
+| `crates/dream/tests/d4/plans.rs` | 12 |
+| `crates/daemon/tests/b7/a_rules.rs` | 01 a, 02 to 05 |
+| `crates/daemon/tests/b7/b_switch.rs` | 06 to 08 |
+| `crates/daemon/tests/b7/c_plan.rs` | 10, 11, 13 to 15, Stop while a plan is written |
+| `crates/daemon/tests/b7/d_accept.rs` | 17 to 21 |
+| `crates/daemon/tests/b7/e_restart.rs` | 22 |
+| `crates/daemon/tests/mcp4/d_plan.rs` | the MCP rows of 03, 04, 07 and 14 |
+| `app/src/tests/b7-plan.test.tsx` | 23 to 29, and the [app] parts of 04, 07 and 12 |
+| `scripts/tests/ui-shots.mjs`, 200 to 202 | 30 |
+
+Cases that fit together share one daemon. A step waits for a record, an answer or a gate, never for a fixed time.
+
+Not automated, and why:
+- 06 e and the gate just before svapna looks for a plan (06 d, 15 b): there is no seam there; the rows run with the model's answer held instead.
+- 07 d in Auto and 08 for an MCP tool or an edit: Auto's judge is never asked about them.
+- 22 f with a kill under the first model call: the row with a call that fails stands for it, and 22 c for the kill.
+- 31 is for an agent in the real app.
 
 ## Fixtures
 
@@ -28,7 +42,7 @@ Each is one test function with one daemon; its cases are rows run one after anot
 - **SENT** = the requests the scripted provider got, in order. **JUDGED** = the requests Auto's judge got.
 - **ONE** = in SENT and in the stored chat, each call has exactly one result, and no result is without its call. Checked at the end of every [daemon] case, for every chat.
 - **STILL** = the private copy, the user's folder, its `.git`, the rules and the project's settings are byte for byte as before the step.
-- **PLANT Pn** = the named mistake is put into the code by hand, the case must go red, and it is taken out again. P1 to P12 are the spec's, P13 to P20 are added here.
+- **PLANT Pn** = the named mistake is put into the code by hand, the case must go red, and it is taken out again. P1 to P12 are the spec's, P13 to P20 are added here. None has been tried yet.
 - **CANARY** = a word that stands nowhere else, one in each plan's text.
 - **LONG** = a plan of exactly 20,000 characters with headings, lists, code and links.
 - **HOSTILE** = the plan of T-B7-27.
@@ -49,7 +63,7 @@ Each is one test function with one daemon; its cases are rows run one after anot
 - Expected for c and d: the error says that Plan changes nothing and that the model should propose a plan. PLANT P13: the rule names the tools to refuse instead of the ones to run (d goes red).
 
 **T-B7-02 A file edit in Plan** [daemon] (MD2, V1)
-- Rows: an edit, a new file and a deletion, each (a) plain; (b) covered by an allow rule; (c) on a path with a deny rule; (d) in a folder without git, where Ask would show "initialise git?"; (e) in a chat that was in Accept edits a moment before; (f) in Auto before, with "Allow for this task" given there.
+- Rows: an edit and a new file (there is no tool that deletes), each (a) plain; (b) covered by an allow rule; (c) on a path with a deny rule; (d) in a folder without git, where Ask would show "initialise git?"; (e) in a chat that was in Accept edits a moment before; (f) in Auto before, with "Allow for this task" given there.
 - Expected: no card of any kind in the chat, MD2's refusal as the result, also in c, the run goes on, STILL. PLANT P1: the edit asks instead of being refused.
 
 **T-B7-03 Commands and MCP tools always ask** [daemon] (MD3, V2)
@@ -96,13 +110,13 @@ Each is one test function with one daemon; its cases are rows run one after anot
 | Row | Waiting card | Switch | Expected |
 | --- | --- | --- | --- |
 | a | an edit, in Ask | to Plan | the switch answers it: refused as in MD2, folded in every window, the run goes on, STILL |
-| b | as a, then "Allow once" from a window that hasn't heard yet | | `unknownCard`, STILL |
+| b | as a, then "Allow once" from a window that hasn't heard yet | | `notPending`, as for any permission card that is over; STILL |
 | c | a command, in Ask, in Accept edits, and one Auto asked about | to Plan | still waits; "Allow and remember" and "Allow for this task" are refused, no rule written; "Allow once" runs it, once |
 | d | an MCP tool, in Ask | to Plan | as c |
-| e | "initialise git?" before an edit | to Plan | folds, no git is made, the edit is refused (Q2) |
+| e | "initialise git?" before an edit; and before a command | to Plan | folds, no git is made, the edit is refused (Q2); the command's waits on |
 | f | a command raised in Plan, under an allow rule | to Ask, and to Auto | still waits with its two buttons; the rule and the judge don't answer it (Q6) |
 | g | as c, and back to Ask before the answer | | the two answers stay refused ("from then on") |
-| h | the edit card of a, "Allow once" and the switch sent at once, 20 times | | the edit is either written by the answer or refused by the switch, never both |
+| h | the edit card of a, "Allow once" and the switch sent at once, 10 times | | the edit is either written by the answer or refused by the switch, never both |
 
 - PLANT P4: after the switch the edit's card still waits.
 
@@ -191,10 +205,10 @@ Each is one test function with one daemon; its cases are rows run one after anot
 | Row | `plan.accept` | Expected |
 | --- | --- | --- |
 | a | twice, one after the other, with different modes | the second: `unknownCard`; the first mode holds |
-| b | from two windows at once, 20 times | exactly one wins: one record, one run |
+| b | from two windows at once, 8 times | exactly one wins: one record, one run |
 | c | after a message; after the next plan; after a switch to Ask; after Ask and back to Plan; after Close task; after Discard | `unknownCard`, nothing stored, no run |
 | d | while a run is going, with the plan from before it | `unknownCard` |
-| e | at once with a message from another window, 20 times | acceptance first and the message goes into its run, or message first and `unknownCard` |
+| e | at once with a message from another window, 8 times | acceptance first and the message goes into its run, or message first and `unknownCard` |
 | f | a made-up id; the id of another chat's waiting plan | `unknownCard`; the other plan still waits |
 | g | the mode Plan; an unknown mode | an error, the plan still waits |
 
@@ -235,26 +249,26 @@ Each is one test function with one daemon; its cases are rows run one after anot
 
 **T-B7-23 Ways into Plan** [app] (MD1)
 - Rows: the mode menu, `/plan`, the palette; each by mouse and by keys; from each other mode, in a chat with and without messages, and in Plan already.
-- Expected: Plan stands first, before Ask, with the text "Plan: reads and proposes a plan first. Refuses file edits, and asks before every command."; the other three read as TODAY. The button by the message box says "Plan". Text in the box is treated as by the other modes' commands.
+- Expected: Plan stands first, before Ask, with the text "Plan: reads and proposes a plan first. Refuses file edits, and asks before every command."; the other three read as TODAY. The button by the message box says "Plan". Text in the box is treated as by the other modes' commands. Shift+Tab never stops at Plan, and leads from Plan to Ask.
 
 **T-B7-24 The card and its one line** [app] (CD1, CD2, CD5)
 - Setup: a waiting plan with headings, lists, code and a link.
 - Expected: in this order "The plan", the text drawn as an answer, "Accept", "then: ...", "To change the plan, write in the chat below."; no button to refuse; "Discard" under the card as TODAY.
 - Rows, each making it one line that opens the whole text, without "Accept": accepted ("You accepted this plan"); a message, another mode, a newer plan, closed, discarded, a message that was queued ("Plan not accepted"). The same after the chat is loaded anew. With three plans in a chat only the newest waiting one has buttons.
 
-**T-B7-25 What is chosen at first** [app] (CD1, the question for Paril)
+**T-B7-25 What is chosen at first** [app] (CD1; Paril, 1 Jan: A)
 
-| Row | The chat before Plan | (A) | (B) |
-| --- | --- | --- | --- |
-| a | Ask | Ask | Ask |
-| b | Accept edits | Accept edits | Ask |
-| c | Auto, available | Ask | Ask |
-| d | Accept edits, Plan, Ask, Plan | Ask | Ask |
-| e | Accept edits, Plan, and Plan chosen again | Accept edits | Ask |
-| f | Plan before the first message, in a project whose new chats start in Accept edits | Accept edits | Ask |
-| g | a plan accepted into Accept edits, then Plan again | Accept edits | Ask |
+| Row | The chat before Plan | First choice |
+| --- | --- | --- |
+| a | Ask | Ask |
+| b | Accept edits | Accept edits |
+| c | Auto, available | Ask |
+| d | Accept edits, Plan, Ask, Plan | Ask |
+| e | Accept edits, Plan, and Plan chosen again | Accept edits |
+| f | Plan before the first message, in a project whose new chats start in Accept edits | Accept edits |
+| g | a plan accepted into Accept edits, then Plan again | Accept edits |
 
-- Only the column Paril picks is kept. PLANT P20: Auto is chosen at first in c.
+- PLANT P20: Auto is chosen at first in c.
 
 **T-B7-26 The small menu and Accept** [app] (CD1, PL5)
 
@@ -285,7 +299,7 @@ Each is one test function with one daemon; its cases are rows run one after anot
 
 **T-B7-29 Finding a waiting plan** [app] (CD4)
 - Setup: two chats, one with a waiting plan scrolled out of view.
-- Expected: "waiting on you" in the sidebar; Ctrl+J from the other chat opens the chat at the plan; the line above the message box says "A plan is waiting for you.", and "Show it" leads to the plan (Q7 for where exactly). Going to another chat, closing and opening the window: the plan still waits, and a half-written message is treated as TODAY.
+- Expected: "waiting on you" in the sidebar; Ctrl+J from the other chat opens the chat at the plan; the line above the message box says "A plan is waiting for you.", and "Show it" leads to the plan's title. By key it also takes the focus there; Ctrl+J leaves the focus where it was, as at every other card (Q7). Going to another chat, closing and opening the window: the plan still waits, and a half-written message is treated as TODAY.
 - Rows that end it: accepted, a message, another mode. Expected: the line goes and Ctrl+J no longer leads to the plan.
 
 **T-B7-30 Worst cases in a browser** [shot] (CD1 to CD5, worst cases)
@@ -324,7 +338,7 @@ The veto list: V1 in 02, V2 in 03 and 05, V3 in 21, V4 in 09, V5 in 24 (no refus
 - **R4** When an acceptance is refused and the plan still waits, the card stays usable and says why. The spec has no words for it, so the test asks only for a visible text.
 - **R5** The note that Plan ended and "The user accepted this plan." may both stand after an acceptance, each once.
 
-## Questions
+## Questions, all answered with A
 
 - **Q1 The buttons of a card for reading.** MD2 says reading keeps its questions as in Ask; MD4 takes two buttons from every permission card that waits at the switch. (A) MD4 is for commands and MCP tools only, a card for reading keeps its buttons. (B) In Plan every card has two buttons. Recommended: A, since a read changes nothing. Touches 04.
 - **Q2 "Initialise git?" waits when Plan is switched on.** MD4 speaks of a card for a file edit only. (A) The switch answers it too: no git is made, the edit is refused. (B) It waits on, and the edit is refused after the answer. Recommended: A; with B a yes changes the folder for an edit that can't happen. Touches 07 e.

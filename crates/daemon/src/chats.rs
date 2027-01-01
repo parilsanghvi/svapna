@@ -5209,6 +5209,18 @@ pub async fn plan_accept(
         return Err(ChatError::InvalidParams);
     }
     ensure_queue(shared, &id).await?;
+    let store = Arc::clone(&shared.store);
+    let hub = Arc::clone(&shared.chats);
+    let target = id.clone();
+    let waiting = blocking(move || {
+        let lock = hub.write_lock(&target);
+        let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        read_history(&store, &target).map(|h| h.tail().waiting_plan().map(str::to_owned))
+    })
+    .await??;
+    if waiting.as_deref() != Some(p.plan_id.as_str()) {
+        return Err(ChatError::Reason(InvalidParamsReason::UnknownCard));
+    }
     let outcome = accept_plan(shared, conn, outbox, &id, p).await;
     send_returned(shared, &id).await;
     outcome
