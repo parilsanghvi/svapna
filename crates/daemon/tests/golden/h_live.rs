@@ -26,7 +26,7 @@ use crate::wire::NoFlex;
 
 /// How the chat `c02` begins.
 const REMINDER: &str = "The reminder mail sounds cold";
-pub const USAGE: &str = "golden, or golden -- --live --max-tokens <n>, --judge --max-dollars <n>, --proof --max-dollars <n>; --model <name> for another dream model";
+pub const USAGE: &str = "golden, or golden -- --live --max-tokens <n> or --max-dollars <n>, --judge --max-dollars <n>, --proof --max-dollars <n>; --model <name> for another dream model";
 
 fn stub_of(takes: Vec<Take>) -> Arc<Stub> {
     Arc::new(Stub::new(takes, mini::sense()))
@@ -161,7 +161,10 @@ async fn t27_wrong_arguments() {
     let number =
         |given: &str| format!("--max-tokens needs a whole number above 0, not \"{given}\"");
     let rows: [(&[&str], String); 11] = [
-        (&["--live"], "--live needs --max-tokens".to_owned()),
+        (
+            &["--live"],
+            "--live needs --max-tokens or --max-dollars".to_owned(),
+        ),
         (&["--live", "--max-tokens"], number("")),
         (&["--live", "--max-tokens", ""], number("")),
         (&["--live", "--max-tokens", "0"], number("0")),

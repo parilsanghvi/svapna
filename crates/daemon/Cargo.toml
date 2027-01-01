@@ -58,8 +58,8 @@ sha2 = "0.11.3"
 svapna-daemon = { path = ".", features = ["test-support"] }
 # Claude C1 tests: the trait-level FakeProvider (A2 F2).
 svapna-provider = { path = "../provider", features = ["fake-provider"] }
-# M4 tests wait on held git calls while the client reads.
-tokio = { version = "1.54.1", features = ["rt-multi-thread"] }
+# M4 tests wait on held git calls while the client reads; test-util lets golden's waits pass on a paused clock.
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "test-util"] }
 
 [lints]
 workspace = true

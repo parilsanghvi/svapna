@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
@@ -19,6 +20,16 @@ const FLEX: &str = r#","serviceTier":"flex""#;
 
 /// Why a count doesn't fit; the question it was made for says more.
 const OTHER_COUNT: &str = "counts another request than the recorded one";
+
+/// How long a count waits after each failure, before it ends the run; with the tries it stays under the daemon's own patience.
+const WAITS: [Duration; 4] = [
+    Duration::from_secs(2),
+    Duration::from_secs(10),
+    Duration::from_secs(30),
+    Duration::ZERO,
+];
+/// The longest one try of a count may take.
+const TRY: Duration = Duration::from_secs(30);
 
 /// Tokens in and out, for each model and tier.
 pub type Spent = BTreeMap<(String, &'static str), [u64; 2]>;
@@ -440,7 +451,7 @@ impl Wire {
             // One that would be refused again ends the run; svapna itself asks at standard when flex isn't known.
             let is_final = match response.status {
                 400 => tier == "standard",
-                status => !matches!(status, 408 | 429 | 500..),
+                status => !is_passing(status),
             };
             if is_final {
                 let why = format!("the provider answered {}", response.status);
@@ -466,19 +477,28 @@ impl Wire {
     ) -> Result<HttpResponse, TransportError> {
         let body: Value = serde_json::from_slice(&request.body).unwrap_or_default();
         let tongue = Tongue::of(&request.path);
-        let failed = |why: &str| {
+        let mut ended = Err(String::new());
+        // A provider that is full or down for a moment doesn't cost a whole run.
+        for wait in WAITS {
+            let tried = tokio::time::timeout(TRY, count_once(tongue, inner, request.clone()));
+            let failed = match tried.await {
+                Ok(Ok(counted)) => {
+                    ended = Ok(counted);
+                    break;
+                }
+                Ok(Err(failed)) => failed,
+                Err(_) => Uncounted::passing("no answer"),
+            };
+            ended = Err(failed.why);
+            if failed.is_final {
+                break;
+            }
+            tokio::time::sleep(wait).await;
+        }
+        let (got, count) = ended.map_err(|why| {
             self.halt(End::NoResult(format!("tokens couldn't be counted: {why}")));
             TransportError::Io
-        };
-        let mut response = inner.send(request).await.map_err(|_| failed("no answer"))?;
-        let mut got = Vec::new();
-        while let Some(chunk) = response.body.next_chunk().await? {
-            got.extend(chunk);
-        }
-        let status = response.status;
-        let Some(count) = tongue.read_count(&got).filter(|_| status == 200) else {
-            return Err(failed(&format!("status {status}")));
-        };
+        })?;
         let mut state = self.state();
         state.counted = Some((counted_as(tongue, &body, true), count));
         state.calls.push(Call {
@@ -487,6 +507,49 @@ impl Wire {
         });
         drop(state);
         Ok(respond(200, String::from_utf8_lossy(&got).into_owned()))
+    }
+}
+
+/// Why a count failed.
+struct Uncounted {
+    why: String,
+    /// Another try would fail as well.
+    is_final: bool,
+}
+
+impl Uncounted {
+    fn passing(why: &str) -> Self {
+        Self {
+            why: why.to_owned(),
+            is_final: false,
+        }
+    }
+}
+
+/// Whether a provider that answers so may answer otherwise in a moment.
+const fn is_passing(status: u16) -> bool {
+    matches!(status, 408 | 429 | 500..)
+}
+
+/// One try of a count: what came, and the number in it.
+async fn count_once(
+    tongue: Tongue,
+    inner: &dyn Transport,
+    request: HttpRequest,
+) -> Result<(Vec<u8>, u64), Uncounted> {
+    let none = |_| Uncounted::passing("no answer");
+    let mut response = inner.send(request).await.map_err(none)?;
+    let mut got = Vec::new();
+    while let Some(chunk) = response.body.next_chunk().await.map_err(none)? {
+        got.extend(chunk);
+    }
+    let status = response.status;
+    match tongue.read_count(&got).filter(|_| status == 200) {
+        Some(count) => Ok((got, count)),
+        None => Err(Uncounted {
+            why: format!("status {status}"),
+            is_final: !is_passing(status),
+        }),
     }
 }
 

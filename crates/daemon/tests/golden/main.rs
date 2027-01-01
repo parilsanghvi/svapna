@@ -1,4 +1,4 @@
-//! D11's tests of the golden set and its runner (T-D11-01 to 43), written by the test agent from d11-golden-set-tests.md: a stub answers in place of every model, on homes below the target folder; never the real home, key or network.
+//! D11's tests of the golden set and its runner (T-D11-01 to 48), written by the test agent from d11-golden-set-tests.md: a stub answers in place of every model, on homes below the target folder; never the real home, key or network.
 
 #[path = "../../examples/golden/args.rs"]
 mod args;

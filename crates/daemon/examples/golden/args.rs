@@ -1,7 +1,7 @@
 //! What the runner is asked to do (V2.5 D11 RU2, RU5).
 
 /// How it is called.
-pub const USAGE: &str = "golden, or golden -- --live --max-tokens <n>, --judge --max-dollars <n>, --proof --max-dollars <n>; --model <name> for another dream model";
+pub const USAGE: &str = "golden, or golden -- --live --max-tokens <n> or --max-dollars <n>, --judge --max-dollars <n>, --proof --max-dollars <n>; --model <name> for another dream model";
 
 /// Takes `--model <name>` out of the arguments.
 /// # Errors
@@ -21,15 +21,24 @@ pub fn model(mut args: Vec<String>) -> Result<(Option<String>, Vec<String>), Str
     }
 }
 
+/// The most a live run may take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Most {
+    /// This many tokens of all calls together.
+    Tokens(u64),
+    /// This many cents, by what each model costs.
+    Cents(u64),
+}
+
 /// What it is asked to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wish {
     /// Replays the recording.
     Replay,
-    /// Asks the models, and spends at most this many tokens.
+    /// Asks the models, and spends at most this much.
     Live {
-        /// The most tokens of all calls together.
-        most: u64,
+        /// Its limit.
+        most: Most,
     },
     /// Has the recorded run judged again, and spends at most this many cents.
     Judge {
@@ -81,18 +90,28 @@ pub fn read(args: &[String]) -> Result<Wish, String> {
     }
     match (paid, most, cents) {
         (None, None, None) => Ok(Wish::Replay),
-        (Some(Paid::Live), Some(most), None) => Ok(Wish::Live { most }),
+        (Some(Paid::Live), Some(most), None) => Ok(Wish::Live {
+            most: Most::Tokens(most),
+        }),
+        (Some(Paid::Live), None, Some(most)) => Ok(Wish::Live {
+            most: Most::Cents(most),
+        }),
         (Some(Paid::Judge), None, Some(most)) => Ok(Wish::Judge { most }),
         (Some(Paid::Proof), None, Some(most)) => Ok(Wish::Proof { most }),
-        (Some(Paid::Live), None, _) => Err(format!("--live needs --max-tokens; {USAGE}")),
+        (Some(Paid::Live), None, None) => Err(format!(
+            "--live needs --max-tokens or --max-dollars; {USAGE}"
+        )),
+        (Some(Paid::Live), Some(_), Some(_)) => {
+            Err(format!("--live takes one limit, not two; {USAGE}"))
+        }
         (Some(Paid::Judge), _, None) => Err(format!("--judge needs --max-dollars; {USAGE}")),
         (Some(Paid::Proof), _, None) => Err(format!("--proof needs --max-dollars; {USAGE}")),
         (Some(Paid::Judge | Paid::Proof) | None, Some(_), _) => {
             Err(format!("--max-tokens needs --live; {USAGE}"))
         }
-        (Some(Paid::Live) | None, _, Some(_)) => {
-            Err(format!("--max-dollars needs --judge or --proof; {USAGE}"))
-        }
+        (None, None, Some(_)) => Err(format!(
+            "--max-dollars needs --live, --judge or --proof; {USAGE}"
+        )),
     }
 }
 
