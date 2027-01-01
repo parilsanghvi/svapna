@@ -666,9 +666,15 @@ export const NOTICE_COPY = {
   turnOn: "Turn on Auto",
 };
 
-export function taskTitle(by: TaskClosedBy, closedAs: TaskClosedAs): string {
+export function taskTitle(
+  by: TaskClosedBy,
+  closedAs: TaskClosedAs,
+  inCopy: boolean,
+): string {
   if (closedAs === "abandoned") {
-    return "Closed as abandoned";
+    return inCopy
+      ? "Closed, edits kept in the private copy"
+      : "Closed as abandoned";
   }
   return by === "user" ? "Marked done" : "Task finished";
 }

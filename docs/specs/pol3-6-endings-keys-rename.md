@@ -23,6 +23,7 @@ A window with an older daemon, or a daemon with an older window, works as today:
   - The window treats either as waiting while the chat isn't running or resuming: the pill, the count with the sidebar hidden, the order of Ctrl+J, and no finished dot. Ctrl+J brings the waiting card into view if there is one, else the last finished task whose changes are held, else the chat's end. From a chat that waits, Ctrl+J goes on to the next one that does, round and round, so an old one never keeps it. No Windows notification is added.
 - **CE6 The project's path.** When the path at the top is too long, its middle is cut. The drive stays, then "…", then as much of the end as fits, the folder's name always: `C:…\clientA\site`. Only a folder name that doesn't fit by itself is cut at its end. The full path stays in the tooltip and is what a screen reader reads.
 - **CE7 The review card.** "This project's review minimum" becomes "This project's settings ask you to approve every change" (`approve`) or "This project's settings ask you to look at every change" (`inspect`). "Everything else" becomes "Other changed files", or "Changed files" when it is the card's only section but for the whole change.
+- **CE8 A task ended with Close task** (Paril, 1 Jan 2027). Its heading is "Closed, edits kept in the private copy" while its changes are there: not brought back, held for any reason, or kept there on a review card. It stays "Closed as abandoned" when the task had no changes, and after Bring back has settled them.
 
 ## Jump to the newest message (issue 256)
 
