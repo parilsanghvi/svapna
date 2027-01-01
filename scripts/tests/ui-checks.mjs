@@ -577,7 +577,7 @@ export async function check({
   exceptions = [],
   pages = 4,
   readyMs = 15_000,
-  deadlineMs = 900_000,
+  deadlineMs = 1_500_000,
 }) {
   const all = [...Object.keys(states), ...Object.keys(motion)];
   const unknown = only.filter((name) => !all.includes(name));

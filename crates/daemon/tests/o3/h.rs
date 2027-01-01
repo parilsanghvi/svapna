@@ -793,10 +793,31 @@ impl G {
             .clone()
     }
 
+    #[track_caller]
     pub fn task_finished(&self, chat: &Chat) -> Value {
         recs(&self.d, &chat.id, "taskFinished")
             .pop()
-            .expect("taskFinished")
+            .unwrap_or_else(|| panic!("no taskFinished: {}", self.last_of(chat)))
+    }
+
+    /// The chat's last records and checks and the daemon's lines that name it, for a failure's message.
+    pub fn last_of(&self, chat: &Chat) -> String {
+        let last = |all: Vec<Value>, n: usize| {
+            let skip = all.len().saturating_sub(n);
+            all[skip..]
+                .iter()
+                .map(Value::to_string)
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let named = diagnosed(chat);
+        format!(
+            "chat {}\nrecords:\n{}\nchecks:\n{}\ndaemon:\n{}",
+            chat.id,
+            last(self.d.messages(&chat.id), 12),
+            last(self.logged(chat), 2),
+            named[named.len().saturating_sub(20)..].join("\n")
+        )
     }
 
     /// The chat's task id, from its first open record.
@@ -1018,7 +1039,7 @@ const LOOK: &str = r#"while ($null -ne ($id = [Console]::In.ReadLine())) {
 /// The file clock may run this far behind the process clock, in 100 ns steps.
 const CLOCK_SLACK: u64 = 500_000;
 
-/// Tells a marked process from a later one with its id; started before the check, so that looking takes no time.
+/// Tells a marked process from a later one with its id; started before the check, so that looking takes no time. Started before the daemon: PowerShell takes over every handle that is open then, and one of a git call kept memory's start waiting for good.
 pub struct Look(Mutex<(Child, BufReader<ChildStdout>)>);
 
 impl Look {
