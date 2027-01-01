@@ -30,7 +30,7 @@ fn may_go_on(rig: &Rig, chat: &Chat) -> Option<ResumeCause> {
 
 #[tokio::test]
 async fn t11_what_fits_one_fits_the_other() {
-    let rig = Rig::new("c4t11", [says("Yes."), says("Still.")]);
+    let rig = Rig::new("c4t11", [says("Yes.")]);
     let chat = rig.chat_on(HELIUM);
     rig.gm.push([gm::say("Read.")]);
     let first = rig.say(&chat, &long(550_000)).await;

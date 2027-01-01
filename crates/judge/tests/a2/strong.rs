@@ -250,11 +250,10 @@ async fn t54_response_shapes() {
             None,
         );
         let o = h.run(&ji1()).await;
-        h.done();
-        assert_eq!(o.light.answer, LightAnswer::NotSure);
-        assert_eq!(o.light.cause, Some(FailureCause::MalformedVerdict));
-        assert_eq!(o.verdict, ask("fetching"));
-        assert!(o.strong.is_some());
+        assert_eq!(o.light.answer, LightAnswer::NotRun, "a chat model is off");
+        assert_eq!(o.verdict, unav(FailureCause::MalformedVerdict));
+        assert_eq!(o.calls.len(), 1, "one strong call");
+        assert_eq!(h.ft().remaining(), 1);
     }
 
     let cut = sse(&[chunk(
