@@ -29,7 +29,7 @@ use tokio::sync::watch;
 use crate::fault::{CallFailure, Fault, server_words, without_escapes};
 use crate::live::MAX_MESSAGE_BYTES;
 use crate::program::{Admitted, Pipes, Program};
-use crate::service::{ServiceClient, fault_in};
+use crate::service::{ServiceClient, fault_in, is_nameless};
 use crate::tools::{Pages, ToolList};
 
 /// The values shorter than this aren't blanked out: they are words like `true` (point 34).
@@ -534,7 +534,14 @@ impl Link {
             })),
             Ok(Ok(CallToolResponse::Complete(result))) => Ok(self.result(result)),
             Ok(Ok(_)) => Err(sent(Fault::AsksInTheMiddle)),
-            Ok(Err(e)) => Err(sent(self.fault_of(&e).await)),
+            Ok(Err(e)) => {
+                let is_nameless = matches!(&e, ServiceError::McpError(e) if is_nameless(e));
+                let failed = sent(self.fault_of(&e).await);
+                Err(CallFailure {
+                    may_have_run: failed.may_have_run || is_nameless,
+                    ..failed
+                })
+            }
         }
     }
 

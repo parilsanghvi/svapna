@@ -12,7 +12,8 @@ use futures_util::StreamExt as _;
 use futures_util::stream::BoxStream;
 use http::{HeaderName, HeaderValue};
 use rmcp::model::{
-    ClientJsonRpcMessage, ClientRequest, RequestId, ServerJsonRpcMessage, ServerResult,
+    ClientJsonRpcMessage, ClientRequest, ErrorCode, ErrorData, JsonRpcError, RequestId,
+    ServerJsonRpcMessage, ServerResult,
 };
 use rmcp::transport::common::client_side_sse::NeverRetry;
 use rmcp::transport::streamable_http_client::{
@@ -33,6 +34,8 @@ use crate::tools::has_bad_header_note;
 const FIRST_EVENT: Duration = Duration::from_secs(5);
 /// How many redirects one connection follows (S2).
 const MAX_MOVES: usize = 3;
+/// Stands in the data of a call's error that named no request; only svapna reads it.
+const NAMELESS: &str = "svapna: this error named no request";
 
 type Headers = HashMap<HeaderName, HeaderValue>;
 type Outcome<T> = Result<T, StreamableHttpError<HttpError>>;
@@ -224,12 +227,20 @@ impl ServiceClient {
         &self,
         answer: StreamableHttpPostResponse,
         drops_tools: bool,
-        asked: Option<RequestId>,
+        asked: Option<Asked>,
     ) -> StreamableHttpPostResponse {
         match answer {
             StreamableHttpPostResponse::Json(mut message, session) => {
                 if let (ServerJsonRpcMessage::Error(error), Some(asked)) = (&mut message, asked) {
-                    error.id = Some(asked);
+                    let is_nameless = !error.id.as_ref().is_some_and(is_of_svapna);
+                    // Many services refuse a lost session this way instead of with a 404; one that failed inside may still know it (S6).
+                    if is_nameless
+                        && asked.has_session
+                        && error.error.code != ErrorCode::INTERNAL_ERROR
+                    {
+                        self.forgotten.store(true, Ordering::Relaxed);
+                    }
+                    asked.claim(error, is_nameless);
                 }
                 if drops_tools {
                     let bad = bad_notes_in(&message);
@@ -240,7 +251,7 @@ impl ServiceClient {
             StreamableHttpPostResponse::Sse(events, session) => {
                 let me = self.clone();
                 let events = events.map(move |event| match &asked {
-                    Some(asked) => event.map(|event| with_id(event, asked)),
+                    Some(asked) => event.map(|event| claimed(event, asked)),
                     None => event,
                 });
                 let events = events.inspect(move |event| match event {
@@ -268,8 +279,30 @@ impl ServiceClient {
     }
 }
 
+/// The request that an HTTP answer belongs to.
+struct Asked {
+    id: RequestId,
+    is_call: bool,
+    has_session: bool,
+}
+
+impl Asked {
+    /// Makes an error the answer to this request (S7).
+    fn claim(&self, error: &mut JsonRpcError, is_nameless: bool) {
+        error.id = Some(self.id.clone());
+        if is_nameless && self.is_call {
+            error.error.data = Some(NAMELESS.into());
+        }
+    }
+}
+
+/// Whether an error came without naming its call, so that the call may have run (S7).
+pub(crate) fn is_nameless(error: &ErrorData) -> bool {
+    error.data.as_ref().and_then(serde_json::Value::as_str) == Some(NAMELESS)
+}
+
 /// An event whose error names no request of svapna's, as an answer to the one it came for (S7); any other as it is.
-fn with_id(mut event: Sse, asked: &RequestId) -> Sse {
+fn claimed(mut event: Sse, asked: &Asked) -> Sse {
     #[derive(serde::Deserialize)]
     struct Head {
         error: Option<serde::de::IgnoredAny>,
@@ -281,7 +314,7 @@ fn with_id(mut event: Sse, asked: &RequestId) -> Sse {
         && let Ok(ServerJsonRpcMessage::Error(mut error)) = serde_json::from_str(data)
         && !error.id.as_ref().is_some_and(is_of_svapna)
     {
-        error.id = Some(asked.clone());
+        asked.claim(&mut error, true);
         if let Ok(data) = serde_json::to_string(&ServerJsonRpcMessage::Error(error)) {
             event.data = Some(data);
         }
@@ -385,7 +418,11 @@ impl StreamableHttpClient for ServiceClient {
         let is_call = matches!(&message, ClientJsonRpcMessage::Request(request)
             if matches!(request.request, ClientRequest::CallToolRequest(_)));
         let asked = match &message {
-            ClientJsonRpcMessage::Request(request) => Some(request.id.clone()),
+            ClientJsonRpcMessage::Request(request) => Some(Asked {
+                id: request.id.clone(),
+                is_call,
+                has_session: session_id.is_some(),
+            }),
             _ => None,
         };
         // From this version on the library drops tools with a bad header note; before, svapna finds them in the list.
@@ -418,7 +455,14 @@ impl StreamableHttpClient for ServiceClient {
                 Err(e) => Err(StreamableHttpError::Client(e)),
             };
             self.note(answer.as_ref().err().and_then(http_fault));
-            if matches!(answer, Err(StreamableHttpError::SessionExpired)) {
+            let is_refused = match &answer {
+                Err(StreamableHttpError::SessionExpired) => true,
+                Err(StreamableHttpError::UnexpectedServerResponse(text)) => {
+                    session_id.is_some() && text.starts_with("HTTP 400")
+                }
+                _ => false,
+            };
+            if is_refused {
                 self.forgotten.store(true, Ordering::Relaxed);
             }
             return answer.map(|answer| self.watched(answer, drops_tools, asked));
