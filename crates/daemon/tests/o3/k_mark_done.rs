@@ -40,8 +40,8 @@ fn finishing(g: &G) -> Vec<Reply> {
 /// T-O3-47 (M2, R1, P1, D5, Q27, O3-A16): Mark done kills the check, cancels the run, answers every call, then closes as the user's, and answers last.
 #[tokio::test]
 async fn t47_mark_done_during_a_check() {
-    let g = G::new("t47");
     let look = Look::start();
+    let g = G::new("t47");
     let mut c = g.d.client().await;
     let chat = g.chat(&mut c).await;
     g.set(&mut c, &chat, &cfg(vec![locking(&g)], vec![g.mk("c")]))
