@@ -254,6 +254,7 @@ fn run(
         agent_job: services.agent_job,
         stop: &stop,
         git_login_off,
+        also_hidden: &[],
     })?;
     #[cfg(feature = "test-support")]
     let ran = CheckRun {

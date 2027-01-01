@@ -50,6 +50,8 @@ import { fadeIn } from "./parts/motion";
 import { announce } from "./Live";
 import { useCovered } from "./Review";
 import { RowTime } from "./RowTime";
+import { sentCalls } from "../model/fold";
+import { sentCallsText } from "../model/serverCopy";
 import { type AppStore, useAppState } from "../model/store";
 import { dateOf, dayCopy } from "../model/times";
 
@@ -617,6 +619,9 @@ export function TaskActions({
   const error = useAppState(store, (s) => s.taskErrors[chatId]);
   const confirming = useAppState(store, (s) => s.discardConfirm === chatId);
   const readOnly = useAppState(store, () => store.isReadOnly(chatId));
+  const sent = useAppState(store, (s) =>
+    confirming ? sentCalls(s.views[chatId]?.rows ?? []) : 0,
+  );
   // pol3 CE1.
   const edited = useAppState(store, (s) => {
     const view = s.views[chatId];
@@ -675,7 +680,11 @@ export function TaskActions({
       {confirming && !running && !readOnly && (
         <Confirm
           label={TASK_COPY.discard}
-          text={TASK_COPY.confirmDiscard}
+          text={
+            sent === 0
+              ? TASK_COPY.confirmDiscard
+              : `${TASK_COPY.confirmDiscard} ${sentCallsText(sent)}`
+          }
           confirm={TASK_COPY.discard}
           cancel={TASK_COPY.cancel}
           disabled={!connected}

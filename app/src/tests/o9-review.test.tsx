@@ -2498,6 +2498,7 @@ describe("Hygiene and copy", () => {
         "projectConfig.get",
         "provider.hasKey",
         "review.diff",
+        "toolServers.list",
       ]).toContain(c.method);
       expect(c.params).not.toHaveProperty("reveal");
     }

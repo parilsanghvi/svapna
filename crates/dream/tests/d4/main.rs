@@ -40,6 +40,7 @@ mod gone;
 mod kept;
 mod limits;
 mod origins;
+mod outside;
 mod places;
 mod prompts;
 mod quotes;

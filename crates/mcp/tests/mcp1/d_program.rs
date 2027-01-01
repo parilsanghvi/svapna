@@ -98,12 +98,11 @@ fn t43_environment() {
     let (name, long_name) = ("N".repeat(256), "N".repeat(257));
     let taken = [
         ("LINES", "a\r\nb\u{E9}"),
-        ("EMPTY", ""),
         ("LONG", longest.as_str()),
         (name.as_str(), "x"),
     ];
     let id = w.add(&with_env(&taken));
-    let want = format!("npx | LINES=a\r\nb\u{E9} | EMPTY= | LONG={longest} | {name}=x");
+    let want = format!("npx | LINES=a\r\nb\u{E9} | LONG={longest} | {name}=x");
     assert_eq!(w.given(&id), want);
     let names: Vec<String> = (0..101).map(|i| format!("V{i}")).collect();
     let many: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "x")).collect();
@@ -113,7 +112,7 @@ fn t43_environment() {
     };
     let _ = w.add(&hundred);
     let before = w.disk();
-    let rows: [(&[(&str, &str)], &str); 9] = [
+    let rows: [(&[(&str, &str)], &str); 10] = [
         (&[("A=B", "x")], "env BadCharacter"),
         (&[("A\0", "x")], "env BadCharacter"),
         (&[("A\n", "x")], "env BadCharacter"),
@@ -121,6 +120,7 @@ fn t43_environment() {
         (&[(long_name.as_str(), "x")], "env TooLong"),
         (&[("Path", "x"), ("PATH", "y")], "env.PATH Twice"),
         (&[("TOKEN", "a\0b")], "env.TOKEN BadCharacter"),
+        (&[("TOKEN", "")], "env.TOKEN Empty"),
         (&[("TOKEN", longer.as_str())], "env.TOKEN TooLong"),
         (&many, "env TooMany"),
     ];

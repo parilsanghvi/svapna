@@ -31,7 +31,9 @@ pub use model::{
     Action, CommandReport, Decision, Mode, ParseCause, ParseIssue, PathProblem, Reason, ReasonKind,
     Rule, RuleDraft, RulePattern, RuleSource, ShellKind, ShellReport, ToolClass, Verdict,
 };
-pub use rules::{BUILTIN_RULES, BuiltinRule, InvalidRule, RuleProblem, RuleSet, builtin};
+pub use rules::{
+    BUILTIN_RULES, BuiltinRule, InvalidRule, RuleProblem, RuleSet, builtin, plain_name,
+};
 pub use secret::is_secret_path;
 pub use shell::analyze::{effective_command, names_interpreter};
 pub use shell::rule_words;

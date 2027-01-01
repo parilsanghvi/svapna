@@ -21,6 +21,9 @@ export interface BlockService {
   address: string;
   header: string;
   key: string;
+  headers: { name: string; value: string }[];
+  // The form of 2024 with two addresses, which svapna doesn't speak.
+  isOldForm: boolean;
 }
 
 export interface BlockProgram {
@@ -51,6 +54,9 @@ const DEFAULT_HEADER = "Authorization";
 const LISTS = ["mcpServers", "servers"] as const;
 const PROGRAM_FIELDS = new Set(["type", "command", "args", "env"]);
 const SERVICE_FIELDS = new Set(["type", "url", "headers"]);
+
+// A program starts in the project's folder, so this one is known.
+const FOLDER = "${workspaceFolder}";
 
 const WHOLE_PLACEHOLDER = /^(\$\{[^}]*\}|\$[A-Za-z_]\w*|<[^>]*>)$/;
 const INNER_PLACEHOLDER = /\$\{[^}]*\}|<[A-Za-z][^<>]*>/;
@@ -105,34 +111,57 @@ function fieldsOf(value: unknown, field: string): Fields {
   return value;
 }
 
-function hasPlaceholder(text: string): boolean {
+function withFolder(text: string): string {
+  return text.replaceAll(FOLDER, ".");
+}
+
+// Environment variables or headers: a value that is only a placeholder is left empty.
+function namedValues(
+  entries: (readonly [string, string])[],
+  group: string,
+): {
+  values: { name: string; value: string }[];
+  empty: string[];
+  fill: string[];
+} {
+  const empty: string[] = [];
+  const fill: string[] = [];
+  const values = entries.map(([name, value]) => {
+    const field = `${group}.${name}`;
+    if (WHOLE_PLACEHOLDER.test(value.trim())) {
+      empty.push(field);
+      return { name, value: "" };
+    }
+    if (hasPlaceholder(value)) fill.push(field);
+    return { name, value };
+  });
+  return { values, empty, fill };
+}
+
+export function hasPlaceholder(text: string): boolean {
   return INNER_PLACEHOLDER.test(text) || NAMED_VARIABLE.test(text);
 }
 
 function programOf(entry: Fields): Omit<BlockServer, "name" | "unused"> {
   const args = entry.args === undefined ? [] : entry.args;
   if (!Array.isArray(args)) throw new Refusal("wrongType", "args");
-  const texts = args.map((arg) => textOf(arg, "args"));
+  const texts = args.map((arg) => withFolder(textOf(arg, "args")));
   const command = textOf(entry.command, "command");
-  const leftEmpty: string[] = [];
   const toFill = hasPlaceholder(command) ? ["command"] : [];
   texts.forEach((text, i) => {
     if (hasPlaceholder(text)) toFill.push(`args.${String(i)}`);
   });
-  const env = Object.entries(fieldsOf(entry.env, "env")).map(([name, raw]) => {
-    const field = `env.${name}`;
-    const value = textOf(raw, field);
-    if (WHOLE_PLACEHOLDER.test(value.trim())) {
-      leftEmpty.push(field);
-      return { name, value: "" };
-    }
-    if (hasPlaceholder(value)) toFill.push(field);
-    return { name, value };
-  });
+  const env = namedValues(
+    Object.entries(fieldsOf(entry.env, "env")).map(
+      ([name, value]) =>
+        [name, withFolder(textOf(value, `env.${name}`))] as const,
+    ),
+    "env",
+  );
   return {
-    setup: { kind: "program", command, args: texts, env },
-    leftEmpty,
-    toFill,
+    setup: { kind: "program", command, args: texts, env: env.values },
+    leftEmpty: env.empty,
+    toFill: [...toFill, ...env.fill],
   };
 }
 
@@ -148,10 +177,7 @@ function isKeyPlaceholder(key: string): boolean {
   return WHOLE_PLACEHOLDER.test(bare) || INNER_PLACEHOLDER.test(bare);
 }
 
-function serviceOf(entry: Fields): {
-  server: Omit<BlockServer, "name" | "unused">;
-  unusedHeaders: string[];
-} {
+function serviceOf(entry: Fields): Omit<BlockServer, "name" | "unused"> {
   const address = textOf(entry.url, "url");
   const headers = Object.entries(fieldsOf(entry.headers, "headers")).map(
     ([name, value]) => [name, textOf(value, `headers.${name}`)] as const,
@@ -159,20 +185,21 @@ function serviceOf(entry: Fields): {
   const header = keyHeader(headers.map(([name]) => name));
   const pasted = headers.find(([name]) => name === header)?.[1] ?? "";
   const isEmpty = isKeyPlaceholder(pasted);
+  const further = namedValues(
+    headers.filter(([name]) => name !== header),
+    "headers",
+  );
   return {
-    server: {
-      setup: {
-        kind: "service",
-        address,
-        header: header ?? DEFAULT_HEADER,
-        key: isEmpty ? "" : pasted,
-      },
-      leftEmpty: isEmpty ? ["key"] : [],
-      toFill: hasPlaceholder(address) ? ["url"] : [],
+    setup: {
+      kind: "service",
+      address,
+      header: header ?? DEFAULT_HEADER,
+      key: isEmpty ? "" : pasted,
+      headers: further.values,
+      isOldForm: entry.type === "sse",
     },
-    unusedHeaders: headers
-      .filter(([name]) => name !== header)
-      .map(([name]) => `headers.${name}`),
+    leftEmpty: [...(isEmpty ? ["key"] : []), ...further.empty],
+    toFill: [...(hasPlaceholder(address) ? ["url"] : []), ...further.fill],
   };
 }
 
@@ -183,10 +210,12 @@ function serverOf(name: string, entry: unknown): BlockServer {
   if (isProgram && isService) throw new Refusal("commandAndUrl", name);
   if (!isProgram && !isService) throw new Refusal("noServer", name);
   const used = isProgram ? PROGRAM_FIELDS : SERVICE_FIELDS;
-  const unused = Object.keys(entry).filter((field) => !used.has(field));
-  if (isProgram) return { name, ...programOf(entry), unused };
-  const { server, unusedHeaders } = serviceOf(entry);
-  return { name, ...server, unused: [...unused, ...unusedHeaders] };
+  const isKnownFolder =
+    isProgram && (entry.cwd === "." || entry.cwd === FOLDER);
+  const unused = Object.keys(entry).filter(
+    (field) => !used.has(field) && !(field === "cwd" && isKnownFolder),
+  );
+  return { name, ...(isProgram ? programOf(entry) : serviceOf(entry)), unused };
 }
 
 function serversOf(block: unknown): {

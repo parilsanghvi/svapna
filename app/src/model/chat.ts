@@ -16,6 +16,9 @@ import type { GatePlan } from "../generated/GatePlan";
 import type { LeftOut } from "../generated/LeftOut";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PermissionReason } from "../generated/PermissionReason";
+import type { OutsideAsk } from "../generated/OutsideAsk";
+import type { OutsideLine } from "../generated/OutsideLine";
+import type { OutsideStage } from "../generated/OutsideStage";
 import type { PromptGateCheck } from "../generated/PromptGateCheck";
 import type { ProjectConfigProposal } from "../generated/ProjectConfigProposal";
 import type { PromptStop } from "../generated/PromptStop";
@@ -70,6 +73,9 @@ type RowBody =
       outcome: ToolResultOutcome | null;
       resultSeq: number | null;
       verdict: Verdict | null;
+      // How a use of an MCP tool went, and where it is until then (V2.6 MCP5 D4).
+      outside: OutsideLine | null;
+      now: OutsideNow | null;
     }
   | {
       kind: "retry";
@@ -185,6 +191,18 @@ export interface GateFailure {
   output: GateOutput | null;
 }
 
+// The two tools that reach every MCP server (V2.6 MCP3).
+const OUTSIDE_TOOLS: ReadonlySet<string> = new Set(["find_tool", "call_tool"]);
+
+export const isOutsideTool = (name: string): boolean => OUTSIDE_TOOLS.has(name);
+
+export interface OutsideNow {
+  // `refused`: the user didn't let the program start.
+  step: "waiting" | "refused" | OutsideStage;
+  server: string;
+  tool: string | null;
+}
+
 // O9 V1: a review card, replaced by a newer one when nobody answered it.
 export interface ReviewCardRow {
   kind: "reviewCard";
@@ -259,6 +277,8 @@ export interface AskRow {
   scripts: ScriptView[];
   gitLoginOff: boolean;
   gateCheck: PromptGateCheck | null;
+  // An MCP tool's call, or the start of its program (V2.6 MCP5).
+  outside: OutsideAsk | null;
   folder: string;
   call: Record<string, JsonValue | undefined> | null;
   status: AskStatus;
@@ -451,6 +471,50 @@ export function applyEvent(
     : { ...next, rows: [...next.rows.slice(0, -1), { ...row, at }] };
 }
 
+function withNow(
+  view: ChatView,
+  callId: string,
+  now: OutsideNow | null,
+): ChatView {
+  return update(view, `c:${callId}`, (row) =>
+    row.kind === "tool" && row.outcome === null ? { ...row, now } : row,
+  );
+}
+
+// The line of an MCP tool's call says that its card waits; a start's card has no tool to name.
+function asking(
+  view: ChatView,
+  { callId, outside }: Extract<ChatEvent, { type: "permissionAsked" }>,
+): ChatView {
+  return outside == null
+    ? view
+    : withNow(
+        view,
+        callId,
+        outside.kind === "call"
+          ? { step: "waiting", server: outside.server, tool: outside.tool }
+          : null,
+      );
+}
+
+function answered(
+  view: ChatView,
+  { askId, answer }: Extract<ChatEvent, { type: "permissionAnswered" }>,
+): ChatView {
+  const at = placeOf(view, `a:${askId}`);
+  const ask = at === undefined ? undefined : view.rows[at];
+  if (ask?.kind !== "ask" || ask.outside === null) {
+    return view;
+  }
+  const { server, kind } = ask.outside;
+  const isRefused = kind === "start" && answer === "deny";
+  return withNow(
+    view,
+    ask.callId,
+    isRefused ? { step: "refused", server, tool: null } : null,
+  );
+}
+
 function applyBody(
   view: ChatView,
   seq: number,
@@ -519,6 +583,8 @@ function applyBody(
         outcome: null,
         resultSeq: null,
         verdict: null,
+        outside: null,
+        now: null,
       });
     case "toolResult": {
       const key = `c:${event.callId}`;
@@ -534,6 +600,8 @@ function applyBody(
           outcome: event.outcome,
           resultSeq: seq,
           verdict: null,
+          outside: event.outside ?? null,
+          now: null,
         });
       }
       return update(v, key, (row) =>
@@ -543,10 +611,18 @@ function applyBody(
               display: event.display,
               outcome: event.outcome,
               resultSeq: seq,
+              outside: event.outside ?? null,
+              now: row.now?.step === "refused" ? row.now : null,
             }
           : row,
       );
     }
+    case "toolProgress":
+      return withNow(v, event.callId, {
+        step: event.stage,
+        server: event.server,
+        tool: event.tool ?? null,
+      });
     case "retrying":
       return push(v, id, {
         kind: "retry",
@@ -745,7 +821,7 @@ function applyBody(
         proposal: event.proposal,
       });
     case "permissionAsked":
-      return push(v, `a:${event.askId}`, {
+      return push(asking(v, event), `a:${event.askId}`, {
         kind: "ask",
         id,
         seq,
@@ -762,6 +838,7 @@ function applyBody(
         scripts: event.scripts ?? [],
         gitLoginOff: event.gitLoginOff === true,
         gateCheck: event.gateCheck ?? null,
+        outside: event.outside ?? null,
         folder: "",
         call: callArgs(v, event.callId),
         status: { state: "waiting" },
@@ -785,13 +862,14 @@ function applyBody(
         scripts: [],
         gitLoginOff: false,
         gateCheck: null,
+        outside: null,
         folder: event.folder,
         call: callArgs(v, event.callId),
         status: { state: "waiting" },
         undone: false,
       });
     case "permissionAnswered":
-      return update(v, `a:${event.askId}`, (row) =>
+      return update(answered(v, event), `a:${event.askId}`, (row) =>
         row.kind === "ask"
           ? {
               ...row,

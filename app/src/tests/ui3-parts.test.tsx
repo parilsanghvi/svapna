@@ -234,6 +234,8 @@ describe("U3-09 each button's kind (SP1, N1, N2)", () => {
       [COPY.S4]: "link",
       [COPY.S5]: "link",
       [w("PB1.link")]: "link",
+      "MCP servers": "link",
+      "Open MCP servers": "secondary",
       [COPY.S6]: "link",
       [COPY.S9[0]]: "secondary",
       [COPY.S9[1]]: "ghost",

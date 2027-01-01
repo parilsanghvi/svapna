@@ -415,10 +415,20 @@ const NAMES: [&str; 12] = [
     "commands that failed twice or more",
 ];
 
+/// Named only when there was one, before the commands (V2.6 MCP3 O3).
+const OUTSIDE: &str = "outside calls that failed: ";
+
 /// Whether `text` is a facts line as svapna makes one, without a command and maybe cut at its longest.
 pub(crate) fn is_facts_line(text: &str) -> bool {
     let is_cut = text.chars().count() == FACTS;
-    let parts: Vec<&str> = text.split("; ").collect();
+    let mut parts: Vec<&str> = text.split("; ").collect();
+    let before_commands = NAMES.len() - 1;
+    if parts
+        .get(before_commands)
+        .is_some_and(|part| part.starts_with(OUTSIDE))
+    {
+        parts.remove(before_commands);
+    }
     let is_plain = |value: &str| {
         let is_sign = |c: char| c.is_ascii_alphanumeric() || matches!(c, ',' | ' ');
         !value.is_empty() && value.chars().all(is_sign)
@@ -444,8 +454,12 @@ fn facts_line(task: &Task, outline: &Outline, commands: usize) -> String {
             ids.join(", ")
         }
     };
+    let outside = match outline.outside_failed {
+        0 => String::new(),
+        failed => format!("{OUTSIDE}{failed}; "),
+    };
     format!(
-        "label: {}; gate runs: {}; gate runs that failed: {}; loop guard stops: {}; discarded: {}; kept back: {}; undone: {}; files changed: {}; memories shown: {}; opened: {}; declared: {}; commands that failed twice or more: {commands}",
+        "label: {}; gate runs: {}; gate runs that failed: {}; loop guard stops: {}; discarded: {}; kept back: {}; undone: {}; files changed: {}; memories shown: {}; opened: {}; declared: {}; {outside}commands that failed twice or more: {commands}",
         outline.label.as_str(),
         outline.gate_runs,
         outline.failed_runs,

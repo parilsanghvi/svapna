@@ -1490,6 +1490,17 @@ impl Store {
         self.append_plain(id, &log_path(self.root(), id), body, false)
     }
 
+    /// As [`Store::append_log`], and on disk before it returns (V2.6 MCP3 R1).
+    /// # Errors
+    /// As for [`Store::append_task_flushed`].
+    pub fn append_log_flushed(
+        &self,
+        id: &ChatId,
+        body: &Map<String, Value>,
+    ) -> Result<(), StoreError> {
+        self.append_plain(id, &log_path(self.root(), id), body, true)
+    }
+
     /// The chat's task records, which outlive a chat delete (R3-3).
     /// # Errors
     /// [`StoreError::ChatNotFound`] when the chat folder does not exist; otherwise as for loading a JSONL file.

@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 use svapna_agent::gate::ReviewServices;
 use svapna_agent::memory::{self, FinishedMemory, OpenedMemory, RunMemory, StartMemory};
 use svapna_agent::task::{self, CloseError, CloseKind};
+use svapna_agent::tools::outside_line::result_of;
 use svapna_agent::workspace::review::{self, Clicked, Closed, NewCard, ReviewBook};
 use svapna_agent::workspace::{
     BringError, BringOutcome, BringTrigger, WorkspaceError, bring_back_unasked, bring_back_with,
@@ -3201,30 +3202,41 @@ pub async fn tool_result(shared: &Shared, params: Option<&Value>) -> Result<Valu
         .and_then(Value::as_u64)
         .filter(|s| *s > 0)
         .ok_or(ChatError::InvalidParams)?;
+    let with_kept = params.and_then(|p| p.get("withKept")) == Some(&Value::Bool(true));
     known(shared, &id).await?;
     let store = Arc::clone(&shared.store);
-    let found = blocking(move || -> Result<Option<Value>, StoreError> {
-        let mut found = None;
-        store.scan_messages(&id, |record| match records::seq_of_record(&record) {
-            Some(s) if s == seq => {
-                if record.get("type").and_then(Value::as_str) == Some("toolResult") {
-                    found = Some(
-                        record
-                            .get(records::MODEL_COPY_FIELD)
-                            .cloned()
-                            .unwrap_or(Value::Null),
-                    );
+    let found = blocking(
+        move || -> Result<Option<ChatToolResultResult>, StoreError> {
+            let mut found = None;
+            store.scan_messages(&id, |record| match records::seq_of_record(&record) {
+                Some(s) if s == seq => {
+                    if record.get("type").and_then(Value::as_str) == Some("toolResult") {
+                        found = Some(record);
+                    }
+                    ControlFlow::Break(())
                 }
-                ControlFlow::Break(())
-            }
-            Some(s) if s > seq => ControlFlow::Break(()),
-            _ => ControlFlow::Continue(()),
-        })?;
-        Ok(found)
-    })
+                Some(s) if s > seq => ControlFlow::Break(()),
+                _ => ControlFlow::Continue(()),
+            })?;
+            let Some(mut record) = found else {
+                return Ok(None);
+            };
+            let is_outside = record.contains_key(records::OUTSIDE_FIELD);
+            let call = record.get("callId").and_then(Value::as_str);
+            let outside = match call.filter(|_| is_outside) {
+                Some(call) => Some(result_of(&store.read_log(&id)?, call, with_kept)),
+                None => None,
+            };
+            let model_copy = record.remove(records::MODEL_COPY_FIELD);
+            Ok(Some(ChatToolResultResult {
+                model_copy: model_copy.unwrap_or(Value::Null),
+                outside,
+            }))
+        },
+    )
     .await??;
-    let model_copy = found.ok_or(ChatError::Reason(InvalidParamsReason::NotToolResult))?;
-    serde_json::to_value(ChatToolResultResult { model_copy }).map_err(|_| ChatError::Internal)
+    let found = found.ok_or(ChatError::Reason(InvalidParamsReason::NotToolResult))?;
+    serde_json::to_value(found).map_err(|_| ChatError::Internal)
 }
 
 /// What a send-like turn stores.
@@ -4327,6 +4339,7 @@ pub async fn delete(
         claim,
     };
     shared.workspaces.cancel_and_wait(&id).await;
+    shared.tool_connections.end_chat(id.as_str()).await;
     let env = workspaces::env(shared);
     let store = Arc::clone(&shared.store);
     let (steps, target, own) = (Arc::clone(&hub), id.clone(), Arc::clone(shared));
@@ -5098,6 +5111,10 @@ async fn task_action_held(
         .ok_or(ChatError::Reason(InvalidParamsReason::NoOpenTask))?;
     if shared.workspaces.is_preparing(&id) {
         return Err(ChatError::Reason(InvalidParamsReason::WorkspaceBusy));
+    }
+    if action == TaskAction::Discard {
+        // A program that still runs would hold or change the files that are put back.
+        shared.tool_connections.end_chat(id.as_str()).await;
     }
     let shared = Arc::clone(shared);
     let target = id.clone();

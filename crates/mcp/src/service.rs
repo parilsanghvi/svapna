@@ -113,9 +113,9 @@ impl ServiceClient {
         })
     }
 
-    fn headers(header: Option<&(String, Secret)>) -> Result<Headers, Fault> {
+    fn headers(entered: &[(String, Secret)]) -> Result<Headers, Fault> {
         let mut headers = Headers::new();
-        if let Some((name, value)) = header {
+        for (name, value) in entered {
             let bad = || Fault::EnterKeyAgain {
                 field: "key".to_owned(),
             };
@@ -130,9 +130,9 @@ impl ServiceClient {
     /// The library's settings for this connection (S3, S4).
     pub(crate) fn config(
         address: &Secret,
-        header: Option<&(String, Secret)>,
+        headers: &[(String, Secret)],
     ) -> Result<StreamableHttpClientTransportConfig, Fault> {
-        let headers = Self::headers(header)?;
+        let headers = Self::headers(headers)?;
         let mut config = StreamableHttpClientTransportConfig::with_uri(address.expose().to_owned())
             .custom_headers(headers)
             .reinit_on_expired_session(false)
@@ -177,8 +177,8 @@ impl ServiceClient {
     }
 
     /// Whether the service only knows the form of 2024, whose stream begins with a second address; that one is never asked (part 4, S5).
-    pub(crate) async fn is_of_2024(&self, header: Option<&(String, Secret)>) -> bool {
-        let Ok(headers) = Self::headers(header) else {
+    pub(crate) async fn is_of_2024(&self, headers: &[(String, Secret)]) -> bool {
+        let Ok(headers) = Self::headers(headers) else {
             return false;
         };
         let address: Arc<str> = String::from(self.entered.clone()).into();
