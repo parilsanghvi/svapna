@@ -30,7 +30,9 @@ impl Endpoint {
     pub fn url(&self, path: &str) -> Result<reqwest::Url, TransportError> {
         let parse = |text: &str| reqwest::Url::parse(text).map_err(|_| TransportError::Build);
         let root = parse(self.origin)?;
-        let is_plain = root.scheme() == "https" && root.as_str() == format!("{}/", self.origin);
+        let has_login = !root.username().is_empty() || root.password().is_some();
+        let is_whole = root.as_str() == format!("{}/", self.origin);
+        let is_plain = root.scheme() == "https" && !has_login && is_whole;
         let url = parse(&format!("{}{path}", self.origin))?;
         let kept = match url.query() {
             Some(query) => format!("{}?{query}", url.path()),
