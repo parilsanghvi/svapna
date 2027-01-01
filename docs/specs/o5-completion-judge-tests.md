@@ -860,7 +860,7 @@ Every [U] and [I] case that reaches the judge also checks:
 
 **T-O5-84 Exact types and generated TypeScript**
 - Verifies: P1, P5, O5-A19.
-- [U] `CompletionResult`, `CompletionSource` and `CompletionCause` serialise each variant as its camelCase string (`done`, `notDone`, `unsure`, `couldNotRun`; `completionJudge`; the ten causes) and refuse an unknown string. `inputTooLarge` is refused.
+- [U] `CompletionResult`, `CompletionSource` and `CompletionCause` serialise each variant as its camelCase string (`done`, `notDone`, `unsure`, `couldNotRun`; `completionJudge`; the eleven causes, `notReady` of Claude C3 J5 among them) and refuse an unknown string. `inputTooLarge` is refused.
 - [U] `CompletionVerdict` presence: `reasons` and `source` exactly when `result` is `notDone`; `cause` exactly when `couldNotRun`; `modelVersion` left out when absent. A verdict breaking a presence rule is never produced (property over every outcome T-O5-61 generates).
 - [U] `GateLayer` with `layer: "completion"` accepts `disputed` and `couldNotRun`; `verdict` present exactly when the layer is completion and finished. `gateFailure.layer` is the same type as `GateLayer.layer`.
 - [S] The generated TypeScript holds string unions for the three enums, is fresh (regenerating changes nothing), and `PROTOCOL_VERSION` is one higher than the base for the stack (or unchanged where the stack already bumped it).
