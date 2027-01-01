@@ -167,8 +167,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 22 since a chat says which model it is on, and what Claude noted, declined or lacked (#307).
-pub const PROTOCOL_VERSION: u32 = 22;
+/// The protocol version, raised on any incompatible wire change: 24 since a chat says which model it is on, and what Claude noted, declined or lacked (#307).
+pub const PROTOCOL_VERSION: u32 = 24;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
