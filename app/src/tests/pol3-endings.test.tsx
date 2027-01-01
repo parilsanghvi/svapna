@@ -1,19 +1,30 @@
 // @vitest-environment jsdom
-// Clearer endings (pol3-6-endings-keys-rename-tests.md T-POL3-01 to 38 and 87 to 91, the A cases marked [C]).
-import { act, fireEvent, screen } from "@testing-library/react";
+// Clearer endings (pol3-6-endings-keys-rename-tests.md T-POL3-01 to 38 and 87 to 99, the cases marked [C]).
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, test } from "vitest";
+import type { BringBackHeldReason } from "../generated/BringBackHeldReason";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatInfo } from "../generated/ChatInfo";
 import type { StopReason } from "../generated/StopReason";
 import { must } from "./a4-fixtures";
-import { composer, ev, openChat, push, rpcError, settle } from "./harness";
 import {
+  composer,
+  ev,
+  faceOf,
+  openChat,
+  push,
+  rpcError,
+  settle,
+} from "./harness";
+import {
+  LT_P,
   START,
   type Setup9,
   buttons,
   byUser,
   chatPane,
   finishedG,
+  gateOf,
   gStarted,
   noteEv,
   o1Info,
@@ -37,6 +48,7 @@ import {
   CALL,
   REVIEW,
   answer,
+  divider,
   failedRun,
   gate,
   gateCard,
@@ -690,5 +702,206 @@ describe("CE6 the project's path", () => {
       middle,
       end,
     ]);
+  });
+});
+
+describe("CE8 the heading of a task ended with Close task", () => {
+  const KEPT = "Closed, edits kept in the private copy";
+  const ABANDONED = "Closed as abandoned";
+
+  type Ended = Partial<Extract<ChatEvent, { type: "taskFinished" }>>;
+  const ends = (o: Ended = {}): ChatEvent =>
+    finishedG({
+      by: "user",
+      commit: "abcdef1234567",
+      gate: gateOf({ layers: [LT_P] }),
+      ...o,
+    });
+  const closes = (o: Ended = {}): ChatEvent =>
+    ends({ closedAs: "abandoned", ...o });
+  const NO_EDITS: Ended = { filesChanged: 0, commit: null };
+
+  const back = (
+    o: Partial<Extract<ChatEvent, { type: "taskBroughtBack" }>> = {},
+  ): ChatEvent => ({
+    type: "taskBroughtBack",
+    taskIds: ["t1"],
+    paths: ["a.txt", "b.txt"],
+    branch: "dev",
+    ...o,
+  });
+  const holds = (reason: BringBackHeldReason): ChatEvent => ({
+    type: "taskBringBackHeld",
+    taskIds: ["t1"],
+    reason,
+    paths: ["a.txt"],
+    ...(reason === "clash" && {
+      clashes: [{ path: "a.txt", kind: "changed", mine: "1", theirs: "2" }],
+      total: 2,
+      others: 1,
+    }),
+    ...(reason === "otherBranch" && {
+      folderBranch: { branch: "feature-x", headCommit: "a".repeat(40) },
+      chatBranch: { branch: "main", headCommit: "b".repeat(40) },
+    }),
+  });
+  const CARD_WAITS = { ...REVIEW, taskIds: ["t1"] } as ChatEvent;
+  const answers = (choice: "bringBack" | "keep"): ChatEvent => ({
+    type: "reviewCardAnswered",
+    cardId: (REVIEW as Extract<ChatEvent, { type: "reviewCard" }>).cardId,
+    answer: choice,
+  });
+  const EVERY_REASON: Record<BringBackHeldReason, true> = {
+    changedSince: true,
+    addedExists: true,
+    link: true,
+    unsupportedChange: true,
+    riskyPath: true,
+    checkoutNotReady: true,
+    applyFailed: true,
+    interrupted: true,
+    earlierNotBroughtBack: true,
+    clash: true,
+    pathConflict: true,
+    otherBranch: true,
+  };
+
+  const IN_THE_COPY: [string, ChatEvent[]][] = [
+    ["nothing said yet about the folder", []],
+    ...(Object.keys(EVERY_REASON) as BringBackHeldReason[]).map(
+      (reason): [string, ChatEvent[]] => [`held, ${reason}`, [holds(reason)]],
+    ),
+    ["a review card waits", [CARD_WAITS]],
+    ["Keep in the private copy", [CARD_WAITS, answers("keep")]],
+    ["Bring back, no files yet", [CARD_WAITS, answers("bringBack")]],
+    [
+      "Bring back, then held",
+      [CARD_WAITS, answers("bringBack"), holds("changedSince")],
+    ],
+  ];
+  const IN_THE_FOLDER: [string, ChatEvent[]][] = [
+    ["brought back", [back()]],
+    ["held, then brought back", [holds("changedSince"), back()]],
+    ["a clash, then brought back", [holds("clash"), back()]],
+    ["kept, then brought back", [CARD_WAITS, answers("keep"), back()]],
+    [
+      "the user's version of one file",
+      [holds("clash"), back({ paths: ["b.txt"], kept: ["a.txt"] })],
+    ],
+    [
+      "the user's version of every file",
+      [
+        holds("clash"),
+        back({ paths: [], kept: ["a.txt", "b.txt"], nothingWritten: true }),
+      ],
+    ],
+  ];
+
+  const heading = (at = 0): string =>
+    faceOf(must(divider(at).querySelector("h2")));
+  const count = (words: string): number =>
+    document.body.textContent.split(words).length - 1;
+  function only(words: string): void {
+    expect(heading()).toBe(words);
+    expect([count(KEPT), count(ABANDONED)]).toEqual(
+      words === KEPT ? [1, 0] : [0, 1],
+    );
+    expect(faceOf(divider())).not.toContain("[check]");
+  }
+  const stored = (events: ChatEvent[]) =>
+    openA([...START, ...EDIT, ...events], "idle", { openTask: false });
+
+  async function liveThenLoaded(
+    events: ChatEvent[],
+    words: string,
+  ): Promise<void> {
+    const s = await openA([...START, ...EDIT], "running");
+    for (const e of events) {
+      await tell(s, [e], "idle", { openTask: false });
+    }
+    only(words);
+    cleanup();
+    await stored(events);
+    only(words);
+  }
+
+  test.each(IN_THE_COPY)(
+    "T-POL3-92, 93, 94, 98, 99 in the private copy: %s",
+    async (_, after) => {
+      await liveThenLoaded([closes(), ...after], KEPT);
+    },
+  );
+
+  test("T-POL3-92 not brought back: said under it, with Bring back now", async () => {
+    await stored([closes()]);
+    expect(text(divider())).toContain("Not brought back");
+    expect(buttons(divider(), "Bring back now")).toHaveLength(1);
+  });
+
+  test("T-POL3-92, 98, 99 no edits", async () => {
+    await liveThenLoaded([closes(NO_EDITS)], ABANDONED);
+    expect(buttons(divider(), "Bring back now")).toEqual([]);
+  });
+
+  test.each(IN_THE_FOLDER)(
+    "T-POL3-95, 98, 99 in the folder: %s",
+    async (_, after) => {
+      const s = await openA([...START, ...EDIT], "running");
+      for (const e of [closes(), ...after.slice(0, -1)]) {
+        await tell(s, [e], "idle", { openTask: false });
+        only(KEPT);
+      }
+      await tell(s, after.slice(-1), "idle", { openTask: false });
+      only(ABANDONED);
+      cleanup();
+      await stored([closes(), ...after]);
+      only(ABANDONED);
+    },
+  );
+
+  test("T-POL3-96 two closed tasks, the first one brought back", async () => {
+    await stored([
+      closes(),
+      {
+        type: "userMessage",
+        messageId: "u2",
+        spans: [{ text: "and now?", origin: "typed" }],
+      },
+      { type: "taskState", taskId: "t2", state: "running" },
+      closes({ taskId: "t2" }),
+      back(),
+    ]);
+    expect([heading(0), heading(1)]).toEqual([ABANDONED, KEPT]);
+  });
+
+  test.each([...IN_THE_COPY, ...IN_THE_FOLDER])(
+    "T-POL3-97 the other endings read as before: %s",
+    async (name, after) => {
+      for (const [by, full, short] of [
+        ["agent", "Task finished", "Finished"],
+        ["user", "Marked done", "Marked done"],
+      ] as const) {
+        await stored([ends({ by }), ...after]);
+        const brought = after.at(-1)?.type === "taskBroughtBack";
+        const ticked = name === "Keep in the private copy";
+        if (brought) {
+          expect(heading()).toMatch(
+            new RegExp(`^\\[chevron-right\\] ${short} · 2 files changed`),
+          );
+        } else {
+          expect(heading()).toBe(`${ticked ? "[check] " : ""}${full}`);
+        }
+        expect([count(KEPT), count(ABANDONED)]).toEqual([0, 0]);
+        cleanup();
+      }
+    },
+  );
+
+  test("T-POL3-97 a discarded task", async () => {
+    await stored([
+      { type: "taskDiscarded", taskId: "t1", filesDiscarded: 2, flags: [] },
+    ]);
+    expect(text(divider())).toContain("Changes discarded (2 files)");
+    expect([count(KEPT), count(ABANDONED)]).toEqual([0, 0]);
   });
 });
