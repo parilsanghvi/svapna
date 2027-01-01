@@ -763,7 +763,7 @@ Every [U] or [I] judge evaluation in this document also checks:
 **T-A2-70 No measured-models list, no unmeasured or weaker-model warning**
 - Verifies: W2, W3.
 - [I] `judgeLight` a chat model not in any list, `judgeStrong` a weaker model than `models.agent` (say Flash-Lite against `gemini-helium`): no config warning at all.
-- [S] The judge and config crates hold no list of measured judge models.
+- [S] The config crate holds no list of measured judge models. The judge crate holds one for Claude alone, which decides whether Auto may use a strong check without Gemini's decision model (Claude C6 M1); it raises no config warning.
 - Runs: [I] + [S].
 
 **T-A2-71 No free-tier data note**
