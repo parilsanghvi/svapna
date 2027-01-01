@@ -1,5 +1,6 @@
 // Task dividers and the open task's Mark done, Close task and Discard, with Discard's confirmation (P2.6 T1 to T5).
 import {
+  Fragment,
   type RefObject,
   useEffect,
   useLayoutEffect,
@@ -11,6 +12,7 @@ import type { TaskUsage } from "../generated/TaskUsage";
 import {
   type BringBackLine,
   type Row,
+  hasEdits,
   isReplayed,
   waitingGate,
 } from "../model/chat";
@@ -27,6 +29,7 @@ import {
   heldReasonCopy,
   manualHidden,
   moreFilesCopy,
+  nestedCopy,
   pathConflictCopy,
   pathStatusCopy,
   refusedCopy,
@@ -47,6 +50,8 @@ import { fadeIn } from "./parts/motion";
 import { announce } from "./Live";
 import { useCovered } from "./Review";
 import { RowTime } from "./RowTime";
+import { sentCalls } from "../model/fold";
+import { sentCallsText } from "../model/serverCopy";
 import { type AppStore, useAppState } from "../model/store";
 import { dateOf, dayCopy } from "../model/times";
 
@@ -286,6 +291,10 @@ function FullEnd({
   const [filesOpen, setFilesOpen] = useState(false);
   const listed = row.files.length > 0;
   const apart = listed && row.checks === "ran";
+  // pol3 CE3: said with their names instead.
+  const flags = row.flags.filter(
+    (f) => f !== "nestedRepoSkipped" || row.nestedLeftOut.length === 0,
+  );
   const checks =
     row.checks === "ran" ? (
       <GateStrip gate={row.gate} open={open} setOpen={setOpen} />
@@ -334,8 +343,9 @@ function FullEnd({
       {editedInApp(row) && (
         <div className="task-flags">{GATE_COPY.userEdit}</div>
       )}
-      {row.flags.length > 0 && (
-        <div className="task-flags">{flagsCopy(row.flags)}</div>
+      {flags.length > 0 && <div className="task-flags">{flagsCopy(flags)}</div>}
+      {row.nestedLeftOut.length > 0 && (
+        <NestedLeftOut paths={row.nestedLeftOut} more={row.nestedLeftOutMore} />
       )}
       {covered && (
         <div className="task-bring-back held">{REVIEW_COPY.covered}</div>
@@ -544,6 +554,26 @@ function BringBack({
   );
 }
 
+function NestedLeftOut({ paths, more }: { paths: string[]; more: number }) {
+  const [before, after] = nestedCopy(paths.length + more);
+  const last = more === 0 ? paths.length - 1 : -1;
+  return (
+    <div className="task-flags">
+      {before}
+      {paths.map((path, i) => (
+        <Fragment key={path}>
+          {i > 0 && (i === last ? " and " : ", ")}
+          <code>
+            <Escaped text={path} oneLine />
+          </code>
+        </Fragment>
+      ))}
+      {more > 0 && ` ${moreFilesCopy(more)}`}
+      {after}
+    </div>
+  );
+}
+
 export function TaskDiscarded({
   row,
 }: {
@@ -589,6 +619,19 @@ export function TaskActions({
   const error = useAppState(store, (s) => s.taskErrors[chatId]);
   const confirming = useAppState(store, (s) => s.discardConfirm === chatId);
   const readOnly = useAppState(store, () => store.isReadOnly(chatId));
+  const sent = useAppState(store, (s) =>
+    confirming ? sentCalls(s.views[chatId]?.rows ?? []) : 0,
+  );
+  // pol3 CE1.
+  const edited = useAppState(store, (s) => {
+    const view = s.views[chatId];
+    return (
+      view !== undefined &&
+      s.sidebar[chatId]?.info.state !== "running" &&
+      store.hasCopy(chatId) &&
+      hasEdits(view)
+    );
+  });
   // O9 B2: the daemon refuses every task action in an onboarding chat.
   if (info === undefined || deleted || info.kind === "onboarding") {
     return null;
@@ -601,9 +644,13 @@ export function TaskActions({
   const disabled = !connected || busy !== undefined;
   return (
     <div className="task-actions">
+      {edited && !running && (
+        <p>{gateWaits ? TASK_COPY.inCopy : TASK_COPY.bringsIn}</p>
+      )}
       <div className="actions">
         {!gateWaits && (
           <Button
+            title={TASK_COPY.markDoneTip}
             disabled={disabled}
             onClick={() => {
               void store.taskAction(chatId, "markDone");
@@ -614,6 +661,7 @@ export function TaskActions({
         )}
         {!running && (
           <Button
+            title={TASK_COPY.closeTip}
             disabled={disabled}
             onClick={() => {
               void store.taskAction(chatId, "close");
@@ -624,6 +672,7 @@ export function TaskActions({
         )}
         {!running && !readOnly && (
           <Button
+            title={TASK_COPY.discardTip}
             disabled={disabled || confirming}
             onClick={() => {
               store.openDiscard(chatId);
@@ -636,7 +685,11 @@ export function TaskActions({
       {confirming && !running && !readOnly && (
         <Confirm
           label={TASK_COPY.discard}
-          text={TASK_COPY.confirmDiscard}
+          text={
+            sent === 0
+              ? TASK_COPY.confirmDiscard
+              : `${TASK_COPY.confirmDiscard} ${sentCallsText(sent)}`
+          }
           confirm={TASK_COPY.discard}
           cancel={TASK_COPY.cancel}
           disabled={!connected}

@@ -32,6 +32,8 @@ import {
 
 useA4Env();
 
+const RENAME = "Rename F2";
+
 const ASKED: ChatEvent = {
   type: "userMessage",
   messageId: "u1",
@@ -140,15 +142,20 @@ describe("U1-07 menu keys (LY5)", () => {
   test("it opens on the first item; Up, Down, Home and End move and stay at the ends", async () => {
     await twoChats();
     await openMenu("c1");
-    expect(items().map((b) => b.textContent)).toEqual([NEW_HERE, DELETE]);
-    expect(focused()).toBe(NEW_HERE);
+    expect(items().map((b) => b.textContent)).toEqual([
+      RENAME,
+      NEW_HERE,
+      DELETE,
+    ]);
+    expect(focused()).toBe(RENAME);
     for (const [k, to] of [
-      ["ArrowUp", NEW_HERE],
+      ["ArrowUp", RENAME],
+      ["ArrowDown", NEW_HERE],
       ["ArrowDown", DELETE],
       ["ArrowDown", DELETE],
       ["ArrowUp", NEW_HERE],
       ["End", DELETE],
-      ["Home", NEW_HERE],
+      ["Home", RENAME],
     ] as const) {
       await press(k);
       expect(focused(), k).toBe(to);
@@ -160,6 +167,7 @@ describe("U1-07 menu keys (LY5)", () => {
     async (k) => {
       const s = await twoChats();
       await openMenu("c1");
+      await press("ArrowDown");
       await press(k);
       expect(menu()).toBeNull();
       expect(sent(s.fr, "chat.create")).toHaveLength(1);

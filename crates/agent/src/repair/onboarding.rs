@@ -1,5 +1,6 @@
 //! Repairing an onboarding chat at start (O7 H6, H10): never resumed, a stored proposal kept, an unstarted run given one `error`.
 
+use std::collections::HashMap;
 use std::ops::ControlFlow;
 
 use serde_json::{Map, Value};
@@ -60,6 +61,7 @@ fn never_started(
         chat,
         target: Target::Tail(tail),
         stored: Vec::new(),
+        actions: HashMap::new(),
     };
     if r.target.tail().pending_error.is_none() && !unusable {
         r.error(StopReason::InterruptedByRestart, RESTART_COPY)?;
@@ -112,6 +114,7 @@ fn close_proposed(
         chat,
         target: Target::Tail(tail),
         stored: Vec::new(),
+        actions: HashMap::new(),
     };
     let last = r.target.tail().last_call_noted;
     for (call_id, name) in r.target.tail().unanswered.clone() {

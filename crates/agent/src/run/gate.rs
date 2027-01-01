@@ -366,12 +366,14 @@ impl Loop {
         let folder = gate::folder_rel(&check.folder);
         let command = check.command.clone();
         let seconds = time_limit(check).saturating_mul(60);
+        let project = self.workspace.project_id.clone();
         blocking(move || {
             let _held = held;
             if !gate::folder_usable(&root, &folder) {
                 return Err(gate::folder_fault(&folder));
             }
             let keys = (services.held_keys)();
+            let also_hidden = services.values_to_hide(&project);
             let request = RunRequest {
                 command: &command,
                 shell: &services.shell,
@@ -388,6 +390,7 @@ impl Loop {
                 agent_job: &services.agent_job,
                 stop: &stop,
                 git_login_off: login_off,
+                also_hidden: &also_hidden,
             };
             shell::run_check(&request).map_err(|e| {
                 tracing::warn!(error = %e, "a project check could not start");
@@ -616,7 +619,7 @@ impl Loop {
                 ToolResultOutcome::Error,
                 &ToolOutcome::Error { message: text },
                 display,
-                stored,
+                (stored, None),
             )
             .await?;
         self.not_run_finishing(rest).await
@@ -667,6 +670,7 @@ impl Loop {
                     name: call.name.clone(),
                     outcome: ToolResultOutcome::Ok,
                     display: gate::CANCELLED_DISPLAY.to_owned(),
+                    outside: None,
                 },
                 crate::repair::cancelled_fields(),
             )

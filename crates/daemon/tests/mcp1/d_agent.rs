@@ -91,7 +91,7 @@ async fn t02_agent_writes_ask() {
     d.fj.done();
 }
 
-/// T-MCP1-03, N1, N2: a repo's own server files add nothing and start nothing, and a server in the list changes no model request.
+/// T-MCP1-03, N1, N2: a repo's own server files add nothing and start nothing, and only a server in the list brings the two tools.
 #[tokio::test]
 async fn t03_a_repo_adds_nothing() {
     let (t, mut a, _b) = T::new("t03").await;
@@ -156,9 +156,17 @@ async fn t03_a_repo_adds_nothing() {
     let _ = run_with(&t.d, &mut a.c, &chat, always("allowOnce")).await;
     let requests = t.d.tt.model_requests();
     let (before, after) = (&requests[from].body, &requests[to].body);
-    assert!(before["tools"].is_array());
-    assert_eq!(before["tools"], after["tools"]);
-    let sent = after.to_string();
-    assert!(!sent.contains("ZebraQuill") && !sent.contains("localhost:1"));
+    // Without a server the two tools aren't sent; with one they are all that is added (V2.6 MCP3 T1).
+    let own = |tool: &Value| tool["name"] != "find_tool" && tool["name"] != "call_tool";
+    let tools_of = |body: &Value| {
+        let sent = body["tools"][0]["functionDeclarations"].as_array();
+        sent.expect("the tools").clone()
+    };
+    let (had, has) = (tools_of(before), tools_of(after));
+    assert!(had.iter().all(own));
+    assert_eq!(has.len(), had.len() + 2);
+    let rest: Vec<Value> = has.into_iter().filter(own).collect();
+    assert_eq!(rest, had);
+    assert!(!after.to_string().contains("localhost:1"));
     t.swept(&[&a], &[KEY]);
 }

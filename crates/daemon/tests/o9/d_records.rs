@@ -150,5 +150,5 @@ fn t63_bookkeeping() {
         let text = read(&format!("app/src/generated/{name}.ts"));
         assert!(text.contains(&format!("export type {name} = ")), "{name}");
     }
-    assert_eq!(svapna_protocol::PROTOCOL_VERSION, 21);
+    assert_eq!(svapna_protocol::PROTOCOL_VERSION, 22);
 }

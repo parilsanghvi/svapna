@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-// Reading a vendor's settings block (mcp1-servers-and-keys-tests.md T-MCP1-04, 05 and 50): a pure function, so nothing is saved, started or sent.
+// Reading a vendor's settings block (mcp1-servers-and-keys-tests.md T-MCP1-04, 05, 50 and 63): a pure function, so nothing is saved, started or sent.
 import { describe, expect, test } from "vitest";
 import {
   type BlockProgram,
@@ -210,21 +210,6 @@ describe("T-MCP1-05 a bad block says why", () => {
 });
 
 describe("T-MCP1-50 what is left out is named, and no text shows a key", () => {
-  test("one header is the key and the others are named", () => {
-    const team = "blue-herons";
-    for (const name of ["Authorization", "authorization"]) {
-      const server = withHeaders({ "X-Team": team, [name]: `Bearer ${KEY}` });
-      const setup = service(server);
-      expect(setup.header).toBe(name);
-      expect(setup.key).toContain(KEY);
-      expect(server.unused).toEqual(["headers.X-Team"]);
-      expect(JSON.stringify(server)).not.toContain(team);
-    }
-    const none = withHeaders({ "X-Team": team, "X-Key": KEY });
-    expect(service(none).key).toBe("");
-    expect(none.unused).toEqual(["headers.X-Team", "headers.X-Key"]);
-  });
-
   test.each(["${TOKEN}", "$TOKEN", "<token>"])(
     "an environment value %s is left empty",
     (placeholder) => {
@@ -281,5 +266,148 @@ describe("T-MCP1-50 what is left out is named, and no text shows a key", () => {
     for (let at = 0; at + 6 <= KEY.length; at += 1) {
       expect(said).not.toContain(KEY.slice(at, at + 6));
     }
+  });
+});
+
+describe("T-MCP1-63 further headers", () => {
+  const team = "blue-herons";
+
+  test.each<[Record<string, string>, string]>([
+    [{ "X-Team": team, Authorization: `Bearer ${KEY}` }, "Authorization"],
+    [{ authorization: `Bearer ${KEY}`, "X-Team": team }, "authorization"],
+  ])("Authorization is the key wherever it stands: %#", (headers, name) => {
+    const server = withHeaders(headers);
+    const setup = service(server);
+    expect(setup.header).toBe(name);
+    expect(setup.key).toContain(KEY);
+    expect(setup.headers).toEqual([{ name: "X-Team", value: team }]);
+    expect([server.unused, server.leftEmpty, server.toFill]).toEqual([
+      [],
+      [],
+      [],
+    ]);
+  });
+
+  test("the only header is the key, and of two others none is", () => {
+    const only = service(withHeaders({ "X-Team": team }));
+    expect([only.header, only.key, only.headers]).toEqual(["X-Team", team, []]);
+    const two = withHeaders({ "X-Team": team, "X-Key": KEY });
+    const setup = service(two);
+    expect([setup.header, setup.key]).toEqual(["Authorization", ""]);
+    expect(setup.headers).toEqual([
+      { name: "X-Team", value: team },
+      { name: "X-Key", value: KEY },
+    ]);
+    expect(two.unused).toEqual([]);
+    expect(two.leftEmpty).toEqual([]);
+  });
+
+  test("all of them keep their order", () => {
+    const names = ["X-C", "X-A", "Authorization", "X-B"];
+    const setup = service(
+      withHeaders(Object.fromEntries(names.map((name) => [name, `v ${name}`]))),
+    );
+    expect(setup.headers).toEqual(
+      ["X-C", "X-A", "X-B"].map((name) => ({ name, value: `v ${name}` })),
+    );
+  });
+
+  test.each(["${TEAM}", "$TEAM", "<team>"])(
+    "a header %s is left empty, named, and leaves the key alone",
+    (placeholder) => {
+      const headers = { Authorization: `Bearer ${KEY}`, "X-Team": placeholder };
+      const server = withHeaders(headers);
+      const setup = service(server);
+      expect(setup.key).toContain(KEY);
+      expect(setup.headers).toEqual([{ name: "X-Team", value: "" }]);
+      expect(server.leftEmpty).toEqual(["headers.X-Team"]);
+      expect(server.toFill).toEqual([]);
+    },
+  );
+
+  test("a placeholder inside a header stays and is named, and one in the key leaves the header alone", () => {
+    const headers = { Authorization: "Bearer <token>", "X-Team": "v-${TEAM}" };
+    const server = withHeaders({ ...headers, "X-Plain": team });
+    const setup = service(server);
+    expect(setup.key).toBe("");
+    expect(setup.headers).toEqual([
+      { name: "X-Team", value: "v-${TEAM}" },
+      { name: "X-Plain", value: team },
+    ]);
+    expect(server.leftEmpty).toEqual(["key"]);
+    expect(server.toFill).toEqual(["headers.X-Team"]);
+  });
+
+  test("a type of sse is noted, and no other", () => {
+    const old = one({ type: "sse", url: SITE });
+    expect(service(old).isOldForm).toBe(true);
+    expect(service(old).address).toBe(SITE);
+    expect(old.unused).toEqual([]);
+    for (const type of [undefined, "http", "streamable-http"]) {
+      expect(service(one({ type, url: SITE })).isOldForm).toBe(false);
+    }
+  });
+});
+
+describe("T-MCP1-63 the project's folder", () => {
+  const FOLDER = "${workspaceFolder}";
+
+  test("in arguments and environment values it is the folder a program starts in", () => {
+    const server = one({
+      command: "npx",
+      args: [
+        FOLDER,
+        `${FOLDER}/src`,
+        `--root=${FOLDER}`,
+        `${FOLDER}/a:${FOLDER}/b`,
+        "-y",
+      ],
+      env: { ROOT: FOLDER, DATA: `${FOLDER}/data` },
+    });
+    const setup = program(server);
+    expect(setup.args).toEqual([".", "./src", "--root=.", "./a:./b", "-y"]);
+    expect(setup.env).toEqual([
+      { name: "ROOT", value: "." },
+      { name: "DATA", value: "./data" },
+    ]);
+    expect(server.leftEmpty).toEqual([]);
+    expect(server.toFill).toEqual([]);
+  });
+
+  test("another placeholder beside it is still named", () => {
+    const server = one({
+      command: "npx",
+      args: [`${FOLDER}/\${NAME}`, "${userHome}"],
+      env: { DATA: `${FOLDER}/<name>` },
+    });
+    const setup = program(server);
+    expect(setup.args).toEqual(["./${NAME}", "${userHome}"]);
+    expect(setup.env).toEqual([{ name: "DATA", value: "./<name>" }]);
+    expect(server.toFill).toEqual(["args.0", "args.1", "env.DATA"]);
+  });
+
+  test("in the command, the address and a header it stays to be filled in", () => {
+    const run = one({ command: `${FOLDER}/server.exe` });
+    expect(program(run).command).toBe(`${FOLDER}/server.exe`);
+    expect(run.toFill).toEqual(["command"]);
+    const headers = { Authorization: KEY, "X-Root": `at ${FOLDER}` };
+    const far = one({ url: `https://x.test/${FOLDER}`, headers });
+    expect(service(far).address).toBe(`https://x.test/${FOLDER}`);
+    expect(service(far).headers).toEqual([
+      { name: "X-Root", value: `at ${FOLDER}` },
+    ]);
+    expect(far.toFill).toEqual(["url", "headers.X-Root"]);
+  });
+
+  test.each<[string | number, string[]]>([
+    [FOLDER, []],
+    [".", []],
+    [`${FOLDER}/sub`, ["cwd"]],
+    ["C:\\other", ["cwd"]],
+    [5, ["cwd"]],
+  ])("a cwd of %s", (cwd, unused) => {
+    const server = one({ command: "npx", cwd });
+    expect(server.unused).toEqual(unused);
+    expect(JSON.stringify(server.setup)).not.toContain("cwd");
   });
 });

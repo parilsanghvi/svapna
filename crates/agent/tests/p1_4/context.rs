@@ -73,6 +73,7 @@ fn t123_slot_order() {
         root_profile: "R".to_owned(),
         pending_list: String::new(),
         project_config: "C".to_owned(),
+        outside: String::new(),
     };
     let s = system_instruction("P\n", &slots);
     assert_eq!(s, "P\n\n## Memory\n\nR\n\n## Project settings\n\nC");

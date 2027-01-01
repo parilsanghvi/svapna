@@ -61,6 +61,8 @@ pub enum StoreError {
     },
     /// No chat with that id exists, or it was deleted (S20).
     ChatNotFound(ChatId),
+    /// The chat has a name, so it is no unused one (pol6 RN7).
+    ChatNamed(ChatId),
     /// A chat delete stopped part way; a repeat delete finishes it (S8).
     DeleteIncomplete {
         /// The chat.
@@ -139,6 +141,7 @@ impl fmt::Display for StoreError {
                 file.display()
             ),
             Self::ChatNotFound(id) => write!(f, "chat {id} not found"),
+            Self::ChatNamed(id) => write!(f, "chat {id} has a name"),
             Self::DeleteIncomplete { chat_id, remaining } => write!(
                 f,
                 "deleting chat {chat_id} stopped with {} item(s) left",

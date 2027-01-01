@@ -1,9 +1,15 @@
 // The window: sidebar, the open chat, the status line, and the cards (P1.6 S1).
 import { useEffect, useRef, useState } from "react";
 import { type AppStore, useAppState } from "../model/store";
-import { DELETE_COPY, ONBOARDING_COPY, START_COPY } from "../model/copy";
+import {
+  DELETE_COPY,
+  DROP_COPY,
+  ONBOARDING_COPY,
+  START_COPY,
+} from "../model/copy";
 import { escapedText } from "../model/escape";
 import { visitNow } from "../model/dreams";
+import { liveAsk } from "../model/chat";
 import { visitOf } from "../model/memory";
 import { ConnectionCards, DeleteCard, KeyCard, ProjectAskCard } from "./Cards";
 import { Escaped } from "./AskCard";
@@ -18,6 +24,9 @@ import { OnboardingBar, SetupCard } from "./Onboarding";
 import { Button } from "./parts/Button";
 import { Icon } from "./parts/Icon";
 import { Notice } from "./parts/Notice";
+import { KeysCard, useAppKeys } from "./Keys";
+import { HeldServersLine } from "./servers/HeldLine";
+import { ServersPage } from "./servers/Page";
 import { SettingsPage } from "./Settings";
 import { ChatRows } from "./Rows";
 import { ChatConsent } from "./dreams/Consent";
@@ -38,6 +47,27 @@ const GIT_WARNING: Record<string, string> = {
     "This project's git data leads somewhere svapna doesn't follow, so svapna treats it as a plain folder.",
 };
 
+// pol3 CE6: a path too long for its place loses its middle, never its drive or the folder's name.
+function ChatPath({ path }: { path: string }) {
+  const at = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"), 0);
+  const first = Math.min(Math.max(path.search(/[\\/]/), 0), at);
+  return (
+    <span className="mono chat-path" title={escapedText(path)}>
+      <span className="path-drive">
+        <Escaped text={path.slice(0, first)} oneLine />
+      </span>
+      <span className="path-middle">
+        <bdi dir="ltr">
+          <Escaped text={path.slice(first, at)} oneLine />
+        </bdi>
+      </span>
+      <span className="path-end">
+        <Escaped text={path.slice(at)} oneLine />
+      </span>
+    </span>
+  );
+}
+
 function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
   const info = useAppState(store, (s) => s.sidebar[chatId]?.info);
   const warning = useAppState(store, (s) =>
@@ -56,7 +86,9 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
   useFadeOnArrival(span, queueNotice, () =>
     pane.current?.querySelector(".before-composer > .notice:not(.held-line)"),
   );
-  useFadeOnArrival(span, held, () => pane.current?.querySelector(".held-line"));
+  useFadeOnArrival(span, held, () =>
+    pane.current?.querySelector(".held-line:not(.held-servers)"),
+  );
   const connected = useAppState(store, (s) => s.connection === "connected");
   const deleted = useAppState(store, (s) => s.views[chatId]?.deleted ?? false);
   const installing = useAppState(store, () => store.installing(chatId));
@@ -66,6 +98,12 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
   const starting = useAppState(
     store,
     () => onboarding && store.isPreparing(chatId),
+  );
+
+  // The card for an MCP tool gets the room of the message box in a low window (V2.6 MCP5).
+  const asksOutside = useAppState(
+    store,
+    (s) => (liveAsk(s.views[chatId])?.outside ?? null) !== null,
   );
 
   const checking = useAppState(
@@ -125,12 +163,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
               <Escaped text={chatTitle(info)} oneLine />
             </h1>
           )}
-          <span
-            className="mono chat-path"
-            title={escapedText(info?.folder ?? "")}
-          >
-            <Escaped text={info?.folder ?? ""} oneLine />
-          </span>
+          <ChatPath path={info?.folder ?? ""} />
           {info !== undefined && (
             <Button
               className="new-here"
@@ -170,12 +203,15 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
             place="pane"
           />
         )}
+        {info !== undefined && (
+          <HeldServersLine store={store} projectId={info.projectId} />
+        )}
         {fresh && <MemoryChatNotice store={store} />}
         <SetupCard store={store} chatId={chatId} />
         <ChatConsent store={store} chatId={chatId} />
         {!onboarding && <QueuedList store={store} chatId={chatId} />}
       </div>
-      <div className="below-rows">
+      <div className={asksOutside ? "below-rows with-out-card" : "below-rows"}>
         {info !== undefined && onboarding ? (
           <OnboardingBar
             store={store}
@@ -223,6 +259,7 @@ function StartScreen({ store, focus }: { store: AppStore; focus: boolean }) {
         >
           New chat <span className="hint">Ctrl+N</span>
         </Button>
+        <p className="hint">{START_COPY.keys}</p>
       </div>
       <div className="before-composer">
         <MemoryChatNotice store={store} />
@@ -232,17 +269,45 @@ function StartScreen({ store, focus }: { store: AppStore; focus: boolean }) {
   );
 }
 
+// B1 DR3, DR4: seen while a drop would count; a dialog that opens meanwhile ends it.
+function DropLayer({ onEnd }: { onEnd: () => void }) {
+  const end = useRef(onEnd);
+  end.current = onEnd;
+  useEffect(() => {
+    const look = new MutationObserver(() => {
+      if (document.querySelector("dialog[open]") !== null) {
+        end.current();
+      }
+    });
+    look.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributeFilter: ["open"],
+    });
+    return () => {
+      look.disconnect();
+    };
+  }, []);
+  return (
+    <div className="drop-layer" aria-hidden="true" onPointerMove={onEnd}>
+      <p>{DROP_COPY.layer}</p>
+    </div>
+  );
+}
+
 export function App({ store }: { store: AppStore }) {
   const open = useAppState(store, (s) => s.openChatId);
   const settings = useAppState(store, () => store.settingsProject());
   const form = useAppState(store, (s) =>
     s.mainView.kind === "onboardingForm" ? s.onboardingForm : null,
   );
+  const servers = useAppState(store, () => store.serversProject());
   const memory = useAppState(store, (s) => s.mainView.kind === "memory");
   const dreams = useAppState(store, (s) => s.mainView.kind === "dreams");
   const connection = useAppState(store, (s) => s.connection);
   const banner = useAppState(store, (s) => s.banner);
   const deleteNotice = useAppState(store, (s) => s.deleteNotice);
+  const dragged = useAppState(store, (s) => s.folderDrag);
 
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const view = useAppState(store, (s) =>
@@ -255,11 +320,16 @@ export function App({ store }: { store: AppStore }) {
           : `${s.mainView.kind}:${s.mainView.projectId}`,
   );
   const side = useSidebarFrame(view);
+  const [isListOpen, setIsListOpen] = useState(false);
+  useAppKeys(store, collapsed, () => {
+    setIsListOpen(true);
+  });
   const toggleSidebar = useRef(side.toggle);
   toggleSidebar.current = side.toggle;
 
   const fromPage = useRef(false);
-  const page = settings !== null || form !== null || memory || dreams;
+  const page =
+    settings !== null || servers !== null || form !== null || memory || dreams;
   useEffect(() => {
     fromPage.current = page;
   }, [page]);
@@ -331,6 +401,13 @@ export function App({ store }: { store: AppStore }) {
     <div className={side.shown && !side.over ? "app" : "app no-sidebar"}>
       <div ref={side.mark} className="rem-mark" aria-hidden="true" />
       <Announcer store={store} />
+      {dragged && connection === "connected" && (
+        <DropLayer
+          onEnd={() => {
+            store.endDrag();
+          }}
+        />
+      )}
       {side.over && (
         <div ref={side.layer} className="under-sidebar" onClick={side.close} />
       )}
@@ -383,6 +460,8 @@ export function App({ store }: { store: AppStore }) {
         )}
         {settings !== null ? (
           <SettingsPage key={settings} store={store} projectId={settings} />
+        ) : servers !== null ? (
+          <ServersPage key={servers} store={store} projectId={servers} />
         ) : form !== null ? (
           <DraftForm
             key={`${form.draft.chatId}:${String(form.draft.seq)}`}
@@ -412,6 +491,13 @@ export function App({ store }: { store: AppStore }) {
       <DeleteCard store={store} />
       <DreamDialogs store={store} />
       <AutoNoticeCard store={store} />
+      {isListOpen && (
+        <KeysCard
+          onClose={() => {
+            setIsListOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 }

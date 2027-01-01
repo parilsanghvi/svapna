@@ -1344,7 +1344,7 @@ Test-Case 'T-P1.0-64' 'every dependency is recorded for the crate that uses it; 
         }
     }
     # P1.6 adds the markdown renderer, GFM, the virtualiser (S4) and the test agent's component test tools (C16).
-    $prodAllowed = @('react', 'react-dom', '@tauri-apps/api', 'react-markdown', 'remark-gfm', '@tanstack/react-virtual')
+    $prodAllowed = @('react', 'react-dom', '@tauri-apps/api', 'react-markdown', 'remark-gfm', '@tanstack/react-virtual', 'highlight.js', 'lowlight')
     $devAllowed = @('@tauri-apps/cli', 'vite', '@vitejs/plugin-react', 'typescript', 'eslint', '@eslint/js', 'typescript-eslint', '@eslint-community/eslint-plugin-eslint-comments', 'prettier', 'vitest', '@types/react', '@types/react-dom', '@testing-library/react', '@testing-library/dom', 'jsdom')
     foreach ($d in (Get-NpmDeps 'dependencies')) { if ($prodAllowed -notcontains $d.Name) { "npm dependency $($d.Name) is not on the scaffold allowlist" } }
     foreach ($d in (Get-NpmDeps 'devDependencies')) { if ($devAllowed -notcontains $d.Name) { "npm devDependency $($d.Name) is not on the allowlist" } }
@@ -4439,7 +4439,7 @@ Test-Case 'T-P1.6-172' 'no raw HTML paths in the frontend; markdown with raw HTM
     foreach ($d in (Get-NpmDeps 'dependencies')) { if ($d.Name -in @('rehype-raw', 'rehype-react')) { "raw HTML renderer dependency: $($d.Name)" } }
 }
 
-Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plugin APIs; both allow-lists hold P2.6 L1, the two from O6, the two from O9, M4''s 28, catch-up''s chat.moveBranch, D10b''s 26 and MCP1''s seven (N2, A2, A7; P2.6 L1; O6 P8; O9 L3, RW4; M4 WT5; catch-up M1; V2.5 D10b; V2.6 MCP1)' {
+Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plugin APIs; both allow-lists hold P2.6 L1, the two from O6, the two from O9, M4''s 28, catch-up''s chat.moveBranch, D10b''s 26, MCP1''s seven and pol6''s chat.rename (N2, A2, A7; P2.6 L1; O6 P8; O9 L3, RW4; M4 WT5; catch-up M1; V2.5 D10b; V2.6 MCP1)' {
     foreach ($f in (Get-AppSources)) {
         $t = Read-Text $f
         foreach ($m in [regex]::Matches($t, 'invoke(<[^>]*>)?\(\s*"([^"]+)"')) {
@@ -4465,11 +4465,12 @@ Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plu
         'memory.acknowledge', 'memory.cancelCheck', 'memory.checkCodeRefs', 'memory.checkOutside', 'memory.create', 'memory.delete', 'memory.deletePreview', 'memory.edit', 'memory.group', 'memory.head', 'memory.pin', 'memory.recheck', 'memory.relink', 'memory.restore', 'memory.restorePreview', 'memory.revert', 'memory.startFresh'
         'memory.chatNotices', 'memory.counts'
         'chat.moveBranch'
+        'chat.rename'
         'dream.now', 'dream.status', 'pending.add', 'pending.drop', 'pending.list', 'project.preferences', 'project.setPreferences'
         'dream.notes', 'dream.noteSeen', 'dream.runs', 'dream.run', 'dream.marks', 'dream.memory', 'dream.items', 'dream.report'
         'dream.consent', 'dream.settings', 'dream.setSettings', 'dream.stop', 'dream.startFresh'
         'dream.reject', 'dream.dropRejection', 'dream.accept', 'dream.undoPreview', 'dream.undo', 'chat.deletePreview'
-        'toolServers.acceptChange', 'toolServers.add', 'toolServers.edit', 'toolServers.list', 'toolServers.putBack', 'toolServers.remove', 'toolServers.setOn'
+        'toolServers.acceptChange', 'toolServers.add', 'toolServers.edit', 'toolServers.list', 'toolServers.putBack', 'toolServers.refresh', 'toolServers.remove', 'toolServers.setOn', 'toolServers.tools'
     )
     $want = @($l1 | Sort-Object)
     $types = Read-Text 'app/src/relay/types.ts'
@@ -4664,10 +4665,10 @@ Test-Case 'T-L-38' 'the installer release config holds only the allowed keys and
     if ((ConvertTo-JsonText (Get-Prop $wv 'type')) -cne '"downloadBootstrapper"') { 'webviewInstallMode.type is not "downloadBootstrapper"' }
     if ((ConvertTo-JsonText (Get-Prop $wv 'silent')) -cne 'true') { 'webviewInstallMode.silent is not true' }
     $n = Get-Prop $w 'nsis'
-    Test-OnlyKeys $n 'nsis' @('installMode', 'compression', 'installerHooks', 'customLanguageFiles')
-    $wantN = [ordered]@{ installMode = '"currentUser"'; compression = '"zlib"'; installerHooks = '"installer-hooks.nsh"'; customLanguageFiles = '{"English":"installer-english.nsh"}' }
+    Test-OnlyKeys $n 'nsis' @('installMode', 'compression', 'installerHooks', 'installerIcon', 'uninstallerIcon', 'headerImage', 'sidebarImage', 'customLanguageFiles')
+    $wantN = [ordered]@{ installMode = '"currentUser"'; compression = '"zlib"'; installerHooks = '"installer-hooks.nsh"'; installerIcon = '"icons/icon.ico"'; uninstallerIcon = '"icons/icon.ico"'; headerImage = '"icons/installer-header.bmp"'; sidebarImage = '"icons/installer-side.bmp"'; customLanguageFiles = '{"English":"installer-english.nsh"}' }
     foreach ($k in $wantN.Keys) { if ((ConvertTo-JsonText (Get-Prop $n $k)) -cne $wantN[$k]) { "nsis.$k is $(ConvertTo-JsonText (Get-Prop $n $k)), expected $($wantN[$k])" } }
-    foreach ($f in @('app/src-tauri/installer-hooks.nsh', 'app/src-tauri/installer-english.nsh')) { if (-not (Test-Path -LiteralPath (Join-Path $root $f))) { "$f is missing" } }
+    foreach ($f in @('app/src-tauri/installer-hooks.nsh', 'app/src-tauri/installer-english.nsh', 'app/src-tauri/icons/icon.ico', 'app/src-tauri/icons/installer-header.bmp', 'app/src-tauri/icons/installer-side.bmp')) { if (-not (Test-Path -LiteralPath (Join-Path $root $f))) { "$f is missing" } }
 }
 
 # ci.ps1's Test-ReleaseConfig, loaded from its AST and run against fixture folders.
@@ -4723,6 +4724,10 @@ Test-Case 'T-L-39 (unit)' 'ci.ps1''s release config check passes the committed f
         'active as a string'                    = { param($o) $o.bundle.active = 'true' }
         'externalBin another binary'            = { param($o) $o.bundle.externalBin = @('binaries/svapna-daemon', 'binaries/other') }
         'installerHooks another file'           = { param($o) $o.bundle.windows.nsis.installerHooks = 'other.nsh' }
+        'installerIcon another file'            = { param($o) $o.bundle.windows.nsis.installerIcon = 'other.ico' }
+        'uninstallerIcon another file'          = { param($o) $o.bundle.windows.nsis.uninstallerIcon = 'other.ico' }
+        'headerImage another file'              = { param($o) $o.bundle.windows.nsis.headerImage = '../other.bmp' }
+        'sidebarImage another file'             = { param($o) $o.bundle.windows.nsis.sidebarImage = 'other.bmp' }
         'a second language file'                = { param($o) & $add $o.bundle.windows.nsis.customLanguageFiles 'French' 'fr.nsh' }
         'empty publisher'                       = { param($o) $o.bundle.publisher = ' ' }
         'version'                               = { param($o) & $add $o 'version' '9.9.9' }

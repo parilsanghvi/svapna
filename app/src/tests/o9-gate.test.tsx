@@ -510,6 +510,7 @@ describe("G5 to G8: the gate card", () => {
         "memory.chatNotices",
         "projectConfig.get",
         "provider.hasKey",
+        "toolServers.list",
       ]).toContain(m);
     }
     await then(s, gAnswered("markDone"));
