@@ -124,8 +124,13 @@ async fn t66_t68_attempts_and_cuts() {
 async fn t67_zero_attempts() {
     let f = F0::new("t67");
     let d = D::start("t67");
-    let mut c = d.client().await;
+    let mut c = d.ready().await;
     let chat = d.create(&mut c, &f.repo).await;
+    let gone = json!({ "provider": "gemini" });
+    assert_eq!(
+        c.call("provider.removeKey", gone).await["result"],
+        json!({})
+    );
     let ev = d.run(&mut c, &chat, "no key").await;
     assert_eq!(
         of_type(&ev, "messageStarted"),

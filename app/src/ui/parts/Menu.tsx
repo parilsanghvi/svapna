@@ -1,5 +1,12 @@
 // The one menu, for a chat's row and the composer's mode: arrow keys, Esc and Tab, and focus back to what opened it (UI-1 LY5).
-import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import {
+  type FocusEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import { Icon } from "./Icon";
 import { fadeIn } from "./motion";
 
@@ -21,35 +28,47 @@ const MOVES: Partial<Record<string, (at: number, last: number) => number>> = {
   End: (_, last) => last,
 };
 
-export function Menu({
-  label,
-  items,
-  className,
+interface MenuKeys {
+  menu: RefObject<HTMLDivElement | null>;
+  back: () => void;
+  onBlur: (e: FocusEvent<HTMLDivElement>) => void;
+}
+
+// What every menu does with keys, focus and clicks; `page` names the list shown, and `onUp` leads out of an inner one.
+function useMenu({
   opener,
   onClose,
+  page = "",
+  onUp = null,
+  giveFocus = () => {
+    opener()?.focus();
+  },
 }: {
-  label: string;
-  items: MenuItem[];
-  className?: string;
   opener: () => HTMLElement | null;
   onClose: () => void;
-}) {
+  page?: string;
+  onUp?: (() => void) | null;
+  giveFocus?: () => void;
+}): MenuKeys {
   const menu = useRef<HTMLDivElement>(null);
-  const latest = useRef({ opener, onClose });
-  latest.current = { opener, onClose };
+  const latest = useRef({ opener, onClose, onUp, giveFocus });
+  latest.current = { opener, onClose, onUp, giveFocus };
   const back = () => {
     latest.current.onClose();
-    latest.current.opener()?.focus();
+    latest.current.giveFocus();
   };
   useLayoutEffect(() => {
+    fadeIn(menu.current);
+  }, []);
+  useLayoutEffect(() => {
     const el = menu.current;
-    fadeIn(el);
     (
+      el?.querySelector<HTMLElement>("[data-came-from]:enabled") ??
       el?.querySelector<HTMLElement>('[aria-checked="true"]:enabled') ??
       el?.querySelector<HTMLElement>("button:enabled") ??
       el
     )?.focus();
-  }, []);
+  }, [page]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing) {
@@ -58,7 +77,11 @@ export function Menu({
       if (e.key === "Escape" || (e.key === "Tab" && !e.ctrlKey)) {
         e.preventDefault();
         e.stopImmediatePropagation();
-        back();
+        if (e.key === "Escape" && latest.current.onUp !== null) {
+          latest.current.onUp();
+        } else {
+          back();
+        }
         return;
       }
       const move = MOVES[e.key];
@@ -88,7 +111,7 @@ export function Menu({
       window.setTimeout(() => {
         const active = document.activeElement;
         if (active === null || active === document.body) {
-          from?.focus();
+          latest.current.giveFocus();
         }
       }, 0);
     };
@@ -99,6 +122,170 @@ export function Menu({
       window.removeEventListener("mousedown", onDown);
     };
   }, []);
+  const onBlur = (e: FocusEvent<HTMLDivElement>) => {
+    const to = e.relatedTarget;
+    if (
+      to !== null &&
+      !e.currentTarget.contains(to) &&
+      opener()?.contains(to) !== true
+    ) {
+      onClose();
+    }
+  };
+  return { menu, back, onBlur };
+}
+
+// A menu of several groups, and of lists that open in its place; `children` gets what closes it and gives the focus back.
+export function GroupedMenu({
+  label,
+  className,
+  page,
+  opener,
+  onUp,
+  giveFocus,
+  onClose,
+  children,
+}: {
+  label: string;
+  className: string;
+  page: string;
+  opener: () => HTMLElement | null;
+  onUp: (() => void) | null;
+  onClose: () => void;
+  giveFocus: () => void;
+  children: (back: () => void) => ReactNode;
+}) {
+  const { menu, back, onBlur } = useMenu({
+    opener,
+    onClose,
+    page,
+    onUp,
+    giveFocus,
+  });
+  return (
+    <div
+      ref={menu}
+      className={`menu ${className}`}
+      role="menu"
+      aria-label={label}
+      tabIndex={-1}
+      onBlur={onBlur}
+    >
+      {children(back)}
+    </div>
+  );
+}
+
+export function MenuGroup({
+  head,
+  onBack,
+  backLabel,
+  children,
+}: {
+  head: string;
+  // With it the head is the way back to the menu this list opened from.
+  onBack?: () => void;
+  backLabel?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="menu-group" role="group" aria-label={head}>
+      {onBack === undefined ? (
+        <div className="menu-head">{head}</div>
+      ) : (
+        <button
+          type="button"
+          role="menuitem"
+          tabIndex={-1}
+          className="menu-line menu-back"
+          aria-label={backLabel}
+          onClick={onBack}
+        >
+          <Icon name="chevron-left" />
+          {head}
+        </button>
+      )}
+      {children}
+    </div>
+  );
+}
+
+export function MenuNote({ children }: { children: ReactNode }) {
+  return <p className="menu-note">{children}</p>;
+}
+
+export function MenuPick({
+  label,
+  hint,
+  isOn,
+  isOff,
+  onPick,
+}: {
+  label: ReactNode;
+  hint?: string | undefined;
+  isOn: boolean;
+  isOff: boolean;
+  onPick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="menuitemradio"
+      aria-checked={isOn}
+      tabIndex={-1}
+      className="menu-line"
+      disabled={isOff}
+      onClick={onPick}
+    >
+      {isOn && <Icon name="check" />}
+      {label}
+      {hint !== undefined && <span className="menu-hint">{hint}</span>}
+    </button>
+  );
+}
+
+// `isFrom`: the list just left opened from here, so the focus comes back to it.
+export function MenuOpens({
+  label,
+  hint,
+  isFrom,
+  onOpen,
+}: {
+  label: string;
+  hint: ReactNode;
+  isFrom: boolean;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      tabIndex={-1}
+      className="menu-line opens"
+      data-came-from={isFrom ? "" : undefined}
+      onClick={onOpen}
+    >
+      {label}
+      <Icon name="chevron-right" />
+      <span className="menu-hint">{hint}</span>
+    </button>
+  );
+}
+
+export function Menu({
+  label,
+  items,
+  className,
+  opener,
+  onClose,
+}: {
+  label: string;
+  items: MenuItem[];
+  className?: string;
+  opener: () => HTMLElement | null;
+  onClose: () => void;
+}) {
+  const { menu, back, onBlur } = useMenu({ opener, onClose });
   return (
     <div
       ref={menu}
@@ -106,16 +293,7 @@ export function Menu({
       role="menu"
       aria-label={label}
       tabIndex={-1}
-      onBlur={(e) => {
-        const to = e.relatedTarget;
-        if (
-          to !== null &&
-          !e.currentTarget.contains(to) &&
-          opener()?.contains(to) !== true
-        ) {
-          onClose();
-        }
-      }}
+      onBlur={onBlur}
     >
       {items.map((item) => (
         <button

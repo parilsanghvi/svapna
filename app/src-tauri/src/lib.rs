@@ -12,7 +12,7 @@ use relay::{
 };
 use serde_json::Value;
 use svapna_ipc::{ClientConfig, ConnectError, Connection};
-use svapna_protocol::{BuildVersion, HelloResult, Secret};
+use svapna_protocol::{BuildVersion, HelloResult, ProviderId, Secret};
 use tauri::ipc::Channel;
 use tauri::menu::{Menu, MenuItem, Submenu};
 use tauri::webview::NewWindowResponse;
@@ -215,7 +215,7 @@ async fn daemon_request(
 #[tauri::command]
 async fn set_key(
     relay: State<'_, Arc<Relay>>,
-    provider: String,
+    provider: ProviderId,
     key: Secret,
 ) -> Result<Value, RelayError> {
     relay.set_key(provider, key).await

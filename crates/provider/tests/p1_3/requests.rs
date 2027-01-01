@@ -282,10 +282,13 @@ async fn t109_url_and_key() {
     let debug = format!("{r:?}");
     assert!(super::support::leak(&debug, &h.key).is_none(), "{debug}");
     assert_eq!(
-        svapna_provider::transport::GEMINI_ORIGIN,
+        svapna_provider::gemini::ENDPOINT.origin,
         "https://generativelanguage.googleapis.com"
     );
-    assert_eq!(svapna_provider::transport::API_KEY_HEADER, "x-goog-api-key");
+    assert_eq!(
+        svapna_provider::gemini::ENDPOINT.key_header,
+        "x-goog-api-key"
+    );
 }
 
 /// T-P1.3-110: tool declarations with the schema as given (G2).

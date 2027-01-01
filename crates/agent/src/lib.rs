@@ -4,6 +4,7 @@ pub mod auto;
 pub mod cancel;
 pub mod context;
 pub mod copy;
+pub mod decline;
 pub mod gate;
 pub mod history;
 pub mod memory;
@@ -27,7 +28,7 @@ use std::path::PathBuf;
 use serde_json::{Map, Value, json};
 
 pub use cancel::CancelToken;
-pub use history::{ChatHistory, PROVIDER_ERROR_NOTE, RESUME_NOTE, TaskMark};
+pub use history::{ChatHistory, PROVIDER_ERROR_NOTE, RESUME_NOTE, STOPPED_NOTE, TaskMark};
 pub use project_config::{
     ProjectConfigBook, ProjectConfigCause, ProjectConfigError, ProjectConfigEvent,
     ProjectConfigListener, ProjectConfigStatusListener, ProjectConfigView, config_from_wire,
@@ -55,15 +56,16 @@ pub fn new_message_id() -> String {
     uuid::Uuid::now_v7().to_string()
 }
 
-/// The `tasks.jsonl` record that opens a task (T1).
+/// The `tasks.jsonl` record that opens a task (T1); `model` is `None` in a chat that has none yet (Claude C3 M1).
 #[must_use]
-pub fn task_record(
+pub fn task_record<'a>(
     task_id: &str,
     started_at: &str,
     request_seq: u64,
     system_prompt_version: u32,
-    model: &str,
+    model: impl Into<Option<&'a str>>,
 ) -> Map<String, Value> {
+    let model: Option<&str> = model.into();
     to_map(json!({
         "taskId": task_id,
         "startedAt": started_at,

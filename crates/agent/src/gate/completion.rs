@@ -15,14 +15,29 @@ use svapna_protocol::{
     GateLayerKind, GateLayerState, ProjectConfig, Secret, SpanOrigin, UserMessageSpan,
 };
 use svapna_provider::clock::BoxFuture;
+use svapna_provider::{ProviderId, provider_of};
 use svapna_store::{ChatId, Store, StoreError};
 
 use super::surface::policy_change;
 use super::{GATE_FIELD, GateEnd, MARK_FAILED};
 use crate::cancel::CancelToken;
+use crate::decline::DECLINED_MESSAGE;
+use crate::history::ChatHistory;
 use crate::shell;
 use crate::task::CloseError;
 use crate::workspace::{self, TakenTree, WorkspaceEnv, WorkspaceError};
+
+/// Gives the check of a task's end, with the model it has now (Claude C3 J1).
+pub trait EndCheck: Send + Sync {
+    /// The check for one judgement.
+    fn now(&self) -> CompletionJudge;
+}
+
+impl EndCheck for CompletionJudge {
+    fn now(&self) -> Self {
+        self.clone()
+    }
+}
 
 /// The stored-only field of a `finish_task` result layer 5 failed: `{ layer, reasons, source }` (O5 H2a).
 pub const GATE_FAILURE_FIELD: &str = "gateFailure";
@@ -123,6 +138,7 @@ const fn wire_cause(cause: svapna_judge::CompletionCause) -> CompletionCause {
         Judge::RequestTooLarge => CompletionCause::RequestTooLarge,
         Judge::Blocked => CompletionCause::Blocked,
         Judge::MalformedVerdict => CompletionCause::MalformedVerdict,
+        Judge::NotReady => CompletionCause::NotReady,
     }
 }
 
@@ -209,7 +225,12 @@ struct TaskMessages {
 }
 
 impl TaskMessages {
-    fn apply(&mut self, record: &Map<String, Value>, task_id: &str) {
+    fn apply(
+        &mut self,
+        record: &Map<String, Value>,
+        task_id: &str,
+        is_declined: &dyn Fn(u64) -> bool,
+    ) {
         if self.past {
             return;
         }
@@ -241,7 +262,15 @@ impl TaskMessages {
                 else {
                     return;
                 };
-                let message = spans.into_iter().map(span).collect();
+                let seq = crate::records::seq_of_record(record);
+                let message = if seq.is_some_and(is_declined) {
+                    vec![CompletionSpan {
+                        origin: svapna_judge::SpanOrigin::Typed,
+                        text: DECLINED_MESSAGE.to_owned(),
+                    }]
+                } else {
+                    spans.into_iter().map(span).collect()
+                };
                 if self.open {
                     self.messages.push(message);
                 } else {
@@ -267,10 +296,11 @@ fn task_messages(
     store: &Store,
     chat: &ChatId,
     task_id: &str,
+    is_declined: &dyn Fn(u64) -> bool,
 ) -> Result<Vec<Vec<CompletionSpan>>, StoreError> {
     let mut found = TaskMessages::default();
     store.scan_messages(chat, |record| {
-        found.apply(&record, task_id);
+        found.apply(&record, task_id, is_declined);
         ControlFlow::Continue(())
     })?;
     if found.task.as_deref() != Some(task_id) {
@@ -334,6 +364,19 @@ pub(crate) enum NoInput {
 }
 
 impl Facts<'_> {
+    /// The task's user messages; Claude gets a short text for each it declined (Claude C3 D4).
+    fn messages(&self, judge: &CompletionJudge) -> Result<Vec<Vec<CompletionSpan>>, StoreError> {
+        let mut history = ChatHistory::new();
+        if provider_of(judge.model()) == ProviderId::Claude {
+            self.store.scan_messages(self.chat, |record| {
+                history.apply(&record);
+                ControlFlow::Continue(())
+            })?;
+        }
+        let is_declined = |seq| history.has_declined(seq);
+        task_messages(self.store, self.chat, self.task_id, &is_declined)
+    }
+
     /// The guard's two sections, or every change in the first when it gave none (O5 I6).
     fn sections(&self) -> [Vec<Change>; 2] {
         self.guard.map_or_else(
@@ -364,8 +407,7 @@ impl Facts<'_> {
         };
         let task = CompletionTask {
             criteria: self.config.criteria.clone(),
-            user_messages: task_messages(self.store, self.chat, self.task_id)
-                .map_err(|e| failed(e.into()))?,
+            user_messages: self.messages(judge).map_err(|e| failed(e.into()))?,
             checks: checks(self.config, self.layers),
         };
         let [first, rest] = self.sections();

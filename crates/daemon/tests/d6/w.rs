@@ -2,16 +2,16 @@
 
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use svapna_daemon_lib::provider::{
-    GeminiOptions, KeyEntry, KeyStore, KeyStoreError, MemoryKeyStore,
+    GeminiOptions, KeyEntry, KeyStore, KeyStoreError, MemoryKeyStore, Transport,
 };
 use svapna_daemon_lib::test_support::{TestDaemon, TestOptions, TestParts};
-use svapna_daemon_lib::{DreamChoice, DreamSeams, MemorySeams, ResumeGate, StepsMaker};
+use svapna_daemon_lib::{DreamChoice, DreamSeams, MemorySeams, ModelSeams, ResumeGate, StepsMaker};
 use svapna_dream::DreamState;
 use svapna_memory::{CommitId, MemoryRepo};
 use svapna_protocol::Secret;
@@ -86,6 +86,8 @@ pub struct How {
     pub keyless: bool,
     /// Whether the keychain gives an error while a dream runs.
     pub locked: Arc<AtomicBool>,
+    /// The entry of each look into the keychain, such as `claude-` and the home's hash.
+    pub reads: Arc<Mutex<Vec<String>>>,
     /// The provider of a model; none is the only one there is.
     pub provider_of: Option<ProviderOf>,
     /// Other steps than the script's.
@@ -96,6 +98,10 @@ pub struct How {
     pub trial: Option<String>,
     /// Whether the trial and its key are left to the variables, which only a process of the test's own may ask for.
     pub by_variables: bool,
+    /// Claude's side of the network, and the key the user stores for it.
+    pub claude: Option<(Arc<dyn Transport>, String)>,
+    /// What this build lets Claude's models do; none is as shipped.
+    pub models: Option<ModelSeams>,
 }
 
 impl Default for How {
@@ -109,11 +115,14 @@ impl Default for How {
             key: None,
             keyless: false,
             locked: Arc::default(),
+            reads: Arc::default(),
             provider_of: None,
             steps: None,
             git: None,
             trial: None,
             by_variables: false,
+            claude: None,
+            models: None,
         }
     }
 }
@@ -143,10 +152,14 @@ pub fn again() -> How {
 struct Keys {
     inner: MemoryKeyStore,
     locked: Arc<AtomicBool>,
+    reads: Arc<Mutex<Vec<String>>>,
 }
 
 impl KeyStore for Keys {
     fn get(&self, entry: &KeyEntry) -> Result<Option<Secret>, KeyStoreError> {
+        let mut reads = self.reads.lock().unwrap_or_else(PoisonError::into_inner);
+        reads.push(entry.user.clone());
+        drop(reads);
         if self.locked.load(Ordering::SeqCst) {
             return Err(KeyStoreError::Unavailable);
         }
@@ -284,6 +297,7 @@ impl Off {
                 keys: Arc::new(Keys {
                     inner: self.keys.clone(),
                     locked: Arc::clone(&how.locked),
+                    reads: Arc::clone(&how.reads),
                 }),
                 transport: Arc::new(self.tf.clone()),
                 clock: Arc::new(self.fc.clone()),
@@ -298,6 +312,8 @@ impl Off {
             },
             TestOptions {
                 clones_root: Some(self.folders.path.join("svwt")),
+                claude: how.claude.clone().map(|(claude, _)| claude),
+                models: how.models,
                 ..TestOptions::default()
             },
             svapna_agent::gate::GateSeams::default(),
@@ -320,6 +336,11 @@ impl Off {
         let key = how.key.clone().unwrap_or_else(canary_key);
         if !how.keyless {
             let set = json!({ "provider": "gemini", "key": key });
+            let r = a.call("provider.setKey", set).await;
+            assert_eq!(r["result"], json!({}), "{r}");
+        }
+        if let Some((_, key)) = &how.claude {
+            let set = json!({ "provider": "claude", "key": key });
             let r = a.call("provider.setKey", set).await;
             assert_eq!(r["result"], json!({}), "{r}");
         }

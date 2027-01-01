@@ -12,7 +12,7 @@ use crate::support::canary_key;
 use crate::w::*;
 
 /// A PC with one chat of PA, whose one task is closed; its message holds `text` and what TF reads.
-fn off(label: &str, text: Option<&str>) -> Off {
+pub fn off(label: &str, text: Option<&str>) -> Off {
     let home = Home::new(label);
     let pc = Pc::on(Nights {
         w: home.open(),
@@ -40,7 +40,7 @@ fn real() -> How {
 }
 
 /// Why each run ended.
-fn ends(dd: &Dd) -> Vec<Value> {
+pub fn ends(dd: &Dd) -> Vec<Value> {
     let runs = dd.runs().into_iter();
     runs.map(|run| run["ended"]["why"].clone()).collect()
 }

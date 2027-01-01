@@ -54,6 +54,7 @@ use std::collections::VecDeque;
 use svapna_agent::auto::{AutoBook, AutoSeams};
 use svapna_daemon_lib::AutoSetup;
 use svapna_daemon_lib::provider::clock::BoxFuture;
+use svapna_daemon_lib::provider::gemini::ENDPOINT;
 use svapna_daemon_lib::provider::{
     GeminiOptions, HttpRequest, HttpResponse, Jitter, KeyStore as _, MemoryKeyStore,
     ReqwestTransport, ResponseBody, TokioClock, Transport, TransportError,
@@ -220,7 +221,10 @@ fn live_parts(home: &Path) -> Result<Option<(live::Live<ReqwestTransport>, Strin
             ("the computer's name", of("COMPUTERNAME")),
         ],
     };
-    Ok(Some((live::Live::new(ReqwestTransport::new(), task), key)))
+    Ok(Some((
+        live::Live::new(ReqwestTransport::new(ENDPOINT), task),
+        key,
+    )))
 }
 
 /// A3 kills: with `SVAPNA_TEST_STOP_AT` as `before <type>` or `after <type>`, stops for good at that record of a chat's messages and says so.

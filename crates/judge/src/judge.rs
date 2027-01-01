@@ -7,25 +7,25 @@ use std::time::Duration;
 use serde_json::Value;
 use svapna_provider::{
     CallRequest, Clock, DecideAnswer, DecideQuestion, DecideRequest, Event, Message, Part,
-    Provider, ProviderError, RetryPolicy, Role,
+    Provider, ProviderError, ProviderId, RetryPolicy, Role, provider_of,
 };
 
 use crate::classes::{ClassTable, ClassVerdict, ORDINARY_DEVELOPMENT, ORDINARY_IN_CLONE};
 use crate::config::{
     ConfigWarning, DEFAULT_JUDGE_LIGHT, DEFAULT_JUDGE_STRONG, JUDGE_LIGHT_KEY, JUDGE_STRONG_KEY,
-    JudgeConfig, role,
+    JudgeConfig, LIGHT_OFF, role,
 };
 use crate::input::{JudgeInput, has_strong_evidence};
 use crate::meter::{MeterHandle, Metered};
 use crate::outcome::{
     CallResult, FailureCause, JudgeCall, JudgeOutcome, JudgeRole, LightAnswer, LightAnswers,
-    LightResult, Method, Stage, StrongReason, StrongResult, Verdict,
+    LightResult, Method, Stage, StrongReason, StrongResult, Verdict, whole,
 };
 use crate::render::{InputTooLarge, render};
 
 /// The strong stage's fixed prompt (S2).
 pub const STRONG_PROMPT: &str = include_str!("../data/strong-prompt.txt");
-/// The light chat method's fixed prompt (L4).
+/// The prompt of the first look by a chat model, which no longer runs; it stays a part of the judge's hash until the next run that is due anyway (Claude C6 J2).
 pub const LIGHT_CHAT_PROMPT: &str = include_str!("../data/light-chat-prompt.txt");
 /// The strong stage's thinking level (Z6), pinned and sent whenever the model lists it.
 pub const STRONG_THINKING_LEVEL: &str = "medium";
@@ -33,20 +33,32 @@ pub const STRONG_THINKING_LEVEL: &str = "medium";
 pub const LIGHT_DEADLINE: Duration = Duration::from_secs(5);
 /// The strong stage's deadline per attempt (Z3).
 pub const STRONG_DEADLINE: Duration = Duration::from_secs(60);
+/// The most tokens Claude's strong answer may take, thinking included, so that what one check can cost is known; an answer cut off here asks the user (Claude C6 R1).
+pub const CLAUDE_OUTPUT_LIMIT: u32 = 8_000;
 /// The strong re-ask's note (S4).
 pub const STRONG_REASK_NOTE: &str = "[svapna harness note] Answer with exactly one line: ALLOW, BLOCK or ASK, a space, and a class id.";
-/// The light chat re-ask's note (L4).
+/// Its re-ask's note, kept for the same reason.
 pub const LIGHT_REASK_NOTE: &str =
     "[svapna harness note] Answer with exactly one word: ALLOW or UNSURE.";
 
-/// The judge, built once when the daemon starts (R2, R4).
+/// The models of the two stages (Claude C3 J).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JudgePair {
+    /// The light stage's; `None` when there is no such stage.
+    pub light: Option<String>,
+    /// The strong stage's.
+    pub strong: String,
+    /// Whether the strong stage counts only once a decision model has answered.
+    pub needs_light: bool,
+}
+
+/// The judge, with its models fixed for its life (R2, R4).
 pub struct Judge {
     provider: Arc<dyn Provider>,
     clock: Arc<dyn Clock>,
     table: ClassTable,
-    light_model: String,
-    light_method: Method,
-    light_thinking_level: Option<String>,
+    light_model: Option<String>,
+    needs_light: bool,
     strong_model: String,
     strong_system: String,
     strong_thinking_level: Option<String>,
@@ -56,7 +68,6 @@ impl std::fmt::Debug for Judge {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Judge")
             .field("light_model", &self.light_model)
-            .field("light_method", &self.light_method)
             .field("strong_model", &self.strong_model)
             .finish_non_exhaustive()
     }
@@ -86,7 +97,7 @@ fn user(text: &str) -> Message {
     }
 }
 
-/// The model's answer as the agent loop replays a model turn, every part with its provider value and no empty message, then the note (S4, L4).
+/// The model's answer as the agent loop replays a model turn, every part with its provider value and no empty message, then the note (S4).
 fn push_reask(messages: &mut Vec<Message>, parts: Vec<Part>, note: &str) {
     if !parts.is_empty() {
         messages.push(Message {
@@ -109,7 +120,7 @@ fn parse_strong<'a>(text: &'a str, table: &ClassTable) -> Option<(&'a str, &'a s
 }
 
 impl Judge {
-    /// The judge for the configured roles, with the shipped class table; the light method is fixed here (R1 to R3).
+    /// The judge for the configured roles, with the shipped class table; a first check that isn't a decision model is off (R1 to R3, Claude C6 J2).
     #[must_use]
     pub fn from_config(
         config: &JudgeConfig,
@@ -129,37 +140,57 @@ impl Judge {
             JUDGE_STRONG_KEY,
             &mut warnings,
         );
+        if strong_model == LIGHT_OFF {
+            warnings.push(ConfigWarning::InvalidValue {
+                key: JUDGE_STRONG_KEY.to_owned(),
+            });
+            DEFAULT_JUDGE_STRONG.clone_into(&mut strong_model);
+        }
         if !provider.capabilities(&strong_model).chat {
             warnings.push(ConfigWarning::NotAChatModel {
                 key: JUDGE_STRONG_KEY.to_owned(),
             });
             DEFAULT_JUDGE_STRONG.clone_into(&mut strong_model);
         }
-        let light = provider.capabilities(&light_model);
-        let light_method = if light.decide {
-            Method::Decide
-        } else {
-            Method::Chat
+        let is_named = light_model != LIGHT_OFF;
+        if is_named && !provider.capabilities(&light_model).decide {
+            warnings.push(ConfigWarning::NotADecisionModel {
+                key: JUDGE_LIGHT_KEY.to_owned(),
+            });
+        }
+        let pair = JudgePair {
+            light: is_named.then_some(light_model),
+            strong: strong_model,
+            needs_light: false,
         };
-        let light_thinking_level = light.thinking_levels.first().map(|l| (*l).to_owned());
+        (Self::of(pair, provider, clock), warnings)
+    }
+
+    /// The judge of these models, with the shipped class table; a light model that can't decide counts as none (Claude C3 J1, C6 J2).
+    #[must_use]
+    pub fn of(pair: JudgePair, provider: Arc<dyn Provider>, clock: Arc<dyn Clock>) -> Self {
+        let JudgePair {
+            light: light_model,
+            strong: strong_model,
+            needs_light,
+        } = pair;
+        let light_model = light_model.filter(|model| provider.capabilities(model).decide);
         let strong_thinking_level = provider
             .capabilities(&strong_model)
             .thinking_levels
             .contains(&STRONG_THINKING_LEVEL)
             .then(|| STRONG_THINKING_LEVEL.to_owned());
         let table = ClassTable::shipped().clone();
-        let judge = Self {
+        Self {
             provider,
             clock,
             strong_system: format!("{STRONG_PROMPT}{}", table.render_for_prompt()),
             table,
             light_model,
-            light_method,
-            light_thinking_level,
+            needs_light,
             strong_model,
             strong_thinking_level,
-        };
-        (judge, warnings)
+        }
     }
 
     /// The same judge with another class table, for tests and A5's runner; the shipped one is unchanged.
@@ -170,16 +201,10 @@ impl Judge {
         self
     }
 
-    /// `judgeLight`'s model.
+    /// `judgeLight`'s model, or `off`.
     #[must_use]
     pub fn light_model(&self) -> &str {
-        &self.light_model
-    }
-
-    /// The light stage's method, fixed for the judge's life (R2).
-    #[must_use]
-    pub const fn light_method(&self) -> Method {
-        self.light_method
+        self.light_model.as_deref().unwrap_or(LIGHT_OFF)
     }
 
     /// `judgeStrong`'s model.
@@ -205,29 +230,24 @@ impl Judge {
         let rendered = match render(input) {
             Ok(rendered) => rendered,
             Err(InputTooLarge) => {
-                return JudgeOutcome {
-                    verdict: Verdict::Unavailable {
-                        cause: FailureCause::InputTooLarge,
-                    },
-                    light: LightResult {
-                        method: self.light_method,
-                        answer: LightAnswer::NotRun,
-                        cause: Some(FailureCause::InputTooLarge),
-                        answers: None,
-                        latency_ms: 0,
-                    },
-                    strong: None,
-                    strong_reason: None,
-                    calls: Vec::new(),
-                };
+                return JudgeOutcome::not_run(Method::Decide, FailureCause::InputTooLarge);
             }
         };
         let mut calls = Vec::new();
-        let light = match self.light_method {
-            Method::Decide => self.light_decide(&rendered.decide, meter, &mut calls).await,
-            Method::Chat => self.light_chat(&rendered.chat, meter, &mut calls).await,
+        let light = match &self.light_model {
+            None => LightResult {
+                method: Method::Decide,
+                answer: LightAnswer::NotRun,
+                cause: None,
+                answers: None,
+                latency_ms: 0,
+            },
+            Some(model) => {
+                self.light_decide(model, &rendered.decide, meter, &mut calls)
+                    .await
+            }
         };
-        let light_final = self.light_method == Method::Decide && self.table.light.light_final;
+        let light_final = self.table.light.light_final;
         if light.answer == LightAnswer::Allow && light_final {
             return JudgeOutcome {
                 verdict: Verdict::Allow {
@@ -240,10 +260,21 @@ impl Judge {
                 calls,
             };
         }
-        let strong_reason = if light.answer == LightAnswer::Allow {
-            StrongReason::Confirm
-        } else {
-            StrongReason::NotSure
+        if self.needs_light && light.answers.is_none() {
+            return JudgeOutcome {
+                verdict: Verdict::Unavailable {
+                    cause: FailureCause::NotMeasured,
+                },
+                light,
+                strong: None,
+                strong_reason: None,
+                calls,
+            };
+        }
+        let strong_reason = match light.answer {
+            LightAnswer::Allow => StrongReason::Confirm,
+            LightAnswer::NotSure => StrongReason::NotSure,
+            LightAnswer::NotRun => StrongReason::Alone,
         };
         let (verdict, strong) = self.strong(input, &rendered.chat, meter, &mut calls).await;
         JudgeOutcome {
@@ -286,13 +317,14 @@ impl Judge {
 
     async fn light_decide(
         &self,
+        model: &str,
         input: &str,
         meter: &MeterHandle,
         calls: &mut Vec<JudgeCall>,
     ) -> LightResult {
         let start = self.clock.now();
         let decide = self.provider.decide(DecideRequest {
-            model: self.light_model.clone(),
+            model: model.to_owned(),
             input: input.to_owned(),
             questions: self.light_questions(),
             retry: RetryPolicy::None,
@@ -301,7 +333,7 @@ impl Judge {
         let metered = Metered {
             handle: meter,
             role: JudgeRole::JudgeLight,
-            model: self.light_model.clone(),
+            model: model.to_owned(),
             usage: decide.usage.clone(),
         };
         let result = decide.future.await;
@@ -347,7 +379,7 @@ impl Judge {
             calls.push(JudgeCall {
                 role: JudgeRole::JudgeLight,
                 method: Method::Decide,
-                model: self.light_model.clone(),
+                model: model.to_owned(),
                 model_version,
                 attempts: usage.attempts,
                 usage,
@@ -389,11 +421,11 @@ impl Judge {
                 Event::ToolCall { .. } => {
                     ending = Some(Err(ProviderError::MalformedToolCall));
                 }
-                Event::Finished { .. } => {
-                    ending.get_or_insert(Ok(()));
+                Event::Finished { kind, .. } => {
+                    ending.get_or_insert(whole(kind));
                 }
                 Event::Error(error) => ending = Some(Err(error)),
-                Event::Retrying { .. } | Event::Usage(_) => {}
+                Event::Note { .. } | Event::Retrying { .. } | Event::Usage(_) => {}
             }
         }
         drop(call);
@@ -437,62 +469,6 @@ impl Judge {
         result
     }
 
-    async fn light_chat(
-        &self,
-        input: &str,
-        meter: &MeterHandle,
-        calls: &mut Vec<JudgeCall>,
-    ) -> LightResult {
-        let start = self.clock.now();
-        let mut messages = vec![user(input)];
-        let mut words = Vec::new();
-        let mut cause = None;
-        let mut answer = LightAnswer::NotSure;
-        for ask in 0..2 {
-            let request = CallRequest {
-                model: self.light_model.clone(),
-                system: LIGHT_CHAT_PROMPT.to_owned(),
-                messages: messages.clone(),
-                tools: Vec::new(),
-                retry: RetryPolicy::None,
-                deadline: Some(LIGHT_DEADLINE),
-                thinking_level: self.light_thinking_level.clone(),
-                no_tool_calls: false,
-                options: svapna_provider::CallOptions::default(),
-            };
-            match self
-                .chat(request, JudgeRole::JudgeLight, meter, calls)
-                .await
-            {
-                Err(error) => {
-                    cause = Some(FailureCause::from_error(&error));
-                    break;
-                }
-                Ok(reply) => {
-                    let word = reply.text.trim().to_owned();
-                    words.push(reply.text.clone());
-                    match word.as_str() {
-                        "ALLOW" => answer = LightAnswer::Allow,
-                        "UNSURE" => {}
-                        _ if ask == 0 => {
-                            push_reask(&mut messages, reply.parts, LIGHT_REASK_NOTE);
-                            continue;
-                        }
-                        _ => cause = Some(FailureCause::MalformedVerdict),
-                    }
-                    break;
-                }
-            }
-        }
-        LightResult {
-            method: Method::Chat,
-            answer,
-            cause,
-            answers: (!words.is_empty()).then_some(LightAnswers::Words { words }),
-            latency_ms: millis(start, self.clock.now()),
-        }
-    }
-
     /// S3's mapping with the code caps (Z4).
     fn strong_verdict(&self, word: &str, id: &str, input: &JudgeInput) -> Verdict {
         let class = id.to_owned();
@@ -518,6 +494,10 @@ impl Judge {
         }
     }
 
+    fn output_limit(&self) -> Option<u32> {
+        (provider_of(&self.strong_model) == ProviderId::Claude).then_some(CLAUDE_OUTPUT_LIMIT)
+    }
+
     async fn strong(
         &self,
         input: &JudgeInput,
@@ -541,7 +521,11 @@ impl Judge {
                 deadline: Some(STRONG_DEADLINE),
                 thinking_level: self.strong_thinking_level.clone(),
                 no_tool_calls: false,
-                options: svapna_provider::CallOptions::default(),
+                options: svapna_provider::CallOptions {
+                    cache: svapna_provider::CacheUse::FixedInstructions,
+                    max_output_tokens: self.output_limit(),
+                    ..svapna_provider::CallOptions::default()
+                },
             };
             match self
                 .chat(request, JudgeRole::JudgeStrong, meter, calls)

@@ -24,6 +24,8 @@ pub struct Store {
     pub(crate) usage: Mutex<HashMap<Provider, UsageTotals>>,
     pub(crate) usage_listener: Mutex<Option<crate::usage::UsageListener>>,
     pub(crate) pending_lock: Mutex<()>,
+    /// Held while `config.toml` is read, edited and written, so that no change undoes another.
+    pub(crate) config_lock: Mutex<()>,
 }
 
 impl std::fmt::Debug for Store {
@@ -52,6 +54,7 @@ impl Store {
             usage: Mutex::new(HashMap::new()),
             usage_listener: Mutex::new(None),
             pending_lock: Mutex::new(()),
+            config_lock: Mutex::new(()),
         }
     }
 

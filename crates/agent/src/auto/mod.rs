@@ -38,6 +38,14 @@ pub trait AutoJudge: Send + Sync {
     ) -> BoxFuture<'a, JudgeOutcome>;
     /// The class table its classes come from.
     fn class_table(&self) -> &ClassTable;
+    /// The strong stage's model as it is now, for a chat that is told why commands aren't checked (Claude C3 J5).
+    fn strong_model(&self) -> Option<String> {
+        None
+    }
+    /// Whether a stage would ask one of Claude's models now (Claude C3 D7).
+    fn asks_claude(&self) -> bool {
+        false
+    }
 }
 
 impl AutoJudge for Judge {
@@ -110,8 +118,6 @@ impl std::fmt::Debug for AutoSeams {
 pub struct AutoServices {
     /// The judge.
     pub judge: Arc<dyn AutoJudge>,
-    /// The provider judge meter rows count under.
-    pub meter_provider: svapna_store::Provider,
     /// Test-only inputs.
     pub seams: AutoSeams,
 }
@@ -126,8 +132,6 @@ impl std::fmt::Debug for AutoServices {
 pub struct StoreMeter {
     /// The store.
     pub store: Arc<svapna_store::Store>,
-    /// The provider the rows count under.
-    pub provider: svapna_store::Provider,
 }
 
 impl svapna_judge::Meter for StoreMeter {
@@ -137,13 +141,14 @@ impl svapna_judge::Meter for StoreMeter {
             .as_deref()
             .and_then(|c| svapna_store::ChatId::parse(c).ok());
         let call = svapna_store::ModelCall {
-            provider: self.provider,
+            provider: svapna_provider::provider_of(&row.model).into(),
             model: row.model,
             calls: 1,
             attempts: u64::from(row.attempts),
             input_tokens: row.input_tokens,
             output_tokens: row.output_tokens,
             cached_input_tokens: row.cached_input_tokens,
+            cache_write_tokens: row.cache_write_tokens,
             tokens_complete: row.tokens_complete,
             role: row.role.as_str().to_owned(),
             owner: row.owner,
@@ -214,6 +219,9 @@ pub const fn cause_of(cause: FailureCause) -> JudgeCause {
             JudgeCause::MalformedVerdict
         }
         FailureCause::InputTooLarge => JudgeCause::InputTooLarge,
+        FailureCause::NotReady => JudgeCause::NotReady,
+        FailureCause::NotMeasured => JudgeCause::NotMeasured,
+        FailureCause::MessageDeclined => JudgeCause::MessageDeclined,
     }
 }
 

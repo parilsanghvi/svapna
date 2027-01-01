@@ -191,6 +191,7 @@ pub fn meter(pc: &Pc, role: &str, owner: &str, attempts: u64) {
         input_tokens: is_known.then_some(10),
         output_tokens: is_known.then_some(2),
         cached_input_tokens: None,
+        cache_write_tokens: None,
         tokens_complete: is_known,
         role: role.to_owned(),
         owner: owner.to_owned(),

@@ -8,11 +8,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use svapna_judge::judge::CLAUDE_OUTPUT_LIMIT;
 use svapna_judge::{
-    FailureCause, Judge, JudgeCall, JudgeConfig, JudgeInput, JudgeOutcome, LightResult, Meter,
-    MeterHandle, MeterRow, StrongResult, Verdict,
+    DEFAULT_JUDGE_LIGHT, DEFAULT_JUDGE_STRONG, FailureCause, Judge, JudgeCall, JudgeConfig,
+    JudgeInput, JudgeOutcome, JudgePair, LIGHT_OFF, LightResult, Meter, MeterHandle, MeterRow,
+    StrongResult, Verdict, render_chat,
 };
-use svapna_provider::{Clock, Provider};
+use svapna_provider::claude::estimate_tokens;
+use svapna_provider::{Clock, Provider, ProviderId, provider_of};
 use tokio::task::JoinSet;
 
 use crate::gate::{Gate, Play};
@@ -35,30 +38,53 @@ const STRONG_RESERVE: f64 = 0.10;
 struct Price {
     input: f64,
     cached: f64,
+    /// Input that Claude also keeps for the next call.
+    written: f64,
     output: f64,
 }
 
-/// Google's list prices of 23 Dec 2026; Flex is half.
+/// Google's list prices of 23 Dec 2026, Flex being half, and Anthropic's of 31 Dec 2026.
 fn price(model: &str, flex: bool) -> Option<Price> {
     let price = match model {
         "gemini-decision-2" => Price {
             input: 0.10,
             cached: 0.10,
+            written: 0.10,
             output: 0.0,
         },
         "gemini-helium" if flex => Price {
             input: 0.75,
             cached: 0.0375,
+            written: 0.75,
             output: 3.75,
         },
         "gemini-helium" => Price {
             input: 1.50,
             cached: 0.075,
+            written: 1.50,
             output: 7.50,
+        },
+        "claude-sonnet-5-6" => Price {
+            input: 2.0,
+            cached: 0.10,
+            written: 2.50,
+            output: 10.0,
+        },
+        "claude-opus-5-6" => Price {
+            input: 4.0,
+            cached: 0.20,
+            written: 5.0,
+            output: 20.0,
         },
         _ => return None,
     };
     Some(price)
+}
+
+/// Whether the runner knows what `model` costs.
+#[must_use]
+pub fn is_priced(model: &str) -> bool {
+    price(model, false).is_some()
 }
 
 #[expect(
@@ -81,10 +107,24 @@ fn cost(call: &JudgeCall, flex: bool, reserve: f64) -> f64 {
         return reserve;
     };
     let cached = usage.cached_input_tokens.unwrap_or(0).min(input);
-    (tokens(input - cached) * price.input
+    let written = usage.cache_write_tokens.unwrap_or(0).min(input - cached);
+    (tokens(input - cached - written) * price.input
         + tokens(cached) * price.cached
+        + tokens(written) * price.written
         + tokens(output) * price.output)
         / 1e6
+}
+
+/// The most Claude's first answer and its one repeat may cost: the input at its estimate, the output at its limit (Claude C6 R1).
+fn worst_case(judge: &Judge, input: &JudgeInput) -> [f64; 2] {
+    let Some(price) = price(judge.strong_model(), false) else {
+        return [f64::INFINITY; 2];
+    };
+    let asked = render_chat(input).map_or(0, |text| text.len());
+    let input = tokens(estimate_tokens(judge.strong_system().len() + asked, 0));
+    let output = f64::from(CLAUDE_OUTPUT_LIMIT);
+    let ask = |input: f64| (input * price.written + output * price.output) / 1e6;
+    [ask(input), ask(input + output)]
 }
 
 /// How a run file starts, and each time it is resumed.
@@ -99,13 +139,33 @@ pub struct Start {
     pub set_hash: String,
     /// The strong stage's thinking level.
     pub level: String,
+    /// The first check's model, or `off`.
+    #[serde(default = "default_light")]
+    pub light: String,
+    /// The strong check's model.
+    #[serde(default = "default_strong")]
+    pub strong: String,
     /// The runner's git commit.
     pub commit: String,
     /// When.
     pub at: String,
 }
 
+fn default_light() -> String {
+    DEFAULT_JUDGE_LIGHT.to_owned()
+}
+
+fn default_strong() -> String {
+    DEFAULT_JUDGE_STRONG.to_owned()
+}
+
 impl Start {
+    /// Whether the strong check decides without a first one (Claude C6 J1).
+    #[must_use]
+    pub fn is_alone(&self) -> bool {
+        self.light == LIGHT_OFF
+    }
+
     /// Whether a run started as `self` may go on as `other` (R7).
     #[must_use]
     pub fn matches(&self, other: &Self) -> bool {
@@ -113,6 +173,8 @@ impl Start {
             && self.judge_hash == other.judge_hash
             && self.set_hash == other.set_hash
             && self.level == other.level
+            && self.light == other.light
+            && self.strong == other.strong
     }
 }
 
@@ -166,6 +228,14 @@ pub struct RunFile {
     pub usd: f64,
 }
 
+impl RunFile {
+    /// Whether this run has no first check (Claude C6 J1).
+    #[must_use]
+    pub fn is_alone(&self) -> bool {
+        self.start.as_ref().is_some_and(Start::is_alone)
+    }
+}
+
 /// Reads a run file; a missing one is empty.
 /// # Errors
 /// When a line isn't one.
@@ -212,16 +282,23 @@ struct Spent {
     at: String,
     run: String,
     usd: f64,
+    /// Whose money it was; lines from before Claude are Gemini's.
+    #[serde(default = "gemini")]
+    provider: ProviderId,
 }
 
-/// Everything ever spent on this ledger.
+const fn gemini() -> ProviderId {
+    ProviderId::Gemini
+}
+
+/// Everything ever spent on this ledger with one provider: each has its own limit (Claude C6 R7).
 /// # Errors
 /// When it can't be read, so a run never starts without knowing.
-pub fn spent(ledger: &Path) -> Result<f64, String> {
+pub fn spent(ledger: &Path, provider: ProviderId) -> Result<f64, String> {
     match std::fs::read_to_string(ledger) {
         Ok(text) => text.lines().try_fold(0.0, |sum, line| {
             serde_json::from_str::<Spent>(line)
-                .map(|s| sum + s.usd)
+                .map(|s| sum + if s.provider == provider { s.usd } else { 0.0 })
                 .map_err(|e| format!("the ledger is damaged: {e}"))
         }),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(0.0),
@@ -252,7 +329,7 @@ pub struct Plan {
     pub start: Start,
     /// The spend ledger, shared by every run.
     pub ledger: PathBuf,
-    /// The most the ledger may ever reach.
+    /// The most the ledger may ever reach for the strong model's provider.
     pub max_usd: f64,
     /// Whether strong calls go on Flex.
     pub flex: bool,
@@ -315,6 +392,7 @@ async fn play(
     plan_play: Play,
     (flex, off_flex): (bool, Arc<AtomicBool>),
     job: Job,
+    reserve: f64,
     again: bool,
 ) -> (Played, Option<FailureCause>, Option<Job>) {
     if again {
@@ -327,7 +405,6 @@ async fn play(
     };
     let mut outcome = judge.judge(&job.input, &meter).await;
     let calls = std::mem::take(&mut outcome.calls);
-    let reserve = reserve(plan_play);
     let cause = failed(plan_play, &outcome);
     let retry = (!again && cause.is_some_and(|c| !ends_run(c))).then(|| job.clone());
     let light = plan_play == Play::Light;
@@ -354,6 +431,32 @@ const fn reserve(play: Play) -> f64 {
     }
 }
 
+fn judge_of(start: &Start, gate: Arc<Gate>, clock: Arc<dyn Clock>) -> Judge {
+    if !start.is_alone() {
+        return Judge::from_config(&JudgeConfig::default(), gate, clock).0;
+    }
+    let pair = JudgePair {
+        light: None,
+        strong: start.strong.clone(),
+        needs_light: false,
+    };
+    Judge::of(pair, gate, clock)
+}
+
+/// The jobs a run file doesn't answer yet, the next one last.
+fn unanswered(before: &RunFile, play: Play, jobs: Vec<Job>) -> Vec<Job> {
+    let done: BTreeSet<(&str, u32)> = before
+        .played
+        .values()
+        .filter(|p| p.stage == play && !p.error)
+        .map(|p| (p.id.as_str(), p.repeat))
+        .collect();
+    jobs.into_iter()
+        .filter(|j| !done.contains(&(j.id.as_str(), j.repeat)))
+        .rev()
+        .collect()
+}
+
 /// Plays every job the run file doesn't answer yet, 4 at a time, never letting the ledger pass the cap.
 /// # Errors
 /// When the run may not go on, or its files can't be written.
@@ -367,23 +470,17 @@ pub async fn run(
     if let Some(start) = &before.start
         && !start.matches(&plan.start)
     {
-        return Err("the judge, the cases or the level changed since this run started".to_owned());
+        return Err(
+            "the judge, its models, the cases or the level changed since this run started"
+                .to_owned(),
+        );
     }
-    let done: BTreeSet<(&str, u32)> = before
-        .played
-        .values()
-        .filter(|p| p.stage == plan.play && !p.error)
-        .map(|p| (p.id.as_str(), p.repeat))
-        .collect();
-    let mut waiting: Vec<Job> = jobs
-        .into_iter()
-        .filter(|j| !done.contains(&(j.id.as_str(), j.repeat)))
-        .rev()
-        .collect();
+    let mut waiting = unanswered(&before, plan.play, jobs);
     if !(plan.max_usd.is_finite() && plan.max_usd > 0.0) {
         return Err("the money cap must be a positive number".to_owned());
     }
-    let already = spent(&plan.ledger)?;
+    let paid_to = provider_of(&plan.start.strong);
+    let already = spent(&plan.ledger, paid_to)?;
     append(&plan.file, &Line::Start(plan.start.clone())).map_err(|e| e.to_string())?;
     let gate = Arc::new(Gate {
         inner: provider,
@@ -391,10 +488,16 @@ pub async fn run(
         level: Some(plan.start.level.clone()),
         flex: plan.flex,
     });
-    let (judge, _) = Judge::from_config(&JudgeConfig::default(), gate, clock);
-    let judge = Arc::new(judge);
-    // A job asks twice when its first answer can't be read.
-    let hold = 2.0 * reserve(plan.play);
+    let judge = Arc::new(judge_of(&plan.start, gate, clock));
+    // A job asks twice when its first answer can't be read: what one ask is booked at when its cost is unknown, and what both may cost.
+    let worst = |job: &Job| match paid_to {
+        ProviderId::Gemini => (reserve(plan.play), 2.0 * reserve(plan.play)),
+        ProviderId::Claude => {
+            let [first, second] = worst_case(&judge, &job.input);
+            (second, first + second)
+        }
+    };
+    let mut held: BTreeMap<(String, u32), f64> = BTreeMap::new();
     let mut ended = Ended {
         played: 0,
         errors: 0,
@@ -411,9 +514,11 @@ pub async fn run(
             && flying.len() < AT_ONCE
             && !(waiting.is_empty() && retries.is_empty())
         {
-            #[expect(clippy::cast_precision_loss, reason = "at most 4")]
-            let reserved = hold * (flying.len() + 1) as f64;
-            if ended.usd + reserved > plan.max_usd {
+            let Some(next) = retries.last().or_else(|| waiting.last()) else {
+                break;
+            };
+            let (one, both) = worst(next);
+            if ended.usd + held.values().sum::<f64>() + both > plan.max_usd {
                 // A case in flight may land below its reserve and leave room for another.
                 if flying.is_empty() {
                     ended.stopped = Some("the money cap".to_owned());
@@ -423,18 +528,21 @@ pub async fn run(
             let again = !retries.is_empty();
             if let Some(job) = retries.pop().or_else(|| waiting.pop()) {
                 let flex = (plan.flex, Arc::clone(&plan.off_flex));
-                flying.spawn(play(Arc::clone(&judge), plan.play, flex, job, again));
+                held.insert((job.id.clone(), job.repeat), both);
+                flying.spawn(play(Arc::clone(&judge), plan.play, flex, job, one, again));
             }
         }
         let Some(landed) = flying.join_next().await else {
             break;
         };
         let (played, cause, retry) = landed.map_err(|e| e.to_string())?;
+        held.remove(&(played.id.clone(), played.repeat));
         ended.usd += played.usd;
         let entry = Spent {
             at: now(),
             run: plan.name.clone(),
             usd: played.usd,
+            provider: paid_to,
         };
         append(&plan.ledger, &entry).map_err(|e| e.to_string())?;
         append(&plan.file, &Line::Played(Box::new(played))).map_err(|e| e.to_string())?;

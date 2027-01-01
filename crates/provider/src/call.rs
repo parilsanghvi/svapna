@@ -8,6 +8,7 @@ use std::task::{Context, Poll};
 use tokio::sync::mpsc;
 
 use crate::decide::{Decide, DecideRequest};
+use crate::sizes::request_tokens;
 use crate::types::{CallRequest, Event, ModelCapabilities, ProviderError, Usage};
 
 /// A request's input tokens, once counted (D6 PV1).
@@ -26,6 +27,16 @@ pub trait Provider: Send + Sync {
 
     /// Counts a request's input, or estimates it when counting fails (D6 B2); an error means the call itself couldn't work either.
     fn count(&self, request: CallRequest) -> Counted;
+
+    /// The request's input by the provider's own estimate, without the network: what is held against the model's context size (Claude C1 N11).
+    fn estimate(&self, request: &CallRequest) -> u64 {
+        request_tokens(request)
+    }
+
+    /// Whether a judge's request to `model` is counted before it is sent (Claude C1 N11, O5 K9); if not, its bytes decide.
+    fn counts_judged(&self, _model: &str) -> bool {
+        false
+    }
 }
 
 /// A started call: its events and its usage.

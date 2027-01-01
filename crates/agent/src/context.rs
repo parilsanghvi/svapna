@@ -7,8 +7,7 @@ use std::path::{Path, PathBuf};
 
 use svapna_policy::ShellKind;
 use svapna_provider::CallRequest;
-use svapna_provider::gemini::estimate_tokens;
-use svapna_provider::gemini::request::request_body;
+use svapna_provider::sizes::{history_tokens, text_tokens};
 use svapna_store::ContextBudgets;
 
 use crate::history::HARNESS_NOTE_PREFIX;
@@ -73,18 +72,13 @@ pub fn system_instruction(prompt: &str, slots: &Slots) -> String {
 /// The estimate of a text part (V12).
 #[must_use]
 pub fn estimate_text(text: &str) -> u64 {
-    estimate_tokens(text.len())
+    text_tokens(text.len())
 }
 
-/// The estimate of a request's history: its JSON `contents` exactly as serialised (H9).
+/// The estimate of a request's history as serialised (H9), the same for every provider (Claude C1 N11).
 #[must_use]
 pub fn estimate_history(request: &CallRequest) -> u64 {
-    let body = request_body(request);
-    let len = body
-        .get("contents")
-        .and_then(|c| serde_json::to_vec(c).ok())
-        .map_or(0, |b| b.len());
-    estimate_tokens(len)
+    history_tokens(request)
 }
 
 /// Which part is over its budget.

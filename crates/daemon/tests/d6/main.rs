@@ -3,7 +3,8 @@
 #![expect(
     clippy::format_collect,
     clippy::format_push_string,
-    reason = "the shared harness favours plain formatting"
+    clippy::type_complexity,
+    reason = "the shared harness favours plain formatting, and a case's rows stay together"
 )]
 
 #[expect(
@@ -52,12 +53,21 @@ mod rec;
 #[path = "../m3_1/c.rs"]
 mod c;
 
+#[expect(dead_code, reason = "the C2 target uses the rest of the stand-in")]
+#[path = "../../../provider/tests/claude2/cl.rs"]
+mod cl;
+#[path = "../../../provider/tests/claude2/schema.rs"]
+mod schema;
+
 mod fc;
 mod script;
 mod tf;
 mod w;
 
 mod alone;
+mod claude;
+mod claude4;
+mod claude8;
 mod commits;
 mod consent;
 mod ends;

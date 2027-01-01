@@ -1,7 +1,7 @@
 //! Status and finish-reason mapping (T-P1.3-46 to 49, 51, 68, 78, 112).
 
 use serde_json::{Value, json};
-use svapna_provider::{AuthCause, Event, KeyStore as _, ProviderError};
+use svapna_provider::{AuthCause, Event, FinishKind, KeyStore as _, ProviderError};
 
 use super::support::{
     H, chunk, error_body, last, raw, respond, retries, sse, sse_variant, text_of, tool_calls,
@@ -165,6 +165,11 @@ async fn t48_finish_reasons() {
             r.to_owned(),
             Event::Finished {
                 reason: r.to_owned(),
+                kind: match r {
+                    "STOP" => FinishKind::Answered,
+                    "MAX_TOKENS" => FinishKind::CutOff,
+                    _ => FinishKind::Other,
+                },
             },
         ));
     }
@@ -217,6 +222,7 @@ async fn t48_finish_fixtures() {
             "synthetic-finish-max-tokens",
             Event::Finished {
                 reason: "MAX_TOKENS".to_owned(),
+                kind: FinishKind::CutOff,
             },
         ),
         (
@@ -237,6 +243,7 @@ async fn t48_finish_fixtures() {
             "synthetic-finish-other",
             Event::Finished {
                 reason: "OTHER".to_owned(),
+                kind: FinishKind::Other,
             },
         ),
     ] {

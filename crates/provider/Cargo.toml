@@ -12,6 +12,8 @@ doctest = false
 # Off by default, so they are never built for, or bundled with, the app;
 # scripts/ci.ps1 lints them with this feature on.
 devtools = ["dep:svapna-ipc", "dep:svapna-winsys", "tokio/net", "tokio/rt"]
+# Our own paid tests sign in with Anthropic's `ant` instead of a key (Claude C6 R8). Never in a shipped build.
+test-seam = ["dep:svapna-winsys", "tokio/rt"]
 # Test-only (A2 F2): the trait-level FakeProvider; enabled only from [dev-dependencies].
 fake-provider = []
 
@@ -24,6 +26,10 @@ required-features = ["devtools"]
 name = "svapna-record-fixture"
 path = "src/bin/record_fixture.rs"
 required-features = ["devtools"]
+
+[[test]]
+name = "ant_stand_in"
+harness = false
 
 [dependencies]
 # Jitter for the back-off (E2, V25).
@@ -38,7 +44,7 @@ serde_json = "1.0.157"
 svapna-ipc = { path = "../ipc", optional = true }
 # The redacting `Secret` type of P1.1 for the key.
 svapna-protocol = { path = "../protocol" }
-# devtools only: reading the key from the console with no echo (K5).
+# devtools: reading the key from the console with no echo (K5); test-seam: starting `ant`.
 svapna-winsys = { path = "../winsys", optional = true }
 tokio = { version = "1.54.1", features = ["sync", "time"] }
 tracing = "0.1.44"
@@ -48,6 +54,8 @@ uuid = { version = "1.29.3", features = ["v7"] }
 windows-native-keyring-store = { version = "1.1.0", default-features = false }
 
 [dev-dependencies]
+# Claude C6 tests: the test sign-in, over a stand-in for `ant`.
+svapna-provider = { path = ".", features = ["test-seam"] }
 # Test-only (P1.0 C16): the P1.3 tests run on tokio's paused clock.
 tokio = { version = "1.54.1", features = ["macros", "rt", "sync", "test-util", "time"] }
 

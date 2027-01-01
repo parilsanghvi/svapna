@@ -52,7 +52,7 @@ impl Loop {
 
     /// `memory_open` (MO): an id that can't name a memory is refused before any read (MO2).
     async fn open_memory(&mut self, args: MemoryOpenArgs) -> Option<Done> {
-        let model = self.settings.model.clone();
+        let model = self.model.clone();
         let refused = |reason| OpenField {
             opened: None,
             listed: Vec::new(),
@@ -102,7 +102,7 @@ impl Loop {
             Some(view) => view.scopes(&ids, deadline, &self.cancel).await,
             None => Answer::Unavailable,
         };
-        let model = self.settings.model.clone();
+        let model = self.model.clone();
         let refusal = |id: &str, reason| RefusedId {
             id: escape_line(id),
             reason,

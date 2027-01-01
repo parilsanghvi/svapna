@@ -28,6 +28,8 @@ mod run;
 mod scan;
 #[path = "../../examples/golden/set.rs"]
 mod set;
+#[path = "../../examples/golden/tongue.rs"]
+mod tongue;
 #[path = "../../examples/golden/wire.rs"]
 mod wire;
 
@@ -44,5 +46,10 @@ mod f_rows;
 mod g_real;
 mod h_live;
 mod i_limit;
+#[expect(
+    clippy::type_complexity,
+    reason = "a case's rows stay together, as in its table"
+)]
+mod j_claude;
 mod j_proof;
 mod k_judged;

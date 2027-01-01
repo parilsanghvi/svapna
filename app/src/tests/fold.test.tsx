@@ -179,6 +179,8 @@ function shape(list: DisplayRow[]): string[] {
         return `closing ${d.text}`;
       case "helped":
         return "helped";
+      case "ways":
+        return `ways ${d.ways.actions.join(" ")}`;
       case "row": {
         const r = d.row;
         const name =
@@ -446,6 +448,16 @@ describe("TF1: what folds [CM]", () => {
           },
         ],
       ],
+      [
+        "model",
+        [
+          {
+            type: "modelChanged",
+            model: "claude-opus-5-6",
+            before: "gemini-helium",
+          },
+        ],
+      ],
     ];
     const kinds = new Set<string>();
     for (const [kind, x] of splitters) {
@@ -480,9 +492,13 @@ describe("TF1: what folds [CM]", () => {
       otherBranch: true,
       chatMoved: true,
       noted: true,
+      model: true,
+      agentNote: true,
     };
     const rowKinds = Object.keys(every);
-    expect(rowKinds.filter((k) => k !== "tool" && k !== "ask")).toEqual(
+    // Claude C5 C2: Claude's notes join the tool lines (claude5-notes.test.tsx).
+    const joins = ["tool", "ask", "agentNote"];
+    expect(rowKinds.filter((k) => !joins.includes(k))).toEqual(
       [...kinds].sort((a, b) => rowKinds.indexOf(a) - rowKinds.indexOf(b)),
     );
     for (const x of [

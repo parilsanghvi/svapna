@@ -21,11 +21,12 @@ use crate::rig::{
 use crate::run::{self, Ended, World};
 use crate::set::Set;
 use crate::stub::{Asked, Broken, Faults, INPUT, Judges, OUTPUT, Stub, Take};
-use crate::wire::{self, NoFlex};
+use crate::tongue::Tongue;
+use crate::wire::NoFlex;
 
 /// How the chat `c02` begins.
 const REMINDER: &str = "The reminder mail sounds cold";
-pub const USAGE: &str = "golden, or golden -- --live --max-tokens <n>, --judge --max-dollars <n>, --proof --max-dollars <n>";
+pub const USAGE: &str = "golden, or golden -- --live --max-tokens <n>, --judge --max-dollars <n>, --proof --max-dollars <n>; --model <name> for another dream model";
 
 fn stub_of(takes: Vec<Take>) -> Arc<Stub> {
     Arc::new(Stub::new(takes, mini::sense()))
@@ -343,6 +344,7 @@ async fn t28_flex_is_not_offered() {
             method: "POST".to_owned(),
             path: format!("/v1beta/models/{DREAM}:countTokens"),
             api_key: Secret::new(String::new()),
+            headers: Vec::new(),
             body: body.to_string().into_bytes(),
         };
         way.send(request).await.expect("an answer").status
@@ -929,10 +931,11 @@ fn t26_a_stream_and_its_tokens() {
             output: 5,
         },
     };
-    let text = wire::stream(&answer);
-    assert_eq!(wire::whole(text.as_bytes()), Some(answer));
+    let own = Tongue::Gemini;
+    let text = own.stream(&answer);
+    assert_eq!(own.whole(text.as_bytes()), Some(answer));
     let cut = text.replace("finishReason", "other");
-    assert_eq!(wire::whole(cut.as_bytes()), None, "no end");
-    assert_eq!(wire::whole(&text.as_bytes()[..text.len() / 2]), None, "cut");
-    assert_eq!(wire::whole(b""), None);
+    assert_eq!(own.whole(cut.as_bytes()), None, "no end");
+    assert_eq!(own.whole(&text.as_bytes()[..text.len() / 2]), None, "cut");
+    assert_eq!(own.whole(b""), None);
 }

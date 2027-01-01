@@ -23,6 +23,7 @@ import {
   useCommands,
 } from "./dreams/Commands";
 import { FileMenu, markedFileId, useFiles } from "./FileList";
+import { ModelButton } from "./ModelMenu";
 import { Button } from "./parts/Button";
 import { Menu } from "./parts/Menu";
 
@@ -582,7 +583,10 @@ export function Composer({
           }}
         />
         <div className="composer-bar">
-          <ModeIndicator store={store} chatId={chatId} />
+          <div className="composer-set">
+            <ModeIndicator store={store} chatId={chatId} />
+            <ModelButton store={store} chatId={chatId} />
+          </div>
           {running || checking ? (
             <Button
               className="stop"

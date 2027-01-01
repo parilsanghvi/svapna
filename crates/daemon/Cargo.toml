@@ -22,6 +22,9 @@ path = "src/main.rs"
 # shipped build. It turns on the agent's, dreams', memory's and the store's test-only accessors too.
 test-support = ["svapna-agent/test-support", "svapna-dream/test-support", "svapna-memory/test-support", "svapna-store/test-support"]
 
+# Our own paid tests reach Claude through a browser sign-in, not a key (Claude C6 R8). Never in a shipped build.
+test-seam = ["svapna-provider/test-seam"]
+
 [dependencies]
 getrandom = "0.4.4"
 serde = { version = "1.0.230", features = ["derive"] }
@@ -44,11 +47,17 @@ tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt", "syn
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "registry", "std"] }
 
+[build-dependencies]
+# Reads which Claude model has dreamed well (Claude C8 G5).
+serde_json = "1.0.157"
+
 [dev-dependencies]
 # M4 tests: the memory crate's fixtures hash bytes with it.
 sha2 = "0.11.3"
 # The daemon's own tests use the test-only constructor.
 svapna-daemon = { path = ".", features = ["test-support"] }
+# Claude C1 tests: the trait-level FakeProvider (A2 F2).
+svapna-provider = { path = "../provider", features = ["fake-provider"] }
 # M4 tests wait on held git calls while the client reads.
 tokio = { version = "1.54.1", features = ["rt-multi-thread"] }
 

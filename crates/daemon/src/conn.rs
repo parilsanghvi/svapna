@@ -13,10 +13,11 @@ use svapna_protocol::{
     OnboardingStartResult, PROTOCOL_VERSION, ProjectAnswerParams, ProjectAnswerResult,
     ProjectAskParams, ProjectCandidate, ProjectResolveParams, ProjectResolveResult,
     ProjectWarningParams, ProjectWarningReason, ProviderHasKeyParams, ProviderHasKeyResult,
-    ProviderSetKeyParams, ProviderSetKeyResult, RequestId, Response, Secret, ShutdownParams,
-    ShutdownReason, ShutdownResult, StoreDamagedData, StoreDamagedReason, daemon_age, method,
+    ProviderRemoveKeyParams, ProviderRemoveKeyResult, ProviderSetKeyParams, ProviderSetKeyResult,
+    RequestId, Response, Secret, ShutdownParams, ShutdownReason, ShutdownResult, StoreDamagedData,
+    StoreDamagedReason, daemon_age, method,
 };
-use svapna_provider::keychain::validate_key;
+use svapna_provider::keychain::{WrongKey, check_key, validate_key};
 use svapna_store::{
     AnswerError, Ask, Config, GitStatus, Planned, ProjectResolver, Resolution, ResolveError, Store,
     StoreError,
@@ -87,14 +88,14 @@ pub struct Shared {
     pub onboarding: crate::onboarding::OnboardingHub,
     /// The kept lists of files, and the test hook of find and search (b2).
     pub finding: crate::finding::FindingHub,
-    /// The gate's completion judge, built once at start (O5 L5).
-    pub completion: Arc<svapna_judge::CompletionJudge>,
     /// Project memory (M4 UP2).
     pub memory: crate::memory::MemoryHub,
     /// The waiting list and the preferences boxes (V2.5 D9).
     pub pending: crate::pending::PendingHub,
     /// When dreams run (V2.5 D6).
     pub dreams: crate::dreams::Dreams,
+    /// Which model does what (Claude C3 J1).
+    pub models: Arc<crate::models::ModelBook>,
 }
 
 /// The shell commands run in, found now if it was not yet (P2.3 B3). Blocking.
@@ -484,6 +485,7 @@ impl Connection {
                     self.reply_chat(id, method::CHAT_TOOL_RESULT, outcome).await;
                 }
                 method::PROVIDER_HAS_KEY => self.has_key(id, params).await,
+                method::PROVIDER_REMOVE_KEY => self.remove_key(id, params).await,
                 method::CHAT_DELETE => {
                     let outcome = chats::delete(&self.shared, self.conn, params.as_ref()).await;
                     self.reply_chat(id, method::CHAT_DELETE, outcome).await;
@@ -497,6 +499,7 @@ impl Connection {
                     let outcome = chats::set_mode(&self.shared, params.as_ref()).await;
                     self.reply_chat(id, method::CHAT_SET_MODE, outcome).await;
                 }
+                method::CHAT_SET_MODEL => self.set_model(id, params).await,
                 method::CHAT_RENAME => self.rename(id, params).await,
                 method::RULES_REMOVE => {
                     let outcome = chats::rules_remove(&self.shared, params.as_ref()).await;
@@ -529,6 +532,11 @@ impl Connection {
             },
         }
         Flow::Continue
+    }
+
+    async fn set_model(&mut self, id: RequestId, params: Option<Value>) {
+        let outcome = chats::set_model(&self.shared, params.as_ref()).await;
+        self.reply_chat(id, method::CHAT_SET_MODEL, outcome).await;
     }
 
     /// `autoNotice.acknowledge` and `permission.scriptText` (A3 M5, S8), `chat.moveBranch` (catch-up M1), `review.answer` and `review.diff` (O6 P3, P4), then the project's methods.
@@ -573,6 +581,7 @@ impl Connection {
             }
             method::RULES_LIST => crate::rules::list(&self.shared, params).await,
             method::RULES_ADD => crate::rules::add(&self.shared, params).await,
+            method::MODELS_SET => crate::models::set(&self.shared, params).await,
             method::DREAM_STATUS => crate::dreams::status(&self.shared, params),
             method::WINDOW_OPEN => crate::dreams::window_open(&self.shared, self.conn, params),
             method::DREAM_NOW => {
@@ -704,23 +713,17 @@ impl Connection {
     /// `provider.hasKey` (P1.6 I6): whether the home-scoped entry holds a key, nothing else.
     async fn has_key(&mut self, id: RequestId, params: Option<Value>) {
         let m = Some(method::PROVIDER_HAS_KEY);
-        let valid = params
+        let params = params
             .filter(Value::is_object)
-            .and_then(|p| serde_json::from_value::<ProviderHasKeyParams>(p).ok())
-            .is_some_and(|p| p.provider == "gemini");
-        if !valid {
+            .and_then(|p| serde_json::from_value::<ProviderHasKeyParams>(p).ok());
+        let Some(ProviderHasKeyParams { provider }) = params else {
             self.reply_error(Some(id), m, ErrorCode::InvalidParams)
                 .await;
             return;
-        }
-        let provider = self.shared.services.provider.clone();
-        let read = tokio::task::spawn_blocking(move || {
-            provider
-                .key_store()
-                .get(provider.key_entry())
-                .map(|key| key.is_some())
-        })
-        .await;
+        };
+        let providers = self.shared.services.provider.clone();
+        let read = tokio::task::spawn_blocking(move || providers.key(provider)).await;
+        let read = read.map(|read| read.map(|key| key.is_some()));
         match read {
             Ok(Ok(has_key)) => {
                 let result =
@@ -1328,39 +1331,86 @@ impl Connection {
         Flow::Shutdown
     }
 
-    /// `provider.setKey` (P1.3 K2, V17): validates the key and stores it in the keychain (K1); never logged or echoed.
+    /// `provider.setKey` (P1.3 K2, V17, Claude C3 K2, K3): validates the key and stores it in the keychain (K1); never logged or echoed.
     async fn set_key(&mut self, id: RequestId, params: Option<Value>) {
         let m = Some(method::PROVIDER_SET_KEY);
-        let key = params
+        let given = params
             .filter(Value::is_object)
             .and_then(|p| serde_json::from_value::<ProviderSetKeyParams>(p).ok())
-            .filter(|p| p.provider == "gemini")
-            .and_then(|p| validate_key(p.key.expose()).ok());
-        let Some(key) = key else {
+            .and_then(|p| Some((p.provider, validate_key(p.key.expose()).ok()?)));
+        let providers = self.shared.services.provider.clone();
+        let place = given.and_then(|(provider, key)| {
+            let (store, entry) = providers.key_place(provider)?;
+            Some((provider, key, store, entry))
+        });
+        let Some((provider, key, store, entry)) = place else {
             self.reply_error(Some(id), m, ErrorCode::InvalidParams)
                 .await;
             return;
         };
-        let provider = &self.shared.services.provider;
-        let store = provider.key_store();
-        // The card about dreams waits for the first key (V2.5 D10a CO1).
-        let is_first =
-            self.shared.dreams.may_ask() && matches!(store.get(provider.key_entry()), Ok(None));
-        let stored = store.set(provider.key_entry(), &key);
+        if let Err(wrong) = check_key(provider, &key) {
+            let reason = match wrong {
+                WrongKey::NotAnApiKey => InvalidParamsReason::NotAnApiKey,
+                WrongKey::WrongProvider => InvalidParamsReason::WrongProvider,
+                WrongKey::NotAClaudeKey => InvalidParamsReason::NotAClaudeKey,
+            };
+            self.reply_invalid(id, m, reason).await;
+            return;
+        }
+        // A request under way may still hold the replaced key, which stays hidden (Claude C1 N5).
+        let before = providers.key(provider);
+        providers.secrets().add(&key);
+        let stored = store.set(entry, &key);
         drop(key);
         match stored {
             Ok(()) => {
-                tracing::info!(conn = self.conn, "provider key stored");
+                tracing::info!(conn = self.conn, %provider, "provider key stored");
                 self.shared.dreams.new_key();
-                if is_first {
+                // The card about dreams waits for the first key of their provider (V2.5 D10a CO1).
+                if matches!(before, Ok(None)) && self.shared.dreams.may_ask_on(provider) {
                     self.shared.dreams.asks();
                 }
+                self.shared.dreams.tell_models();
                 let result =
                     serde_json::to_value(ProviderSetKeyResult {}).unwrap_or_else(|_| json!({}));
                 self.reply(Some(id), m, Ok(result)).await;
             }
             Err(e) => {
-                tracing::warn!(conn = self.conn, error = %e, "the provider key could not be stored");
+                tracing::warn!(conn = self.conn, %provider, error = %e, "the provider key could not be stored");
+                self.reply_error(Some(id), m, ErrorCode::InternalError)
+                    .await;
+            }
+        }
+    }
+
+    /// `provider.removeKey` (Claude C3 K2, K5): what runs goes on, and its next request finds no key.
+    async fn remove_key(&mut self, id: RequestId, params: Option<Value>) {
+        let m = Some(method::PROVIDER_REMOVE_KEY);
+        let params = params
+            .filter(Value::is_object)
+            .and_then(|p| serde_json::from_value::<ProviderRemoveKeyParams>(p).ok());
+        let Some(ProviderRemoveKeyParams { provider }) = params else {
+            self.reply_error(Some(id), m, ErrorCode::InvalidParams)
+                .await;
+            return;
+        };
+        let providers = self.shared.services.provider.clone();
+        // It stays hidden, since a request under way may still hold it (Claude C1 N5).
+        let _ = providers.key(provider);
+        let removed = match providers.key_place(provider) {
+            Some((store, entry)) => store.delete(entry),
+            None => Ok(()),
+        };
+        match removed {
+            Ok(()) => {
+                tracing::info!(conn = self.conn, %provider, "provider key removed");
+                self.shared.dreams.tell_models();
+                let result =
+                    serde_json::to_value(ProviderRemoveKeyResult {}).unwrap_or_else(|_| json!({}));
+                self.reply(Some(id), m, Ok(result)).await;
+            }
+            Err(e) => {
+                tracing::warn!(conn = self.conn, %provider, error = %e, "the provider key could not be removed");
                 self.reply_error(Some(id), m, ErrorCode::InternalError)
                     .await;
             }

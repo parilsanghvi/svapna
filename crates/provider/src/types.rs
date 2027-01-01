@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+pub use svapna_protocol::AuthCause;
 
 /// Who a message is from (I2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,7 +28,7 @@ pub struct Message {
     pub parts: Vec<Part>,
 }
 
-/// One message part (I2); `provider` holds Gemini-only fields, stored and sent back unchanged (V11).
+/// One message part (I2); `provider` holds what only the provider that made it reads: Claude's under the key `claude`, any other value is Gemini's (V11, Claude C1 N6).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -162,6 +163,31 @@ pub struct CallOptions {
     pub counted_input: Option<u64>,
     /// The JSON schema the whole answer must follow (V2.5 D4 CA1).
     pub answer_schema: Option<&'static str>,
+    /// The message from which on the model's own reasoning may be sent back (Claude C2 Q10).
+    pub reasoning_from: usize,
+    /// The message from which on Gemini wants a signature on each step's first call, also on one another provider made (Claude C4 H4); `None` when it holds no such call.
+    pub signed_from: Option<usize>,
+    /// Asks for the model's notes between its tool calls, where it has them (Claude C2 Q9).
+    pub notes: bool,
+    /// What the provider may keep for the next request (Claude C2 Q12).
+    pub cache: CacheUse,
+}
+
+/// What of a request comes again in the next one, for a provider that keeps only what it is told to (Claude C2 Q12).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CacheUse {
+    /// Nothing.
+    #[default]
+    Once,
+    /// The system instruction.
+    FixedInstructions,
+    /// Everything: a conversation that grows.
+    Conversation {
+        /// The first message of the task before the current one.
+        previous_task: usize,
+        /// The first message of the current task.
+        current_task: usize,
+    },
 }
 
 /// How a call's failed attempts are retried (A2 C5).
@@ -193,20 +219,23 @@ pub enum RetryReason {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Usage {
-    /// `promptTokenCount` + `toolUsePromptTokenCount`; null if no `usageMetadata` arrived.
+    /// The whole input: fresh, written to and read from the cache; null if no usage arrived.
     pub input_tokens: Option<u64>,
-    /// `candidatesTokenCount` + `thoughtsTokenCount`; null if no `usageMetadata` arrived.
+    /// The whole output, thinking included; null if no usage arrived.
     pub output_tokens: Option<u64>,
-    /// `totalTokenCount`; null if no `usageMetadata` arrived.
+    /// Both together; null if no usage arrived.
     pub total_tokens: Option<u64>,
-    /// `cachedContentTokenCount` (P1.5 C1): 0 when `usageMetadata` lacks it, null if none arrived.
+    /// The part of the input read from the cache (P1.5 C1): 0 when the answer's usage lacks it, null if none arrived.
     #[serde(default)]
     pub cached_input_tokens: Option<u64>,
+    /// The part of the input written to the cache; `None` where the provider reports none (Claude C1 N12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_tokens: Option<u64>,
     /// HTTP requests sent for this call (V9), not counting `countTokens` (E3).
     pub attempts: u32,
-    /// The response's `modelVersion`, if one arrived.
+    /// The model that answered, as the answer names it.
     pub model_version: Option<String>,
-    /// False whenever Gemini's final chunk never arrived (V7).
+    /// False whenever the answer's end never arrived (V7).
     pub complete: bool,
     /// The tier that served the call (D6 C6); `None` when the answer didn't say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -226,10 +255,10 @@ pub struct AttemptFailure {
     pub http_status: Option<u16>,
     /// What failed when it was not an error response.
     pub error_kind: Option<AttemptErrorKind>,
-    /// Gemini's error `status`, when the body had one.
-    pub gemini_status: Option<String>,
-    /// Gemini's error `message`, when the body had one.
-    pub gemini_message: Option<String>,
+    /// The provider's name for the error, when the body had one (Claude C1 N14).
+    pub provider_status: Option<String>,
+    /// The provider's error message, when the body had one.
+    pub provider_message: Option<String>,
     /// The server's delay after a temporary failure, for a caller that does its own waiting (D6 C7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_after_ms: Option<u64>,
@@ -251,7 +280,7 @@ pub enum AttemptErrorKind {
     EmptyBody,
     /// No bytes for the idle timeout while streaming (G7).
     IdleTimeout,
-    /// The stream ended before Gemini's final chunk (V7).
+    /// The stream ended before its final event (V7).
     StreamCut,
     /// The request's own deadline passed (A2 C6).
     Deadline,
@@ -315,6 +344,13 @@ pub enum Event {
         /// Opaque provider data for the part.
         provider: Option<Value>,
     },
+    /// A whole note of the model for the person watching; it is no part of the answer's text (Claude C2 S2).
+    Note {
+        /// The part it came as.
+        part_index: usize,
+        /// The note.
+        text: String,
+    },
     /// A back-off has started (V2).
     Retrying {
         /// The number of the attempt about to be sent (2 to 5).
@@ -326,23 +362,52 @@ pub enum Event {
     },
     /// The call's usage, just before the final event.
     Usage(Usage),
-    /// The call ended normally. `reason` is Gemini's raw finish reason (V21).
+    /// The call ended normally.
     Finished {
-        /// The finish reason, as Gemini named it.
+        /// The provider's own word for how it ended (V21).
         reason: String,
+        /// What that word means; code decides by this alone (Claude C1 N9, N10).
+        kind: FinishKind,
     },
     /// The call failed.
     Error(ProviderError),
 }
 
-/// Why the key was not accepted (E1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// How an answer ended, the same for every provider (Claude C1 N9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum AuthCause {
-    /// No key is stored (K4).
-    KeyMissing,
-    /// Gemini rejected the key (E5).
-    KeyRejected,
+pub enum FinishKind {
+    /// A whole answer.
+    Answered,
+    /// The model wants its tool calls run.
+    ToolCalls,
+    /// The output limit cut it off.
+    CutOff,
+    /// Anything else.
+    Other,
+}
+
+impl FinishKind {
+    /// The kind's name in a record.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Answered => "answered",
+            Self::ToolCalls => "toolCalls",
+            Self::CutOff => "cutOff",
+            Self::Other => "other",
+        }
+    }
+}
+
+/// What an account ran out of (Claude C2 X1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CreditCause {
+    /// The spend limit its owner set.
+    SpendLimit,
+    /// The balance.
+    Balance,
 }
 
 /// Which limit a too-large request hit (D4).
@@ -404,6 +469,29 @@ pub enum ProviderError {
     Timeout,
     /// The flex tier was asked for and is full (D6 C4).
     Overloaded,
+    /// The account behind the key can't pay for more (Claude C2 X1).
+    CreditExhausted {
+        /// What ran out.
+        cause: CreditCause,
+    },
+    /// The model's own earlier reasoning was refused (Claude C2 X1, C3 R3).
+    ReasoningRejected {
+        /// The message of the request that the provider named.
+        message: Option<u32>,
+    },
+    /// The setting that asks for notes was refused (Claude C2 X1, C3 T2).
+    SettingRefused,
+    /// The request, or it and its answer, is over the model's context size (Claude C2 S4, X1).
+    ChatTooLong,
+    /// The model declined to answer (Claude C2 S4).
+    Declined {
+        /// The provider's name for the reason.
+        category: Option<String>,
+        /// The provider's own explanation.
+        explanation: Option<String>,
+    },
+    /// The answer doesn't follow the asked format (Claude C2 S4).
+    MalformedAnswer,
 }
 
 impl fmt::Display for ProviderError {
@@ -425,12 +513,26 @@ impl fmt::Display for ProviderError {
             Self::AuthFailed {
                 cause: AuthCause::KeyRejected,
             } => f.write_str("the API key was rejected"),
+            Self::AuthFailed {
+                cause: AuthCause::KeyUnreadable,
+            } => f.write_str("the API key could not be read"),
             Self::Blocked { reason } => write!(f, "blocked: {reason}"),
             Self::MalformedToolCall => f.write_str("malformed tool call"),
             Self::ModelNotFound => f.write_str("model not found"),
             Self::MalformedDecision => f.write_str("malformed decision"),
             Self::Timeout => f.write_str("the request timed out"),
             Self::Overloaded => f.write_str("the flex tier is full"),
+            Self::CreditExhausted {
+                cause: CreditCause::SpendLimit,
+            } => f.write_str("the spend limit is reached"),
+            Self::CreditExhausted {
+                cause: CreditCause::Balance,
+            } => f.write_str("the account has no credit left"),
+            Self::ReasoningRejected { .. } => f.write_str("earlier reasoning was refused"),
+            Self::SettingRefused => f.write_str("a setting was refused"),
+            Self::ChatTooLong => f.write_str("the chat is too long for the model"),
+            Self::Declined { .. } => f.write_str("the model declined"),
+            Self::MalformedAnswer => f.write_str("the answer doesn't follow its format"),
         }
     }
 }
@@ -456,6 +558,10 @@ pub struct ModelCapabilities {
     pub decide: bool,
     /// Whether the model answers chat calls (A2 C4).
     pub chat: bool,
+    /// Whether the provider sells the half-price tier for it (Claude C1 N3).
+    pub flex: bool,
+    /// The most tokens one answer may take, if known (Claude C1 N3).
+    pub max_output_tokens: Option<u32>,
     /// Its thinking levels, lowest first; empty when it has none (TH2).
     pub thinking_levels: &'static [&'static str],
     /// Its default thinking level (TH2).

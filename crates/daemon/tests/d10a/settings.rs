@@ -62,33 +62,31 @@ async fn t12_another_provider_is_refused_until_the_yes_names_it() {
     dd.stop().await;
 }
 
-/// T-D10a-12 d, e, h and i: a model that follows another setting.
+/// T-D10a-12 d, h and i: a model that follows another setting.
 #[tokio::test(flavor = "multi_thread")]
 async fn t12_a_model_that_follows_asks_again() {
     let skeptic = "dreamSkeptic = \"gemini-4-hydrogen\"";
+    // Row e, the arguing side alone on another provider, no longer waits: d6/claude8.rs has it (Claude C8 X4).
     let main = under(&format!("wake = \"other-1\"\n{skeptic}"));
-    let judge = under("dream = \"gemini-helium\"\njudgeStrong = \"other-1\"");
-    for (row, text) in [("d", main), ("e", judge)] {
-        let off = Off::new("t12d", "22 12:00");
-        off.tf.allow(false);
-        let mut dd = off.start(&two(Some(&text))).await;
-        ok(&mut dd.a, "window.open", json!({})).await;
-        let now = settings(&mut dd.a).await;
-        assert_eq!((&now["enabled"], &now["ask"]), (&json!(true), &json!(true)));
-        let providers = now["providers"].as_array().expect("providers");
-        assert!(providers.contains(&json!("other")), "{row}: {now}");
-        dd.to("23 12:00").await;
-        assert_eq!(dd.now().await, "providerNotAgreed", "{row}");
-        assert_eq!(dd.tf.all().len(), 0, "{row}");
-        dd.tf.allow(true);
-        let mut dd = dd.restart(&two(Some(&config(YES)))).await;
-        assert_eq!(settings(&mut dd.a).await["ask"], false, "h after {row}");
-        dd.to("24 12:00").await;
-        assert_ne!(dd.tf.requests().len(), 0, "h after {row}: the old yes");
-        dd.stop().await;
-    }
+    let off = Off::new("t12d", "22 12:00");
+    off.tf.allow(false);
+    let mut dd = off.start(&two(Some(&main))).await;
+    ok(&mut dd.a, "window.open", json!({})).await;
+    let now = settings(&mut dd.a).await;
+    assert_eq!((&now["enabled"], &now["ask"]), (&json!(true), &json!(true)));
+    let providers = now["providers"].as_array().expect("providers");
+    assert!(providers.contains(&json!("other")), "d: {now}");
+    dd.to("23 12:00").await;
+    assert_eq!(dd.now().await, "providerNotAgreed", "d");
+    assert_eq!(dd.tf.all().len(), 0, "d");
+    dd.tf.allow(true);
+    let mut dd = dd.restart(&two(Some(&config(YES)))).await;
+    assert_eq!(settings(&mut dd.a).await["ask"], false, "h");
+    dd.to("24 12:00").await;
+    assert_ne!(dd.tf.requests().len(), 0, "h: the old yes");
+    dd.stop().await;
 
-    let text = format!("[models]\nwake = \"other-1\"\n{skeptic}\n");
+    let text = format!("[models]\ndream = \"other-1\"\n{skeptic}\n");
     let off = Off::new("t12i", "22 12:00");
     off.tf.allow(false);
     let mut dd = off.start(&two(Some(&text))).await;

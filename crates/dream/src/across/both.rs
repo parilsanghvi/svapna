@@ -22,7 +22,7 @@ use crate::run::Trace;
 pub const LOGIC: &str = "1";
 
 const TEXT: &str = include_str!("../../prompts/both.md");
-const SCHEMA: &str = include_str!("../../prompts/both-schema.json");
+pub(crate) const SCHEMA: &str = include_str!("../../prompts/both-schema.json");
 const THINKING: &str = "medium";
 
 /// One of the two.

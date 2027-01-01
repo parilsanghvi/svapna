@@ -201,8 +201,8 @@ fn t37_only_the_marked_process_lives() {
 /// T-O3-37: every row in its own chat of one project, at the same time, then 30 s in which no clone changes.
 #[tokio::test]
 async fn t37_nothing_writes_after_the_check() {
-    let g = G::new("t37");
     let look = Look::start();
+    let g = G::new("t37");
     let mut c = g.d.client().await;
     let tools = g.w.base.join("tools");
     std::fs::create_dir_all(&tools).expect("tools");

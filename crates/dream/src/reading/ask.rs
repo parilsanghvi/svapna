@@ -26,9 +26,6 @@ use crate::told::Noticed;
 /// The most bytes of a stored answer; a trace line ends at 256 KiB and has a few fields of its own (CA3).
 const LINE: usize = 250 * 1024;
 
-/// The provider's word for an answer that ended by itself.
-pub(crate) const WHOLE: &str = "STOP";
-
 /// How the questions about a part or a task ended.
 pub(super) enum Ended<T> {
     /// An answer was kept.
@@ -117,16 +114,15 @@ pub(super) async fn part(
         if (checks.is_gone)() {
             return Ok(Ended::Gone);
         }
-        let (gone, whole_answer) = (AtomicBool::new(false), AtomicBool::new(false));
+        let gone = AtomicBool::new(false);
         let teller = caller.teller();
         let tell = |lost: Lost<'_>, reason: Reason| teller.tell(|| told(chat, lost, reason));
         let keep = |reply: &Reply| {
-            whole_answer.store(true, Relaxed);
             if (checks.is_gone)() {
                 gone.store(true, Relaxed);
                 return None;
             }
-            if reply.finish != WHOLE {
+            if !reply.is_whole() {
                 return None;
             }
             let own = (checks.chat, checks.values);
@@ -140,8 +136,9 @@ pub(super) async fn part(
         turned_away = match ask(caller, question, &keep).await? {
             Asked::Good(kept) => return Ok(Ended::Good(kept)),
             Asked::Stop(stop) => return Ok(Ended::Stop(stop)),
+            Asked::Declined => return Ok(Ended::Failed),
             Asked::Bad if gone.load(Relaxed) => return Ok(Ended::Gone),
-            Asked::Bad if whole_answer.load(Relaxed) => {
+            Asked::Bad if !caller.was_blocked() => {
                 (unusable, answered) = (unusable + 1, true);
                 if unusable == 2 {
                     return Ok(Ended::Failed);
@@ -179,8 +176,8 @@ pub(super) async fn probe(caller: &mut Caller<'_>) -> Result<Ended<()>, DreamErr
     let asked = ask(caller, (&READ, &key, &[], PROBE), &|_| Some(Map::new()));
     Ok(match asked.await? {
         Asked::Good(_) => Ended::Good(()),
-        // A blocked answer is one too, so a run that goes on doesn't pay for a second probe.
-        Asked::Bad => {
+        // A blocked or declined answer is one too, so a run that goes on doesn't pay for a second probe.
+        Asked::Bad | Asked::Declined => {
             let run = caller.run();
             run.append(Trace::Observations, &key, &[], Map::new())?;
             Ended::Good(())
@@ -212,8 +209,9 @@ pub(super) async fn blame(
             gone.store(true, Relaxed);
             return None;
         }
-        let is_whole = reply.finish == WHOLE;
-        let found = is_whole.then(|| check_blame(&reply.text, input, checks.chat, task, later));
+        let found = reply
+            .is_whole()
+            .then(|| check_blame(&reply.text, input, checks.chat, task, later));
         fields(&found.flatten().unwrap_or(UNCLEAR))
     };
     let chat = slice::from_ref(&checks.chat.id);
@@ -225,7 +223,7 @@ pub(super) async fn blame(
                 Ended::Good(blame.unwrap_or(UNCLEAR))
             }
             Asked::Bad if gone.load(Relaxed) => Ended::Gone,
-            Asked::Bad => Ended::Failed,
+            Asked::Bad | Asked::Declined => Ended::Failed,
             Asked::Failed => Ended::Refused,
             Asked::Stop(stop) => Ended::Stop(stop),
         },

@@ -1,9 +1,9 @@
 //! T-A2-09, 10, 12, 15, 17 to 19: the Decisions client's retries, deadlines, URL and error mapping.
 
 use serde_json::{Value, json};
+use svapna_provider::gemini::ENDPOINT;
 use svapna_provider::gemini::errors::{Classified, classify_decide_http, classify_http};
 use svapna_provider::gemini::request::DECISIONS_PATH;
-use svapna_provider::transport::{API_KEY_HEADER, GEMINI_ORIGIN};
 use svapna_provider::{
     AuthCause, DecideRequest, DecideResponse, FakeExchange, ProviderError, RetryPolicy, Usage,
 };
@@ -212,10 +212,10 @@ async fn t15_url_key_redirects_and_model_name() {
     assert_eq!(sent.method, "POST");
     assert_eq!(sent.path, DECISIONS_PATH);
     assert_eq!(
-        format!("{GEMINI_ORIGIN}{}", sent.path),
+        format!("{}{}", ENDPOINT.origin, sent.path),
         "https://generativelanguage.googleapis.com/v1beta/decisions"
     );
-    assert_eq!(API_KEY_HEADER, "x-goog-api-key");
+    assert_eq!(ENDPOINT.key_header, "x-goog-api-key");
     assert_eq!(sent.api_key.expose(), h.key);
     assert!(!sent.path.contains(&h.key));
     assert!(

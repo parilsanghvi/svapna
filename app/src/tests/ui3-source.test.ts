@@ -20,8 +20,8 @@ type Counts = Record<string, number>;
 
 // For good, one element each: the composer draws pasted chips, and the provider key never enters the window's state.
 const EXCEPTIONS: Record<string, Counts> = {
-  "ui/Cards.tsx": { input: 1 },
   "ui/Composer.tsx": { textarea: 1 },
+  "ui/KeyCards.tsx": { input: 1 },
 };
 
 function raw(path: string, code: string): Counts {
@@ -143,7 +143,7 @@ describe("U3-06 planted offenders in a screen (SP5, A2)", () => {
 
   test("an exception is one element, not its file", () => {
     for (const [path, name] of [
-      ["ui/Cards.tsx", "input"],
+      ["ui/KeyCards.tsx", "input"],
       ["ui/Composer.tsx", "textarea"],
     ] as const) {
       const code = `${files[path] ?? ""}\nconst planted = () => <${name} />;`;

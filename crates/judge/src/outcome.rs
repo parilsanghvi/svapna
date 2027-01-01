@@ -1,7 +1,7 @@
 //! What a judgement returns (A2 J1, L5, M2, X1, X2).
 
 use serde::{Deserialize, Serialize};
-use svapna_provider::{DecideAnswer, ProviderError, Usage};
+use svapna_provider::{DecideAnswer, FinishKind, ProviderError, Usage};
 
 /// Which stage gave an allow (J1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -41,6 +41,12 @@ pub enum FailureCause {
     MalformedDecision,
     /// The input can't fit its caps (I4); no call was made.
     InputTooLarge,
+    /// This build doesn't let the strong model check commands; no call was made (Claude C3 J5).
+    NotReady,
+    /// The strong model hasn't been measured, and no decision model looked first (Claude C3 J6).
+    NotMeasured,
+    /// Claude declined a message of the user that the judge would have to read; no call was made (Claude C3 D7).
+    MessageDeclined,
 }
 
 impl FailureCause {
@@ -49,16 +55,34 @@ impl FailureCause {
     pub const fn from_error(error: &ProviderError) -> Self {
         match error {
             ProviderError::RateLimited { .. } => Self::RateLimited,
-            ProviderError::QuotaExhausted => Self::QuotaExhausted,
-            ProviderError::RequestTooLarge { .. } => Self::RequestTooLarge,
+            ProviderError::QuotaExhausted | ProviderError::CreditExhausted { .. } => {
+                Self::QuotaExhausted
+            }
+            ProviderError::RequestTooLarge { .. } | ProviderError::ChatTooLong => {
+                Self::RequestTooLarge
+            }
             ProviderError::Transient | ProviderError::Overloaded => Self::Transient,
-            ProviderError::InvalidRequest { .. } => Self::InvalidRequest,
+            ProviderError::InvalidRequest { .. }
+            | ProviderError::ReasoningRejected { .. }
+            | ProviderError::SettingRefused => Self::InvalidRequest,
             ProviderError::AuthFailed { .. } => Self::AuthFailed,
-            ProviderError::Blocked { .. } => Self::Blocked,
-            ProviderError::MalformedToolCall => Self::MalformedVerdict,
+            ProviderError::Blocked { .. } | ProviderError::Declined { .. } => Self::Blocked,
+            ProviderError::MalformedToolCall | ProviderError::MalformedAnswer => {
+                Self::MalformedVerdict
+            }
             ProviderError::ModelNotFound => Self::ModelNotFound,
             ProviderError::MalformedDecision => Self::MalformedDecision,
             ProviderError::Timeout => Self::Timeout,
+        }
+    }
+}
+
+/// Whether an answer that ended this way may be read; one that was cut off is as good as malformed (Claude C1 N10).
+pub(crate) const fn whole(kind: FinishKind) -> Result<(), ProviderError> {
+    match kind {
+        FinishKind::Answered => Ok(()),
+        FinishKind::ToolCalls | FinishKind::CutOff | FinishKind::Other => {
+            Err(ProviderError::MalformedToolCall)
         }
     }
 }
@@ -113,7 +137,7 @@ pub enum LightAnswer {
     Allow,
     /// Anything else, failures included (X1).
     NotSure,
-    /// No call was made (`inputTooLarge`).
+    /// No call was made: the stage is off, or the whole judge didn't run.
     NotRun,
 }
 
@@ -163,6 +187,8 @@ pub enum StrongReason {
     Confirm,
     /// The light stage wasn't sure, or failed.
     NotSure,
+    /// There is no light stage (Claude C3 J4).
+    Alone,
 }
 
 /// The strong stage's result.
@@ -265,4 +291,24 @@ pub struct JudgeOutcome {
     pub strong_reason: Option<StrongReason>,
     /// Every provider call, in order.
     pub calls: Vec<JudgeCall>,
+}
+
+impl JudgeOutcome {
+    /// The outcome when neither stage made a call.
+    #[must_use]
+    pub const fn not_run(method: Method, cause: FailureCause) -> Self {
+        Self {
+            verdict: Verdict::Unavailable { cause },
+            light: LightResult {
+                method,
+                answer: LightAnswer::NotRun,
+                cause: Some(cause),
+                answers: None,
+                latency_ms: 0,
+            },
+            strong: None,
+            strong_reason: None,
+            calls: Vec::new(),
+        }
+    }
 }

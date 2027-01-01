@@ -122,6 +122,12 @@ impl Provider for Sized {
     fn count(&self, request: CallRequest) -> svapna_provider::Counted {
         self.0.count(request)
     }
+    fn estimate(&self, request: &CallRequest) -> u64 {
+        self.0.estimate(request)
+    }
+    fn counts_judged(&self, model: &str) -> bool {
+        self.0.counts_judged(model)
+    }
 }
 
 pub type Hook = Arc<dyn Fn(&ChatEvent, &Arc<CancelToken>, &Arc<Mutex<()>>) + Send + Sync>;
@@ -424,7 +430,7 @@ impl W {
                         "2026-12-19T00:00:00Z",
                         seq,
                         prompt.version,
-                        &opts.model,
+                        opts.model.as_str(),
                     ),
                 )
                 .expect("the task");
@@ -498,7 +504,6 @@ impl W {
             ),
             auto: AutoServices {
                 judge: Arc::clone(&fj) as Arc<dyn AutoJudge>,
-                meter_provider: svapna_store::Provider::Fake,
                 seams: AutoSeams {
                     engine_log: Some(Arc::new(move |c| {
                         lock(&engine_log).push((c.mode, c.verdict));
@@ -520,10 +525,9 @@ impl W {
             global_excludes: None,
             system_prompt: prompt.to_owned(),
             settings: RunSettings {
-                model: opts.model.clone(),
+                model: Some(opts.model.clone()),
                 layer1_retries: opts.retries,
                 budgets: opts.budgets,
-                meter_provider: svapna_store::Provider::Fake,
             },
             history: self.history_of(&chat),
             cancel: Arc::clone(&cancel),

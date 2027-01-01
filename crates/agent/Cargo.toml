@@ -54,6 +54,8 @@ uuid = { version = "1.29.3", features = ["v7"] }
 [dev-dependencies]
 # The crate's own tests use the test-only counters and hooks.
 svapna-agent = { path = ".", features = ["test-support"] }
+# Claude C1 tests: the trait-level FakeProvider (A2 F2).
+svapna-provider = { path = "../provider", features = ["fake-provider"] }
 # The flushes of a chat's records, seen and made to fail (issue 340).
 svapna-store = { path = "../store", features = ["test-support"] }
 

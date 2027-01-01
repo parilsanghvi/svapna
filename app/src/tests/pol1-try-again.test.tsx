@@ -158,7 +158,8 @@ async function pressIt(times = 1): Promise<void> {
 }
 
 describe("T-POL1-10 which stops have it (TB1, TB8, TW3)", () => {
-  const HAS: Record<StopReason, boolean> = {
+  // What a declined request offers is Claude C5 C3's (claude5-ways.test.tsx).
+  const HAS: Record<Exclude<StopReason, "declined">, boolean> = {
     transient: true,
     rateLimited: true,
     quotaExhausted: false,
