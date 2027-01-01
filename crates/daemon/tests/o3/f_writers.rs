@@ -154,6 +154,11 @@ async fn five_runs(g: &G, look: &Look, c: &mut Client, chat: &Chat, row: &str) {
         let r = g.d.send(c, &chat.id, row).await;
         assert!(r.get("result").is_some(), "{at}: {r}");
         let ev = g.rest(c, chat).await;
+        assert!(
+            ev.iter().any(|(_, e)| e["state"] == "finished"),
+            "{at}: the run ended without finishing: {}",
+            g.last_of(chat)
+        );
         let commit = word(&g.task_finished(chat)["commit"]);
         let tree = tree(&chat.clone, &commit);
         assert!(g.seams.judged().iter().any(|j| j.tree == tree), "{at}: T1");
