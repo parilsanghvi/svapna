@@ -798,7 +798,7 @@ describe("U3: focus", () => {
     expect(document.activeElement).toBe(row);
   });
 
-  test("T-UI-U3-09 the Delete card's opener is gone with its deleted row and no card waits: focus goes to the composer", async () => {
+  test("T-UI-U3-09 the Delete card's opener is gone with its deleted row: focus goes to the row beside it (B2 TB5)", async () => {
     const s = await chat([], { others: [info("c2")] });
     s.fr.on("chat.delete", () => ({ cloneDeleted: true }));
     blur();
@@ -808,7 +808,7 @@ describe("U3: focus", () => {
       { chatId: "c2", memories: [], items: [] },
     ]);
     expect(document.querySelector('.chat-item[data-chat="c2"]')).toBeNull();
-    expect(document.activeElement).toBe(composer());
+    expect(document.activeElement).toBe(rowOf("c1"));
   });
 
   test("T-UI-U3-10 the Delete card's opener is gone with its deleted row and a permission card waits: focus goes to the open chat's row", async () => {
@@ -1344,22 +1344,29 @@ describe("U5: sidebar rows (S2, X1)", () => {
     expect(current()).toEqual(["c3"]);
   });
 
-  test("T-UI-U5-02 ArrowDown and ArrowUp move focus between rows without opening a chat", async () => {
+  test("T-UI-U5-02 ArrowDown and ArrowUp move focus between rows, a group's name among them, without opening a chat (B2 TB2)", async () => {
     const s = await threeChats("c2");
     const [first, second] = rowsInOrder();
+    const name = must(second)
+      .closest(".chat-group")
+      ?.querySelector(".group-toggle");
     act(() => {
       must(first).focus();
     });
-    fireEvent.keyDown(must(first), { key: "ArrowDown" });
-    await settle();
-    expect(document.activeElement).toBe(second);
-    fireEvent.keyDown(must(second), { key: "ArrowUp" });
-    await settle();
-    expect(document.activeElement).toBe(first);
+    for (const [key, to] of [
+      ["ArrowDown", name],
+      ["ArrowDown", second],
+      ["ArrowUp", name],
+      ["ArrowUp", first],
+    ] as const) {
+      fireEvent.keyDown(must(document.activeElement), { key });
+      await settle();
+      expect(document.activeElement).toBe(to);
+    }
     expect(s.store.getSnapshot().openChatId).toBe("c2");
   });
 
-  test("T-UI-U5-03 at the ends of the list focus stays on a row", async () => {
+  test("T-UI-U5-03 at the ends of the list, a chat below and a group's name above, focus stays (B2 TB2)", async () => {
     await threeChats("c2");
     const rows = rowsInOrder();
     const last = must(rows[rows.length - 1]);
@@ -1368,14 +1375,16 @@ describe("U5: sidebar rows (S2, X1)", () => {
     });
     fireEvent.keyDown(last, { key: "ArrowDown" });
     await settle();
-    expect(rows).toContain(document.activeElement);
-    const first = must(rows[0]);
+    expect(document.activeElement).toBe(last);
+    const first = must(
+      document.querySelector<HTMLElement>(".sidebar .group-toggle"),
+    );
     act(() => {
       first.focus();
     });
     fireEvent.keyDown(first, { key: "ArrowUp" });
     await settle();
-    expect(rows).toContain(document.activeElement);
+    expect(document.activeElement).toBe(first);
   });
 
   test("T-UI-U5-04 arrow keys in the composer keep focus in the composer", async () => {

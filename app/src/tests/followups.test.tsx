@@ -205,7 +205,7 @@ describe("new chat in this folder (F3, A19)", () => {
     expect(document.querySelectorAll(".chat-item .new-here")).toHaveLength(0);
     const plus = groupPlus("c2-folder");
     expect(plus.tagName).toBe("BUTTON");
-    expect(plus.tabIndex).toBeGreaterThanOrEqual(0);
+    expect(plus.disabled).toBe(false);
     fireEvent.click(plus);
     await settle();
     expect(s.fr.requests("chat.create")).toEqual([{ folder: C2 }]);

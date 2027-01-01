@@ -953,15 +953,11 @@ M1: 03, 83. M2: 04. M3: 04 [R] (A4 owns the copy). M4: 05, 09, 87. M5: 06, 16, 8
 
 ## Not automated
 
-What the A3 test targets (`crates/agent/tests/a3`, `crates/daemon/tests/a3`) don't run yet, and why. N10's two cases, T-A3-62 and T-A3-71, are automated (daemon a3 `g_scripts::t62_held_exe`, `h_git::t71_real_git_logs_in_only_at_g2`).
+What the A3 test targets (`crates/agent/tests/a3`, `crates/daemon/tests/a3`) don't run yet, and why. N10's two cases, T-A3-62 and T-A3-71, are automated (daemon a3 `g_scripts::t62_held_exe`, `h_git::t71_real_git_logs_in_only_at_g2`). The cases this list held until 31 Dec (issue 161) are in daemon a3 `j_judge` (the real judge), `k_kills` (kills), `l_races` (races), `m_rest` and `n_shell`, and agent a3 `d_hash`; T-A3-86's first bullet is `i_misc::t86_judge_defaults_do_not_follow_wake`.
 
-- **[R] parts**: T-A3-65 (the app shows control characters as `<U+XXXX>`), 75 (Paril's review of the prompt), 88 (the PR's doc text).
-- **T-A3-04**, `PROTOCOL_VERSION` raised by one against the merge base: a PR-scoped diff check, which cargo tests don't hold (Paril, 11 Dec).
-- **Kill points [P]**: T-A3-66's [P] part, 80, 81, and 82's kill part: the harness has no kill seam. T-A3-82's equality and behaviour run across a normal restart instead (the live task book against the rebuilt one, field by field, except its private `asks` and `task`).
-- **The real judge over FP in the daemon**: T-A3-76, 77, 79 and 86's first bullet. The daemon builds A2's judge only over its own transport; FP with the daemon's own meter needs a seam. T-A3-86's second bullet runs with the real judge.
-- **SEAM-HOLD-S and SEAM-WS rows**: the `link` race rows (T-A3-56, 63, 68), T-A3-15's run-path rows, and T-A3-57's hash-process capture and gated rewrite.
-- **Latest-only queue rows**: the queue-held parts of T-A3-06 and 17.
-- **Other parts**: T-A3-69's daemon-environment `GIT_CONFIG_COUNT=2` bullet (the process environment) and its `mcpNoEvidence` row; T-A3-87's agent-side probe; T-A3-56's `copied.sh` and `reverted.sh` rows and its 64 MiB-equal-to-BASE row (the agent target covers exactly 64 MiB held); T-A3-65's 32 KiB and diff cuts through the daemon (the agent target covers the cuts); T-A3-60's tamper attempts from Git Bash, PowerShell and Python (not written yet; T-A3-61 checks that a write fails while a held script runs).
+- **[R] parts**, done by hand for good: T-A3-65 (the app shows control characters as `<U+XXXX>`), 75 (Paril's review of the prompt), 88 (the PR's doc text).
+- **T-A3-04**, done by hand for good: `PROTOCOL_VERSION` raised by one against the merge base is a PR-scoped diff check, which cargo tests don't hold (Paril, 11 Dec).
+- **T-A3-69's `mcpNoEvidence` row**: has nothing to check. Since V2.6 such a prompt only ever covers an MCP tool call, which runs no command in svapna's shell, so there are no Git variables to look at (`crates/agent/src/run/outside.rs`, `git_login_off: None`).
 
 ## Spec questions
 

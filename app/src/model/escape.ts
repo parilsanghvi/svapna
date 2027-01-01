@@ -92,8 +92,8 @@ export function splitPieces(
 }
 
 // A name for a label, which takes a string only.
-export const nameText = (name: string): string =>
-  namePieces(name)
+export const nameText = (name: string, lines = false): string =>
+  namePieces(name, lines)
     .map((p) => ("text" in p ? p.text : p.escape))
     .join("");
 

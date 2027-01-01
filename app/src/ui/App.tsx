@@ -24,6 +24,8 @@ import { OnboardingBar, SetupCard } from "./Onboarding";
 import { Button } from "./parts/Button";
 import { Icon } from "./parts/Icon";
 import { Notice } from "./parts/Notice";
+import { Palette } from "./Palette";
+import { SearchPage } from "./SearchPage";
 import { KeysCard, useAppKeys } from "./Keys";
 import { HeldServersLine } from "./servers/HeldLine";
 import { ServersPage } from "./servers/Page";
@@ -304,6 +306,7 @@ export function App({ store }: { store: AppStore }) {
   const servers = useAppState(store, () => store.serversProject());
   const memory = useAppState(store, (s) => s.mainView.kind === "memory");
   const dreams = useAppState(store, (s) => s.mainView.kind === "dreams");
+  const search = useAppState(store, (s) => s.mainView.kind === "search");
   const connection = useAppState(store, (s) => s.connection);
   const banner = useAppState(store, (s) => s.banner);
   const deleteNotice = useAppState(store, (s) => s.deleteNotice);
@@ -317,19 +320,34 @@ export function App({ store }: { store: AppStore }) {
         ? `memory:${String(visitOf(s.memory)?.key)}`
         : s.mainView.kind === "dreams"
           ? `dreams:${String(visitNow(s.dreams)?.key)}`
-          : `${s.mainView.kind}:${s.mainView.projectId}`,
+          : s.mainView.kind === "search"
+            ? "search"
+            : `${s.mainView.kind}:${s.mainView.projectId}`,
   );
   const side = useSidebarFrame(view);
   const [isListOpen, setIsListOpen] = useState(false);
-  useAppKeys(store, collapsed, () => {
-    setIsListOpen(true);
-  });
+  const [isPaletteOpen, setIsPaletteOpen] = useState(false);
+  useAppKeys(
+    store,
+    collapsed,
+    () => {
+      setIsListOpen(true);
+    },
+    () => {
+      setIsPaletteOpen(true);
+    },
+  );
   const toggleSidebar = useRef(side.toggle);
   toggleSidebar.current = side.toggle;
 
   const fromPage = useRef(false);
   const page =
-    settings !== null || servers !== null || form !== null || memory || dreams;
+    settings !== null ||
+    servers !== null ||
+    form !== null ||
+    memory ||
+    dreams ||
+    search;
   useEffect(() => {
     fromPage.current = page;
   }, [page]);
@@ -472,6 +490,8 @@ export function App({ store }: { store: AppStore }) {
           <MemoryPage store={store} />
         ) : dreams ? (
           <DreamsPage store={store} />
+        ) : search ? (
+          <SearchPage store={store} />
         ) : open === null ? (
           <StartScreen store={store} focus={fromPage.current} />
         ) : (
@@ -496,6 +516,15 @@ export function App({ store }: { store: AppStore }) {
           onClose={() => {
             setIsListOpen(false);
           }}
+        />
+      )}
+      {isPaletteOpen && (
+        <Palette
+          store={store}
+          onClose={() => {
+            setIsPaletteOpen(false);
+          }}
+          toggleSidebar={side.toggle}
         />
       )}
     </div>

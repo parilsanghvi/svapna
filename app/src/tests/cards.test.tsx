@@ -2210,7 +2210,7 @@ describe("L4, N1, N5", () => {
     }
   });
 
-  test("T-P2.6-50, 61 (window half) the window's allow-list is P2.6 L1's 21 methods plus P2.8 A2's task.bringBack, A3 M5 and S8's two, O1 P7's three, O3 P8's gate.answer, O6 P8's two, O7 P6's onboarding.start, O9 L3's two, M4 PR1's nine, M4 PR2's 17, M4 PR3's two, catch-up M1's chat.moveBranch, V2.5 D10b's 26, V2.6 MCP1's seven and MCP5's two", () => {
+  test("T-P2.6-50, 61 (window half) the window's allow-list is P2.6 L1's 21 methods plus P2.8 A2's task.bringBack, A3 M5 and S8's two, O1 P7's three, O3 P8's gate.answer, O6 P8's two, O7 P6's onboarding.start, O9 L3's two, M4 PR1's nine, M4 PR2's 17, M4 PR3's two, catch-up M1's chat.moveBranch, V2.5 D10b's 26, V2.6 MCP1's seven and MCP5's two, pol6 RN6's chat.rename and B2 CB1's four", () => {
     expect([...ALLOWED_METHODS].sort()).toEqual(
       [
         "chat.cancel",
@@ -2237,6 +2237,10 @@ describe("L4, N1, N5", () => {
         "task.discard",
         "task.bringBack",
         "chat.moveBranch",
+        "chat.files",
+        "chat.find",
+        "chat.search",
+        "chat.stopSearch",
         "autoNotice.acknowledge",
         "permission.scriptText",
         "projectConfig.get",

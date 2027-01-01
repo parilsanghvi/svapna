@@ -3,7 +3,8 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::Duration;
 
 use svapna_protocol::ChatEvent;
 use svapna_provider::{
@@ -49,6 +50,87 @@ pub struct TestOptions {
     pub shell: Option<svapna_agent::shell::Shell>,
     /// Auto's test-only inputs (A3); absent, the daemon is not elevated (SEAM-ELEV's default) and uses A2's judge.
     pub auto: Option<crate::AutoSetup>,
+}
+
+/// The longest a held shell search waits for its test.
+const SEARCH_WAIT: Duration = Duration::from_secs(10);
+
+#[derive(Default)]
+struct SearchState {
+    ended: bool,
+    gave_up: bool,
+}
+
+/// A daemon's search for its shell that finds nothing until the test ends it (A3 D3).
+pub struct ShellSearch {
+    home: PathBuf,
+    finds: Arc<svapna_agent::shell::Shell>,
+    state: Mutex<SearchState>,
+    changed: Condvar,
+}
+
+impl std::fmt::Debug for ShellSearch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ShellSearch")
+            .field("home", &self.home)
+            .finish_non_exhaustive()
+    }
+}
+
+static SEARCHES: Mutex<Vec<Arc<ShellSearch>>> = Mutex::new(Vec::new());
+
+/// Holds the search of the next daemon on `home`, which then finds `finds`.
+#[must_use]
+pub fn hold_shell_search(home: &Path, finds: svapna_agent::shell::Shell) -> Arc<ShellSearch> {
+    let search = Arc::new(ShellSearch {
+        home: home.to_path_buf(),
+        finds: Arc::new(finds),
+        state: Mutex::default(),
+        changed: Condvar::new(),
+    });
+    SEARCHES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(Arc::clone(&search));
+    search
+}
+
+impl ShellSearch {
+    /// Ends the search; false when it had waited too long and went on without the test.
+    #[must_use]
+    pub fn end(&self) -> bool {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.ended = true;
+        self.changed.notify_all();
+        !state.gave_up
+    }
+
+    fn wait(&self) {
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let (mut state, _) = self
+            .changed
+            .wait_timeout_while(state, SEARCH_WAIT, |s| !s.ended && !s.gave_up)
+            .unwrap_or_else(PoisonError::into_inner);
+        state.gave_up |= !state.ended;
+    }
+}
+
+fn search_of(home: &Path) -> Option<Arc<ShellSearch>> {
+    let searches = SEARCHES.lock().unwrap_or_else(PoisonError::into_inner);
+    searches.iter().find(|s| s.home == home).cloned()
+}
+
+pub(crate) fn before_shell_search(home: &Path) {
+    if let Some(search) = search_of(home) {
+        search.wait();
+    }
+}
+
+pub(crate) fn shell_found(
+    home: &Path,
+    found: Arc<svapna_agent::shell::Shell>,
+) -> Arc<svapna_agent::shell::Shell> {
+    search_of(home).map_or(found, |search| Arc::clone(&search.finds))
 }
 
 /// A payload whose serialization always fails (perf Z5.5, Q9).
@@ -334,7 +416,7 @@ impl TestDaemon {
             .shared
             .outboxes
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+            .unwrap_or_else(PoisonError::into_inner);
         let mut out: Vec<(u64, usize, usize)> = outboxes
             .iter()
             .filter_map(|(conn, weak)| {
@@ -367,6 +449,16 @@ impl TestDaemon {
     /// Calls `hook` on the blocking pool at each step of every chat's delete (UI-2 UC4); only the first hook set counts.
     pub fn on_delete_step(&self, hook: crate::chats::DeleteHook) {
         self.shared.chats.set_delete_hook(hook);
+    }
+
+    /// Calls `hook` at each step of `chat.find`, `chat.search` and `chat.files`, on the thread that reads (b2); only the first hook set counts.
+    pub fn on_finding_step(&self, hook: crate::FindingHook) {
+        self.shared.finding.set_hook(hook);
+    }
+
+    /// Makes `chat.files` list at most `most` files (b2 AT5).
+    pub fn set_most_files(&self, most: usize) {
+        self.shared.finding.listings.set_most(most);
     }
 
     /// Closes every open connection at once, as a dropped pipe would; the daemon keeps serving (P1.6 C26).

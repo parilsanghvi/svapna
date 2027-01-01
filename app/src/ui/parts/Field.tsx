@@ -279,6 +279,20 @@ export function TypedNumber({
   );
 }
 
+// B2: words to look for, in the palette, the find bar and the search page.
+export function TextBox({
+  className,
+  ...rest
+}: Omit<ComponentProps<"input">, "type">) {
+  return (
+    <input
+      type="text"
+      className={className === undefined ? "text-box" : `text-box ${className}`}
+      {...rest}
+    />
+  );
+}
+
 // pol6 RN2: a name typed in the place where it is shown.
 export function NameBox(props: Omit<ComponentProps<"input">, "type">) {
   return (

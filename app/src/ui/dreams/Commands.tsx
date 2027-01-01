@@ -2,7 +2,7 @@
 import { useCallback, useReducer, useRef, useState } from "react";
 import type { Draft } from "../../model/draft";
 import { DREAM_COPY } from "../../model/dreamCopy";
-import { COMMANDS, type CommandRow } from "../../model/dreams";
+import { COMMANDS, type CommandRow, DREAM_NOW } from "../../model/dreams";
 import { type AppStore, useAppState } from "../../model/store";
 import { Sentence } from "../memory/Bits";
 import { Button } from "../parts/Button";
@@ -22,7 +22,11 @@ export interface CommandList {
 
 const optionId = (id: string, i: number): string => `${id}-${String(i)}`;
 
-function rowsFor(draft: Draft, on: boolean): readonly CommandRow[] {
+function rowsFor(
+  store: AppStore,
+  draft: Draft,
+  on: boolean,
+): readonly CommandRow[] {
   const [only, ...more] = draft.getSegments();
   if (
     only?.kind !== "text" ||
@@ -32,9 +36,12 @@ function rowsFor(draft: Draft, on: boolean): readonly CommandRow[] {
   ) {
     return [];
   }
+  const now = store.actionsNow();
   return COMMANDS.filter(
-    ({ key }) =>
-      (on || key !== "CP1.dreamNow") && DREAM_COPY[key].startsWith(only.text),
+    ({ name, action }) =>
+      name.startsWith(only.text) &&
+      (on || name !== DREAM_NOW) &&
+      (action === null || now.includes(action)),
   );
 }
 
@@ -48,14 +55,14 @@ export function useCommands(
   const isShut = useRef(false);
   const composing = useRef(false);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
-  const found = rowsFor(draft, on);
+  const found = rowsFor(store, draft, on);
   const rows = isShut.current || composing.current ? [] : found;
   const onDraft = useCallback(() => {
-    if (rowsFor(draft, on).length === 0) {
+    if (rowsFor(store, draft, on).length === 0) {
       isShut.current = false;
     }
     setMarked(null);
-  }, [draft, on]);
+  }, [store, draft, on]);
   const shut = () => {
     isShut.current = found.length > 0;
     setMarked(null);
@@ -140,7 +147,7 @@ export function CommandMenu({
     >
       {list.rows.map((row, i) => (
         <div
-          key={row.key}
+          key={row.name}
           id={optionId(id, i)}
           className={i === list.marked ? "dream-command on" : "dream-command"}
           role="option"
@@ -149,8 +156,8 @@ export function CommandMenu({
             list.choose(row);
           }}
         >
-          <span className="mono">{DREAM_COPY[row.key]}</span>{" "}
-          <span className="memory-note">{DREAM_COPY[`${row.key}.line`]}</span>
+          <span className="mono">{row.name}</span>{" "}
+          <span className="memory-note">{row.line}</span>
         </div>
       ))}
     </div>

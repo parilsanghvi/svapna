@@ -1,8 +1,24 @@
 // A line that opens what is under it (UI-3 SP1); the screen keeps whether it is open.
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import {
+  type ReactNode,
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
 import { fadeIn } from "./motion";
+
+// B2 FC2: find reads a row with every detail open.
+export const AllOpen = createContext(false);
+
+export function useDetail(): [boolean, (open: boolean) => void] {
+  const isAllOpen = useContext(AllOpen);
+  const [open, setOpen] = useState(false);
+  return [isAllOpen || open, setOpen];
+}
 
 export function Fold({
   line,

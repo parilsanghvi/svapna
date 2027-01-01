@@ -147,6 +147,65 @@ async fn t30_a_remembered_call() {
     assert_eq!(line["byRule"], true, "nobody was asked: {line}");
 }
 
+/// T-B2-84 and 86 (B2 CB10a): find in a call that svapna's end cut off: nothing while it runs, then its input from the note on disk, as the opened line shows it, and never the kept key that the agent wrote into it.
+#[tokio::test]
+async fn t_b2_86_find_in_a_cut_off_call() {
+    let mut s = S::new("m5-b2-86").await;
+    let (fs, flag) = (Fs::new(), Flag::default());
+    let _ = s.add("GitHub", &fs, Some(KEY)).await;
+    holds_calls(&fs, &flag);
+    let input = json!({ "number": 4711, "note": format!("quagga {KEY} okapi") });
+    s.start([call("GitHub", "post_comment", &input), say("ok")])
+        .await;
+    let card = s.card().await;
+    s.answer(&card, "allowOnce").await;
+    until("the service has the call", || fs.sent() == 1).await;
+    let params = json!({ "chatId": s.chat, "query": "quagga" });
+    let found = s.a.done("chat.find", params).await;
+    assert_eq!(found["hits"], json!([]), "a call that still runs");
+
+    let image = crash_image(&s.t.d, "m5-b2-86");
+    let d = start_image(&s.t.w, image, &s.t.d, &stays_stopped());
+    let (result, _) = repaired(&d, &s.chat, &card["callId"]).await;
+    let mut own = d.log(&s.chat);
+    own.retain(|record| record["callId"] == card["callId"]);
+    let kinds: Vec<&Value> = own.iter().map(|record| &record["type"]).collect();
+    assert_eq!(kinds, ["started"], "only the note that it began");
+    assert!(!own[0].to_string().contains(KEY), "the note on disk");
+
+    let mut window = Window::open(&d).await;
+    let params = json!({ "chatId": s.chat, "seq": result["seq"], "withKept": true });
+    let opened = window.done("chat.toolResult", params).await["outside"].clone();
+    for field in ["fault", "serverText", "kept"] {
+        assert!(opened[field].is_null(), "{field}: {opened}");
+    }
+    let shown = serde_json::to_string_pretty(&opened["input"]).expect("the input");
+    let rows = [
+        (KEY, 0),
+        (&KEY[..20], 0),
+        ("quagga", 1),
+        ("okapi", 1),
+        ("4711", 1),
+        ("may have run", 0),
+    ];
+    for (query, count) in rows {
+        let in_shown = shown.matches(query).count();
+        assert_eq!(in_shown, count, "{query} in the opened line");
+        let params = json!({ "chatId": s.chat, "query": query });
+        let found = window.done("chat.find", params).await;
+        let want = if count == 0 {
+            json!([])
+        } else {
+            json!([{ "seq": result["seq"], "count": count }])
+        };
+        assert_eq!(found["hits"], want, "{query}");
+        assert!(!found.to_string().contains(KEY), "{query}");
+    }
+    let _ = d.daemon.stop().await.expect("stop");
+    flag.set();
+    let _ = s.end().await;
+}
+
 /// T-MCP5-31: a chat whose results have no lines opens, comes in order and goes on; the agent hears of the old results what it heard before.
 #[tokio::test]
 async fn t31_a_chat_from_before() {

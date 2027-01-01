@@ -8,6 +8,7 @@ import { type AppStore, useAppState } from "../../model/store";
 import { Escaped } from "../AskCard";
 import { Button } from "../parts/Button";
 import { Fold } from "../parts/Fold";
+import { StopList } from "../parts/StopList";
 import { type Go, Sentence, Title } from "./Bits";
 import { HistoryList } from "./One";
 import { UnsavedMark, useDraft, useOffline, useWriteOff } from "./Writes";
@@ -125,13 +126,13 @@ export function DeletedList({
       {deleted.items.length === 0 ? (
         <p>{DELETED_COPY.empty}</p>
       ) : (
-        <ul ref={list} className="memory-plain memory-deleted">
+        <StopList list={list} className="memory-plain memory-deleted">
           {deleted.items.map((item) => (
             <li key={item.id}>
               <Entry store={store} visit={visit} item={item} go={go} />
             </li>
           ))}
-        </ul>
+        </StopList>
       )}
       {deleted.more && <p className="memory-note">{DELETED_COPY.cut}</p>}
     </>

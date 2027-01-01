@@ -552,7 +552,9 @@ describe("KY5 the list", () => {
         "Ctrl+,",
         "Ctrl+/ or F1",
         "Ctrl+B",
+        "Ctrl+F",
         "Ctrl+J",
+        "Ctrl+K",
         "Ctrl+L",
         "Ctrl+N",
         "Ctrl+O",
@@ -564,6 +566,7 @@ describe("KY5 the list", () => {
         "Esc",
         "Esc",
         "F2",
+        "F3, Shift+F3",
         "N",
         "Shift+Enter",
         "Shift+Tab",
@@ -590,8 +593,8 @@ describe("KY5 the list", () => {
     );
     await press("F1");
     const listed = rows()
-      .flatMap(([key]) => key.split(" or "))
-      .filter((key) => /^(Ctrl\+|F\d)/.test(key));
+      .flatMap(([key]) => key.split(/ or |, (?=Shift\+)/))
+      .filter((key) => /^(Ctrl\+|(Shift\+)?F\d)/.test(key));
     await press("Escape");
     const letters = Array.from("abcdefghijklmnopqrstuvwxyz0123456789,./;'[]-=");
     const others = ["Tab", "Enter", "F1", "F2", "F3", "F4", "F5", "F6", "F12"];
@@ -622,7 +625,7 @@ describe("KY5 the list", () => {
           }
           if (
             list() !== null ||
-            document.querySelector(".chat-rename") !== null
+            document.querySelector(".chat-rename, .palette, .find-bar") !== null
           ) {
             await press("Escape");
           }

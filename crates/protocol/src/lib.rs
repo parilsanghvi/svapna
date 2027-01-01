@@ -6,6 +6,7 @@ mod chat;
 mod dream;
 mod envelope;
 mod error;
+mod finding;
 mod gate;
 mod memory;
 mod nights;
@@ -53,6 +54,10 @@ pub use envelope::{
     SuccessResponse,
 };
 pub use error::ErrorCode;
+pub use finding::{
+    ChatFilesParams, ChatFilesResult, ChatFindParams, ChatFindResult, ChatSearchParams,
+    ChatSearchResult, ChatStopSearchResult, FoundChat, FoundLine, FoundResult, TextRange,
+};
 pub use gate::{
     CompletionCause, CompletionResult, CompletionSource, CompletionVerdict, GateAnswerParams,
     GateAnswerResult, GateCardAnswer, GateCause, GateChange, GateCheck, GateCheckResult,
@@ -164,8 +169,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 21 since the app shows all of what a dream learned before the user's yes.
-pub const PROTOCOL_VERSION: u32 = 22;
+/// The protocol version, raised on any incompatible wire change: 23 since the app finds text in chats and files in a chat's folder (b2 R1).
+pub const PROTOCOL_VERSION: u32 = 23;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -218,6 +223,14 @@ pub mod method {
     pub const CHAT_STATE_CHANGED: &str = "chat.stateChanged";
     /// Reads the stored model copy of one tool result (P1.6 I5).
     pub const CHAT_TOOL_RESULT: &str = "chat.toolResult";
+    /// Counts words in a chat's tool results (b2 FC7).
+    pub const CHAT_FIND: &str = "chat.find";
+    /// Searches the titles and messages of all chats (b2 SE4).
+    pub const CHAT_SEARCH: &str = "chat.search";
+    /// Ends the window's running `chat.search` (b2 SE4).
+    pub const CHAT_STOP_SEARCH: &str = "chat.stopSearch";
+    /// Lists the chat's files that match what follows an @ (b2 AT5).
+    pub const CHAT_FILES: &str = "chat.files";
     /// Says whether a provider key is stored (P1.6 I6).
     pub const PROVIDER_HAS_KEY: &str = "provider.hasKey";
     /// The notification with today's usage totals (P1.6 I4).

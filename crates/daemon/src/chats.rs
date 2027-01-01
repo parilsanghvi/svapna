@@ -2307,6 +2307,8 @@ pub async fn list(shared: &Arc<Shared>) -> Result<Value, ChatError> {
     let chat_hub = Arc::clone(&shared.chats);
     let task_shared = Arc::clone(shared);
     let (chats, shell) = blocking(move || -> Result<_, StoreError> {
+        // First, so that no chat is listed with causes from before the shell was found (A3 D3).
+        let shell = shell_name(&crate::conn::shell_of(&task_shared));
         let mut out = Vec::new();
         let mut seen = std::collections::HashMap::new();
         for id in store.list_chats()? {
@@ -2327,7 +2329,7 @@ pub async fn list(shared: &Arc<Shared>) -> Result<Value, ChatError> {
                 }
             }
         }
-        Ok((out, shell_name(&crate::conn::shell_of(&task_shared))))
+        Ok((out, shell))
     })
     .await?
     .map_err(ChatError::Store)?;
@@ -3579,7 +3581,7 @@ async fn stop_running(
 }
 
 /// Fails with `unknownChat` for a chat that does not exist (W10).
-async fn known(shared: &Shared, chat: &ChatId) -> Result<(), ChatError> {
+pub async fn known(shared: &Shared, chat: &ChatId) -> Result<(), ChatError> {
     shared.chats.check_created(chat)?;
     let store = Arc::clone(&shared.store);
     let target = chat.clone();

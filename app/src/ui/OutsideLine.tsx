@@ -1,6 +1,7 @@
 // The line of a use of an MCP tool in the chat, and what it sent and got (V2.6 MCP5 5d, pictures "d-line").
 import {
   type ReactNode,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -18,6 +19,7 @@ import {
   countText,
   serverText,
 } from "../model/serverCopy";
+import { isUse } from "../model/finds";
 import { type AppStore, useAppState } from "../model/store";
 import { namePieces, splitPieces } from "../model/escape";
 import { Named, Pieces } from "./AskCard";
@@ -25,6 +27,7 @@ import { Button } from "./parts/Button";
 import { Fold } from "./parts/Fold";
 import { RowTime } from "./RowTime";
 import { Say, Theirs } from "./servers/Say";
+import { useToolLine } from "./toolLine";
 
 type ToolRow = Extract<Row, { kind: "tool" }>;
 
@@ -209,8 +212,14 @@ function FittedLine({ row }: { row: ToolRow }) {
 }
 
 // The server's answer, drawn as text; a very long one opens in two steps.
-function Kept({ text }: { text: string }) {
-  const [isWhole, setIsWhole] = useState(false);
+function Kept({ text, isFound }: { text: string; isFound: boolean | null }) {
+  const [isAsked, setIsAsked] = useState(false);
+  // Whole while find stands in it, and it stays as it is when the bar closes (B2 CB11).
+  const [wasFound, setWasFound] = useState(false);
+  if (isFound !== null && isFound !== wasFound) {
+    setWasFound(isFound);
+  }
+  const isWhole = isAsked || wasFound;
   const n = useMemo(() => Array.from(text).length, [text]);
   const rest = n - MAX_KEPT;
   const start = useMemo(
@@ -219,7 +228,7 @@ function Kept({ text }: { text: string }) {
   );
   if (isWhole || rest <= 0) {
     return (
-      <pre>
+      <pre data-tool-result="">
         <Named text={text} lines />
       </pre>
     );
@@ -237,7 +246,7 @@ function Kept({ text }: { text: string }) {
         <Button
           kind="link"
           onClick={() => {
-            setIsWhole(true);
+            setIsAsked(true);
           }}
         >
           {SERVER_COPY["card.showAll"]}
@@ -251,16 +260,19 @@ function Detail({
   line,
   result,
   text,
+  isFound,
 }: {
   // `null` in an older chat.
   line: OutsideLine | null;
   result: OutsideResult | undefined;
   // What the agent was given.
   text: string;
+  // Whether find stands in this result; `null` without a find bar.
+  isFound: boolean | null;
 }) {
   if (line === null) {
     return (
-      <pre>
+      <pre data-tool-result="">
         <Named text={text} lines />
       </pre>
     );
@@ -268,13 +280,12 @@ function Detail({
   const { how, sent } = line;
   const server = line.server ?? "";
   const { input, fault, serverText: theirs, kept } = result ?? {};
-  const isUse = how !== "lookup" && how !== "search" && how !== "read";
   const named = { server: <Named text={server} /> };
   // Of the calls that failed unsent, only an input that doesn't fit has words besides svapna's sentence.
   const isMisfit = how === "failed" && !sent;
-  if (!isUse || result === undefined) {
+  if (!isUse(how) || result === undefined) {
     return (
-      <pre>
+      <pre data-tool-result="">
         <Named text={text} lines />
       </pre>
     );
@@ -283,7 +294,7 @@ function Detail({
     <>
       {line.byRule && sent && <p>{SERVER_COPY["line.rule"]}</p>}
       {fault != null && fault !== "" ? (
-        <p>
+        <p data-tool-result="">
           <Named text={fault} lines />
         </p>
       ) : (
@@ -296,7 +307,7 @@ function Detail({
       )}
       {theirs != null && theirs !== "" && (
         <Theirs server={server} k={isMisfit ? "line.misfit" : "line.wrote"}>
-          <pre>
+          <pre data-tool-result="">
             <Named text={theirs} lines />
           </pre>
         </Theirs>
@@ -304,7 +315,7 @@ function Detail({
       {input != null && (
         <>
           <p>{SERVER_COPY[sent ? "line.sent" : "line.wouldSend"]}</p>
-          <pre>
+          <pre data-tool-result="">
             <Named text={JSON.stringify(input, null, 2)} lines />
           </pre>
         </>
@@ -316,7 +327,7 @@ function Detail({
       )}
       {!line.isEmpty && kept != null && kept !== "" && (
         <Theirs server={server} k="line.answer">
-          <Kept text={kept} />
+          <Kept text={kept} isFound={isFound} />
         </Theirs>
       )}
     </>
@@ -332,8 +343,16 @@ export function OutsideToolLine({
   chatId: string;
   store: AppStore;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, toggle] = useToolLine(store, chatId, row.id);
   const { outside, resultSeq } = row;
+  const isFound = useAppState(store, ({ finding }) =>
+    finding === null ? null : finding.into === row.id,
+  );
+  useEffect(() => {
+    if (open && resultSeq !== null) {
+      void store.fetchToolResult(chatId, resultSeq, true);
+    }
+  }, [store, chatId, open, resultSeq]);
   const key = resultSeq === null ? "" : `${chatId}:${String(resultSeq)}`;
   const text = useAppState(store, (s) => s.toolResults[key]);
   const result = useAppState(store, (s) => s.outsideResults[key]);
@@ -348,21 +367,17 @@ export function OutsideToolLine({
     <div
       className={`row tool out-lines ${(outside === null ? row.outcome === "error" : BAD.has(outside.how)) ? "error" : "ok"}`}
     >
-      <Fold
-        open={open}
-        onToggle={() => {
-          setOpen(!open);
-          if (!open) {
-            void store.fetchToolResult(chatId, resultSeq, true);
-          }
-        }}
-        line={<FittedLine row={row} />}
-      >
-        <div className="tool-detail">
+      <Fold open={open} onToggle={toggle} line={<FittedLine row={row} />}>
+        <div className="tool-detail" data-tool-detail="">
           {text === undefined ? (
-            <p>{LIVE_COPY.loading}</p>
+            <p data-tool-result="">{LIVE_COPY.loading}</p>
           ) : (
-            <Detail line={outside} result={result} text={text} />
+            <Detail
+              line={outside}
+              result={result}
+              text={text}
+              isFound={isFound}
+            />
           )}
         </div>
       </Fold>

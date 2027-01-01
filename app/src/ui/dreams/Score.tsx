@@ -15,6 +15,7 @@ import type { MemoryPage, Mark as MarkOf } from "../../model/memory";
 import { wordsText } from "../../model/memoryCopy";
 import { type AppStore, useAppState } from "../../model/store";
 import { type Go, MemoryLinkButton, Title } from "../memory/Bits";
+import { StopList } from "../parts/StopList";
 import { ChatLink, FoldHead, Mark } from "./parts";
 
 // MP2: a dream may be wrong only about what it wrote, and an index says nothing of its own.
@@ -207,7 +208,7 @@ export function StaleList({
       {own.length > 0 && (
         <section>
           <h2>{DREAM_COPY["MP3.staleTitle"]}</h2>
-          <ul className="memory-plain">
+          <StopList className="memory-plain">
             {own.map(({ id, scope: word, title }) => {
               const from = `stale:${word}:${id}`;
               const page: MemoryPage = { kind: "memory", id };
@@ -228,7 +229,7 @@ export function StaleList({
                 </li>
               );
             })}
-          </ul>
+          </StopList>
         </section>
       )}
     </>

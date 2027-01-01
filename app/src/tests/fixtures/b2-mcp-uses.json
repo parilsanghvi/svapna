@@ -1,0 +1,218 @@
+{
+  "uses": [
+    {
+      "name": "every part, several times each",
+      "how": "done",
+      "input": {
+        "note": "Zed one"
+      },
+      "fault": "zed ZED zed half",
+      "serverText": "way zed zed",
+      "answer": "zed\nzed zed\tzed",
+      "given": "given zed",
+      "finds": [
+        ["zed", 10],
+        ["halfway", 0],
+        ["half way", 0],
+        ["\"note\": \"zed", 1],
+        ["server-id", 0],
+        ["fullResult", 0],
+        ["given", 0]
+      ]
+    },
+    {
+      "name": "a failure",
+      "how": "failed",
+      "input": {
+        "issue": 4711
+      },
+      "fault": "The server answered with an error: quagga.",
+      "serverText": "quagga not here",
+      "given": "quagga quagga quagga for the agent",
+      "finds": [
+        ["quagga", 2],
+        ["4711", 1],
+        ["for the agent", 0],
+        ["sent:", 0],
+        ["wrote this", 0]
+      ]
+    },
+    {
+      "name": "only the server's words",
+      "how": "failed",
+      "input": {},
+      "fault": "It failed.",
+      "serverText": "okapi, Okapi",
+      "given": "x",
+      "finds": [["okapi", 2]]
+    },
+    {
+      "name": "only the answer, without an input",
+      "how": "done",
+      "answer": "okapi",
+      "given": "x",
+      "finds": [
+        ["okapi", 1],
+        ["its own words", 0]
+      ]
+    },
+    {
+      "name": "denied",
+      "how": "denied",
+      "input": {
+        "text": "okapi"
+      },
+      "fault": "The user said no.",
+      "given": "okapi",
+      "finds": [
+        ["okapi", 1],
+        ["said no", 1],
+        ["would have sent", 0]
+      ]
+    },
+    {
+      "name": "a hidden value",
+      "how": "done",
+      "input": {
+        "token": "[hidden]",
+        "text": "with [hidden] in it"
+      },
+      "answer": "fine",
+      "given": "fine",
+      "finds": [
+        ["[hidden]", 2],
+        ["TESTONLY-", 0]
+      ]
+    },
+    {
+      "name": "a lookup",
+      "how": "lookup",
+      "fault": "okapi in a sentence of the log",
+      "answer": "okapi okapi okapi as logged",
+      "given": "okapi tool\nand Okapi",
+      "finds": [
+        ["okapi", 2],
+        ["as logged", 0]
+      ]
+    },
+    {
+      "name": "a search in a kept answer",
+      "how": "search",
+      "answer": "okapi as logged",
+      "given": "okapi, found at 10",
+      "finds": [
+        ["okapi", 1],
+        ["found at 10", 1]
+      ]
+    },
+    {
+      "name": "a read-on",
+      "how": "read",
+      "answer": "okapi as logged",
+      "given": "okapi okapi",
+      "finds": [["okapi", 2]]
+    },
+    {
+      "name": "cut off by a restart",
+      "how": "cutByRestart",
+      "isCutOff": true,
+      "input": {
+        "text": "okapi"
+      },
+      "given": "svapna restarted; the okapi call may have run",
+      "finds": [
+        ["okapi", 1],
+        ["restarted; the", 0],
+        ["doesn't know how", 0]
+      ]
+    },
+    {
+      "name": "an empty answer",
+      "how": "done",
+      "isEmpty": true,
+      "input": {
+        "text": "okapi"
+      },
+      "answer": "okapi: no content",
+      "given": "okapi: no content",
+      "finds": [
+        ["okapi", 1],
+        ["no content", 0],
+        ["empty answer", 0]
+      ]
+    },
+    {
+      "name": "an empty answer to an empty input",
+      "how": "done",
+      "isEmpty": true,
+      "input": {},
+      "answer": "",
+      "given": "okapi",
+      "finds": [["okapi", 0]]
+    },
+    {
+      "name": "an older chat, without a line of its own",
+      "how": null,
+      "input": {
+        "text": "okapi"
+      },
+      "answer": "okapi",
+      "given": "what okapi got",
+      "finds": [
+        ["okapi", 1],
+        ["what okapi", 1]
+      ]
+    },
+    {
+      "name": "codes and quotes as they are drawn",
+      "how": "done",
+      "input": {
+        "text": "a\"b\\c\nd"
+      },
+      "answer": "left\u202eright",
+      "given": "x",
+      "finds": [
+        ["a\\\"b\\\\c\\nd", 1],
+        ["a\"b", 0],
+        ["<u+202e>", 1],
+        ["leftright", 0],
+        ["left\u202eright", 0]
+      ]
+    }
+  ],
+  "spelled": [
+    {
+      "name": "a letter that passes for another, in an answer",
+      "how": "done",
+      "input": {},
+      "answer": "p\u0430ypal okapi",
+      "given": "x",
+      "finds": [
+        ["p<u+0430>ypal", 1],
+        ["p\u0430ypal", 0]
+      ]
+    },
+    {
+      "name": "a letter that passes for another, in a lookup",
+      "how": "lookup",
+      "given": "p\u0430ypal",
+      "finds": [
+        ["p<u+0430>ypal", 1],
+        ["p\u0430ypal", 0]
+      ]
+    },
+    {
+      "name": "a whole number that the agent wrote with a point",
+      "how": "done",
+      "input": {
+        "price": 5.0
+      },
+      "answer": "fine",
+      "given": "x",
+      "finds": [
+        ["\"price\": 5", 1],
+        ["5.0", 0]
+      ]
+    }
+  ]
+}

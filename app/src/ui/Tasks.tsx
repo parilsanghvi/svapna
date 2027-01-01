@@ -5,17 +5,10 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
-  useState,
 } from "react";
 import type { GateChange } from "../generated/GateChange";
 import type { TaskUsage } from "../generated/TaskUsage";
-import {
-  type BringBackLine,
-  type Row,
-  hasEdits,
-  isReplayed,
-  waitingGate,
-} from "../model/chat";
+import { type BringBackLine, type Row, hasEdits } from "../model/chat";
 import {
   BRING_BACK_COPY,
   GATE_COPY,
@@ -44,7 +37,7 @@ import { Confirm } from "./Confirm";
 import { GateReasons, GateStrip } from "./Gate";
 import { Helped } from "./memory/Helped";
 import { Button } from "./parts/Button";
-import { Fold } from "./parts/Fold";
+import { Fold, useDetail } from "./parts/Fold";
 import { Icon } from "./parts/Icon";
 import { fadeIn } from "./parts/motion";
 import { announce } from "./Live";
@@ -70,7 +63,7 @@ function UsageLines({ usage }: { usage: TaskUsage }) {
 
 // A4 U1, Q20: a collapsed Usage toggle.
 function Usage({ usage }: { usage: TaskUsage | null }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useDetail();
   if (usage === null) {
     return null;
   }
@@ -179,8 +172,8 @@ function QuietEnd({
   waited: RefObject<boolean>;
   pressed: RefObject<boolean>;
 }) {
-  const [open, setOpen] = useState(false);
-  const [strip, setStrip] = useState(false);
+  const [open, setOpen] = useDetail();
+  const [strip, setStrip] = useDetail();
   const head = useRef<HTMLHeadingElement>(null);
   const more = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -190,7 +183,7 @@ function QuietEnd({
     if (pressed.current && document.activeElement === document.body) {
       head.current?.querySelector("button")?.focus();
     }
-  }, [waited, pressed]);
+  }, [waited, pressed, setOpen]);
   useLayoutEffect(() => {
     if (open) {
       fadeIn(more.current);
@@ -287,8 +280,8 @@ function FullEnd({
   covered,
   pressed,
 }: TaskEndProps & { covered: boolean; pressed: RefObject<boolean> }) {
-  const [open, setOpen] = useState(false);
-  const [filesOpen, setFilesOpen] = useState(false);
+  const [open, setOpen] = useDetail();
+  const [filesOpen, setFilesOpen] = useDetail();
   const listed = row.files.length > 0;
   const apart = listed && row.checks === "ran";
   // pol3 CE3: said with their names instead.
@@ -604,25 +597,13 @@ export function TaskActions({
   chatId: string;
 }) {
   const info = useAppState(store, (s) => s.sidebar[chatId]?.info);
-  const fromEvents = useAppState(
-    store,
-    (s) => s.views[chatId]?.taskOpen ?? null,
-  );
-  const deleted = useAppState(store, (s) => s.views[chatId]?.deleted ?? false);
-  // O9 G2: while the checks run, Mark done is the one action the daemon takes.
-  const checking = useAppState(store, (s) => s.views[chatId]?.gate != null);
-  // UI-2 GC6: while a gate card waits, its own Mark done is the only one.
-  const gateWaits = useAppState(store, (s) => {
-    const view = s.views[chatId];
-    return isReplayed(view)
-      ? waitingGate(view) !== null
-      : s.sidebar[chatId]?.info.pendingGateCardId != null;
-  });
+  const offered = useAppState(store, () =>
+    store.offeredTaskActions(chatId).join(" "),
+  ).split(" ");
   const connected = useAppState(store, (s) => s.connection === "connected");
   const busy = useAppState(store, (s) => s.taskBusy[chatId]);
   const error = useAppState(store, (s) => s.taskErrors[chatId]);
   const confirming = useAppState(store, (s) => s.discardConfirm === chatId);
-  const readOnly = useAppState(store, () => store.isReadOnly(chatId));
   const sent = useAppState(store, (s) =>
     confirming ? sentCalls(s.views[chatId]?.rows ?? []) : 0,
   );
@@ -636,23 +617,21 @@ export function TaskActions({
       hasEdits(view)
     );
   });
-  // O9 B2: the daemon refuses every task action in an onboarding chat.
-  if (info === undefined || deleted || info.kind === "onboarding") {
+  if (info === undefined || offered[0] === "") {
     return null;
   }
-  const open = fromEvents ?? info.openTask;
   const running = info.state === "running";
-  if (!open || (running && !checking) || info.state === "interrupted") {
-    return null;
-  }
+  const canDiscard = offered.includes("discard");
   const disabled = !connected || busy !== undefined;
   return (
     <div className="task-actions">
       {edited && !running && (
-        <p>{gateWaits ? TASK_COPY.inCopy : TASK_COPY.bringsIn}</p>
+        <p>
+          {offered.includes("markDone") ? TASK_COPY.bringsIn : TASK_COPY.inCopy}
+        </p>
       )}
       <div className="actions">
-        {!gateWaits && (
+        {offered.includes("markDone") && (
           <Button
             title={TASK_COPY.markDoneTip}
             disabled={disabled}
@@ -663,7 +642,7 @@ export function TaskActions({
             {TASK_COPY.markDone}
           </Button>
         )}
-        {!running && (
+        {offered.includes("close") && (
           <Button
             title={TASK_COPY.closeTip}
             disabled={disabled}
@@ -674,7 +653,7 @@ export function TaskActions({
             {TASK_COPY.close}
           </Button>
         )}
-        {!running && !readOnly && (
+        {canDiscard && (
           <Button
             title={TASK_COPY.discardTip}
             disabled={disabled || confirming}
@@ -686,7 +665,7 @@ export function TaskActions({
           </Button>
         )}
       </div>
-      {confirming && !running && !readOnly && (
+      {confirming && canDiscard && (
         <Confirm
           label={TASK_COPY.discard}
           text={

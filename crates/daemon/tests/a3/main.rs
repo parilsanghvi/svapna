@@ -21,6 +21,13 @@ mod h;
 #[expect(
     dead_code,
     unused_imports,
+    reason = "the P2.4 harness serves its own target; this one uses its pipe probe"
+)]
+#[path = "../p2_4/h.rs"]
+mod h24;
+#[expect(
+    dead_code,
+    unused_imports,
     reason = "the P1.4 harness serves several targets; this one uses part of it"
 )]
 #[path = "../p1_4/support.rs"]
@@ -28,6 +35,7 @@ mod support;
 
 mod a_mode;
 mod b_degraded;
+mod book;
 mod c_flow;
 mod d_input;
 mod e_caps;
@@ -35,3 +43,8 @@ mod f_prompts;
 mod g_scripts;
 mod h_git;
 mod i_misc;
+mod j_judge;
+mod k_kills;
+mod l_races;
+mod m_rest;
+mod n_shell;

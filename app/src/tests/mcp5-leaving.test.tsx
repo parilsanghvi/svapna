@@ -152,6 +152,21 @@ const WAYS: [string, () => Promise<void>, (s: Setup5) => void][] = [
       expect(kindOf(s)).toBe("memory");
     },
   ],
+  [
+    "Search all chats",
+    async () => {
+      fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
+      await settle();
+      await put(
+        must(document.querySelector<HTMLInputElement>(".palette input")),
+        "retry",
+      );
+      await click(must(document.querySelector('.palette [id$="-search"]')));
+    },
+    (s) => {
+      expect(kindOf(s)).toBe("search");
+    },
+  ],
 ];
 
 function onList(s: Setup5): void {
@@ -162,6 +177,12 @@ function onList(s: Setup5): void {
 const canCreate = (s: Setup5): void => {
   s.fr.folder = NEW_FOLDER;
   s.fr.on("chat.create", () => ({ chatId: "c2" }));
+  s.fr.on("chat.search", () => ({
+    chats: [],
+    cut: false,
+    unread: 0,
+    stopped: false,
+  }));
 };
 
 const SAVED = service("s", {

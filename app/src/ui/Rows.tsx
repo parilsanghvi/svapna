@@ -36,6 +36,7 @@ import {
   retryCopy,
   retryDoneCopy,
 } from "../model/copy";
+import { SEARCH_COPY } from "../model/search";
 import { type AppStore, useAppState } from "../model/store";
 import { AskView, Escaped, inView, useAskKeys } from "./AskCard";
 import {
@@ -45,6 +46,7 @@ import {
   OtherBranch,
   PickedUp,
 } from "./CatchUp";
+import { FindBar } from "./find/FindBar";
 import { useFadeArrivedRows, useLiveSpan } from "./arrivals";
 import { fallbackFocus } from "./Cards";
 import { folderName } from "./Chrome";
@@ -61,6 +63,7 @@ import { DateLine, RowTime } from "./RowTime";
 import { TaskActions, TaskDiscarded, TaskEnd } from "./Tasks";
 import { ToolGroupLine } from "./ToolGroup";
 import { OutsideToolLine } from "./OutsideLine";
+import { useToolLine } from "./toolLine";
 import { CopyButton, readOnlyLine } from "./Workspace";
 
 const WRITE_TOOLS = ["edit_file", "write_file", "run_shell"];
@@ -156,21 +159,6 @@ function StopRow({
   );
 }
 
-// pol5 KY4: a call's details stay open for as long as the app runs, so Ctrl+O can close them all.
-function useToolLine(
-  store: AppStore,
-  chatId: string,
-  rowId: string,
-): [boolean, () => void] {
-  const open = useAppState(store, (s) => s.toolLines[chatId]?.[rowId] === true);
-  return [
-    open,
-    () => {
-      store.toggleToolLine(chatId, rowId);
-    },
-  ];
-}
-
 function ToolLine({
   row,
   chatId,
@@ -214,8 +202,6 @@ function ToolLine({
   }
   const label =
     refused ?? row.display ?? row.label ?? pendingToolLabel(row.name);
-  // O9 G4: its line and result carry check output and the completion judge's reasons.
-  const finish = row.name === "finish_task";
   return (
     <div className={`row tool ${row.outcome ?? "pending"}`}>
       <Fold
@@ -245,11 +231,11 @@ function ToolLine({
             <Escaped text={JSON.stringify(row.args, null, 2)} />
           </pre>
           {row.resultSeq !== null && (
-            <pre>
-              {finish && result !== undefined ? (
-                <Escaped text={result} />
+            <pre data-tool-result="">
+              {result === undefined ? (
+                LIVE_COPY.loading
               ) : (
-                (result ?? LIVE_COPY.loading)
+                <Escaped text={result} />
               )}
             </pre>
           )}
@@ -412,6 +398,61 @@ const Closing = memo(function Closing({
   );
 });
 
+// One display row, on the page or drawn for find.
+function ShownRow({
+  shown,
+  live,
+  copy,
+  chatId,
+  store,
+  onToggleGroup,
+}: {
+  shown: DisplayRow;
+  live: boolean;
+  copy: boolean;
+  chatId: string;
+  store: AppStore;
+  onToggleGroup: (groupId: string) => void;
+}): ReactElement {
+  switch (shown.kind) {
+    case "toolGroup":
+      return (
+        <ToolGroupLine
+          group={shown.group}
+          open={shown.open}
+          onToggle={onToggleGroup}
+        />
+      );
+    case "closing":
+      return (
+        <Closing text={shown.text} at={shown.at} copy={copy} store={store} />
+      );
+    case "helped":
+      return (
+        <div className="row task-divider quiet-end">
+          <Helped
+            store={store}
+            chatId={chatId}
+            row={shown.row.id}
+            memories={shown.row.memories}
+            more={shown.row.memoriesMore}
+          />
+        </div>
+      );
+    case "row":
+      return (
+        <RowView
+          row={shown.row}
+          live={live}
+          afterAnswer={shown.afterAnswer === true}
+          copy={copy}
+          chatId={chatId}
+          store={store}
+        />
+      );
+  }
+}
+
 const NEAR_END = 32;
 
 function distanceToEnd(el: HTMLElement): number {
@@ -429,6 +470,7 @@ function endOf(rows: readonly Row[]): readonly unknown[] {
 }
 
 const NO_OPEN_GROUPS: Readonly<Record<string, true>> = {};
+const NO_ROWS: Row[] = [];
 
 // U6: a dot and the seconds since the run started, only when this window saw it start; the seconds stop while the window is hidden.
 function WorkingLine({ store, chatId }: { store: AppStore; chatId: string }) {
@@ -927,7 +969,20 @@ export function ChatRows({
     };
   }, [wanted, items, store, virtualizer]);
   const lastSeq = view?.lastSeq ?? 0;
-  return (
+  const drawn = (shown: DisplayRow, live: boolean, copy: boolean) => (
+    <ShownRow
+      shown={shown}
+      live={live}
+      copy={copy}
+      chatId={chatId}
+      store={store}
+      onToggleGroup={toggleGroup}
+    />
+  );
+  const isFinding = useAppState(store, (s) => s.finding !== null);
+  const isFromSearch = useAppState(store, (s) => s.search?.backFrom === chatId);
+  const boxes = useRef<HTMLDivElement>(null);
+  const pane = (
     <div className="rows-pane">
       <div
         ref={parent}
@@ -962,53 +1017,18 @@ export function ChatRows({
               return null;
             }
             const date = dates.get(shown.key);
-            let content: ReactElement;
-            if (shown.kind === "toolGroup") {
-              content = (
-                <ToolGroupLine
-                  group={shown.group}
-                  open={shown.open}
-                  onToggle={toggleGroup}
-                />
-              );
-            } else if (shown.kind === "closing") {
-              content = (
-                <Closing
-                  text={shown.text}
-                  at={shown.at}
-                  copy={!inRun.has(shown.rowId)}
-                  store={store}
-                />
-              );
-            } else if (shown.kind === "helped") {
-              content = (
-                <div className="row task-divider quiet-end">
-                  <Helped
-                    store={store}
-                    chatId={chatId}
-                    row={shown.row.id}
-                    memories={shown.row.memories}
-                    more={shown.row.memoriesMore}
-                  />
-                </div>
-              );
-            } else {
-              const row = shown.row;
-              const live =
-                row.kind === "retry" &&
-                row.seq === lastSeq &&
-                state === "running";
-              content = (
-                <RowView
-                  row={row}
-                  live={live}
-                  afterAnswer={shown.afterAnswer === true}
-                  copy={!inRun.has(row.id)}
-                  chatId={chatId}
-                  store={store}
-                />
-              );
-            }
+            const isLive =
+              shown.kind === "row" &&
+              shown.row.kind === "retry" &&
+              shown.row.seq === lastSeq &&
+              state === "running";
+            const content = drawn(
+              shown,
+              isLive,
+              shown.kind === "closing"
+                ? !inRun.has(shown.rowId)
+                : shown.kind === "row" && !inRun.has(shown.row.id),
+            );
             return (
               <div
                 key={item.key}
@@ -1079,6 +1099,49 @@ export function ChatRows({
           </Button>
         </div>
       )}
+      {isFinding && <div ref={boxes} className="find-boxes" aria-hidden />}
     </div>
+  );
+  return (
+    <>
+      {(isFinding || isFromSearch) && (
+        <div className="find-place">
+          {isFromSearch && (
+            <div className="find-back">
+              <Button
+                kind="ghost"
+                className="back flush"
+                onClick={() => {
+                  store.backToSearch();
+                }}
+              >
+                {SEARCH_COPY.backToSearch}
+              </Button>
+            </div>
+          )}
+          {isFinding && (
+            <FindBar
+              store={store}
+              chatId={chatId}
+              rows={rows ?? NO_ROWS}
+              running={state === "running"}
+              undos={undos}
+              isReady={isReplayed(view)}
+              list={{
+                scroller: parent,
+                boxes,
+                atBottom,
+                items,
+                scrollTo: (at) => {
+                  virtualizer.scrollToIndex(at, { align: "center" });
+                },
+                draw: (shown) => drawn(shown, false, false),
+              }}
+            />
+          )}
+        </div>
+      )}
+      {pane}
+    </>
   );
 }

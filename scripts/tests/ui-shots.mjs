@@ -727,7 +727,7 @@ async function sectionLinks(page) {
   }
   const links = page.locator(".section-links [role=link]");
   const count = await links.count();
-  if (count !== 5) {
+  if (count !== 6) {
     wrong.push(`${count} links`);
   }
   for (let i = 0; i < count; i += 1) {
@@ -2767,8 +2767,11 @@ async function sidebarKeys(page) {
           ),
         );
       }
-      const stops = await page.locator(".sidebar button:enabled").count();
-      if (at.size < Math.min(stops, s === "table" ? stops : 100)) {
+      // The chats are one stop (b2 TB1).
+      const stops = await page
+        .locator('.sidebar button:enabled:not([tabindex="-1"])')
+        .count();
+      if (at.size < stops) {
         wrong.push(`${s}: ${key} met ${at.size} of ${stops}`);
       }
     }
