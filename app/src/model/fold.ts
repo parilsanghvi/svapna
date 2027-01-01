@@ -328,6 +328,15 @@ function closingOf(
     : null;
 }
 
+// b4 CV1: what the agent said when it finished the task, whether the chat shows it or not.
+export function summaryOf(rows: Row[], taskId: string): string | null {
+  const end = rows.findIndex(
+    (row) => row.kind === "taskEnd" && row.taskId === taskId,
+  );
+  const summary = answerOf(rows, Math.max(end, 0)).finish?.args.summary;
+  return typeof summary === "string" ? summary : null;
+}
+
 const BEFORE_TASK: ReadonlySet<Row["kind"]> = new Set([
   "pickedUp",
   "notPickedUp",

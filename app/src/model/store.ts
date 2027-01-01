@@ -49,6 +49,7 @@ import type { ProjectConfigStatusParams } from "../generated/ProjectConfigStatus
 import type { ProjectWarningParams } from "../generated/ProjectWarningParams";
 import type { ProviderHasKeyResult } from "../generated/ProviderHasKeyResult";
 import type { ReviewAnswer } from "../generated/ReviewAnswer";
+import type { TaskChangesResult } from "../generated/TaskChangesResult";
 import type { ReviewDiffResult } from "../generated/ReviewDiffResult";
 import type { RulesAddResult } from "../generated/RulesAddResult";
 import type { RulesListResult } from "../generated/RulesListResult";
@@ -82,7 +83,7 @@ import {
   pendingReview,
   waitingGate,
 } from "./chat";
-import { displayRows } from "./fold";
+import { displayRows, summaryOf } from "./fold";
 import {
   type Part,
   backOnBranchParts,
@@ -148,6 +149,15 @@ import {
   slashCommandOf,
 } from "./palette";
 import {
+  CHANGES_AT_ONCE,
+  CHANGES_COPY,
+  type ChangesOf,
+  type ChangesState,
+  cardFiles,
+  changesErrorCopy,
+  overCopy,
+} from "./changes";
+import {
   SEARCH_COPY,
   type SearchState,
   searchCommand,
@@ -173,6 +183,7 @@ import {
   inspects,
   isWaiting,
   leftToOpen,
+  omittedOverall,
   partsToOpen,
   reviewParts,
 } from "./review";
@@ -250,7 +261,8 @@ export type MainView =
   | { kind: "onboardingForm"; projectId: string }
   | { kind: "memory"; scope: MemoryScope; page: MemoryPage }
   | { kind: "dreams"; page: DreamPage }
-  | { kind: "search" };
+  | { kind: "search" }
+  | { kind: "changes" };
 
 // V2.5 D10b DD: what rests on the chat, and what of it the user ticked.
 export interface DeleteAsk {
@@ -420,6 +432,8 @@ export interface AppState {
     into: string | null;
   } | null;
   search: SearchState | null;
+  // b4 CV: what the changes page shows; null while it is closed.
+  changes: ChangesState | null;
   discardConfirm: string | null;
   deleteConfirm: string | null;
   deleteAsk: DeleteAsk;
@@ -510,6 +524,7 @@ const initial: AppState = {
   rowWanted: {},
   finding: null,
   search: null,
+  changes: null,
   discardConfirm: null,
   deleteConfirm: null,
   deleteAsk: NEW_ASK,
@@ -603,6 +618,14 @@ const NOTHING_TO_SEE =
 
 const NONE: ReadonlySet<string> = new Set();
 const NO_DIFFS: DiffStates = new Map();
+
+function allHidden(
+  diffs: Record<string, DiffStates>,
+): Record<string, DiffStates> {
+  return Object.fromEntries(
+    Object.entries(diffs).map(([cardId, of]) => [cardId, hideSecrets(of)]),
+  );
+}
 const DIFFS_AT_ONCE = 4;
 const PROVIDER = "gemini";
 const NO_CAUSES: readonly string[] = [];
@@ -648,6 +671,7 @@ export class AppStore {
   // UI-2 UC7: unused chats left with typed text, still subscribed; each stops listening to its draft.
   private readonly held = new Map<string, () => void>();
   private searches = 0;
+  private changesOpened = 0;
   private readonly sending = new Set<string>();
   private clearing = false;
   private failures = 0;
@@ -775,6 +799,18 @@ export class AppStore {
         patch.openChatId !== this.state.openChatId)
     ) {
       patch = { finding: null, ...patch };
+    }
+    // b4 CV9: the text of hidden files goes with the page.
+    if (
+      patch.mainView !== undefined &&
+      patch.mainView.kind !== "changes" &&
+      this.state.mainView.kind === "changes"
+    ) {
+      patch = {
+        reviewDiffs: allHidden(this.state.reviewDiffs),
+        ...patch,
+        changes: null,
+      };
     }
     patch = this.leftSearch(patch);
     this.state = { ...this.state, ...patch };
@@ -2928,13 +2964,14 @@ export class AppStore {
     ) {
       return;
     }
+    const hidden = known?.state === "hidden" ? known : null;
     const failed = (text: string): DiffState =>
-      reveal ? { state: "hidden", error: text } : { state: "error", text };
+      hidden === null ? { state: "error", text } : { ...hidden, error: text };
     if (this.state.connection !== "connected") {
       this.setReviewDiff(cardId, path, failed(REVIEW_COPY.loadFailed));
       return;
     }
-    const loading: DiffState = { state: "loading", reveal };
+    const loading: DiffState = { state: "loading", reveal: hidden };
     this.setReviewDiff(cardId, path, loading);
     let next: DiffState;
     let dropped = false;
@@ -2972,14 +3009,7 @@ export class AppStore {
   }
 
   private hideReviewSecrets(): void {
-    this.set({
-      reviewDiffs: Object.fromEntries(
-        Object.entries(this.state.reviewDiffs).map(([cardId, diffs]) => [
-          cardId,
-          hideSecrets(diffs),
-        ]),
-      ),
-    });
+    this.set({ reviewDiffs: allHidden(this.state.reviewDiffs) });
   }
 
   private forgetReview(cardId: string): void {
@@ -3911,6 +3941,217 @@ export class AppStore {
     }
   }
 
+  // CV6, CV7: from a file's link, or from a gate card without one; false when there is nothing to show.
+  openChanges(
+    chatId: string,
+    of: ChangesOf,
+    first: string | null,
+    place: ChatPlace | null,
+  ): boolean {
+    const view = this.state.views[chatId];
+    if (
+      this.state.openChatId !== chatId ||
+      view === undefined ||
+      overCopy(view, of) !== null
+    ) {
+      return false;
+    }
+    this.hideReviewSecrets();
+    this.changesOpened += 1;
+    const card = of.kind === "card" ? pendingReview(view) : null;
+    const files = card === null ? [] : cardFiles(card);
+    const summary =
+      card !== null && card.tasks.length > 1
+        ? CHANGES_COPY.tasks(card.tasks.length)
+        : of.kind === "finished"
+          ? summaryOf(view.rows, of.taskId)
+          : (card?.tasks[0]?.summary ?? null);
+    const at = files.findIndex((file) => file.path === first);
+    this.set({
+      mainView: { kind: "changes" },
+      changes: {
+        key: this.changesOpened,
+        chatId,
+        of,
+        place,
+        first,
+        summary,
+        files,
+        total: files.length,
+        atLeast:
+          card === null ? 0 : omittedOverall(card.sections, files.length),
+        phase: card === null ? "reading" : "done",
+        error: null,
+        more: "idle",
+        shown:
+          Math.max(1, Math.ceil((at + 1) / CHANGES_AT_ONCE)) * CHANGES_AT_ONCE,
+        open: new Set(first === null ? [] : [first]),
+        diffs: NO_DIFFS,
+      },
+    });
+    if (card === null) {
+      void this.loadChanges();
+    } else if (first !== null) {
+      void this.loadChange(first, false);
+    }
+    return true;
+  }
+
+  private setChanges(key: number, patch: Partial<ChangesState>): boolean {
+    const { changes } = this.state;
+    if (changes?.key !== key) {
+      return false;
+    }
+    this.set({ changes: { ...changes, ...patch } });
+    return true;
+  }
+
+  // CV3: the next files, and on until the one it was opened for is among them.
+  private async loadChanges(): Promise<void> {
+    const { changes } = this.state;
+    if (changes === null || changes.of.kind === "card") {
+      return;
+    }
+    const { key, chatId, of, first, files } = changes;
+    const isStart = changes.phase === "reading";
+    let error = CHANGES_COPY.offline;
+    if (this.state.connection === "connected") {
+      try {
+        const r = await this.req<TaskChangesResult>("task.changes", {
+          chatId,
+          taskId: of.taskId,
+          from: files.length,
+        });
+        const now = [...files, ...r.files];
+        const goesOn = r.files.length > 0 && now.length < r.total;
+        const isThere = now.some((file) => file.path === first);
+        const isLooking = first !== null && !isThere && goesOn;
+        if (
+          !this.setChanges(key, {
+            files: now,
+            total: r.total,
+            phase: "done",
+            more: isLooking ? "reading" : "idle",
+          })
+        ) {
+          return;
+        }
+        if (isLooking) {
+          await this.loadChanges();
+        } else if (isStart || isThere) {
+          this.loadFirst(key);
+        }
+        return;
+      } catch (e) {
+        error = changesErrorCopy(reasonOf(e), CHANGES_COPY.listFailed);
+      }
+    }
+    if (!isStart) {
+      this.setChanges(key, { more: "failed" });
+      return;
+    }
+    const end = this.state.views[chatId]?.rows.find(
+      (r) => r.kind === "taskEnd" && r.taskId === of.taskId,
+    );
+    const kept = end?.kind === "taskEnd" ? end : null;
+    this.setChanges(key, {
+      phase: "failed",
+      error,
+      files: kept?.files ?? [],
+      total: kept?.filesChanged ?? 0,
+    });
+    this.loadFirst(key);
+  }
+
+  private loadFirst(key: number): void {
+    const { changes } = this.state;
+    const { first = null, files = [] } = changes ?? {};
+    if (
+      changes?.key === key &&
+      first !== null &&
+      files.some((file) => file.path === first) &&
+      !changes.diffs.has(first)
+    ) {
+      void this.loadChange(first, false);
+    }
+  }
+
+  moreChanges(): void {
+    const { changes } = this.state;
+    if (changes === null || changes.more === "reading") {
+      return;
+    }
+    if (changes.of.kind === "card") {
+      this.setChanges(changes.key, { shown: changes.shown + CHANGES_AT_ONCE });
+      return;
+    }
+    this.setChanges(changes.key, { more: "reading" });
+    void this.loadChanges();
+  }
+
+  // CV5: a diff is asked for when its fold opens, a failed one again.
+  toggleChange(path: string): void {
+    const { changes } = this.state;
+    if (changes === null) {
+      return;
+    }
+    const open = toggled(changes.open, path);
+    this.setChanges(changes.key, { open });
+    if (open.has(path)) {
+      void this.loadChange(path, false);
+    }
+  }
+
+  async loadChange(path: string, reveal: boolean): Promise<void> {
+    const { changes } = this.state;
+    if (
+      changes === null ||
+      overCopy(this.state.views[changes.chatId], changes.of) !== null
+    ) {
+      return;
+    }
+    const { key, chatId, of } = changes;
+    if (of.kind === "card") {
+      await this.loadReviewDiff(chatId, of.cardId, path, reveal);
+      return;
+    }
+    const known = changes.diffs.get(path);
+    const hidden = known?.state === "hidden" ? known : null;
+    if (reveal ? hidden === null : (known?.state ?? "error") !== "error") {
+      return;
+    }
+    const failed = (text: string): DiffState =>
+      hidden === null ? { state: "error", text } : { ...hidden, error: text };
+    const put = (diff: DiffState) => {
+      const diffs = new Map(this.state.changes?.diffs);
+      this.setChanges(key, { diffs: diffs.set(path, diff) });
+    };
+    if (this.state.connection !== "connected") {
+      put(failed(REVIEW_COPY.loadFailed));
+      return;
+    }
+    put({ state: "loading", reveal: hidden });
+    try {
+      const r = await this.req<ReviewDiffResult>("task.diff", {
+        chatId,
+        taskId: of.taskId,
+        path,
+        ...(reveal ? { reveal } : {}),
+      });
+      put(diffStateOf(r, reveal) ?? failed(REVIEW_COPY.loadFailed));
+    } catch (e) {
+      put(failed(changesErrorCopy(reasonOf(e), REVIEW_COPY.loadFailed)));
+    }
+  }
+
+  // CV7.
+  leaveChanges(): void {
+    const { changes } = this.state;
+    if (changes !== null) {
+      this.leaveMemory({ kind: "chat", place: changes.place });
+    }
+  }
+
   // AT5: null when they can't be told.
   async filesOf(
     chatId: string,
@@ -4272,6 +4513,12 @@ export class AppStore {
       }
       case "search":
         return this.state.search?.origin ?? { kind: "start" };
+      case "changes": {
+        const { chatId, of, place: from } = this.state.changes ?? {};
+        return chatId === undefined || of === undefined
+          ? { kind: "chat", place: null }
+          : { kind: "changes", chatId, of, place: from ?? null };
+      }
       case "settings":
         return {
           kind: "settings",
@@ -4359,6 +4606,10 @@ export class AppStore {
       this.memory.restore(origin.left);
     } else if (origin.kind === "servers") {
       this.showServers(origin.projectId, origin.origin);
+    } else if (origin.kind === "changes") {
+      if (!this.openChanges(origin.chatId, origin.of, null, origin.place)) {
+        this.leaveMemory({ kind: "chat", place: origin.place });
+      }
     } else if (origin.kind === "settings") {
       const { projectId } = origin;
       this.set({
@@ -4576,6 +4827,7 @@ export class AppStore {
         return onboardingForm === null ? "chat" : "form";
       case "chat":
       case "search":
+      case "changes":
         return "chat";
     }
   }

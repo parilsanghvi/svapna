@@ -6,7 +6,6 @@ import {
   useLayoutEffect,
   useRef,
 } from "react";
-import type { GateChange } from "../generated/GateChange";
 import type { TaskUsage } from "../generated/TaskUsage";
 import { type BringBackLine, type Row, hasEdits } from "../model/chat";
 import {
@@ -39,6 +38,7 @@ import { Helped } from "./memory/Helped";
 import { Button } from "./parts/Button";
 import { Fold, useDetail } from "./parts/Fold";
 import { Icon } from "./parts/Icon";
+import { StopList } from "./parts/StopList";
 import { fadeIn } from "./parts/motion";
 import { announce } from "./Live";
 import { useCovered } from "./Review";
@@ -106,25 +106,58 @@ function editedInApp(row: TaskEndRow): boolean {
   );
 }
 
+const changeKey = (taskId: string) => `change:${taskId}:`;
+
+// b4 CV7: the list whose link opened the changes page is open again on the way back.
+function isBackAt(store: AppStore, taskId: string): boolean {
+  const key = store.getSnapshot().chatPlace?.key;
+  return key?.startsWith(changeKey(taskId)) === true;
+}
+
 // UI-2 FL2: the commit's files, each with what happened to it.
-function TaskFiles({ files, more }: { files: GateChange[]; more: number }) {
+function TaskFiles({ row, store, chatId }: TaskEndProps) {
+  const { files, filesMore: more, taskId, commit } = row;
   const list = useRef<HTMLUListElement>(null);
   useLayoutEffect(() => {
     fadeIn(list.current);
   }, []);
   return (
-    <ul ref={list} className="task-files">
-      {files.map(({ path, status }) => (
-        <li key={path}>
+    <StopList list={list} className="task-files">
+      {files.map(({ path, status }) => {
+        const name = (
           <code>
             <Escaped text={path} oneLine />
           </code>
-          {" · "}
-          {pathStatusCopy(status)}
-        </li>
-      ))}
+        );
+        const key = `${changeKey(taskId)}${path}`;
+        return (
+          <li key={path}>
+            {commit === null ? (
+              name
+            ) : (
+              <Button
+                kind="ghost"
+                className="file-link"
+                data-from={key}
+                onClick={() => {
+                  store.openChanges(
+                    chatId,
+                    { kind: "finished", taskId },
+                    path,
+                    { chatId, row: row.id, key },
+                  );
+                }}
+              >
+                {name}
+              </Button>
+            )}
+            {" · "}
+            {pathStatusCopy(status)}
+          </li>
+        );
+      })}
       {more > 0 && <li>{moreFilesCopy(more)}</li>}
-    </ul>
+    </StopList>
   );
 }
 
@@ -172,7 +205,7 @@ function QuietEnd({
   waited: RefObject<boolean>;
   pressed: RefObject<boolean>;
 }) {
-  const [open, setOpen] = useDetail();
+  const [open, setOpen] = useDetail(() => isBackAt(store, row.taskId));
   const [strip, setStrip] = useDetail();
   const head = useRef<HTMLHeadingElement>(null);
   const more = useRef<HTMLDivElement>(null);
@@ -223,7 +256,7 @@ function QuietEnd({
       {open && (
         <div ref={more} className="quiet-more">
           {row.files.length > 0 ? (
-            <TaskFiles files={row.files} more={row.filesMore} />
+            <TaskFiles row={row} store={store} chatId={chatId} />
           ) : (
             <div>{filesCopy(row.filesChanged)}</div>
           )}
@@ -281,7 +314,9 @@ function FullEnd({
   pressed,
 }: TaskEndProps & { covered: boolean; pressed: RefObject<boolean> }) {
   const [open, setOpen] = useDetail();
-  const [filesOpen, setFilesOpen] = useDetail();
+  const [filesOpen, setFilesOpen] = useDetail(() =>
+    isBackAt(store, row.taskId),
+  );
   const listed = row.files.length > 0;
   const apart = listed && row.checks === "ran";
   // pol3 CE3: said with their names instead.
@@ -335,7 +370,7 @@ function FullEnd({
           </>
         )}
       </div>
-      {filesOpen && <TaskFiles files={row.files} more={row.filesMore} />}
+      {filesOpen && <TaskFiles row={row} store={store} chatId={chatId} />}
       {apart && <div className="task-meta">{checks}</div>}
       {editedInApp(row) && (
         <div className="task-flags">{GATE_COPY.userEdit}</div>

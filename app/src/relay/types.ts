@@ -45,6 +45,8 @@ export const ALLOWED_METHODS = [
   "gate.answer",
   "review.answer",
   "review.diff",
+  "task.changes",
+  "task.diff",
   "provider.hasKey",
   "autoNotice.acknowledge",
   "permission.scriptText",

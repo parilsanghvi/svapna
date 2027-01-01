@@ -30,10 +30,10 @@ const MOST_SHOWN: usize = 8;
 
 /// Where a chat's files are: its private copy, or the user's folder until that is there (AT6).
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Place {
-    project: ProjectId,
-    root: PathBuf,
-    start: String,
+pub struct Place {
+    pub project: ProjectId,
+    pub root: PathBuf,
+    pub start: String,
 }
 
 #[derive(Debug)]
@@ -120,7 +120,7 @@ impl Listings {
     }
 }
 
-fn place_of(shared: &Shared, chat: &ChatId) -> Result<Place, ChatError> {
+pub fn place_of(shared: &Shared, chat: &ChatId) -> Result<Place, ChatError> {
     let meta = shared.store.chat_meta(chat)?;
     let folder = PathBuf::from(&meta.folder);
     let ws = workspaces::run_workspace(&shared.store, chat, &meta.project_id, &folder);

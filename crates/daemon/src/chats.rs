@@ -5328,6 +5328,7 @@ fn read_diff(
     chat: &ChatId,
     params: &ReviewDiffParams,
     claimed: bool,
+    rules: &crate::changes::Rules,
 ) -> Result<Option<ReviewDiffResult>, ChatError> {
     use svapna_protocol::WorkspaceState;
     let read_only = store.read_workspace(chat)?.is_some_and(|r| {
@@ -5348,6 +5349,7 @@ fn read_diff(
         &params.path,
         params.reveal.unwrap_or(false),
         claimed,
+        &|path| rules.hidden(path),
     ) {
         Ok(Some(diff)) => Ok(Some(diff)),
         Ok(None) => Err(ChatError::Reason(InvalidParamsReason::UnknownPath)),
@@ -5373,7 +5375,8 @@ pub async fn review_diff(shared: &Arc<Shared>, params: Option<&Value>) -> Result
         let (shared, id, p) = (Arc::clone(shared), id.clone(), Arc::clone(&p));
         blocking(move || {
             let env = workspaces::env(&shared);
-            read_diff(&env, &shared.store, &shared.chats, &id, &p, claimed)
+            let rules = crate::changes::Rules::of(&shared, &id)?;
+            read_diff(&env, &shared.store, &shared.chats, &id, &p, claimed, &rules)
         })
     };
     let mut diff = read(false).await??;

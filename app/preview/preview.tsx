@@ -14,6 +14,8 @@ import type { RulesListResult } from "../src/generated/RulesListResult";
 import type { TaskGate } from "../src/generated/TaskGate";
 import type { HelloResult } from "../src/generated/HelloResult";
 import type { ReviewDiffResult } from "../src/generated/ReviewDiffResult";
+import type { TaskChange } from "../src/generated/TaskChange";
+import type { TaskChangesResult } from "../src/generated/TaskChangesResult";
 import { AppStore } from "../src/model/store";
 import type {
   AllowedMethod,
@@ -124,10 +126,14 @@ const busy =
     "long-content",
     "stage1-running",
   ].includes(scenario) || scenario.startsWith("ask-tall");
+// b4: the changes page of a held task; every other one but "changes-card" shows a finished task.
+const HELD_CHANGES = ["changes-held", "changes-over"];
 const gateCardWaits =
   scenario.startsWith("gate-card") ||
-  ["stage1", "stage1-tall", "stage1-judge"].includes(scenario);
-const reviews = scenario.startsWith("review") && scenario !== "review-folded";
+  ["stage1", "stage1-tall", "stage1-judge", ...HELD_CHANGES].includes(scenario);
+const reviews =
+  (scenario.startsWith("review") && scenario !== "review-folded") ||
+  scenario === "changes-card";
 
 const onboarding = ["setup", "onboarding", "draft", "form"].some((s) =>
   scenario.startsWith(s),
@@ -177,6 +183,7 @@ const chats: ChatInfo[] = isMemory(scenario)
                   scenario.startsWith("ask-tall"),
                 openTask:
                   !scenario.startsWith("review") &&
+                  !scenario.startsWith("changes") &&
                   !scenario.startsWith("clash-") &&
                   (!inFolder || openInFolder) &&
                   scenario !== "new-ready",
@@ -586,14 +593,18 @@ function gateEvents(): ChatEvent[] {
     { type: "taskState", taskId: "t2", state: "running" },
     done("t2", PASSED_GATE),
   ];
-  return scenario.startsWith("review") ? [...both, ...reviewEvents()] : both;
+  return scenario.startsWith("review") || reviews
+    ? [...both, ...reviewEvents()]
+    : both;
 }
 
 // UI-2 stage 1: times, file lists, labels, a call without counts, and a gate card with its check's output or the judge's reasons.
 function stage1(): [string, ChatEvent][] {
   const tall = scenario === "stage1-tall";
   const judge = scenario === "stage1-judge";
-  const settled = scenario === "stage1-settled";
+  const settled =
+    scenario === "stage1-settled" ||
+    (scenario.startsWith("changes") && !gateCardWaits);
   const call = (
     at: string,
     callId: string,
@@ -887,6 +898,7 @@ function stage1(): [string, ChatEvent][] {
               failedRuns: 3,
               allowance: 2,
               plan: tall ? "unavailable" : "shown",
+              filesChanged: 7,
             },
           ],
           [
@@ -896,7 +908,8 @@ function stage1(): [string, ChatEvent][] {
         ] as [string, ChatEvent][])),
   ];
 }
-const isStage1 = scenario.startsWith("stage1");
+const isStage1 =
+  scenario.startsWith("stage1") || (scenario.startsWith("changes") && !reviews);
 
 function storedAt(at: number): { storedAt?: string } {
   const stored = isStage1 ? stage1()[at]?.[0] : undefined;
@@ -1104,6 +1117,84 @@ function reviewDiff(p: { path: string; reveal?: boolean }): ReviewDiffResult {
     };
   }
   return { ...base, text: PATCH, cut: p.path.startsWith("tests/") };
+}
+
+const copyGone = () =>
+  Object.assign(new Error("readOnly"), {
+    code: -32602,
+    data: { reason: "readOnly" },
+  });
+
+const DEEP_PATH = `crates/${"a-very-deep-folder/".repeat(10)}model.rs`;
+
+function changedFiles(): TaskChange[] {
+  if (scenario === "changes-many") {
+    return Array.from({ length: 300 }, (_, i) => ({
+      path: `crates/part-${String(i)}/src/lib.rs`,
+      status: "modified",
+      added: i,
+      removed: i % 3,
+    }));
+  }
+  const files: TaskChange[] = [
+    {
+      path: "crates/daemon/src/model.rs",
+      status: "modified",
+      added: 12,
+      removed: 3,
+    },
+    { path: "src/backoff.rs", status: "modified", added: 12, removed: 3 },
+    { path: "src/stream.rs", status: "added", added: 48, removed: 0 },
+    { path: "deploy/.env", status: "modified", hidden: "secretName" },
+    { path: "private/notes.md", status: "modified", hidden: "denyRule" },
+    { path: "settings.txt", status: "added", hidden: "besideHidden" },
+    { path: "assets/logo.png", status: "added" },
+    { path: "docs/gone.md", status: "deleted", added: 0, removed: 9 },
+  ];
+  return scenario === "changes-long"
+    ? [{ path: DEEP_PATH, status: "modified", added: 6, removed: 2 }, ...files]
+    : files;
+}
+
+function taskChanges(from: number): TaskChangesResult {
+  const files = changedFiles();
+  return { files: files.slice(from, from + 100), total: files.length };
+}
+
+const LONG_LINES = `diff --git a/x b/x
+index 3f1c2aa..9b0d1ce 100644
+--- a/x
++++ b/x
+@@ -1,4 +1,4 @@
+ fn start() {
+-    let all = "${"word ".repeat(400)}";
++    let all = "${"w".repeat(2000)}";
+ }
+@@ -118,5 +118,6 @@ impl Model {
+     async fn send(&self, req: Request) -> Result<Response> {
+         for attempt in 0..self.retries {
+-            let wait = backoff(attempt);
++            let wait = backoff(attempt, retry_after(&resp));
++            tracing::debug!(?wait, "rate limited");
+             sleep(wait).await;
+         }
+\\ No newline at end of file
+`;
+
+function taskDiff(p: { path: string; reveal?: boolean }): ReviewDiffResult {
+  const file = changedFiles().find(({ path }) => path === p.path);
+  const hidden = file?.hidden ?? null;
+  const base = {
+    path: p.path,
+    status: file?.status ?? "modified",
+    binary: p.path.endsWith(".png"),
+    secret: hidden === "secretName",
+    hidden,
+    cut: false,
+  };
+  return base.binary || (hidden !== null && p.reveal !== true)
+    ? base
+    : { ...base, text: LONG_LINES + "+ added line\n".repeat(60) };
 }
 
 // UI-3 U3-85 to U3-89: a 60-line command with a long reason; its rule is "none", "word" (1,000 characters with no space, in the reason too) or some words.
@@ -1333,7 +1424,7 @@ function events(): ChatEvent[] {
   if (isStage1) {
     return stage1().map(([, event]) => event);
   }
-  if (/^(gate|review)/.test(scenario)) {
+  if (/^(gate|review)/.test(scenario) || reviews) {
     return gateEvents();
   }
   const list: ChatEvent[] = [
@@ -2045,6 +2136,16 @@ class MockRelay implements Relay {
             )
           : Promise.resolve(reviewDiff(p));
       }
+      case "task.changes":
+        return scenario === "changes-failed"
+          ? Promise.reject(copyGone())
+          : Promise.resolve(taskChanges((params as { from: number }).from));
+      case "task.diff":
+        return scenario === "changes-failed"
+          ? Promise.reject(copyGone())
+          : Promise.resolve(
+              taskDiff(params as { path: string; reveal?: boolean }),
+            );
       case "project.preferences":
         return Promise.resolve({ spans: [] });
       case "pending.list":
@@ -2559,6 +2660,45 @@ if (scenario === "keys") {
 if (scenario.startsWith("search")) {
   soon(400, () => {
     store.openSearch("backoff header");
+  });
+}
+if (scenario.startsWith("changes")) {
+  soon(600, () => {
+    if (reviews) {
+      store.openChanges(
+        "c1",
+        { kind: "card", cardId: "r1" },
+        "crates/daemon/src/model.rs",
+        null,
+      );
+      return;
+    }
+    if (gateCardWaits) {
+      store.openChanges("c1", { kind: "held", taskId: "t2" }, null, null);
+      if (scenario === "changes-over") {
+        window.setTimeout(() => {
+          relay.add([
+            {
+              type: "gateCardAnswered",
+              cardId: "card1",
+              answer: "keepWorking",
+            },
+          ]);
+        }, 200);
+      }
+      return;
+    }
+    const first = {
+      "changes-long": DEEP_PATH,
+      "changes-hidden": "private/notes.md",
+      "changes-many": "crates/part-250/src/lib.rs",
+    }[scenario];
+    store.openChanges(
+      "c1",
+      { kind: "finished", taskId: "t1" },
+      first ?? "src/backoff.rs",
+      null,
+    );
   });
 }
 if (scenario.startsWith("find")) {

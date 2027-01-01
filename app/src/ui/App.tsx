@@ -25,6 +25,7 @@ import { Button } from "./parts/Button";
 import { Icon } from "./parts/Icon";
 import { Notice } from "./parts/Notice";
 import { Palette } from "./Palette";
+import { ChangesPage } from "./ChangesPage";
 import { SearchPage } from "./SearchPage";
 import { KeysCard, useAppKeys } from "./Keys";
 import { HeldServersLine } from "./servers/HeldLine";
@@ -307,6 +308,7 @@ export function App({ store }: { store: AppStore }) {
   const memory = useAppState(store, (s) => s.mainView.kind === "memory");
   const dreams = useAppState(store, (s) => s.mainView.kind === "dreams");
   const search = useAppState(store, (s) => s.mainView.kind === "search");
+  const changes = useAppState(store, (s) => s.mainView.kind === "changes");
   const connection = useAppState(store, (s) => s.connection);
   const banner = useAppState(store, (s) => s.banner);
   const deleteNotice = useAppState(store, (s) => s.deleteNotice);
@@ -320,8 +322,8 @@ export function App({ store }: { store: AppStore }) {
         ? `memory:${String(visitOf(s.memory)?.key)}`
         : s.mainView.kind === "dreams"
           ? `dreams:${String(visitNow(s.dreams)?.key)}`
-          : s.mainView.kind === "search"
-            ? "search"
+          : s.mainView.kind === "search" || s.mainView.kind === "changes"
+            ? s.mainView.kind
             : `${s.mainView.kind}:${s.mainView.projectId}`,
   );
   const side = useSidebarFrame(view);
@@ -347,7 +349,8 @@ export function App({ store }: { store: AppStore }) {
     form !== null ||
     memory ||
     dreams ||
-    search;
+    search ||
+    changes;
   useEffect(() => {
     fromPage.current = page;
   }, [page]);
@@ -492,6 +495,8 @@ export function App({ store }: { store: AppStore }) {
           <DreamsPage store={store} />
         ) : search ? (
           <SearchPage store={store} />
+        ) : changes ? (
+          <ChangesPage store={store} />
         ) : open === null ? (
           <StartScreen store={store} focus={fromPage.current} />
         ) : (

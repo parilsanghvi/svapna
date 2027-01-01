@@ -14,9 +14,11 @@ import { fadeIn } from "./motion";
 // B2 FC2: find reads a row with every detail open.
 export const AllOpen = createContext(false);
 
-export function useDetail(): [boolean, (open: boolean) => void] {
+export function useDetail(
+  first: () => boolean = () => false,
+): [boolean, (open: boolean) => void] {
   const isAllOpen = useContext(AllOpen);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(first);
   return [isAllOpen || open, setOpen];
 }
 

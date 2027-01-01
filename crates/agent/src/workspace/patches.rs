@@ -1,4 +1,4 @@
-//! Changed files as text, for the completion judge (O5 I8, I9) and the review card (O6 K4).
+//! Changed files as text, for the completion judge (O5 I8, I9), the review card (O6 K4) and the changes page (b4 DM).
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -6,7 +6,7 @@ use std::io::{BufRead, BufReader, Read};
 
 use svapna_judge::FileContent;
 use svapna_policy::is_secret_path;
-use svapna_protocol::ReviewDiffResult;
+use svapna_protocol::{HiddenWhy, ReviewDiffResult, TaskChange};
 use svapna_store::{ChatId, Store};
 
 use super::commit::{InClone, PATCH_DIFF, RawLine, TakenTree, changed_paths, io_error};
@@ -25,6 +25,65 @@ const BINARY_LOOK: u64 = 8_000;
 
 /// The most diff text `review.diff` answers, in bytes (O6 K4).
 const MAX_DIFF_TEXT: usize = 262_144;
+
+/// The most characters of paths one call names (b4 DM1).
+const MAX_PATHS_TEXT: usize = 20_000;
+
+/// Why the user's rules hide a path's text, if they do (b4 CV9).
+pub type HiddenByRules<'h> = &'h dyn Fn(&str) -> Option<HiddenWhy>;
+
+/// The two ends of one task's change (b4 DM1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TaskSpan {
+    /// The task's commit, against the one before it.
+    Commit(String),
+    /// A held task's tree, against the commit the task started on.
+    Held {
+        /// That commit; `None` for a repository without one.
+        start: Option<String>,
+        /// The tree's id.
+        tree: String,
+    },
+}
+
+/// Which files of one change are hidden (b4 CV9).
+struct Hider<'h> {
+    by_rules: HiddenByRules<'h>,
+    /// The change removes a hidden file, so an added one may hold its text.
+    removes_hidden: bool,
+}
+
+impl<'h> Hider<'h> {
+    fn of(listed: &[RawLine], by_rules: HiddenByRules<'h>) -> Self {
+        let mut hider = Self {
+            by_rules,
+            removes_hidden: false,
+        };
+        hider.removes_hidden = listed
+            .iter()
+            .any(|line| status_of(line) == Some("D") && hider.own(&line.1).is_some());
+        hider
+    }
+
+    fn own(&self, path: &str) -> Option<HiddenWhy> {
+        if is_secret_path(path) {
+            Some(HiddenWhy::SecretName)
+        } else {
+            (self.by_rules)(path)
+        }
+    }
+
+    fn why(&self, line: &RawLine) -> Option<HiddenWhy> {
+        self.own(&line.1).or_else(|| {
+            (self.removes_hidden && status_of(line) == Some("A")).then_some(HiddenWhy::BesideHidden)
+        })
+    }
+}
+
+/// The status letter of a raw line.
+fn status_of((meta, _): &RawLine) -> Option<&str> {
+    meta.rsplit(' ').next()?.get(..1)
+}
 
 /// One side of a changed file.
 struct Side {
@@ -232,17 +291,17 @@ impl InClone<'_> {
         &self,
         from: &str,
         to: &str,
-        (meta, path): &RawLine,
+        line: &RawLine,
     ) -> Result<(String, bool), WorkspaceError> {
         let index = TempFile::new(&self.env.tmp(), b"").map_err(|e| io_error(&e))?;
         // With no index, no later `.gitattributes` is read either.
         std::fs::remove_file(index.path()).map_err(|e| io_error(&e))?;
-        let status = meta.rsplit(' ').next().and_then(|s| s.get(..1));
+        let status = status_of(line);
         // A literal path also names everything under it, which only ever has the opposite status.
         let only = format!("--diff-filter={}", status.unwrap_or("M"));
         let mut args = vec!["--literal-pathspecs", "diff-tree", "-r", "--text", &only];
         args.extend(PATCH_DIFF.iter().filter(|a| **a != "--binary"));
-        args.extend([from, to, "--", path]);
+        args.extend([from, to, "--", line.1.as_str()]);
         let bytes = self.first_bytes(
             At::Clone {
                 root: &self.root,
@@ -256,6 +315,118 @@ impl InClone<'_> {
         let cut = text.len() > MAX_DIFF_TEXT;
         text.truncate(text.floor_char_boundary(MAX_DIFF_TEXT));
         Ok((text, cut))
+    }
+
+    /// The trees of `span`, its recorded commits checked present first.
+    fn ends_of<'s>(&mut self, span: &'s TaskSpan) -> Result<(String, &'s str), WorkspaceError> {
+        match span {
+            TaskSpan::Commit(commit) => {
+                self.guard(&[commit])?;
+                let parent = self.call(
+                    self.at(),
+                    Call::new(["rev-parse", "-q", "--verify", &format!("{commit}^1")]),
+                )?;
+                let name = parent.text();
+                let parent = (parent.ok && !name.is_empty()).then_some(name);
+                Ok((self.tree_of(parent.as_deref())?, commit))
+            }
+            TaskSpan::Held { start, tree } => {
+                self.guard(&start.iter().map(String::as_str).collect::<Vec<_>>())?;
+                Ok((self.tree_of(start.as_deref())?, tree))
+            }
+        }
+    }
+
+    /// The added and removed lines of those of `files` that are text within the size limit, by path; no other file is read (b4 DM1).
+    fn line_counts(
+        &self,
+        (from, to): (&str, &str),
+        files: &[&Changed],
+    ) -> Result<HashMap<String, (u32, u32)>, WorkspaceError> {
+        let blobs: Vec<&str> = files
+            .iter()
+            .flat_map(|f| f.sides())
+            .map(|s| s.blob.as_str())
+            .collect();
+        if blobs.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let sizes: HashMap<&str, usize> = blobs.iter().copied().zip(self.sizes(&blobs)?).collect();
+        let small = files.iter().filter(|f| {
+            f.sides()
+                .all(|s| sizes.get(s.blob.as_str()).is_some_and(|n| *n <= MAX_TEXT))
+        });
+        let mut groups: Vec<Vec<&str>> = Vec::new();
+        let mut length = MAX_PATHS_TEXT;
+        for file in small {
+            if length + file.path.len() > MAX_PATHS_TEXT {
+                groups.push(Vec::new());
+                length = 0;
+            }
+            length += file.path.len() + 1;
+            if let Some(group) = groups.last_mut() {
+                group.push(&file.path);
+            }
+        }
+        let mut counts = HashMap::new();
+        for group in groups {
+            let mut args = vec!["--literal-pathspecs", "diff-tree", "-r", "-z", "--numstat"];
+            args.extend(["--no-renames", "--no-ext-diff", "--no-textconv"]);
+            args.extend([from, to, "--"]);
+            args.extend(group);
+            let out = self.must(
+                self.at(),
+                Call::new(args),
+                "the changed lines could not be counted",
+            )?;
+            counts.extend(out.nul_list().iter().filter_map(|line| {
+                let mut fields = line.splitn(3, '\t');
+                // git prints `-` for a binary file.
+                let added = fields.next()?.parse().ok()?;
+                let removed = fields.next()?.parse().ok()?;
+                Some((fields.next()?.to_owned(), (added, removed)))
+            }));
+        }
+        Ok(counts)
+    }
+
+    /// `path`'s diff between two trees; `None` when the change doesn't list exactly that path. A hidden file isn't read unless `reveal`.
+    fn one_diff(
+        &self,
+        (from, to): (&str, &str),
+        path: &str,
+        reveal: bool,
+        by_rules: HiddenByRules<'_>,
+    ) -> Result<Option<ReviewDiffResult>, WorkspaceError> {
+        let listed = self.raw_diff(from, to, "the changes could not be listed")?;
+        let Some(line) = listed.iter().find(|(_, p)| p == path) else {
+            return Ok(None);
+        };
+        let change = changed_paths(std::slice::from_ref(line))
+            .first()
+            .map(change_wire)
+            .ok_or_else(|| unreadable("a change"))?;
+        let hidden = Hider::of(&listed, by_rules).why(line);
+        let mut result = ReviewDiffResult {
+            path: change.path,
+            status: change.status,
+            text: None,
+            binary: false,
+            secret: hidden == Some(HiddenWhy::SecretName),
+            hidden,
+            cut: false,
+        };
+        if hidden.is_some() && !reveal {
+            return Ok(Some(result));
+        }
+        let file = Changed::of(line.clone()).ok_or_else(|| unreadable("a change"))?;
+        result.binary = self.has_nul(&file)?;
+        if !result.binary {
+            let (text, cut) = self.path_diff(from, to, line)?;
+            result.text = Some(text);
+            result.cut = cut;
+        }
+        Ok(Some(result))
     }
 
     /// The hunks and line counts of `files`, by path; trees of only these files are compared, so no path is ever a pathspec (I8).
@@ -395,9 +566,82 @@ pub(crate) fn changed_text(
     Ok(out)
 }
 
+/// The files from `from` on that the task of `span` changed, at most `most`, in path order, and how many there are (b4 DM1). Blocking.
+/// # Errors
+/// [`WorkspaceError`]'s variants are the failures; a failed check answers [`WorkspaceError::Unclaimed`].
+pub fn task_changes(
+    env: &WorkspaceEnv,
+    store: &Store,
+    chat: &ChatId,
+    span: &TaskSpan,
+    (from, most): (usize, usize),
+    by_rules: HiddenByRules<'_>,
+) -> Result<(Vec<TaskChange>, usize), WorkspaceError> {
+    let mut op = InClone::look(env, store, chat)?;
+    let (start, end) = op.ends_of(span)?;
+    let listed = op.raw_diff(&start, end, "the changes could not be listed")?;
+    let hider = Hider::of(&listed, by_rules);
+    let page: Vec<(&RawLine, Option<HiddenWhy>)> = listed
+        .iter()
+        .skip(from)
+        .take(most)
+        .map(|line| (line, hider.why(line)))
+        .collect();
+    // A path that is also a folder on the other side would name the files in it too, hidden ones included.
+    let names_more = |path: &str| {
+        listed.iter().any(|(_, p)| {
+            p.strip_prefix(path)
+                .is_some_and(|rest| rest.starts_with('/'))
+        })
+    };
+    let shown: Vec<Changed> = page
+        .iter()
+        .filter(|(line, hidden)| hidden.is_none() && !names_more(&line.1))
+        .filter_map(|(line, _)| Changed::of((*line).clone()))
+        .filter(Changed::is_file)
+        .collect();
+    let counts = op.line_counts((&start, end), &shown.iter().collect::<Vec<_>>())?;
+    let files = page
+        .iter()
+        .filter_map(|(line, hidden)| {
+            let change = change_wire(changed_paths(std::slice::from_ref(*line)).first()?);
+            let (added, removed) = counts.get(&change.path).copied().unzip();
+            Some(TaskChange {
+                path: change.path,
+                status: change.status,
+                added,
+                removed,
+                hidden: *hidden,
+            })
+        })
+        .collect();
+    Ok((files, listed.len()))
+}
+
+/// `path`'s diff over the change of `span`; `None` when that change doesn't list exactly that path (b4 DM2). Blocking.
+/// # Errors
+/// [`WorkspaceError`]'s variants are the failures; a failed check answers [`WorkspaceError::Unclaimed`].
+pub fn task_diff(
+    env: &WorkspaceEnv,
+    store: &Store,
+    chat: &ChatId,
+    span: &TaskSpan,
+    path: &str,
+    reveal: bool,
+    by_rules: HiddenByRules<'_>,
+) -> Result<Option<ReviewDiffResult>, WorkspaceError> {
+    let mut op = InClone::look(env, store, chat)?;
+    let (start, end) = op.ends_of(span)?;
+    op.one_diff((&start, end), path, reveal, by_rules)
+}
+
 /// `path`'s diff between a review card's two commits, never the work tree; `None` when the change doesn't list exactly that path (O6 K4); unless `claimed`, a failed check answers [`WorkspaceError::Unclaimed`]. Blocking.
 /// # Errors
 /// [`WorkspaceError`]'s variants are the failures.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the card's commits, the question and the rules"
+)]
 pub fn review_diff(
     env: &WorkspaceEnv,
     store: &Store,
@@ -406,6 +650,7 @@ pub fn review_diff(
     path: &str,
     reveal: bool,
     claimed: bool,
+    by_rules: HiddenByRules<'_>,
 ) -> Result<Option<ReviewDiffResult>, WorkspaceError> {
     let mut op = if claimed {
         InClone::open(env, store, chat)?
@@ -416,35 +661,5 @@ pub fn review_diff(
     needed.extend(base);
     op.guard(&needed)?;
     let from = op.tree_of(base)?;
-    let listed = op
-        .raw_diff(&from, head, "the changes could not be listed")?
-        .into_iter()
-        .find(|(_, p)| p == path);
-    let Some(line) = listed else {
-        return Ok(None);
-    };
-    let change = changed_paths(std::slice::from_ref(&line))
-        .first()
-        .map(change_wire)
-        .ok_or_else(|| unreadable("a change"))?;
-    let secret = is_secret_path(path);
-    let mut result = ReviewDiffResult {
-        path: change.path,
-        status: change.status,
-        text: None,
-        binary: false,
-        secret,
-        cut: false,
-    };
-    if secret && !reveal {
-        return Ok(Some(result));
-    }
-    let file = Changed::of(line.clone()).ok_or_else(|| unreadable("a change"))?;
-    result.binary = op.has_nul(&file)?;
-    if !result.binary {
-        let (text, cut) = op.path_diff(&from, head, &line)?;
-        result.text = Some(text);
-        result.cut = cut;
-    }
-    Ok(Some(result))
+    op.one_diff((&from, head), path, reveal, by_rules)
 }

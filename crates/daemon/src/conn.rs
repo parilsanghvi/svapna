@@ -189,6 +189,7 @@ pub async fn serve(shared: Arc<Shared>, pipe: NamedPipeServer, conn: u64, pid: O
         opening: JoinSet::new(),
         waiting: JoinSet::new(),
         readings: crate::finding::Readings::default(),
+        changes: crate::changes::Line::default(),
     };
     let reason = if *shutdown.borrow_and_update() {
         "daemon shutting down"
@@ -267,6 +268,7 @@ struct Connection {
     waiting: JoinSet<Waiting>,
     /// This window's `chat.find` and `chat.search` that go on (b2 FC7, SE4).
     readings: crate::finding::Readings,
+    changes: crate::changes::Line,
 }
 
 /// A method that ran beside the connection's loop: its request's id, its name and what came of it.
@@ -562,7 +564,7 @@ impl Connection {
         }
     }
 
-    /// `projectConfig.get`, `set` and `acknowledge` (O1 P1 to P3), `rules.list` and `rules.add` (O9 RW1, RW2), `dream.*` and `window.open` (V2.5 D6), `toolServers.*` (V2.6 MCP1), then the waiting list's (V2.5 D9), find, search and files (b2) and `memory.*` (M4 SV2), all answered later; any other method is not found.
+    /// `projectConfig.get`, `set` and `acknowledge` (O1 P1 to P3), `rules.list` and `rules.add` (O9 RW1, RW2), `dream.*` and `window.open` (V2.5 D6), `toolServers.*` (V2.6 MCP1), then the waiting list's (V2.5 D9), find, search and files (b2), a task's changes (b4) and `memory.*` (M4 SV2), all answered later; any other method is not found.
     async fn project_method(&mut self, id: RequestId, method: &str, params: Option<Value>) {
         let params = params.as_ref();
         let outcome = match method {
@@ -593,6 +595,12 @@ impl Connection {
                 method,
                 params,
             ) =>
+            {
+                self.waiting.spawn(async move { (id, name, run.await) });
+                return;
+            }
+            _ if let Some((name, run)) =
+                crate::changes::start(&self.shared, &mut self.changes, method, params) =>
             {
                 self.waiting.spawn(async move { (id, name, run.await) });
                 return;

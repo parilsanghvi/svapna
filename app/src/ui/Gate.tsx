@@ -7,6 +7,7 @@ import { type GateFailure, type Row, isReplayed } from "../model/chat";
 import {
   GATE_COPY,
   type ResultTone,
+  filesCopy,
   gateCheckCopy,
   gateCheckTone,
   gateFailureCopy,
@@ -55,6 +56,23 @@ export function GateCard({
     >
       <h2 className="panel-title">{title}</h2>
       <FailingCheck failure={row.failure} />
+      {row.filesChanged !== null && row.filesChanged > 0 && (
+        <Button
+          kind="ghost"
+          className="file-link"
+          data-from={`change:${row.cardId}`}
+          onClick={() => {
+            store.openChanges(
+              chatId,
+              { kind: "held", taskId: row.taskId },
+              null,
+              { chatId, row: row.id, key: `change:${row.cardId}` },
+            );
+          }}
+        >
+          {filesCopy(row.filesChanged)}
+        </Button>
+      )}
       {row.plan === "unavailable" && <p>{GATE_COPY.noPlan}</p>}
       {row.failure?.output != null && <Output output={row.failure.output} />}
       {says != null && <JudgeSays reasons={[says]} />}

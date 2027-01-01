@@ -2,6 +2,7 @@
 
 mod auto;
 mod catch_up;
+mod changes;
 mod chat;
 mod dream;
 mod envelope;
@@ -31,6 +32,7 @@ pub use catch_up::{
     BranchAt, BranchChangedData, CatchUpSkipReason, CatchUpTotals, ChatMove, ChatMoveBranchParams,
     ChatMoveBranchResult, LeftOut,
 };
+pub use changes::{HiddenWhy, TaskChange, TaskChangesParams, TaskChangesResult, TaskDiffParams};
 pub use chat::{
     BringBackChoice, BringBackClash, BringBackClashKind, BringBackHeldReason, BringBackKeep,
     ChatCancelParams, ChatCancelResult, ChatCreateParams, ChatCreateResult, ChatEvent,
@@ -297,6 +299,10 @@ pub mod method {
     pub const REVIEW_ANSWER: &str = "review.answer";
     /// One path's diff over a pending review card's change (O6 P4).
     pub const REVIEW_DIFF: &str = "review.diff";
+    /// The files one finished or held task changed (b4 DM1).
+    pub const TASK_CHANGES: &str = "task.changes";
+    /// One path's diff over that change (b4 DM2).
+    pub const TASK_DIFF: &str = "task.diff";
     /// Acknowledges a project's Auto risk notice (A3 M5).
     pub const AUTO_NOTICE_ACKNOWLEDGE: &str = "autoNotice.acknowledge";
     /// The notification of a project's acknowledged notice version (A3 M5).

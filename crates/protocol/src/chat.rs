@@ -985,6 +985,9 @@ pub enum ChatEvent {
         /// Whether a plan is above the card; absent unless the project asks for one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         plan: Option<GatePlan>,
+        /// How many files the tree its checks ran on changes; absent on a card from before that tree was stored (b4 DM4).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        files_changed: Option<u32>,
     },
     /// The user answered a gate card, or wrote a message instead (O3 E6 to E9).
     GateCardAnswered {

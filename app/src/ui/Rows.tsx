@@ -923,6 +923,10 @@ export function ChatRows({
       left -= 1;
       if ((top !== null && top === last) || left === 0) {
         link?.focus();
+        // b4 CV7: the link may be gone meanwhile.
+        if (link === undefined && place.key.startsWith("change:")) {
+          store.focusMessageBox();
+        }
         store.placed();
         return;
       }

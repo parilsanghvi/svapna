@@ -3,6 +3,8 @@
 mod files;
 mod text;
 
+pub use files::place_of;
+
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::ops::ControlFlow;
@@ -127,7 +129,7 @@ fn begin(slot: &mut Option<Arc<Reading>>, outbox: &Arc<Outbox>) -> Arc<Reading> 
 }
 
 /// An answer being worked out beside the connection's loop.
-type Running = Pin<Box<dyn Future<Output = Result<Value, ChatError>> + Send>>;
+pub type Running = Pin<Box<dyn Future<Output = Result<Value, ChatError>> + Send>>;
 
 /// Starts one of the methods here; `None` for any other.
 pub fn start(
@@ -170,7 +172,7 @@ pub fn start(
     Some((name, running))
 }
 
-fn answered<T: Serialize>(
+pub fn answered<T: Serialize>(
     run: impl Future<Output = Result<T, ChatError>> + Send + 'static,
 ) -> Running {
     Box::pin(async {

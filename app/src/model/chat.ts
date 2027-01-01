@@ -101,6 +101,8 @@ type RowBody =
       taskId: string;
       failedRuns: number;
       plan: GatePlan | null;
+      // b4 DM4: of the tree its checks ran on; null on a card from before that was stored.
+      filesChanged: number | null;
       failure: GateFailure | null;
       status: "waiting" | "over" | GateCardAnswer;
     }
@@ -1025,6 +1027,7 @@ function applyBody(
         taskId: event.taskId,
         failedRuns: event.failedRuns,
         plan: event.plan ?? null,
+        filesChanged: event.filesChanged ?? null,
         failure: v.failure?.taskId === event.taskId ? v.failure : null,
         status: "waiting",
       });
