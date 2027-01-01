@@ -174,3 +174,8 @@ Neon's 12 findings on the first draft are worked in, but for two: another rule f
 19. Signing out always works here; when the key store can't be read, the service isn't told (O2).
 20. A server that needs more rights counts as needing a sign-in, as in the pictures.
 21. After any attempt that didn't succeed svapna registers anew (S3).
+
+**After the window was built (2 Jan).** Settled by the main session within the approved spec, open to the owner's veto:
+
+22. "You are signed in at {host}. Entering a key here…" stands only at an empty key field. A server that also keeps a key in another header, such as `X-Api-Key`, shows that key's own line there; its sign-in shows on the page and in the details.
+23. When Windows can't open the browser, the row says the page's usual "svapna couldn't do that. Try again."; "Copy link" stays beside it.
