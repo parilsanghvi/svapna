@@ -219,6 +219,7 @@ const REASON_ORDER: PermissionReason[] = [
   "unpinnedRun",
   "userAsk",
   "scriptChanged",
+  "planMode",
   "secretFile",
   "notFullyParsed",
   "powershell",
@@ -255,6 +256,8 @@ const REASON_COPY: Record<
       "This command involves svapna's own data folder, so svapna always asks.",
     userAsk: "One of your permission rules says to ask before this command.",
     scriptChanged: "This runs a script the agent changed, so svapna asks.",
+    planMode:
+      "In Plan, svapna asks before every command, also one that a rule of yours allows.",
     secretFile:
       "This command names a file that may hold secrets, so svapna asks.",
     notFullyParsed: "This command couldn't be fully read, so svapna asks.",
@@ -361,6 +364,7 @@ const TOOL_VERB: Record<string, string> = {
   write_file: "Writing a file…",
   run_shell: "Running a command…",
   finish_task: "Finishing the task…",
+  propose_plan: "Writing a plan…",
 };
 
 // U6: a pending tool line names the tool by a verb, never by its raw name.
@@ -444,6 +448,7 @@ export const MODE_LABEL: Record<ChatMode, string> = {
   ask: "Ask",
   acceptEdits: "Accept edits",
   auto: "Auto",
+  plan: "Plan",
 };
 
 // UI-1 MO-1 to MO-5: what each mode does, on its menu item, and the changed notice's two lines.
@@ -453,6 +458,7 @@ export const MODE_COPY = {
   acceptEdits:
     "changes files in its own copy without asking. Still asks before commands.",
   auto: "a second model checks each action and asks you when it needs your answer.",
+  plan: "reads and proposes a plan first. Refuses file edits, and asks before every command.",
   noticeChanged: "The notice changed. Choose this to read it.",
   chooseAuto: "Click here and choose Auto to read and accept the new notice.",
 };
@@ -463,7 +469,19 @@ export const WAITING_LINE = {
   gate: ["The checks still fail and wait for your answer.", "Show them"],
   review: ["A review is waiting for you.", "Show it"],
   init: ["svapna is asking to initialise git here.", "Show it"],
+  plan: ["A plan is waiting for you.", "Show it"],
 } as const;
+
+// b7 CD1, CD2, CD5.
+export const PLAN_COPY = {
+  title: "The plan",
+  accept: "Accept",
+  then: "then:",
+  menu: "The mode after you accept",
+  change: "To change the plan, write in the chat below.",
+  accepted: "You accepted this plan",
+  over: "Plan not accepted",
+};
 
 // pol4 JN1.
 export const JUMP_COPY = "Jump to newest";
@@ -846,6 +864,12 @@ export function gateFoldCopy(answer: string): string {
     default:
       return "No longer waiting";
   }
+}
+
+export function planErrorCopy(e: unknown): string {
+  return reasonOf(e) === "unknownCard"
+    ? "This plan isn't waiting any more."
+    : gateErrorCopy(e);
 }
 
 export function gateErrorCopy(e: unknown): string {

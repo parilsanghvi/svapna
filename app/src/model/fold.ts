@@ -197,6 +197,12 @@ function plain(row: Row, inGroup: boolean, afterAnswer = false): DisplayRow {
   };
 }
 
+// b7 CD1: the plan's own card says it all.
+const isShownPlan = (row: Row): boolean =>
+  row.kind === "tool" &&
+  row.name === "propose_plan" &&
+  (row.outcome === null || row.outcome === "ok");
+
 const isNote = (row: Row | undefined): boolean =>
   row?.kind === "agentNote" || row?.kind === "text";
 
@@ -512,7 +518,9 @@ export function displayRows(
 ): DisplayRow[] {
   const small = remarks(stored, around.model);
   const rows = inOrder(stored).filter(
-    (row) => !(row.kind === "text" && small.has(row) && row.text.trim() === ""),
+    (row) =>
+      !(row.kind === "text" && small.has(row) && row.text.trim() === "") &&
+      !isShownPlan(row),
   );
   const joins = (row: Row) => row.kind === "agentNote" || small.has(row);
   const out: DisplayRow[] = [];

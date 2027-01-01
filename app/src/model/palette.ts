@@ -10,6 +10,7 @@ export type ActionId =
   | "markDone"
   | "close"
   | "discard"
+  | "mode:plan"
   | "mode:ask"
   | "mode:acceptEdits"
   | "mode:auto"
@@ -37,6 +38,7 @@ export const ACTION_LABEL: Record<ActionId, string> = {
   markDone: "Mark this task done",
   close: "Close this task",
   discard: "Discard this task",
+  "mode:plan": "Mode: Plan",
   "mode:ask": "Mode: Ask",
   "mode:acceptEdits": "Mode: Accept edits",
   "mode:auto": "Mode: Auto",
@@ -60,14 +62,15 @@ const NEEDS_NO_DAEMON: ReadonlySet<ActionId> = new Set(["sidebar", "log"]);
 
 export const needsDaemon = (id: ActionId): boolean => !NEEDS_NO_DAEMON.has(id);
 
+const MODE_OF: Partial<Record<ActionId, ChatMode>> = {
+  "mode:plan": "plan",
+  "mode:ask": "ask",
+  "mode:acceptEdits": "acceptEdits",
+  "mode:auto": "auto",
+};
+
 export const modeOfAction = (id: ActionId): ChatMode | null =>
-  id === "mode:ask"
-    ? "ask"
-    : id === "mode:acceptEdits"
-      ? "acceptEdits"
-      : id === "mode:auto"
-        ? "auto"
-        : null;
+  MODE_OF[id] ?? null;
 
 export interface PaletteChat {
   chatId: string;
@@ -141,6 +144,7 @@ export interface SlashCommand {
 export const SLASH_COMMANDS: readonly SlashCommand[] = [
   { name: "/new", line: "Start a new chat", action: "newChat" },
   { name: "/done", line: "Mark this task done", action: "markDone" },
+  { name: "/plan", line: "Switch to Plan", action: "mode:plan" },
   { name: "/ask", line: "Switch to Ask", action: "mode:ask" },
   {
     name: "/accept-edits",

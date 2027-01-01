@@ -20,6 +20,7 @@ import {
   pendingReview,
   runStart,
   waitingGate,
+  waitingPlan,
 } from "../model/chat";
 import type { AnswerFiles } from "../model/fileNames";
 import { type DisplayRow, answerFiles, displayRows } from "../model/fold";
@@ -53,6 +54,7 @@ import { FindBar } from "./find/FindBar";
 import { useFadeArrivedRows, useLiveSpan } from "./arrivals";
 import { fallbackFocus } from "./Cards";
 import { folderName } from "./Chrome";
+import { PlanCard } from "./PlanCard";
 import { GateCard } from "./Gate";
 import { NotedRow } from "./dreams/Noted";
 import { Helped, TaskNotice } from "./memory/Helped";
@@ -548,6 +550,8 @@ const RowView = memo(function RowView({
       return <ProposalRow row={row} store={store} chatId={chatId} />;
     case "gateCard":
       return <GateCard row={row} store={store} chatId={chatId} />;
+    case "planCard":
+      return <PlanCard row={row} store={store} chatId={chatId} />;
     case "reviewCard":
       return <ReviewCard row={row} store={store} chatId={chatId} />;
     case "ask":
@@ -795,12 +799,21 @@ function lineFor(row: Row): readonly [string, string] {
       return WAITING_LINE.gate;
     case "reviewCard":
       return WAITING_LINE.review;
+    case "planCard":
+      return WAITING_LINE.plan;
     default:
       return row.kind === "ask" && row.offer === "init"
         ? WAITING_LINE.init
         : WAITING_LINE.permission;
   }
 }
+
+// A card that is read from its title takes the focus there.
+const startOf = (card: HTMLElement): HTMLElement =>
+  card.querySelector<HTMLElement>("[data-card-start]") ?? card;
+
+const isReadFromTop = (row: Row): boolean =>
+  row.kind === "reviewCard" || row.kind === "planCard";
 
 function isHeldEnd(row: Row): boolean {
   return (
@@ -916,6 +929,7 @@ export function ChatRows({
     liveAsk(view),
     waitingGate(view),
     running ? null : review,
+    waitingPlan(view, running),
   ].filter((r) => r !== null);
   const [hiddenId, setHiddenId] = useState<string | null>(null);
   // pol4 JN1: what stood at the end when the reader was last there.
@@ -960,7 +974,7 @@ export function ChatRows({
       const el = cardEl(focusCard.current);
       if (el !== null) {
         focusCard.current = null;
-        el.focus({ preventScroll: true });
+        startOf(el).focus({ preventScroll: true });
       }
     }
   };
@@ -1002,7 +1016,7 @@ export function ChatRows({
     focusCard.current = byKey ? row.id : null;
     showTop.current = row.id;
     virtualizer.scrollToIndex(at, {
-      align: row.kind === "reviewCard" ? "start" : "center",
+      align: isReadFromTop(row) ? "start" : "center",
     });
     look();
   };
@@ -1083,7 +1097,7 @@ export function ChatRows({
     if (at >= 0) {
       showTop.current = waitingCard.id;
       virtualizer.scrollToIndex(at, {
-        align: waitingCard.kind === "reviewCard" ? "start" : "center",
+        align: isReadFromTop(waitingCard) ? "start" : "center",
       });
       store.revealed();
     }
@@ -1187,7 +1201,9 @@ export function ChatRows({
         frame = requestAnimationFrame(settle);
         return;
       }
-      el?.focus();
+      if (el !== undefined) {
+        startOf(el).focus();
+      }
       store.wentToRow();
     };
     settle();

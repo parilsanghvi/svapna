@@ -103,6 +103,7 @@ import {
   RULES_LIST_COPY,
   bringBackErrorCopy,
   gateErrorCopy,
+  planErrorCopy,
   onboardingErrorCopy,
   relayTag,
   requestErrorCopy,
@@ -208,6 +209,12 @@ export interface AnswerState {
 // O9 G5: an answer to a gate card this window sent, kept until the event folds the card.
 export interface GateAnswerState {
   choice: GateCardAnswer | null;
+  error: string | null;
+}
+
+// b7 PL5: an acceptance this window sent, kept until its event folds the card.
+export interface PlanAnswerState {
+  isSent: boolean;
   error: string | null;
 }
 
@@ -342,6 +349,8 @@ export interface AutoNoticeState {
   ackOnly: boolean;
   skips: boolean;
   setsDefault: boolean;
+  // The plan whose mode after Accept it is about (b7 CD1).
+  planId: string | null;
   busy: boolean;
   error: string | null;
   token: number;
@@ -408,6 +417,9 @@ export interface AppState {
   outsideResults: Record<string, OutsideResult>;
   answers: Record<string, AnswerState>;
   gateAnswers: Record<string, GateAnswerState>;
+  planAnswers: Record<string, PlanAnswerState>;
+  // The mode chosen beside Accept, by plan (b7 CD1).
+  planModes: Record<string, ChatMode>;
   reviewAnswers: Record<string, ReviewAnswerState>;
   reviewOpened: Record<string, ReadonlySet<string>>;
   reviewUnfolded: Record<string, ReadonlySet<string>>;
@@ -507,6 +519,8 @@ const initial: AppState = {
   outsideResults: {},
   answers: {},
   gateAnswers: {},
+  planAnswers: {},
+  planModes: {},
   reviewAnswers: {},
   reviewOpened: {},
   reviewUnfolded: {},
@@ -1525,7 +1539,7 @@ export class AppStore {
       this.movePressed = null;
       this.goToRow(p.chatId, `s${String(p.seq)}`);
     }
-    if (p.event.type === "modeChanged") {
+    if (p.event.type === "modeChanged" || p.event.type === "planAccepted") {
       this.noteMode(p.chatId, p.event.mode, p.seq);
     }
     if (p.event.type === "modelChanged") {
@@ -2039,7 +2053,9 @@ export class AppStore {
       ...(this.waitingChats().length === 0 ? [] : (["waiting"] as const)),
       ...tasks,
       ...(canSwitch
-        ? (["mode:ask", "mode:acceptEdits", "mode:auto"] as const).filter(
+        ? (
+            ["mode:plan", "mode:ask", "mode:acceptEdits", "mode:auto"] as const
+          ).filter(
             (id) =>
               modeOfAction(id) !== mode &&
               (id !== "mode:auto" || this.autoOffered()),
@@ -2933,6 +2949,49 @@ export class AppStore {
     }
   }
 
+  private setPlanMode(planId: string, mode: ChatMode): void {
+    this.set({ planModes: { ...this.state.planModes, [planId]: mode } });
+  }
+
+  // b7 CD1: the mode after Accept; Auto's notice comes first.
+  choosePlanMode(chatId: string, planId: string, mode: ChatMode): void {
+    if (mode !== "auto") {
+      this.setPlanMode(planId, mode);
+    } else if (this.autoOffered() && this.state.autoNotice === null) {
+      if (this.noticeAcknowledged(chatId)) {
+        this.setPlanMode(planId, mode);
+      } else {
+        this.openNotice(chatId, true, false, planId);
+      }
+    }
+  }
+
+  private setPlanAnswer(planId: string, a: PlanAnswerState): void {
+    this.set({ planAnswers: { ...this.state.planAnswers, [planId]: a } });
+  }
+
+  // b7 PL5, CD3: from the button itself; true once the daemon took it.
+  async acceptPlan(
+    chatId: string,
+    planId: string,
+    mode: ChatMode,
+  ): Promise<boolean> {
+    if (
+      this.state.connection !== "connected" ||
+      this.state.planAnswers[planId]?.isSent === true
+    ) {
+      return false;
+    }
+    this.setPlanAnswer(planId, { isSent: true, error: null });
+    try {
+      await this.req("plan.accept", { chatId, planId, mode });
+      return true;
+    } catch (e) {
+      this.setPlanAnswer(planId, { isSent: false, error: planErrorCopy(e) });
+      return false;
+    }
+  }
+
   private setGateAnswer(cardId: string, a: GateAnswerState): void {
     this.set({ gateAnswers: { ...this.state.gateAnswers, [cardId]: a } });
   }
@@ -3554,7 +3613,12 @@ export class AppStore {
     }
   }
 
-  private openNotice(chatId: string, ackOnly: boolean, skips: boolean): void {
+  private openNotice(
+    chatId: string,
+    ackOnly: boolean,
+    skips: boolean,
+    planId: string | null = null,
+  ): void {
     const projectId = this.state.sidebar[chatId]?.info.projectId;
     if (projectId === undefined) {
       return;
@@ -3567,6 +3631,7 @@ export class AppStore {
         ackOnly,
         skips,
         setsDefault: false,
+        planId,
         busy: false,
         error: null,
         token: this.noticeToken,
@@ -3590,6 +3655,7 @@ export class AppStore {
         ackOnly: true,
         skips: false,
         setsDefault,
+        planId: null,
         busy: false,
         error: null,
         token: this.noticeToken,
@@ -3651,6 +3717,9 @@ export class AppStore {
     }
     if (!n.ackOnly && n.chatId !== null) {
       await this.setMode(n.chatId, "auto");
+    }
+    if (n.planId !== null) {
+      this.setPlanMode(n.planId, "auto");
     }
     if (current() !== null) {
       this.set({ autoNotice: null });

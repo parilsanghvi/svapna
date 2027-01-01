@@ -2016,6 +2016,10 @@ input[type="checkbox"] {
   list-style: none;
 }
 
+.plan-text {
+  margin-block: var(--space-2);
+}
+
 .says-label {
   color: var(--muted);
 }
@@ -2520,6 +2524,14 @@ hr.task-start {
   bottom: calc(anchor(top) + var(--space-1));
   width: 24rem;
   max-width: calc(100vw - var(--sidebar-width) - 4 * var(--space-4));
+}
+
+.plan-anchor {
+  anchor-name: --plan-mode;
+}
+
+.plan-menu {
+  position-anchor: --plan-mode;
 }
 
 .no-sidebar .mode-menu {

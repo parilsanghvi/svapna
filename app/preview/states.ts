@@ -140,6 +140,9 @@ export const STATES: Record<string, State> = {
       "Keep working",
     ],
   },
+  plan: { show: ["Accept", "then:"] },
+  "plan-long": { show: ["Accept", "then:"] },
+  "plan-answered": { show: ["You accepted this plan", "Plan not accepted"] },
   "gate-card-far": { show: [".composer textarea", "Send"] },
   "gate-card-judge": {
     show: [

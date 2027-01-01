@@ -132,6 +132,15 @@ type RowBody =
       status: "waiting" | "over" | GateCardAnswer;
     }
   | {
+      kind: "planCard";
+      id: string;
+      planId: string;
+      text: string;
+      // The mode chosen first beside Accept (b7 CD1).
+      before: ChatMode;
+      status: "waiting" | "over" | "accepted";
+    }
+  | {
       kind: "taskEnd";
       id: string;
       by: TaskClosedBy;
@@ -406,6 +415,8 @@ const SHOWN_ELSEWHERE: ReadonlySet<string> = new Set([
   "kept",
   "caughtUp",
   "folderBranch",
+  "planBegan",
+  "planEnded",
 ]);
 
 const REMEMBER = "/remember";
@@ -458,6 +469,37 @@ function endCards(view: ChatView, taskId: string | null): ChatView {
         ),
       }
     : view;
+}
+
+// b7 PL4: what answers a plan without accepting it.
+function endPlans(view: ChatView): ChatView {
+  const at = view.rows.findLast((r) => r.kind === "planCard");
+  return at?.kind === "planCard" && at.status === "waiting"
+    ? update(view, `p:${at.planId}`, () => ({ ...at, status: "over" }))
+    : view;
+}
+
+// b7 MD4: in Plan a command's card keeps two answers, also after Plan is left.
+function narrowed(row: Row): Row {
+  return row.kind === "ask" &&
+    row.status.state === "waiting" &&
+    row.gateCheck === null &&
+    (row.tool === "run_shell" || row.tool === "call_tool")
+    ? {
+        ...row,
+        alwaysAllow: null,
+        offers: row.offers.filter((a) => a === "allowOnce" || a === "deny"),
+      }
+    : row;
+}
+
+const isInPlan = (view: ChatView): boolean =>
+  view.modeChanges.at(-1)?.mode === "plan";
+
+// b7 question 1, A: the mode from before Plan, if it asks before commands.
+function modeBeforePlan(view: ChatView): ChatMode {
+  const before = view.modeChanges.findLast(({ mode }) => mode !== "plan");
+  return before?.mode === "acceptEdits" ? "acceptEdits" : "ask";
 }
 
 function failureOf(
@@ -558,7 +600,7 @@ function applyBody(
   const v = { ...view, lastSeq: seq };
   switch (event.type) {
     case "userMessage":
-      return push({ ...endCards(v, null), gate: null }, id, {
+      return push({ ...endPlans(endCards(v, null)), gate: null }, id, {
         kind: "user",
         id,
         spans: event.spans,
@@ -731,14 +773,15 @@ function applyBody(
           .trim(),
       });
     case "resumed":
-      return push(v, id, {
+      return push(endPlans(v), id, {
         kind: "note",
         id,
         text: RESUMED[event.cause ?? "restart"],
       });
     case "taskState": {
       if (event.state !== "running") {
-        return { ...v, gate: null };
+        const ended = event.state === "stopped" ? endPlans(v) : v;
+        return { ...ended, gate: null };
       }
       const running = {
         ...v,
@@ -758,7 +801,7 @@ function applyBody(
       const commit = event.commit ?? null;
       const pushed = push(
         {
-          ...endCards(v, event.taskId),
+          ...endPlans(endCards(v, event.taskId)),
           gate: null,
           taskOpen: false,
           taskCommits:
@@ -852,7 +895,11 @@ function applyBody(
     }
     case "taskDiscarded":
       return push(
-        { ...endCards(v, event.taskId), gate: null, taskOpen: false },
+        {
+          ...endPlans(endCards(v, event.taskId)),
+          gate: null,
+          taskOpen: false,
+        },
         id,
         {
           kind: "taskDiscarded",
@@ -879,8 +926,8 @@ function applyBody(
         seq,
         proposal: event.proposal,
       });
-    case "permissionAsked":
-      return push(asking(v, event), `a:${event.askId}`, {
+    case "permissionAsked": {
+      const row: Row = {
         kind: "ask",
         id,
         seq,
@@ -902,7 +949,13 @@ function applyBody(
         call: callArgs(v, event.callId),
         status: { state: "waiting" },
         undone: false,
-      });
+      };
+      return push(
+        asking(v, event),
+        `a:${event.askId}`,
+        isInPlan(v) ? narrowed(row) : row,
+      );
+    }
     case "initGitOffered":
       return push(v, `a:${event.askId}`, {
         kind: "ask",
@@ -948,9 +1001,40 @@ function applyBody(
       return update(v, `a:${event.askId}`, (row) =>
         row.kind === "ask" ? { ...row, undone: true } : row,
       );
-    case "modeChanged":
+    case "modeChanged": {
+      const at = v.rows.findLastIndex(
+        (r) => r.kind === "ask" && r.status.state === "waiting",
+      );
+      const after = {
+        ...(event.mode === "plan"
+          ? {
+              ...v,
+              rows:
+                at < 0
+                  ? v.rows
+                  : v.rows.map((row, i) => (i === at ? narrowed(row) : row)),
+            }
+          : endPlans(v)),
+      };
       return {
-        ...v,
+        ...after,
+        modeChanges: [...v.modeChanges, { seq, mode: event.mode }],
+      };
+    }
+    case "planProposed":
+      return push(endPlans(v), `p:${event.planId}`, {
+        kind: "planCard",
+        id,
+        planId: event.planId,
+        text: event.text,
+        before: modeBeforePlan(v),
+        status: "waiting",
+      });
+    case "planAccepted":
+      return {
+        ...update(v, `p:${event.planId}`, (row) =>
+          row.kind === "planCard" ? { ...row, status: "accepted" } : row,
+        ),
         modeChanges: [...v.modeChanges, { seq, mode: event.mode }],
       };
     case "autoVerdict":
@@ -1404,13 +1488,31 @@ export function waitingGate(view: ChatView | undefined): GateCardRow | null {
   return row?.kind === "gateCard" ? row : null;
 }
 
+export type PlanCardRow = Extract<Row, { kind: "planCard" }>;
+
+// b7 PL4: the plan that waits, once the chat's events are applied; one whose run still ends isn't asked about yet.
+export function waitingPlan(
+  view: ChatView | undefined,
+  isRunning: boolean,
+): PlanCardRow | null {
+  const row =
+    isReplayed(view) && !isRunning
+      ? view.rows.findLast((r) => r.kind === "planCard")
+      : undefined;
+  return row?.kind === "planCard" && row.status === "waiting" ? row : null;
+}
+
 // P2.6 P7, UI-2 GC2: the card Ctrl+J brings into view: a permission first, then the newest.
 export function firstWaiting(view: ChatView | undefined): Row | null {
   const ask = liveAsk(view);
   if (ask !== null || view === undefined) {
     return ask;
   }
-  const cards = [waitingGate(view), pendingReview(view)];
+  const cards = [
+    waitingGate(view),
+    pendingReview(view),
+    waitingPlan(view, false),
+  ];
   return view.rows.findLast((row) => cards.some((c) => c === row)) ?? null;
 }
 
@@ -1434,6 +1536,7 @@ export function runStart(rows: Row[]): number {
     if (
       row?.kind === "stop" ||
       row?.kind === "gateCard" ||
+      row?.kind === "planCard" ||
       (row?.kind === "note" && row.run === "ended")
     ) {
       return i + 1;

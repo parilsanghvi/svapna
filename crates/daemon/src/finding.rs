@@ -448,14 +448,14 @@ struct FinishArgs {
     summary: Value,
 }
 
-/// The searched text of a record: a user's message, an answer or a finish summary (SE2).
+/// The searched text of a record: a user's message, an answer, a plan or a finish summary (SE2).
 fn message_text(kind: &str, line: &[u8]) -> Option<String> {
     match kind {
         USER_MESSAGE_TYPE => {
             let record: UserRecord = serde_json::from_slice(line).ok()?;
             Some(record.spans.into_iter().map(|span| span.text).collect())
         }
-        "partEnd" => serde_json::from_slice::<PartRecord>(line).ok()?.text,
+        "partEnd" | "planProposed" => serde_json::from_slice::<PartRecord>(line).ok()?.text,
         "toolCall" => {
             let record: FinishRecord = serde_json::from_slice(line).ok()?;
             let summary = record.args.summary.as_str().map(str::to_owned);

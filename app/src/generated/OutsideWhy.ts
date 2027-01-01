@@ -3,4 +3,4 @@
 /**
  * Why svapna asks before a call, besides a change (V2.6 MCP5 D2).
  */
-export type OutsideWhy = "readOnly" | "auto" | "rulesUnreadable" | "rulesHeld" | "alwaysAsk";
+export type OutsideWhy = "readOnly" | "auto" | "plan" | "rulesUnreadable" | "rulesHeld" | "alwaysAsk";

@@ -34,6 +34,7 @@ import {
 } from "./folder";
 import { soon, tellWhenReady } from "./ready";
 import { STATES } from "./states";
+import { planEvents } from "./plan";
 import { DreamWorld, dreamChats, dreamEvents, isDreams } from "./dreams";
 import { MemoryWorld, isMemory, memoryChats, memoryTasks } from "./memory";
 
@@ -139,6 +140,7 @@ const HELD_CHANGES = ["changes-held", "changes-over"];
 const gateCardWaits =
   scenario.startsWith("gate-card") ||
   ["stage1", "stage1-tall", "stage1-judge", ...HELD_CHANGES].includes(scenario);
+const planWaits = planEvents(scenario) !== null && scenario !== "plan-answered";
 const reviews =
   (scenario.startsWith("review") && scenario !== "review-folded") ||
   scenario === "changes-card";
@@ -197,6 +199,7 @@ const chats: ChatInfo[] = isMemory(scenario)
                   scenario !== "new-ready",
                 pendingReviewId: reviews ? "r1" : null,
                 pendingGateCardId: gateCardWaits ? "card1" : null,
+                ...(planWaits && { mode: "plan", waitsFor: "plan" }),
               },
             ),
             info("c2", "E:\\svapna", "idle", "2026-12-06T11:02:00Z", {
@@ -1417,6 +1420,10 @@ function clashEvents(): ChatEvent[] {
 }
 
 function events(): ChatEvent[] {
+  const plan = planEvents(scenario);
+  if (plan !== null) {
+    return plan;
+  }
   if (inFolder) {
     return folderEvents(scenario);
   }
@@ -2261,6 +2268,7 @@ class MockRelay implements Relay {
             ) || scenario.startsWith("ask-tall"),
           pendingReviewId: reviews ? "r1" : null,
           pendingGateCardId: gateCardWaits ? "card1" : null,
+          waitsFor: planWaits ? "plan" : null,
         }),
         ...(scenario.startsWith("waiting-")
           ? [
