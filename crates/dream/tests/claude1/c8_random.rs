@@ -1,7 +1,7 @@
 //! One limit a night for both providers together, whatever happens in it (T-C8-17); what was paid is added up from what the stand-ins sent alone.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -26,6 +26,10 @@ impl Dice {
     }
 }
 
+fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
+    of.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 struct Whole(Option<Vec<u8>>);
 
 impl ResponseBody for Whole {
@@ -38,9 +42,22 @@ impl ResponseBody for Whole {
 /// What Claude was paid in each night: in reading, in all, and whether an answer took more than was set aside.
 type Paid = BTreeMap<String, (u64, u64, bool)>;
 
+/// After an answer that took more than was set aside, neither provider is asked again that night.
+fn may_be_asked(paid: &Mutex<Paid>, night: &str) {
+    let is_over = lock(paid)
+        .get(night)
+        .is_some_and(|(_, _, is_over)| *is_over);
+    assert!(
+        !is_over,
+        "{night}: asked after an answer dearer than its reserve"
+    );
+}
+
 /// Claude, answering at random.
 struct Any {
     dice: Mutex<Dice>,
+    /// What the last count said, unless it failed.
+    counted: Mutex<Option<u64>>,
     paid: Arc<Mutex<Paid>>,
     wall: Mutex<Option<Arc<Wall>>>,
 }
@@ -55,14 +72,20 @@ impl Any {
         let after = text.split_once("tokens=").expect("its size").1;
         let input = after.split(' ').next().and_then(|n| n.parse().ok());
         let input: u64 = input.expect("a number");
-        let mut dice = self.dice.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut dice = lock(&self.dice);
         if request.path == COUNT {
-            return Ok(match dice.below(12) {
-                0 => (529, cl::error_event("overloaded_error", "No.").to_string()),
-                _ => (200, json!({ "input_tokens": input }).to_string()),
+            let counted = (dice.below(12) != 0).then_some(input);
+            *lock(&self.counted) = counted;
+            return Ok(match counted {
+                None => (529, cl::error_event("overloaded_error", "No.").to_string()),
+                Some(input) => (200, json!({ "input_tokens": input }).to_string()),
             });
         }
+        let night = lock(&self.wall).as_ref().expect("the clock").night();
+        may_be_asked(&self.paid, &night);
         let limit = body["max_tokens"].as_u64().expect("a limit");
+        let estimate = u64::try_from(request.body.len().div_ceil(2)).expect("small");
+        let reserved = lock(&self.counted).take().unwrap_or(estimate) + limit;
         let (mut output, mut stop, mut is_cut) = (dice.below(limit + 1), "end_turn", false);
         match dice.below(30) {
             0 | 1 => return Ok((529, cl::error_event("overloaded_error", "No.").to_string())),
@@ -88,15 +111,13 @@ impl Any {
             events.push(cl::ending(stop, &Value::Null, &usage));
             events.push(cl::stop());
         }
-        let wall = self.wall.lock().unwrap_or_else(PoisonError::into_inner);
-        let night = wall.as_ref().expect("the clock").night();
-        let mut paid = self.paid.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut paid = lock(&self.paid);
         let (reading, all, is_over) = paid.entry(night).or_default();
         *all += input + output;
         if text.contains("phase=read") {
             *reading += input + output;
         }
-        *is_over |= output > limit;
+        *is_over |= input + output > reserved;
         Ok((200, events.iter().map(cl::line).collect()))
     }
 }
@@ -166,15 +187,18 @@ async fn c8_t17_one_limit_whatever_happens() {
         let paid = Arc::new(Mutex::new(Paid::new()));
         let any = Arc::new(Any {
             dice: Mutex::new(Dice(seed * 104_729)),
+            counted: Mutex::default(),
             paid: Arc::clone(&paid),
             wall: Mutex::default(),
         });
         let mut two = Two::over("c8t17", (SONNET, HELIUM), &Cl::new(KEY, []), any.clone());
-        *any.wall.lock().unwrap_or_else(PoisonError::into_inner) = Some(two.rig.wall.clone());
+        *lock(&any.wall) = Some(two.rig.wall.clone());
         let mut other = Dice(seed * 15_485_863);
-        two.rig
-            .tf
-            .wild(move |seen| on_gemini(&mut other, seen.reserved - seen.limit, seen.limit));
+        let known = Arc::clone(&paid);
+        two.rig.tf.wild(move |seen| {
+            may_be_asked(&known, &seen.night);
+            on_gemini(&mut other, seen.reserved - seen.limit, seen.limit)
+        });
         for _ in 0..5 {
             let mut run = two.rig.begin();
             let mut caller = two.caller(&run);
@@ -205,7 +229,7 @@ async fn c8_t17_one_limit_whatever_happens() {
             two.rig.checks.clear();
             tokio::time::advance(Duration::from_hours(24)).await;
         }
-        let paid = paid.lock().unwrap_or_else(PoisonError::into_inner);
+        let paid = lock(&paid);
         let mut all: Vec<String> = paid.keys().cloned().collect();
         all.extend(two.rig.tf.all().into_iter().map(|seen| seen.night));
         all.sort();

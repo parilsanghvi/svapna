@@ -53,6 +53,14 @@ impl Provider for Declining {
     fn count(&self, request: CallRequest) -> Counted {
         self.0.count(request)
     }
+
+    fn estimate(&self, request: &CallRequest) -> u64 {
+        self.0.estimate(request)
+    }
+
+    fn counts_judged(&self, model: &str) -> bool {
+        self.0.counts_judged(model)
+    }
 }
 
 /// A third preference, so that a third debate is due.
@@ -140,9 +148,10 @@ async fn c8_t25_a_declined_grouping_after_a_restart() {
         !waiting.is_empty() && waiting.iter().all(has_failed),
         "{waiting:?}"
     );
-    rig.sc.answer([A::Same, A::Same]);
+    rig.sc.answer([A::Same]);
     let out = rig.night(1, &[]).await;
-    assert_eq!(out.asked(), "GG", "the next night asks about each alone");
+    assert_eq!(out.asked(), "G", "the next night asks about both together");
+    assert_eq!(rig.one(&PNPM).proofs.len(), 2, "{:?}", rig.all());
 }
 
 /// Three in a row, a grouping among them, end the model steps; the candidates that weren't debated didn't fail.
