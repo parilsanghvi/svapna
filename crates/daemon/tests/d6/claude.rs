@@ -1,6 +1,7 @@
 //! Dreams once chats may run on Claude: which models they use, and that they wait for the build that lets Claude dream (T-C3-19 and 23).
 
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
+use std::time::Duration;
 
 use serde_json::json;
 use svapna_daemon_lib::provider::{HttpRequest, HttpResponse, Transport, TransportError};
@@ -8,7 +9,7 @@ use svapna_daemon_lib::{DreamChoice, ModelSeams};
 use svapna_provider::clock::BoxFuture;
 
 use crate::cl::{COUNT, Cl, SONNET, counted, says};
-use crate::claude4::released;
+use crate::claude4::{released, settings, shown};
 use crate::claude8::{NOTHING, told};
 use crate::h::put;
 use crate::lab::MARK;
@@ -353,5 +354,90 @@ async fn t15_a_yes_waits_for_its_own_key() {
     assert_eq!(models(&cl), [SONNET], "the chat of the night before");
     assert_eq!(cl.refused(), [""; 0]);
     assert!(dd.tf.all().is_empty(), "Gemini was asked");
+    dd.stop().await;
+}
+
+/// The entries the keychain was asked for since the last time.
+fn read_since(how: &How) -> Vec<String> {
+    let mut reads = how.reads.lock().unwrap_or_else(PoisonError::into_inner);
+    std::mem::take(&mut *reads)
+}
+
+/// Without a yes no look reads the keychain. A look would read the entry of every provider, while a task on Gemini that runs no command reads Gemini's alone, so Claude's entry tells the two apart.
+#[tokio::test(flavor = "multi_thread")]
+async fn t49_without_a_yes_no_look_reads_the_keys() {
+    for (row, config) in [
+        ("no answer", None),
+        ("a no", Some("[dreams]\nenabled = false\n".to_owned())),
+    ] {
+        let (claude, cl) = on_claude();
+        let off = Off::new("c3t49", "22 21:50");
+        off.tf.allow(false);
+        let how = released(config, &claude);
+        let mut dd = off.start(&how).await;
+        let chat = dd.chat().await;
+        dd.settle().await;
+        assert!(!read_since(&how).is_empty(), "{row}: nothing is counted");
+
+        let looks = dd.pc.looks();
+        dd.to("22 23:30").await;
+        dd.pc.plug(false);
+        dd.to("23 12:00").await;
+        dd.pc.plug(true);
+        dd.pc.sleeps_for(Duration::from_hours(1));
+        dd.to("23 23:30").await;
+        assert!(dd.pc.looks() >= looks + 9, "{row}: too few looks");
+        assert_eq!(read_since(&how), [""; 0], "{row}: a look read the keys");
+
+        let task = dd.stream(chat).await;
+        dd.to("23 23:40").await;
+        dd.end(task).await;
+        dd.to("23 23:59").await;
+        let own = read_since(&how);
+        assert!(!own.is_empty(), "{row}: the task needs its key");
+        let is_geminis = |entry: &String| entry.starts_with("gemini-");
+        assert!(own.iter().all(is_geminis), "{row}: a look in it: {own:?}");
+        assert!(cl.seen().is_empty() && dd.tf.all().is_empty(), "{row}");
+        dd.stop().await;
+    }
+}
+
+/// Before any yes the card and the menu name the provider that the keys of this moment give, however often svapna looked in between.
+#[tokio::test(flavor = "multi_thread")]
+async fn t49_a_window_hears_of_the_keys_of_now() {
+    let (claude, _) = on_claude();
+    let own = claude.clone().expect("Claude's side").1;
+    let how = How {
+        keyless: true,
+        ..released(None, &claude)
+    };
+    let off = Off::new("c3t49w", "22 12:00");
+    off.tf.allow(false);
+    let mut dd = off.start(&how).await;
+    let geminis = crate::support::canary_key();
+    let steps = [
+        (None, "claude", true),
+        (Some(("gemini", Some(&geminis))), "gemini", true),
+        (Some(("gemini", None)), "claude", true),
+        (Some(("claude", None)), "gemini", false),
+        (Some(("claude", Some(&own))), "claude", true),
+    ];
+    for (n, (change, provider, asks)) in steps.into_iter().enumerate() {
+        if let Some((of, key)) = change {
+            let (method, params) = match key {
+                Some(key) => ("provider.setKey", json!({ "provider": of, "key": key })),
+                None => ("provider.removeKey", json!({ "provider": of })),
+            };
+            let changed = dd.a.call(method, params).await;
+            assert_eq!(changed["result"], json!({}), "{n}: {changed}");
+        }
+        let model = if provider == "claude" { SONNET } else { HELIUM };
+        let now = shown(&mut dd.a).await;
+        assert_eq!(now, (model.to_owned(), model.to_owned()), "{n}");
+        let now = settings(&mut dd.a).await;
+        assert_eq!(now["providers"], json!([provider]), "{n}: {now}");
+        assert_eq!(now["ask"], asks, "{n}: {now}");
+        dd.settle().await;
+    }
     dd.stop().await;
 }

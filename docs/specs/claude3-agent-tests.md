@@ -226,7 +226,7 @@ In this package a chat's model can't be changed yet from the outside (C4). Where
 - Promise 1. Covers D1, D2, D3, D5, T1, C3-A5, S5 of C2. Do: MARK-1 in the newest message; CL streams a finished note, half a sentence and one complete tool call, then `refusal` with an explanation. Then a plain resume; then a new message with MARK-2; then a new task; then a restart.
 - Expect: the run stops, the task is open, the tool call isn't run and nothing is asked again. The text names Claude and holds its explanation; without an explanation the sentence is still whole. It offers "Switch to Gemini" and a new message when KEY-G is stored, only a new message when it isn't, and never another Claude model. Continue is off, and `chat.resume` answers `declined` and sends nothing, also after the restart. The half sentence stays visible and marked as declined, also after the restart, and is in no later request. All later requests hold MARK-2 and not MARK-1; in the declined message's place stands `[left out: Claude declined this message]` (Q2). The declined call is metered with its tokens.
 - Row, a dream that reads the chat: nothing of the declined answer is in what it asks, whether it had one text part or several; the earlier answer, the user's messages and the later whole answer are, and so is an answer that was only cut off.
-- Plant: the half sentence is stored in a message without the mark, or goes into a later request.
+- Plant: the half sentence is stored in a message without the mark, or goes into a later request, or goes into what a dream asks.
 - Runs: [C].
 
 **T-C3-35 A declined tool result**
@@ -325,5 +325,12 @@ In this package a chat's model can't be changed yet from the outside (C4). Where
 - Expect: as listed. For every other model `chat.resume` answers `declined`, nothing is sent and Continue is off. The text offers "Switch model" in rows 1 and 6, "Switch to Gemini" in rows 2 to 5, and no "Switch to Gemini" without KEY-G. In every row a new message goes on with any model. The set is read from disk after the restart. No order of switches between SONNET and OPUS sends more than one request to each without a new message.
 - Plant: only the last model that declined is kept, so OPUS and SONNET take turns for ever.
 - Runs: [C].
+
+**T-C3-49 No look reads the keys before a yes**
+- Promise 2. Covers J2. Setup: both keys, a key store that notes each entry it is asked for. Rows: no answer about dreams; a no.
+- Do: two nights and a day of background looks, with the mains out and in and a sleep; then a whole task on HELIUM that runs no command. Then, in a home with only KEY-C: store KEY-G, remove it, remove KEY-C, store it again, with looks in between; after each, the window asks `dream.settings` and `chat.list`.
+- Expect: the looks outside a task read no entry at all. During the task only Gemini's entry is read: that is the run's own, since a look would read the entry of every provider, Claude's too. The window is told Claude, Gemini, Claude, Gemini, Claude, each time by the keys of that moment, and is asked about dreams whenever that provider has a key.
+- Plant: each look works out the dream model; or the provider is remembered from the first look.
+- Runs: [F].
 
 **R5, outside tools on Claude**, has no case here: T-MCP3-33 covers it and runs once Claude is built.

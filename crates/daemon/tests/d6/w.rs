@@ -2,8 +2,8 @@
 
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -86,6 +86,8 @@ pub struct How {
     pub keyless: bool,
     /// Whether the keychain gives an error while a dream runs.
     pub locked: Arc<AtomicBool>,
+    /// The entry of each look into the keychain, such as `claude-` and the home's hash.
+    pub reads: Arc<Mutex<Vec<String>>>,
     /// The provider of a model; none is the only one there is.
     pub provider_of: Option<ProviderOf>,
     /// Other steps than the script's.
@@ -113,6 +115,7 @@ impl Default for How {
             key: None,
             keyless: false,
             locked: Arc::default(),
+            reads: Arc::default(),
             provider_of: None,
             steps: None,
             git: None,
@@ -149,10 +152,14 @@ pub fn again() -> How {
 struct Keys {
     inner: MemoryKeyStore,
     locked: Arc<AtomicBool>,
+    reads: Arc<Mutex<Vec<String>>>,
 }
 
 impl KeyStore for Keys {
     fn get(&self, entry: &KeyEntry) -> Result<Option<Secret>, KeyStoreError> {
+        let mut reads = self.reads.lock().unwrap_or_else(PoisonError::into_inner);
+        reads.push(entry.user.clone());
+        drop(reads);
         if self.locked.load(Ordering::SeqCst) {
             return Err(KeyStoreError::Unavailable);
         }
@@ -290,6 +297,7 @@ impl Off {
                 keys: Arc::new(Keys {
                     inner: self.keys.clone(),
                     locked: Arc::clone(&how.locked),
+                    reads: Arc::clone(&how.reads),
                 }),
                 transport: Arc::new(self.tf.clone()),
                 clock: Arc::new(self.fc.clone()),
