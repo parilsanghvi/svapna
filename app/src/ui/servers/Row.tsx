@@ -6,6 +6,7 @@ import type { ToolServerView } from "../../generated/ToolServerView";
 import {
   type RowWork,
   hasSignIn,
+  isBusy,
   isInChange,
   needsKey,
   shownFailure,
@@ -244,11 +245,13 @@ function Details({
   projectId,
   server,
   isLocked,
+  onSignedOut,
 }: {
   store: AppStore;
   projectId: string;
   server: ToolServerView;
   isLocked: boolean;
+  onSignedOut: () => void;
 }) {
   const [isAsking, setIsAsking] = useState(false);
   const { serverId, setup } = server;
@@ -269,6 +272,7 @@ function Details({
           projectId={projectId}
           server={server}
           isLocked={isLocked}
+          onSignedOut={onSignedOut}
         />
         <Fact k="more.where">
           {server.allProjects ? (
@@ -379,7 +383,7 @@ export function ServerRow({
       s.servers.status?.state === "changedOutside" &&
       s.servers.status.hash === "missing",
   );
-  const isLocked = !isConnected || isUnreadable || work !== null;
+  const isLocked = !isConnected || isUnreadable || isBusy(work);
   const stage = signStage(server, work);
   const line = useRef<HTMLLIElement>(null);
   const focus = useStageFocus(line, stage);
@@ -464,7 +468,6 @@ export function ServerRow({
                 stage={stage}
                 canPress={!isLocked && !isHeld}
                 canCancel={isConnected}
-                again={again}
               />
             )
           }
@@ -480,6 +483,12 @@ export function ServerRow({
           projectId={projectId}
           server={server}
           isLocked={isLocked}
+          onSignedOut={() => {
+            const at = document.activeElement;
+            if (at === document.body || line.current?.contains(at) === true) {
+              line.current?.querySelector<HTMLElement>(".fold")?.focus();
+            }
+          }}
         />
       )}
     </li>

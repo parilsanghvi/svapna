@@ -748,9 +748,7 @@ export class AppStore {
     shown: () => this.serversProject() ?? this.settingsProject(),
     page: () => this.serversProject(),
     chat: () => this.heldShown(),
-    openUrl: (url) => {
-      this.openUrl(url);
-    },
+    openUrl: (url) => this.relay.openUrl(url),
   });
   // An open form with unsaved input; it asks before anything takes its place (V2.6 MCP5).
   private hold: ((go: () => unknown) => void) | null = null;

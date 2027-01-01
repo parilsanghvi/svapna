@@ -1,5 +1,5 @@
 // The chat header's workspace line, its details and the bring-back commands (P2.6 W1 to W4).
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import type { ChatWorkspaceParams } from "../generated/ChatWorkspaceParams";
 import type { ReadOnlyReason } from "../generated/ReadOnlyReason";
 import type { WorkspaceState } from "../generated/WorkspaceState";
@@ -56,7 +56,7 @@ export function CopyButton({
 }: {
   text: string;
   kind?: ButtonKind;
-  label?: string;
+  label?: ReactNode;
 }) {
   const [said, setSaid] = useState<string | null>(null);
   useEffect(() => {

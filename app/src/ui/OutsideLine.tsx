@@ -150,7 +150,10 @@ function lineOf(row: ToolRow, max: number): ReactNode {
     return (
       <Say
         k={STEP[now.step]}
-        fill={{ server: name(now.server), tool: name(now.tool ?? "") }}
+        fill={{
+          server: name(now.server),
+          tool: <code>{name(now.tool ?? "")}</code>,
+        }}
       />
     );
   }
@@ -187,7 +190,7 @@ function lineOf(row: ToolRow, max: number): ReactNode {
         <>
           <Say
             k={(fault == null ? undefined : SIGN_LINE[fault]) ?? LINE[how]}
-            fill={{ server: name(server), tool: name(tool) }}
+            fill={{ server: name(server), tool: <code>{name(tool)}</code> }}
           />
           {restOf(outside).map((text) => (
             <span key={text}> · {text}</span>

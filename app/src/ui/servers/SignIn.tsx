@@ -2,16 +2,16 @@
 import {
   type FocusEvent,
   Fragment,
-  type ReactNode,
   type RefObject,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
+import type { ToolServerSignIn } from "../../generated/ToolServerSignIn";
 import type { ToolServerView } from "../../generated/ToolServerView";
 import { nameText } from "../../model/escape";
-import { type SignStage, hasSignIn } from "../../model/servers";
+import { type SignStage, canOpen, hasSignIn } from "../../model/servers";
 import {
   SERVER_COPY,
   type ServerKey,
@@ -104,6 +104,19 @@ export function useStageFocus(
   };
 }
 
+// A button's words, and for a screen reader the server they are about.
+function ForServer({ k, name }: { k: ServerKey; name: string }) {
+  return (
+    <>
+      {SERVER_COPY[k]}
+      <span className="sr-only">
+        {" "}
+        <Named text={name} />
+      </span>
+    </>
+  );
+}
+
 function Rights({
   rights,
   between,
@@ -121,6 +134,12 @@ function Rights({
   ));
 }
 
+// Another press alone hardly helps then, and the sentence itself names the key.
+const needsKeyInstead = ({ signIn }: ToolServerView): boolean =>
+  signIn?.state === "needed" &&
+  (signIn.fault?.kind === "noSignIn" ||
+    signIn.fault?.kind === "noRegistration");
+
 function Words({
   server,
   stage,
@@ -130,13 +149,17 @@ function Words({
 }) {
   const { signIn } = server;
   const rights = signIn?.needsMore ?? [];
+  const isKept = signIn != null && signIn.state !== "needed";
   if (stage === "failed") {
     const theirs = signIn?.fault?.serverText;
     return (
       <>
         <span className="bad">
           <Named text={signIn?.fault?.text ?? ""} />
-        </span>
+        </span>{" "}
+        {isKept
+          ? SERVER_COPY["sign.againAsks"]
+          : !needsKeyInstead(server) && SERVER_COPY["sign.orKey"]}
         {theirs != null && theirs !== "" && (
           <Theirs server={signIn?.host ?? server.name}>
             <p className="mono">
@@ -188,7 +211,6 @@ export function SignState({
   stage,
   canPress,
   canCancel,
-  again,
 }: {
   store: AppStore;
   projectId: string;
@@ -196,10 +218,10 @@ export function SignState({
   stage: Exclude<SignStage, "done">;
   canPress: boolean;
   canCancel: boolean;
-  again: ReactNode;
 }) {
   const { serverId, signIn } = server;
   const link = stage === "waiting" ? signIn?.link : null;
+  const label = (k: ServerKey) => <ForServer k={k} name={server.name} />;
   const press = (k: ServerKey, kind: "secondary" | "link" = "secondary") => (
     <Button
       kind={kind}
@@ -209,7 +231,7 @@ export function SignState({
         void store.mcp.signIn(projectId, serverId);
       }}
     >
-      {SERVER_COPY[k]}
+      {label(k)}
     </Button>
   );
   const buttons = () => {
@@ -220,29 +242,28 @@ export function SignState({
       case "more":
         return press("sign.inAgain");
       case "failed":
-        // Its sentence names the button.
-        return signIn?.fault?.kind === "asksTooMuch"
-          ? press("sign.in")
-          : press("state.tryAgain", "link");
+        return needsKeyInstead(server)
+          ? press("state.tryAgain", "link")
+          : press(signIn?.state === "needed" ? "sign.in" : "sign.inAgain");
       case "unavailable":
-        return again;
+        return null;
       default:
         return (
           <>
-            {link != null && (
+            {link != null && canOpen(link) && (
               <>
                 <Button
                   data-sign=""
                   onClick={() => {
-                    store.openUrl(link);
+                    void store.mcp.openLink(serverId, link);
                   }}
                 >
-                  {SERVER_COPY["sign.openAgain"]}
+                  {label("sign.openAgain")}
                 </Button>
                 <CopyButton
                   text={link}
                   kind="secondary"
-                  label={SERVER_COPY["sign.copyLink"]}
+                  label={label("sign.copyLink")}
                 />
               </>
             )}
@@ -257,7 +278,7 @@ export function SignState({
                 }
               }}
             >
-              {SERVER_COPY["sign.cancel"]}
+              {label("sign.cancel")}
             </Button>
           </>
         );
@@ -271,22 +292,31 @@ export function SignState({
   );
 }
 
-export function SignInFact({
-  store,
-  projectId,
-  server,
-  isLocked,
-}: {
+interface FactProps {
   store: AppStore;
   projectId: string;
   server: ToolServerView;
   isLocked: boolean;
-}) {
+  onSignedOut: () => void;
+}
+
+// Without a sign-in the question of "Sign out" goes too.
+export function SignInFact(props: FactProps) {
+  const { signIn } = props.server;
+  return signIn != null && hasSignIn(props.server) ? (
+    <Kept {...props} signIn={signIn} />
+  ) : null;
+}
+
+function Kept({
+  store,
+  projectId,
+  server,
+  isLocked,
+  onSignedOut,
+  signIn,
+}: FactProps & { signIn: ToolServerSignIn }) {
   const [isAsking, setIsAsking] = useState(false);
-  const { serverId, signIn } = server;
-  if (signIn == null || !hasSignIn(server)) {
-    return null;
-  }
   const { state, host, signedInAt, renews } = signIn;
   const rights = signIn.rights ?? [];
   const name = <Named text={server.name} />;
@@ -320,7 +350,7 @@ export function SignInFact({
             setIsAsking(true);
           }}
         >
-          {SERVER_COPY["sign.out"]}
+          <ForServer k="sign.out" name={server.name} />
         </Button>
       </div>
       {isAsking && (
@@ -331,8 +361,12 @@ export function SignInFact({
           cancel={SERVER_COPY["sign.cancel"]}
           disabled={isLocked}
           onConfirm={() => {
-            setIsAsking(false);
-            void store.mcp.signOut(projectId, serverId);
+            void store.mcp.signOut(projectId, server.serverId).then((isOut) => {
+              if (isOut) {
+                setIsAsking(false);
+                onSignedOut();
+              }
+            });
           }}
           onClose={() => {
             setIsAsking(false);

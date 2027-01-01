@@ -5223,6 +5223,9 @@ dialog.card h3 {
     line-height: var(--hit-min);
   }
 }
+.out-line code {
+  font-family: var(--font-mono);
+}
 .out-line .gap {
   color: var(--muted);
 }

@@ -14,7 +14,7 @@ import type { ToolServerView } from "../generated/ToolServerView";
 import { type AllowedMethod, reasonOf } from "../relay/types";
 import { settingsErrorCopy } from "./copy";
 import { SERVER_COPY, type ServerKey, serverText } from "./serverCopy";
-import type { ServerRefusal } from "./serverForm";
+import { type ServerRefusal, isOnThisPc } from "./serverForm";
 import { hasPlaceholder } from "./toolServerBlock";
 
 export type RowWork = "switch" | "delete" | "read" | "signIn" | "signOut";
@@ -71,7 +71,7 @@ export interface ServersHost {
   // That of the open chat.
   chat: () => string | null;
   // In the user's browser.
-  openUrl: (url: string) => void;
+  openUrl: (url: string) => Promise<void>;
 }
 
 const SAVE_LINE: Partial<Record<string, ServerKey>> = {
@@ -173,6 +173,7 @@ export class ServersBook {
   private readonly toolLoads = new Map<string, number>();
   // By server, the number of its newest press; only that one may open the browser.
   private readonly signIns = new Map<string, number>();
+  private readonly cancels = new Set<string>();
 
   constructor(private readonly host: ServersHost) {}
 
@@ -355,7 +356,7 @@ export class ServersBook {
     method: AllowedMethod,
     params: object,
   ): Promise<boolean> {
-    if (!this.host.connected() || this.row(id).work !== null) {
+    if (!this.host.connected() || isBusy(this.row(id).work)) {
       return false;
     }
     this.setRow(id, { work, error: null });
@@ -422,8 +423,10 @@ export class ServersBook {
         "toolServers.signIn",
         { projectId: project, serverId: id },
       );
-      if (link != null && this.signIns.get(id) === no) {
-        this.host.openUrl(link);
+      if (link != null && canOpen(link) && this.signIns.get(id) === no) {
+        await this.host.openUrl(link).catch(() => {
+          error = serverText("del.failed");
+        });
       }
     } catch (e) {
       error = pressError(e);
@@ -431,10 +434,19 @@ export class ServersBook {
     await this.endSignIn(project, id, no, error);
   }
 
+  // "Open again".
+  async openLink(id: string, link: string): Promise<void> {
+    this.setRow(id, { ...this.row(id), error: null });
+    await this.host.openUrl(link).catch(() => {
+      this.setRow(id, { ...this.row(id), error: serverText("del.failed") });
+    });
+  }
+
   async cancelSignIn(project: string, id: string): Promise<void> {
-    if (!this.host.connected()) {
+    if (!this.host.connected() || this.cancels.has(id)) {
       return;
     }
+    this.cancels.add(id);
     const no = this.nextSignIn(id);
     let error: string | null = null;
     try {
@@ -446,12 +458,33 @@ export class ServersBook {
       error = pressError(e);
     }
     await this.endSignIn(project, id, no, error);
+    this.cancels.delete(id);
   }
 
-  async signOut(project: string, id: string): Promise<void> {
-    await this.press(id, "signOut", "toolServers.signOut", {
-      projectId: project,
-    });
+  // Whether it is signed out now, by this press or by another window.
+  async signOut(project: string, id: string): Promise<boolean> {
+    if (!this.host.connected() || isBusy(this.row(id).work)) {
+      return false;
+    }
+    this.setRow(id, { work: "signOut", error: null });
+    let error: string | null = null;
+    try {
+      await this.host.req("toolServers.signOut", {
+        projectId: project,
+        serverId: id,
+      });
+    } catch (e) {
+      error = pressError(e);
+    }
+    await this.loadFully(project);
+    const server = this.host
+      .servers()
+      .lists[project]?.find(({ serverId }) => serverId === id);
+    if (server === undefined || !hasSignIn(server)) {
+      error = null;
+    }
+    this.setRow(id, { work: null, error });
+    return error === null;
   }
 
   async add(project: string, server: NewToolServer): Promise<SaveResult> {
@@ -520,6 +553,19 @@ export class ServersBook {
     }
     this.reload();
   }
+}
+
+// A sign-in that looks for its page doesn't hold up the switch or Delete, which end it.
+export const isBusy = (work: RowWork | null): boolean =>
+  work !== null && work !== "signIn";
+
+// The daemon checked the link; the window opens nothing else than a web page all the same.
+export function canOpen(link: string): boolean {
+  const url = URL.canParse(link) ? new URL(link) : null;
+  return (
+    url?.protocol === "https:" ||
+    (url?.protocol === "http:" && isOnThisPc(link))
+  );
 }
 
 // Whether a server is part of the change that waits; then only the decision can change it.
