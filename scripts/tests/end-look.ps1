@@ -286,6 +286,7 @@ $quota = @{
 }
 $header = 'Working on a private copy from main at'
 $notYet = 'Edits are in the private copy, not yet in your folder.'
+$bringsIn = 'Mark done puts the private copy''s edits in your folder.'
 
 $endings = @(
     @{
@@ -370,7 +371,7 @@ $endings = @(
         Script = @($edit, $finish, (Reply @(Text "The project's check called greeting doesn't pass: it looks for the word hello, and you asked for a text without it. Should the word stay, or will you change the check?")))
         Until = { param($run, $all) (Get-Requests $run) -eq 3 -and (Get-LastState $all).state -eq 'waiting' }
         Truth = { param($run) & $inCopy $run; if (@(Get-Type (Read-All $run) 'gateCard').Count -gt 0) { 'a card about the check' }; if (@(Get-Type (Read-Tasks $run) 'finished').Count -gt 0) { 'the task finished' } }
-        See = @("The project's check called greeting doesn't pass: it looks for the word hello, and you asked for a text without it. Should the word stay, or will you change the check?", '1 failed', 'Mark done', 'Close task', 'Discard', $header, $notYet); NotSee = @()
+        See = @("The project's check called greeting doesn't pass: it looks for the word hello, and you asked for a text without it. Should the word stay, or will you change the check?", '1 failed', 'Mark done', 'Close task', 'Discard', $header, $bringsIn); NotSee = @()
     },
     @{
         Id = 'E7b'; Say = 'Change the greeting to good day.'; Edits = $true; Requests = 2; Config = @{ test = @($greetingCheck); gateRetries = 0; escalation = 'ask' }
@@ -384,14 +385,14 @@ $endings = @(
         Script = @($edit)
         Until = { param($run, $all) (Get-LastState $all).state -eq 'stopped' }
         Truth = $inCopy
-        See = @('Gemini had a problem or the connection dropped. Finished steps are kept. Press Try again, or send a message.', 'Try again', $header, 'Discard', $notYet); NotSee = @("Finished $dot")
+        See = @('Gemini had a problem or the connection dropped. Finished steps are kept. Press Try again, or send a message.', 'Try again', $header, 'Discard', $bringsIn); NotSee = @("Finished $dot")
     },
     @{
         Id = 'E8b'; Say = 'Change the greeting to good day.'; Edits = $true; Requests = 2
         Script = @($edit, $quota)
         Until = { param($run, $all) (Get-LastState $all).state -eq 'stopped' }
         Truth = $inCopy
-        See = @("Gemini's quota for this key is used up. A per-day limit resets at midnight Pacific time; try again later.", $header, 'Discard', $notYet); NotSee = @('Finished', 'Try again')
+        See = @("Gemini's quota for this key is used up. A per-day limit resets at midnight Pacific time; try again later.", $header, 'Discard', $bringsIn); NotSee = @('Finished', 'Try again')
     },
     @{
         Id = 'E9'; Say = 'Change the greeting to good day.'; Edits = $true; Requests = 2
@@ -399,7 +400,7 @@ $endings = @(
         Outside = { param($run) Wait-Until $run 30 'the answer goes on' { (Exec $run "$lookJs return look('Next comes the README.');") -eq 'ok' }; Click-El $run 'button.stop' }
         Until = { param($run, $all) (Get-LastState $all).state -eq 'stopped' }
         Truth = $inCopy
-        See = @('You stopped this answer.', 'Mark done', 'Close task', 'Discard', $header, $notYet); NotSee = @('Finished')
+        See = @('You stopped this answer.', 'Mark done', 'Close task', 'Discard', $header, $bringsIn); NotSee = @('Finished')
     },
     @{
         Id = 'E10a'; Say = 'Run the script and tell me what it prints.'; Requests = 1; Waits = $true
@@ -436,7 +437,7 @@ $endings = @(
         }
         Until = { param($run, $all) (Get-LastState $all).state -eq 'stopped' }
         Truth = { param($run) & $inCopy $run; if (@(Get-Type (Read-Tasks $run) 'resumed').Count -ne 1) { 'not resumed once' } }
-        See = @('svapna was restarted while answering.', 'Resume', 'Press Enter to resume', $header, $notYet); NotSee = @('Finished')
+        See = @('svapna was restarted while answering.', 'Resume', 'Press Enter to resume', $header, $bringsIn); NotSee = @('Finished')
     },
     @{
         Id = 'E12'; Say = 'Check greeting.txt for trailing spaces.'; Requests = 2
@@ -540,7 +541,7 @@ function Invoke-Ending($E, [switch]$Away) {
         if ((Get-Requests $run) -ne $E.Requests) { $bad += "$(Get-Requests $run) requests to the model, not $($E.Requests)" }
         if ($bad.Count -gt 0) { $bad = @($bad | ForEach-Object { "SET-UP $_" }); return }
         $see = @($E.See | ForEach-Object { $_.Replace('{folder}', $run.F) })
-        $notSee = @($E.NotSee) + @($notYet | Where-Object { $E.See -notcontains $_ })
+        $notSee = @($E.NotSee) + @($notYet, $bringsIn | Where-Object { $E.See -notcontains $_ })
         if ($Away) {
             $bad = @(Get-Look $run @() $see)
             $mark = Exec $run 'const r = document.querySelector(".chat-item:not(:has(.chat-row.open))"); return (r.querySelector(".finished-dot") ? "dot " : "") + r.textContent;'

@@ -644,10 +644,13 @@ export function TaskActions({
   const disabled = !connected || busy !== undefined;
   return (
     <div className="task-actions">
-      {edited && !running && <p>{TASK_COPY.inCopy}</p>}
+      {edited && !running && (
+        <p>{gateWaits ? TASK_COPY.inCopy : TASK_COPY.bringsIn}</p>
+      )}
       <div className="actions">
         {!gateWaits && (
           <Button
+            title={TASK_COPY.markDoneTip}
             disabled={disabled}
             onClick={() => {
               void store.taskAction(chatId, "markDone");
@@ -658,6 +661,7 @@ export function TaskActions({
         )}
         {!running && (
           <Button
+            title={TASK_COPY.closeTip}
             disabled={disabled}
             onClick={() => {
               void store.taskAction(chatId, "close");
@@ -668,6 +672,7 @@ export function TaskActions({
         )}
         {!running && !readOnly && (
           <Button
+            title={TASK_COPY.discardTip}
             disabled={disabled || confirming}
             onClick={() => {
               store.openDiscard(chatId);
