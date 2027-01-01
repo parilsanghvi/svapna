@@ -757,6 +757,8 @@ describe("Protocol and must-nots", () => {
         "review.diff",
         "rules.add",
         "rules.list",
+        "task.changes",
+        "task.diff",
         "toolServers.acceptChange",
         "toolServers.add",
         "toolServers.edit",

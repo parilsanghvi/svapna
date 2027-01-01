@@ -368,9 +368,12 @@ impl InClone<'_> {
                 group.push(&file.path);
             }
         }
+        // No attributes, as in the diff itself: `-diff` would leave a text file without counts.
+        let attributes = format!("--attr-source={}", self.tree_of(None)?);
         let mut counts = HashMap::new();
         for group in groups {
-            let mut args = vec!["--literal-pathspecs", "diff-tree", "-r", "-z", "--numstat"];
+            let mut args = vec!["--literal-pathspecs", &attributes, "diff-tree", "-r", "-z"];
+            args.push("--numstat");
             args.extend(["--no-renames", "--no-ext-diff", "--no-textconv"]);
             args.extend([from, to, "--"]);
             args.extend(group);

@@ -171,8 +171,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 23 since the app finds text in chats and files in a chat's folder (b2 R1).
-pub const PROTOCOL_VERSION: u32 = 23;
+/// The protocol version, raised on any incompatible wire change: 25 since the app asks for what a task changed (b4); 24 is the Claude models.
+pub const PROTOCOL_VERSION: u32 = 25;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;

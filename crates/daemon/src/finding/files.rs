@@ -32,6 +32,8 @@ const MOST_SHOWN: usize = 8;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Place {
     pub project: ProjectId,
+    /// The folder the user picked.
+    pub folder: PathBuf,
     pub root: PathBuf,
     pub start: String,
 }
@@ -126,6 +128,7 @@ pub fn place_of(shared: &Shared, chat: &ChatId) -> Result<Place, ChatError> {
     let ws = workspaces::run_workspace(&shared.store, chat, &meta.project_id, &folder);
     Ok(Place {
         project: meta.project_id,
+        folder,
         root: ws.root,
         start: ws.start,
     })

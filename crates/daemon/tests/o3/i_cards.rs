@@ -250,7 +250,7 @@ async fn t28_the_card() {
         of_type(&ev, "gateCard"),
         [&json!({
             "type": "gateCard", "taskId": g.task_id(&chat), "cardId": id,
-            "failedRuns": 1, "allowance": 0,
+            "failedRuns": 1, "allowance": 0, "filesChanged": 1,
         })],
         "no plan under ask"
     );

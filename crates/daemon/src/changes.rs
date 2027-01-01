@@ -1,7 +1,7 @@
 //! `task.changes` and `task.diff` (b4 DM): they only read, off the main threads and one after another per window, and no path or text goes to a log.
 
 use std::ops::ControlFlow;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::{Map, Value};
@@ -105,11 +105,21 @@ fn span_of(store: &Store, chat: &ChatId, task: &str) -> Result<TaskSpan, ChatErr
     })
 }
 
+/// The top of the user's repository, when `folder` is its subfolder `start`.
+fn own_root(folder: &Path, start: &str) -> PathBuf {
+    let depth = start.split('/').filter(|part| !part.is_empty()).count();
+    folder
+        .ancestors()
+        .nth(depth)
+        .unwrap_or(folder)
+        .to_path_buf()
+}
+
 /// What the user's rules say about reading a changed file (CV9).
 pub struct Rules {
     view: svapna_agent::RulesView,
-    /// None when no deny rule is about reading.
-    judge: Option<(Engine, Context, PathBuf)>,
+    /// None when no deny rule is about reading; else with the roots of the private copy and of the user's own folder, which a rule can name in full.
+    judge: Option<(Engine, Context, [PathBuf; 2])>,
 }
 
 impl Rules {
@@ -127,7 +137,8 @@ impl Rules {
             let shell = crate::conn::shell_of(shared);
             let context =
                 permit::context(&place.root, &place.start, &shared.home, &profile, &shell);
-            (Engine::new(), context, place.root)
+            let own = own_root(&place.folder, &place.start);
+            (Engine::new(), context, [place.root, own])
         });
         Ok(Self { view, judge })
     }
@@ -136,16 +147,19 @@ impl Rules {
         if self.view.state == RulesState::Unreadable {
             return Some(HiddenWhy::RulesUnreadable);
         }
-        let (engine, context, root) = self.judge.as_ref()?;
-        let action = Action::Read {
-            path: root.join(path).to_string_lossy().into_owned(),
-        };
-        let verdict = permit::judge(engine, &action, Mode::Ask, &self.view, context);
-        verdict
-            .reasons
-            .iter()
-            .any(|r| r.kind == ReasonKind::UserDeny)
-            .then_some(HiddenWhy::DenyRule)
+        let (engine, context, roots) = self.judge.as_ref()?;
+        let is_denied = roots.iter().any(|root| {
+            let action = Action::Read {
+                path: permit::start_folder(root, path)
+                    .to_string_lossy()
+                    .into_owned(),
+            };
+            permit::judge(engine, &action, Mode::Ask, &self.view, context)
+                .reasons
+                .iter()
+                .any(|r| r.kind == ReasonKind::UserDeny)
+        });
+        is_denied.then_some(HiddenWhy::DenyRule)
     }
 }
 

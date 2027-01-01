@@ -7446,6 +7446,223 @@ const memoryDraftMarks = (page) =>
     });
   });
 
+// B4 CV1, CV4, PP2: the changes page scrolls as one and down only, each line wraps beside its one number, and Back, the title and the row it shows first are in view.
+async function changesFit(page) {
+  const fits = () =>
+    page.evaluate(() => {
+      const bad = [];
+      const el = document.querySelector(".changes-page");
+      const { right } = el.getBoundingClientRect();
+      if (el.scrollWidth > el.clientWidth) {
+        bad.push(`it scrolls sideways: ${el.scrollWidth} > ${el.clientWidth}`);
+      }
+      for (const part of el.querySelectorAll("*")) {
+        const { overflowX, overflowY } = getComputedStyle(part);
+        if (
+          [overflowX, overflowY].some((o) => /auto|scroll/.test(o)) &&
+          (part.scrollHeight > part.clientHeight + 1 ||
+            part.scrollWidth > part.clientWidth + 1)
+        ) {
+          bad.push(`a part of it scrolls: ${part.className || part.tagName}`);
+        }
+        const box = part.getBoundingClientRect();
+        if (box.width > 0 && box.right > right + 0.5) {
+          bad.push(`${part.className || part.tagName} passes its edge`);
+        }
+      }
+      for (const line of el.querySelectorAll(".change-line:not(.apart)")) {
+        const [n, sign, text] = line.children;
+        const at = [n, sign, text].map((c) => c.getBoundingClientRect());
+        if (
+          line.children.length !== 3 ||
+          !/^\d+$/.test(n.textContent) ||
+          at[0].right > at[1].left + 0.5 ||
+          at[1].right > at[2].left + 0.5
+        ) {
+          bad.push(`a line isn't number, sign, text: ${line.textContent}`);
+        }
+        const want = line.matches(".add")
+          ? "+"
+          : line.matches(".del")
+            ? "-"
+            : " ";
+        if (sign.textContent !== want) {
+          bad.push(`a line's sign is ${sign.textContent}, not ${want}`);
+        }
+      }
+      return [...new Set(bad)];
+    });
+  const wrong = await fits();
+  const seen = await page.evaluate(() => {
+    const el = document.querySelector(".changes-page");
+    const view = el.getBoundingClientRect();
+    const isIn = (e) => {
+      const box = e.getBoundingClientRect();
+      return box.top >= view.top - 1 && box.bottom <= view.bottom + 1;
+    };
+    const first = el.querySelector(".change-head.open .fold");
+    const must =
+      first === null
+        ? [
+            el.querySelector(".back"),
+            el.querySelector("h1"),
+            el.querySelector(".change-head"),
+          ]
+        : [first];
+    return must
+      .filter((e) => e !== null && !isIn(e))
+      .map((e) => `${e.textContent.slice(0, 40)} isn't in view at first`);
+  });
+  wrong.push(...seen);
+  await page
+    .locator(".changes-page")
+    .evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await page.waitForTimeout(200);
+  wrong.push(...(await fits()));
+  return wrong;
+}
+
+// B4 PP1: while its lines scroll, an open file's row stays at the top, on one line, with the file's name whole, and gives way to the next row.
+async function changesRowStays(page) {
+  const wrong = [];
+  const look = () =>
+    page.evaluate(() => {
+      const el = document.querySelector(".changes-page");
+      const head = el.querySelector(".change-head.open");
+      const code = head.querySelector("code");
+      const name = code.lastElementChild;
+      const view = el.getBoundingClientRect();
+      const box = head.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        box.left + box.width / 2,
+        Math.max(box.top, view.top) + 6,
+      );
+      const lineHeight = Number.parseFloat(getComputedStyle(code).lineHeight);
+      return {
+        top: Math.round(box.top - view.top),
+        lines: Math.round(code.getBoundingClientRect().height / lineHeight),
+        isCut: name.scrollWidth > name.clientWidth + 1,
+        isOnTop: head.contains(hit),
+      };
+    });
+  await page.evaluate(() => {
+    const el = document.querySelector(".changes-page");
+    const lines = el.querySelectorAll(".change-line");
+    const middle = lines[Math.floor(lines.length / 2)];
+    el.scrollTop +=
+      middle.getBoundingClientRect().top - el.getBoundingClientRect().top - 120;
+  });
+  await page.waitForTimeout(200);
+  const stuck = await look();
+  if (Math.abs(stuck.top) > 1 || !stuck.isOnTop) {
+    wrong.push(`the row doesn't stay at the top: ${JSON.stringify(stuck)}`);
+  }
+  if (stuck.lines !== 1 || stuck.isCut) {
+    wrong.push(`its path isn't one line: ${JSON.stringify(stuck)}`);
+  }
+  await page.evaluate(() => {
+    const el = document.querySelector(".changes-page");
+    const next = el.querySelector("li:has(.open) + li");
+    el.scrollTop +=
+      next.getBoundingClientRect().top - el.getBoundingClientRect().top;
+  });
+  await page.waitForTimeout(200);
+  const after = await look();
+  if (after.top > -1) {
+    wrong.push(`the row covers the next one: ${JSON.stringify(after)}`);
+  }
+  return wrong;
+}
+
+// B4 CV3: real Tab presses; Back, the one stop of the files at the row the page was opened from, then what is after the list.
+async function changesTabs(page) {
+  const wrong = [];
+  const at = () =>
+    page.evaluate(() => {
+      const el = document.activeElement;
+      const row = el.closest("[data-path]");
+      return row === null ? el.textContent.trim() : row.dataset.path;
+    });
+  const first = await at();
+  await page.keyboard.press("Shift+Tab");
+  const before = await at();
+  await page.keyboard.press("Tab");
+  const again = await at();
+  if (before !== "Back" || again !== first) {
+    wrong.push(`from ${first}: Shift+Tab to ${before}, Tab to ${again}`);
+  }
+  await page.keyboard.press("ArrowDown");
+  const next = await at();
+  await page.keyboard.press("ArrowUp");
+  if (next === first || (await at()) !== first) {
+    wrong.push(`the arrow keys go from ${first} to ${next} and ${await at()}`);
+  }
+  return wrong;
+}
+
+// B4 CV9: "Show" can be reached and pressed, and the focus is on the file's row after it.
+async function changesShow(page) {
+  const wrong = [];
+  const row = page.locator('[data-path="private/notes.md"]');
+  const button = row.getByRole("button", { name: "Show", exact: true });
+  if ((await row.locator(".change-line").count()) > 0) {
+    wrong.push("the text shows before Show");
+  }
+  await button.scrollIntoViewIfNeeded();
+  const isCovered = await button.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return !el.contains(
+      document.elementFromPoint(
+        box.left + box.width / 2,
+        box.top + box.height / 2,
+      ),
+    );
+  });
+  if (isCovered) {
+    wrong.push("Show is covered");
+  }
+  await button.click();
+  await page.waitForTimeout(200);
+  if ((await row.locator(".change-line").count()) === 0) {
+    wrong.push("Show shows nothing");
+  }
+  const isOnRow = await row
+    .locator(".fold")
+    .evaluate((el) => el === document.activeElement);
+  if (!isOnRow) {
+    wrong.push("after Show the focus isn't on the file's row");
+  }
+  return wrong;
+}
+
+// B4 CV6: the links on a gate card and on a review card's rows stay inside their card and push no path off it.
+async function changesLinks(page) {
+  for (const fold of await page
+    .locator(".review-section > .fold[aria-expanded=false]")
+    .all()) {
+    await fold.click();
+  }
+  await page.waitForTimeout(200);
+  return page.evaluate(() => {
+    const links = [
+      ...document.querySelectorAll('.file-link[data-from^="change:"]'),
+    ];
+    const bad = links.flatMap((link) => {
+      const card = link.closest(".review-card, [data-card]");
+      const parts = [
+        link,
+        ...(link.closest("li")?.querySelectorAll("code") ?? []),
+      ];
+      const { left, right } = card.getBoundingClientRect();
+      return parts
+        .map((part) => part.getBoundingClientRect())
+        .filter((b) => b.width === 0 || b.left < left || b.right > right + 0.5)
+        .map(() => `${link.dataset.from} leaves its card`);
+    });
+    return links.length === 0 ? ["no link to the changes page"] : bad;
+  });
+}
+
 const SHOTS = [
   { name: "01-chat-light", s: "chat", w: 1440, h: 900 },
   { name: "02-chat-dark", s: "chat", w: 1440, h: 900, scheme: "dark" },
@@ -8427,6 +8644,47 @@ const SHOTS = [
     scheme: name.endsWith("dark") ? "dark" : "light",
     steps,
   })),
+  ...["light", "dark"].flatMap((scheme) =>
+    [
+      "changes",
+      "changes-hidden",
+      "changes-long",
+      "changes-many",
+      "changes-card",
+      "changes-held",
+      "changes-over",
+      "changes-failed",
+    ].flatMap((s) =>
+      MEMORY_SIZES.map(([w, h, px]) => ({
+        name: `190-${s}-${w}-${px}-${scheme}`,
+        s,
+        w,
+        h,
+        rootFont: `${px}px`,
+        scheme,
+        steps: changesFit,
+      })),
+    ),
+  ),
+  ...[14, 28].flatMap((px) =>
+    Object.entries({
+      "191-changes-row": ["changes", changesRowStays],
+      "191-changes-row-long": ["changes-long", changesRowStays],
+      "192-changes-tabs": ["changes", changesTabs],
+      "192-changes-tabs-card": ["changes-card", changesTabs],
+      "193-changes-show": ["changes-hidden", changesShow],
+      "194-changes-links-gate": ["stage1", changesLinks],
+      "194-changes-links-review": ["review-inspect", changesLinks],
+      "194-changes-links-full": ["review-full", changesLinks],
+    }).map(([name, [s, steps]]) => ({
+      name: `${name}-${px}`,
+      s,
+      w: 720,
+      h: 480,
+      rootFont: `${px}px`,
+      steps,
+    })),
+  ),
   ...DREAM_SHOTS,
 ];
 

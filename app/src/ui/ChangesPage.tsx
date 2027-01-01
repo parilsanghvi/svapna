@@ -231,6 +231,8 @@ export function ChangesPage({ store }: { store: AppStore }) {
   }
   const page = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
+  // How many files stood there when "Show 100 more" was pressed.
+  const before = useRef<number | null>(null);
   const first = changes?.first ?? null;
   const isThere = changes?.files.some((file) => file.path === first) === true;
   useLayoutEffect(() => {
@@ -248,6 +250,19 @@ export function ChangesPage({ store }: { store: AppStore }) {
       row?.querySelector("button")?.focus({ preventScroll: true });
     }
   }, [isThere, first]);
+  useLayoutEffect(() => {
+    const at = before.current;
+    const next =
+      at === null
+        ? undefined
+        : page.current?.querySelectorAll<HTMLElement>("[data-path]")[at];
+    if (next !== undefined) {
+      before.current = null;
+      if (document.activeElement === document.body) {
+        next.querySelector("button")?.focus();
+      }
+    }
+  }, [changes]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isPlainEsc(e) && !covered()) {
@@ -266,6 +281,13 @@ export function ChangesPage({ store }: { store: AppStore }) {
   }
   const { of, files, total, atLeast, phase, error, more, open } = changes;
   const diffs = of.kind === "card" ? kept.current : changes.diffs;
+  // Once the card is gone, no answer reaches its record.
+  const diffOf = (path: string) => {
+    const diff = diffs?.get(path);
+    return of.kind === "card" && over !== null && diff?.state === "loading"
+      ? undefined
+      : diff;
+  };
   const shown = of.kind === "card" ? files.slice(0, changes.shown) : files;
   const hasMore =
     phase === "done" &&
@@ -318,7 +340,7 @@ export function ChangesPage({ store }: { store: AppStore }) {
               store={store}
               file={file}
               isOpen={open.has(file.path)}
-              diff={diffs?.get(file.path)}
+              diff={diffOf(file.path)}
               canAsk={connected && over === null}
             />
           ))}
@@ -334,6 +356,7 @@ export function ChangesPage({ store }: { store: AppStore }) {
               disabled={over !== null || !connected}
               aria-disabled={more === "reading"}
               onClick={() => {
+                before.current = shown.length;
                 store.moreChanges();
               }}
             >

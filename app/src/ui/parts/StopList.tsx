@@ -192,7 +192,12 @@ export function StopList({
       aria-description={STOP_LIST_COPY}
       onKeyDown={onKeyDown}
       onFocus={(e) => {
-        const box = order.current.find((b) => b.contains(e.target));
+        const isIn = (b: HTMLElement) => b.contains(e.target);
+        // The focus can come before the observer has told of new rows.
+        if (!order.current.some(isIn)) {
+          look();
+        }
+        const box = order.current.find(isIn);
         if (box !== undefined && e.target.closest('[role="menu"]') === null) {
           held.current = { el: e.target, box };
           used.current = box;
