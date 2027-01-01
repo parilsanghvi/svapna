@@ -80,8 +80,11 @@ describe("T-MCP5-44 how every server is doing", () => {
       ],
       [
         "login",
-        { connection: failed("needsSignIn", "It wants a login.") },
-        /^It wants a login\.$/,
+        {
+          connection: failed("needsSignIn", "It wants a login."),
+          signIn: { state: "needed", renews: false },
+        },
+        /^login needs you to sign in\./,
         false,
       ],
       [
@@ -148,9 +151,18 @@ describe("T-MCP5-44 how every server is doing", () => {
         service("ok", {}, { connection: read(1) }),
         service("bad", {}, { connection: failed("tooOld") }),
         service("off", {}, { on: false, connection: failed("tooOld") }),
+        service(
+          "login",
+          {},
+          {
+            connection: failed("needsSignIn"),
+            signIn: { state: "needed", renews: false },
+          },
+        ),
       ],
     });
-    expect(words()).toContain(`3 MCP servers. ${t("page.badOne")}`);
+    expect(words()).toContain(`4 MCP servers. ${t("page.badOne")}`);
+    expect(row("login").querySelector(".bad")).toBeNull();
     next();
     await openServers({
       servers: [
