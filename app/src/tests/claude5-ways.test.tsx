@@ -314,13 +314,15 @@ describe("T-C5-22 after a switch the way on is there (C3, C4 S5)", () => {
   };
 
   test.each(Object.entries(AFTER) as [StopReason, boolean][])(
-    "%s: Continue after a change of model: %s; none before, and none back on the old one",
+    "%s: Continue after a change of model: %s; before it and back on the old one only Try again or Resume",
     async (reason, goesOn) => {
       const s = await stop(stopped(reason), { model: SONNET });
       expect(ways()).toEqual([]);
       const today = tries();
       expect(today).toBe(
-        reason === "transient" || reason === "rateLimited" ? 1 : 0,
+        ["transient", "rateLimited", "interruptedByRestart"].includes(reason)
+          ? 1
+          : 0,
       );
       await pick(c("menu.opus"));
       expect(ways()).toEqual(goesOn ? [GO] : []);

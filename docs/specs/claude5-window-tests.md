@@ -202,3 +202,20 @@ Test agent, 29 Dec 2026, changed 31 Dec 2026 after step 0. Source: `specs/c5-win
 - Expect: the sentence that dreams read all chats of all projects, whichever model held them, stands on every card and in the menu beside the dreams line, in every row, readable without a click or a tooltip. It opens no card by itself, and nobody is asked for a new yes because of it.
 - Plant: the sentence is part of the card for Claude only.
 - Runs: [B].
+
+## Joined with the palette, find and Resume (1 Jan 2027)
+
+**T-C5-33 API keys in the palette**
+- Covers K2; PA2, PA3, PA7 of B2. Do: choose "API keys" with BOX filled, and close the card; replace a key on the way; the same while not connected, then connect again.
+- Expect: it stands after Dreams and before "Show or hide the sidebar". The card opens and nothing is sent; once it is closed, BOX has the focus. Not connected, the row is grey, Enter and a click do nothing, and nothing is made up for later.
+- Runs: [B].
+
+**T-C5-34 Find in a chat on Claude**
+- Covers C2, C3; FC2, FC4 of B2. Rows: a note and a short remark in closed tool lines; a command below a remark in the same lines; the reason of a decline; a stop that svapna words anew; the line of ways below a change of model.
+- Expect: each is counted once, and find opens what holds it and marks it. Words that aren't on screen don't count.
+- Runs: [B].
+
+**T-C5-35 Resume after a restart**
+- Covers CE4 of pol3, S5 of C4. Do: a chat on Claude stopped by a restart; change its model; press Resume.
+- Expect: one Resume all the time, no Continue and no Try again; one `chat.resume`; gone once the chat runs.
+- Runs: [B].
