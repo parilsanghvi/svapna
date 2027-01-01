@@ -530,6 +530,7 @@ impl Connection {
                     self.reply_chat(id, method::TASK_BRING_BACK, outcome).await;
                 }
                 method::GATE_ANSWER => self.gate_answer(id, params).await,
+                method::PLAN_ACCEPT => self.plan_accept(id, params).await,
                 _ => self.auto_method(id, &method, params).await,
             },
         }
@@ -659,6 +660,14 @@ impl Connection {
         let outcome = chats::gate_answer(&shared, self.conn, &self.outbox, params.as_ref()).await;
         self.drain_outbox().await;
         self.accepted(id, method::GATE_ANSWER, outcome).await;
+    }
+
+    /// `plan.accept` (b7 PL5): the events it stored, its answer, then the run.
+    async fn plan_accept(&mut self, id: RequestId, params: Option<Value>) {
+        let shared = Arc::clone(&self.shared);
+        let outcome = chats::plan_accept(&shared, self.conn, &self.outbox, params.as_ref()).await;
+        self.drain_outbox().await;
+        self.accepted(id, method::PLAN_ACCEPT, outcome).await;
     }
 
     /// `chat.send` (P1.4 M2, G3): the answer, then the `userMessage` event, then the loop.
