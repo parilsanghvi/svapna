@@ -2,8 +2,11 @@
 import type { NewToolServer } from "../generated/NewToolServer";
 import type { ToolServerProblem } from "../generated/ToolServerProblem";
 import type { ToolServersAddResult } from "../generated/ToolServersAddResult";
+import type { ToolServerFailure } from "../generated/ToolServerFailure";
+import type { ToolServerSignInState } from "../generated/ToolServerSignInState";
 import type { ToolServersListRead } from "../generated/ToolServersListRead";
 import type { ToolServersListResult } from "../generated/ToolServersListResult";
+import type { ToolServersSignInResult } from "../generated/ToolServersSignInResult";
 import type { ToolServersStatus } from "../generated/ToolServersStatus";
 import type { ToolServersToolsResult } from "../generated/ToolServersToolsResult";
 import type { ToolServerTool } from "../generated/ToolServerTool";
@@ -14,7 +17,7 @@ import { SERVER_COPY, type ServerKey, serverText } from "./serverCopy";
 import type { ServerRefusal } from "./serverForm";
 import { hasPlaceholder } from "./toolServerBlock";
 
-export type RowWork = "switch" | "delete" | "read";
+export type RowWork = "switch" | "delete" | "read" | "signIn" | "signOut";
 
 export interface ServerRowState {
   work: RowWork | null;
@@ -67,6 +70,8 @@ export interface ServersHost {
   page: () => string | null;
   // That of the open chat.
   chat: () => string | null;
+  // In the user's browser.
+  openUrl: (url: string) => void;
 }
 
 const SAVE_LINE: Partial<Record<string, ServerKey>> = {
@@ -166,6 +171,8 @@ export class ServersBook {
   // The held change as it was last on the page, also over a lost connection.
   private lastHeld: string | null = null;
   private readonly toolLoads = new Map<string, number>();
+  // By server, the number of its newest press; only that one may open the browser.
+  private readonly signIns = new Map<string, number>();
 
   constructor(private readonly host: ServersHost) {}
 
@@ -382,6 +389,71 @@ export class ServersBook {
     }
   }
 
+  private nextSignIn(id: string): number {
+    const no = (this.signIns.get(id) ?? 0) + 1;
+    this.signIns.set(id, no);
+    return no;
+  }
+
+  // Ends with the row as the list has it, so nothing of the last state shows in between.
+  private async endSignIn(
+    project: string,
+    id: string,
+    no: number,
+    error: string | null,
+  ): Promise<void> {
+    await this.loadFully(project);
+    const { work } = this.row(id);
+    if (this.signIns.get(id) === no) {
+      this.setRow(id, { work: work === "signIn" ? null : work, error });
+    }
+  }
+
+  // The window that pressed opens the link, once; every other one only shows it (V2.6 MCP6 S6).
+  async signIn(project: string, id: string): Promise<void> {
+    if (!this.host.connected() || this.row(id).work !== null) {
+      return;
+    }
+    const no = this.nextSignIn(id);
+    this.setRow(id, { work: "signIn", error: null });
+    let error: string | null = null;
+    try {
+      const { link } = await this.host.req<ToolServersSignInResult>(
+        "toolServers.signIn",
+        { projectId: project, serverId: id },
+      );
+      if (link != null && this.signIns.get(id) === no) {
+        this.host.openUrl(link);
+      }
+    } catch (e) {
+      error = pressError(e);
+    }
+    await this.endSignIn(project, id, no, error);
+  }
+
+  async cancelSignIn(project: string, id: string): Promise<void> {
+    if (!this.host.connected()) {
+      return;
+    }
+    const no = this.nextSignIn(id);
+    let error: string | null = null;
+    try {
+      await this.host.req("toolServers.cancelSignIn", {
+        projectId: project,
+        serverId: id,
+      });
+    } catch (e) {
+      error = pressError(e);
+    }
+    await this.endSignIn(project, id, no, error);
+  }
+
+  async signOut(project: string, id: string): Promise<void> {
+    await this.press(id, "signOut", "toolServers.signOut", {
+      projectId: project,
+    });
+  }
+
   async add(project: string, server: NewToolServer): Promise<SaveResult> {
     return this.save(project, async () => {
       const { serverId } = await this.host.req<ToolServersAddResult>(
@@ -461,11 +533,91 @@ export function isInChange(
   );
 }
 
-export const hasProblem = (server: ToolServerView): boolean =>
-  server.on &&
-  (server.connection?.failure != null ||
-    needsKey(server) ||
-    unfilled(server) !== null);
+const SIGNING: ReadonlySet<ToolServerSignInState> = new Set([
+  "finding",
+  "waiting",
+  "finishing",
+]);
+
+// What a server's row says of its sign-in: its state, or `failed` after an attempt and `more` when a call needed more than it covers.
+export type SignStage = ToolServerSignInState | "failed" | "more";
+
+export function signStage(
+  server: ToolServerView,
+  work: RowWork | null = null,
+): SignStage | null {
+  const { signIn, on } = server;
+  const state = signIn?.state;
+  if (!on) {
+    return null;
+  }
+  if (state !== undefined && SIGNING.has(state)) {
+    return state;
+  }
+  if (work === "signIn") {
+    return "finding";
+  }
+  if (signIn == null || needsKey(server) || unfilled(server) !== null) {
+    return null;
+  }
+  if (signIn.fault != null) {
+    return "failed";
+  }
+  return signIn.state === "done" && asksMore(server) ? "more" : signIn.state;
+}
+
+const asksMore = ({ signIn, connection }: ToolServerView): boolean =>
+  (signIn?.needsMore ?? []).length > 0 ||
+  connection?.failure?.kind === "needsMoreRights";
+
+// The page counts these apart from the ones with a problem.
+export function needsSignIn(server: ToolServerView): boolean {
+  const stage = signStage(server);
+  return stage === "failed"
+    ? server.signIn?.state !== "done" || asksMore(server)
+    : stage !== null && stage !== "done" && stage !== "unavailable";
+}
+
+// Whether a sign-in counts at this stage, so the row also says how the last reading went.
+export const showsReading = (
+  { signIn }: ToolServerView,
+  stage: SignStage | null,
+): boolean =>
+  stage === null ||
+  stage === "done" ||
+  stage === "more" ||
+  (stage === "failed" && signIn?.state === "done");
+
+// What a new sign-in repairs is said by the sign-in's own line.
+export const shownFailure = (
+  server: ToolServerView,
+  stage: SignStage | null,
+): ToolServerFailure | null => {
+  const failure = server.connection?.failure ?? null;
+  return showsReading(server, stage) &&
+    !(stage !== null && failure?.kind === "needsMoreRights")
+    ? failure
+    : null;
+};
+
+export function hasProblem(server: ToolServerView): boolean {
+  const stage = signStage(server);
+  return (
+    server.on &&
+    (needsKey(server) ||
+      unfilled(server) !== null ||
+      stage === "unavailable" ||
+      shownFailure(server, stage) !== null)
+  );
+}
+
+// Whether svapna keeps a sign-in for it, also one that has run out or can't be read now.
+export const hasSignIn = ({ signIn }: ToolServerView): boolean =>
+  signIn != null &&
+  (signIn.signedInAt != null ||
+    signIn.state === "done" ||
+    signIn.state === "again" ||
+    signIn.state === "unavailable");
 
 // A saved value of it can't be used any more.
 export function needsKey({ setup, connection }: ToolServerView): boolean {

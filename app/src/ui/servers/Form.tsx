@@ -236,7 +236,21 @@ function KeyField({ form, saved, faults, edit }: PartProps) {
         label={SERVER_COPY["form.key"]}
         value={form.key}
         error={faultText(fault)}
-        help={SERVER_COPY["form.keyHelp"]}
+        help={
+          <>
+            {saved?.signIn?.state === "done" && (
+              <div>
+                <Say
+                  k="form.signedIn"
+                  fill={{
+                    host: <Named text={saved.signIn.host ?? ""} />,
+                  }}
+                />
+              </div>
+            )}
+            {SERVER_COPY["form.keyHelp"]}
+          </>
+        }
         boxRef={box}
         onChange={(key) => {
           edit({ key });

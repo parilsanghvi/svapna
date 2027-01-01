@@ -1,9 +1,18 @@
 // One MCP server in the page's list: how it is doing, and its details below it (V2.6 MCP5, pictures "a-").
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import type { ToolServerFaultKind } from "../../generated/ToolServerFaultKind";
 import type { ToolServerFailure } from "../../generated/ToolServerFailure";
 import type { ToolServerView } from "../../generated/ToolServerView";
-import { isInChange, needsKey, unfilled } from "../../model/servers";
+import {
+  type RowWork,
+  hasSignIn,
+  isInChange,
+  needsKey,
+  shownFailure,
+  showsReading,
+  signStage,
+  unfilled,
+} from "../../model/servers";
 import { hostOf } from "../../model/serverForm";
 import {
   SERVER_COPY,
@@ -21,6 +30,7 @@ import { Icon } from "../parts/Icon";
 import { CopyButton } from "../Workspace";
 import { Say, Theirs } from "./Say";
 import { Fact, SetupFacts } from "./Setup";
+import { SignInFact, SignState, useSaidStage, useStageFocus } from "./SignIn";
 
 const NEXT: Partial<Record<ToolServerFaultKind, ServerKey>> = {
   notInstalled: "fix.notInstalled",
@@ -47,6 +57,7 @@ const PASSING: ReadonlySet<ToolServerFaultKind> = new Set([
   "serverError",
   "keyUnavailable",
   "notProved",
+  "signInNotReached",
 ]);
 
 const FIRST_TOOLS = 5;
@@ -93,23 +104,38 @@ function Failure({
   );
 }
 
+function offText(server: ToolServerView): ServerKey {
+  const { setup, signIn } = server;
+  if (setup.kind === "service" && setup.key) {
+    return "state.off";
+  }
+  return hasSignIn(server) && signIn?.state !== "again"
+    ? "sign.off"
+    : "state.offNoKey";
+}
+
 function State({
   server,
-  isReading,
+  work,
   again,
+  sign,
 }: {
   server: ToolServerView;
-  isReading: boolean;
+  work: RowWork | null;
   again: ReactNode;
+  // What the row says of its sign-in, when there is something to say.
+  sign: ReactNode;
 }) {
   const { connection, setup } = server;
-  if (isReading) {
+  const stage = signStage(server, work);
+  if (sign !== null && !showsReading(server, stage)) {
+    return sign;
+  }
+  if (work === "read") {
     return SERVER_COPY["state.reading"];
   }
   if (!server.on) {
-    return SERVER_COPY[
-      setup.kind === "service" && setup.key ? "state.off" : "state.offNoKey"
-    ];
+    return SERVER_COPY[offText(server)];
   }
   const name = <Named text={server.name} />;
   if (needsKey(server)) {
@@ -131,20 +157,24 @@ function State({
     );
   }
   const readAt = connection?.readAt;
-  if (connection?.failure) {
+  const failure = shownFailure(server, stage);
+  if (connection && failure !== null) {
     return (
-      <Failure
-        server={server.name}
-        failure={connection.failure}
-        older={
-          readAt
-            ? countText("state.older", connection.tools, {
-                when: whenOf(readAt),
-              })
-            : null
-        }
-        again={again}
-      />
+      <>
+        <Failure
+          server={server.name}
+          failure={failure}
+          older={
+            readAt
+              ? countText("state.older", connection.tools, {
+                  when: whenOf(readAt),
+                })
+              : null
+          }
+          again={again}
+        />{" "}
+        {sign}
+      </>
     );
   }
   if (!connection || !readAt) {
@@ -152,7 +182,7 @@ function State({
       SERVER_COPY["state.never"]
     ) : (
       <>
-        {SERVER_COPY["state.unread"]} {again}
+        {SERVER_COPY["state.unread"]} {again} {sign}
       </>
     );
   }
@@ -160,7 +190,8 @@ function State({
     <>
       {countText("state.tools", connection.tools, { when: whenOf(readAt) })}
       {connection.leftOut > 0 &&
-        ` ${serverText("state.leftOut", { n: connection.leftOut })}`}
+        ` ${serverText("state.leftOut", { n: connection.leftOut })}`}{" "}
+      {sign}
     </>
   );
 }
@@ -226,7 +257,19 @@ function Details({
   return (
     <div className="ts-more">
       <dl className="memory-facts">
-        <SetupFacts setup={setup} />
+        <SetupFacts
+          setup={setup}
+          hasKeyFact={
+            !hasSignIn(server) ||
+            (setup.kind === "service" && setup.key != null)
+          }
+        />
+        <SignInFact
+          store={store}
+          projectId={projectId}
+          server={server}
+          isLocked={isLocked}
+        />
         <Fact k="more.where">
           {server.allProjects ? (
             SERVER_COPY["more.all"]
@@ -337,8 +380,23 @@ export function ServerRow({
       s.servers.status.hash === "missing",
   );
   const isLocked = !isConnected || isUnreadable || work !== null;
+  const stage = signStage(server, work);
+  const line = useRef<HTMLLIElement>(null);
+  const focus = useStageFocus(line, stage);
+  useSaidStage(server, stage);
+  const again = setup.kind === "service" && (
+    <Button
+      kind="link"
+      disabled={isLocked}
+      onClick={() => {
+        void store.mcp.refresh(projectId, serverId);
+      }}
+    >
+      {SERVER_COPY["state.tryAgain"]}
+    </Button>
+  );
   return (
-    <li className="ts-row" data-server={serverId}>
+    <li ref={line} className="ts-row" data-server={serverId}>
       <div className="ts-line">
         <Button
           kind="ghost"
@@ -392,21 +450,22 @@ export function ServerRow({
         </span>
         {server.allProjects && ` · ${SERVER_COPY["page.allProjects"]}`}
       </div>
-      <div className="ts-state">
+      <div className="ts-state" {...focus}>
         <State
           server={server}
-          isReading={work === "read"}
-          again={
-            setup.kind === "service" && (
-              <Button
-                kind="link"
-                disabled={isLocked}
-                onClick={() => {
-                  void store.mcp.refresh(projectId, serverId);
-                }}
-              >
-                {SERVER_COPY["state.tryAgain"]}
-              </Button>
+          work={work}
+          again={again}
+          sign={
+            stage === null || stage === "done" ? null : (
+              <SignState
+                store={store}
+                projectId={projectId}
+                server={server}
+                stage={stage}
+                canPress={!isLocked && !isHeld}
+                canCancel={isConnected}
+                again={again}
+              />
             )
           }
         />
