@@ -1580,7 +1580,7 @@ async fn t133_t138_secrets() {
     w.stop().await;
 }
 
-/// T-M4-115, 134: each save goes by the secrets there are at that moment, a deleted memory's title among what is checked.
+/// T-M4-115, 134: each save goes by the secrets there are at that moment and the keys removed in this run (Claude C1 N5), a deleted memory's title among what is checked.
 #[tokio::test(flavor = "multi_thread")]
 async fn t115_t134_the_list_is_fresh() {
     let keys = Keys::default();
@@ -1606,6 +1606,11 @@ async fn t115_t134_the_list_is_fresh() {
         "{got}"
     );
     set_key(&w, &keys, None);
+    let removed = a.no("edit", on(&w.live(), params.clone())).await;
+    assert_eq!(removed["problems"], got["problems"], "it stays hidden");
+    drop(a);
+    let w = W::on(w.stop().await, &opts).await;
+    let mut a = w.client().await;
     a.ok("edit", on(&w.live(), params)).await;
 
     let params = edit(&tree_at(&w, &w.live()), &|n| {

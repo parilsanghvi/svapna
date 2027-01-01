@@ -382,6 +382,17 @@ impl T {
         Self::on(rest, how)
     }
 
+    /// A window that opens the chat as it stands, which one has to do after a restart to hear of it.
+    pub async fn window(&self, chat: &str) -> Client {
+        let mut c = self.client().await;
+        let records = self.messages(chat);
+        let last = records.iter().filter_map(|r| r["seq"].as_u64()).max();
+        let params = json!({ "chatId": chat, "afterSeq": last.unwrap_or_default() });
+        let opened = c.call("chat.subscribe", params).await;
+        assert!(opened.get("result").is_some(), "chat.subscribe: {opened}");
+        c
+    }
+
     /// The user picks another model for the chat; the next daemon knows of it.
     pub fn pick(&self, chat: &str, model: &str) {
         let id = ChatId::parse(chat).expect("the chat's id");

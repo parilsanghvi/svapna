@@ -59,7 +59,7 @@ async fn t48_who_may_go_on_after_a_restart() {
                 t.done();
                 continue;
             }
-            let mut c = t.client().await;
+            let mut c = t.window(&chat).await;
             if model == HELIUM {
                 t.tt.push(say("Done."));
             } else {
@@ -103,10 +103,22 @@ async fn t34_the_half_answer_stays_on_screen() {
         .filter_map(|event| event["text"].as_str())
         .collect();
     assert_eq!(shown, "I was going to");
-    let end = events.iter().find(|event| event["type"] == "messageEnded");
-    assert_eq!(end.expect("its end")["finishReason"], "declined");
-    let kinds = |kind: &str| events.iter().filter(|e| e["type"] == kind).count();
-    assert_eq!(kinds("partEnd"), 0, "no ordinary part of an answer");
+    let ends = events
+        .iter()
+        .filter(|event| event["type"] == "messageEnded");
+    let ends: Vec<(&Value, &Value)> = ends
+        .map(|end| (&end["messageId"], &end["finishReason"]))
+        .collect();
+    let declined = json!("declined");
+    assert_eq!(ends.len(), 1, "{ends:?}");
+    assert_eq!(ends[0].1, &declined);
+    let texts = ["textDelta", "partEnd"];
+    for event in events
+        .iter()
+        .filter(|event| texts.iter().any(|kind| event["type"] == *kind))
+    {
+        assert_eq!(&event["messageId"], ends[0].0, "no mark covers {event}");
+    }
 
     t.push([says("Done.")]);
     t.say(&mut c, &chat, "do MARK-2").await;

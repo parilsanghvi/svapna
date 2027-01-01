@@ -36,6 +36,8 @@ async fn t17_auto_on_claude_before_its_test() {
         runs("toolu_5", "echo second"),
         runs("toolu_6", "echo second"),
         says("Done."),
+        // The reminder to finish, since a file is new.
+        says("Done."),
     ]);
     let answer = |card: &Value| {
         let is_first = card.to_string().contains("echo ruled");
@@ -549,7 +551,7 @@ async fn t40_a_declined_check() {
             events_of(&events, "autoCheckOff"),
             [] as [&serde_json::Value; 0]
         );
-        assert_eq!(last(&events, "taskState")["state"], "waiting");
+        assert_eq!(last(&events, "taskState")["state"], "finished");
         t.wait_idle(&chat.id).await;
         t.push([says("Hello.")]);
         t.say(&mut c, &chat.id, "go on").await;

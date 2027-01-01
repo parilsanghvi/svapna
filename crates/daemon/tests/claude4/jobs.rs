@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use svapna_protocol::ProviderId;
 
 use crate::cl::{OPUS, SONNET};
-use crate::h::{BOTH, HELIUM, HYDROGEN, How, T, remove_key};
+use crate::h::{BOTH, HELIUM, HYDROGEN, How, T, remove_key, set_key};
 use crate::looks::DECISION;
 use crate::pick::*;
 use crate::support::{code, reason};
@@ -155,6 +155,11 @@ async fn t37_every_window_knows_every_job() {
     assert_eq!(want["keys"], json!(["gemini"]));
     assert_eq!(want["autoChecks"]["picked"], SONNET, "a pick stays one");
     assert_eq!(hears(&mut b).await, want);
+    let stored = set_key(&mut a, ProviderId::Claude, &t.claude).await;
+    assert!(stored.get("result").is_some(), "{stored}");
+    let want = jobs(&mut a).await;
+    assert_eq!(want["keys"], json!(["gemini", "claude"]));
+    assert_eq!(hears(&mut b).await, want, "a stored key");
     let mut later = t.client().await;
     assert_eq!(jobs(&mut later).await, want);
     t.done();

@@ -106,7 +106,7 @@ In this package a chat's model can't be changed yet from the outside (C4). Where
   | Gemini | both | light `off` | off, HELIUM, HELIUM |
   | either | Claude only, no yes yet | nothing | dreams and arguing side SONNET |
   | either | both, no yes yet | nothing | dreams on Gemini |
-  | either | Gemini only, yes to Claude | nothing | dreams stay with Claude and wait for its key |
+  | either | Gemini only, yes to Claude | nothing | dreams stay with Claude: the night ends with `authFailed` in its note (D6 B9), and the chats are read once its key is there |
   | Claude | both | dream `claude-opus-5-6` | arguing side OPUS |
 
 - Expect also: changing the chat's model changes the first three at the next question, nothing else. `models.judgeStrong = "off"` is an invalid name with a warning.
@@ -225,7 +225,7 @@ In this package a chat's model can't be changed yet from the outside (C4). Where
 **T-C3-34 A declined message**
 - Promise 1. Covers D1, D2, D3, D5, T1, C3-A5, S5 of C2. Do: MARK-1 in the newest message; CL streams a finished note, half a sentence and one complete tool call, then `refusal` with an explanation. Then a plain resume; then a new message with MARK-2; then a new task; then a restart.
 - Expect: the run stops, the task is open, the tool call isn't run and nothing is asked again. The text names Claude and holds its explanation; without an explanation the sentence is still whole. It offers "Switch to Gemini" and a new message when KEY-G is stored, only a new message when it isn't, and never another Claude model. Continue is off, and `chat.resume` answers `declined` and sends nothing, also after the restart. The half sentence stays visible and marked as declined, also after the restart, and is in no later request. All later requests hold MARK-2 and not MARK-1; in the declined message's place stands `[left out: Claude declined this message]` (Q2). The declined call is metered with its tokens.
-- Plant: the half sentence is stored as an ordinary text part.
+- Plant: the half sentence is stored in a message without the mark, or goes into a later request.
 - Runs: [C].
 
 **T-C3-35 A declined tool result**

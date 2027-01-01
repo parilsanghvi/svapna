@@ -67,7 +67,7 @@ async fn t28_the_point_is_kept_through_a_stop_and_lost_at_a_restart() {
     ]);
     stopped(&t, &mut c, &chat, None).await;
     t.push([cut(&[thinking("", "sig-5"), text("And a")])]);
-    stopped(&t, &mut c, &chat, None).await;
+    stopped(&t, &mut c, &chat, Some("and now")).await;
     t.push([down()]);
     t.say(&mut c, &chat, "go on").await;
     t.push([cl::answer(
@@ -82,7 +82,7 @@ async fn t28_the_point_is_kept_through_a_stop_and_lost_at_a_restart() {
     drop(c);
 
     let t = t.restart(&how).await;
-    let mut c = t.client().await;
+    let mut c = t.window(&chat).await;
     let from = t.bodies().len();
     t.push([reads("sig-6", "toolu_6", "README.md"), says("Done.")]);
     resume(&t, &mut c, &chat).await;
@@ -132,7 +132,7 @@ async fn c2_t16_reasoning_after_a_restart() {
     t.say(&mut c, &chat, "read it").await;
     drop(c);
     let t = t.restart(&how).await;
-    let mut c = t.client().await;
+    let mut c = t.window(&chat).await;
     t.push([
         answer(
             &[

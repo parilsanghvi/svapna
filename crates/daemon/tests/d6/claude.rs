@@ -8,8 +8,11 @@ use svapna_daemon_lib::{DreamChoice, ModelSeams};
 use svapna_provider::clock::BoxFuture;
 
 use crate::cl::{COUNT, Cl, SONNET, counted, says};
+use crate::claude4::released;
+use crate::claude8::{NOTHING, told};
 use crate::h::put;
 use crate::lab::MARK;
+use crate::reads::{ends, off};
 use crate::tf::A;
 use crate::w::*;
 
@@ -78,8 +81,8 @@ fn pair(dream: &str, skeptic: &str) -> (Vec<String>, Vec<String>) {
     (vec![dream.to_owned()], vec![skeptic.to_owned()])
 }
 
-/// A home that this version has started on before, without a yes.
-fn updated(off: &Off) {
+/// A home that this version has started on before, without a yes; on any other one a yes of before keeps dreams on Gemini's models.
+pub fn updated(off: &Off) {
     let state = json!({ "v": 1, "chats": HELIUM });
     let file = off.home.lab.home.join("models.state.json");
     put(&file, state.to_string());
@@ -321,26 +324,34 @@ async fn t15_which_models_dream() {
     }
 }
 
-/// A yes to Claude stays one when only Gemini has a key: dreams wait, and nobody else dreams.
+/// A yes to Claude stays one when only Gemini has a key: nobody else dreams, the note says why (D6 B9), and the chats are read once the key is there.
 #[tokio::test(flavor = "multi_thread")]
 async fn t15_a_yes_waits_for_its_own_key() {
-    let off = Off::new("c3t15k", "21 22:20");
+    let off = off("c3t15k", Some("Go on."));
     updated(&off);
     off.tf.allow(false);
-    let seams = ModelSeams {
-        dreams_on_claude: Some(true),
-        ..ModelSeams::default()
+    let (claude, cl) = told(|_| says(NOTHING));
+    let with_key = How {
+        real_steps: true,
+        ..released(Some(format!("[dreams]\n{}", yes_to_claude())), &claude)
     };
-    let how = How {
-        config: Some(format!("[dreams]\n{}", yes_to_claude())),
-        models: Some(seams),
-        ..How::default()
+    let without = How {
+        claude: None,
+        ..with_key.clone()
     };
-    let dd = off.start(&how).await;
-    dd.to(NIGHTS[1]).await;
+    let mut dd = off.start(&without).await;
+    dd.to("22 22:40").await;
+    assert_eq!(ends(&dd), ["applied"]);
+    let shown = dd.a.call("dream.notes", json!({ "limit": 9 })).await;
+    let not_done = &shown["result"]["notes"][0]["notDone"];
+    assert_eq!(not_done[0]["why"], "authFailed", "{shown}");
     assert!(dd.tf.all().is_empty(), "Gemini was asked");
-    let read = dd.runs();
-    let is_applied = |run: &serde_json::Value| run["ended"]["why"] == "applied";
-    assert!(!read.iter().any(is_applied), "{read:?}");
+    assert!(cl.seen().is_empty());
+
+    let dd = dd.restart(&with_key).await;
+    dd.to("23 22:40").await;
+    assert_eq!(models(&cl), [SONNET], "the chat of the night before");
+    assert_eq!(cl.refused(), [""; 0]);
+    assert!(dd.tf.all().is_empty(), "Gemini was asked");
     dd.stop().await;
 }

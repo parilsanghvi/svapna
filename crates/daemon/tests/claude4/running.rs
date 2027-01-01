@@ -95,14 +95,16 @@ async fn t08_an_open_question_stays_open() {
     for (given, ran) in [("allowOnce", 1), ("deny", 0)] {
         let (_w, t, mut c, chat, card) = asked("c4t08", &BOTH).await;
         picks(&mut c, &chat.id, SONNET).await;
-        t.push([says("Done.")]);
+        // A command that changed a file brings the reminder to finish.
+        let turns = 1 + ran;
+        t.push((0..turns).map(|_| says("Done.")));
         answered(&mut c, &chat.id, &card, given).await;
         let events = t.collect_answering(&mut c, &chat.id, never).await;
         assert!(events_of(&events, "permissionAsked").is_empty(), "{given}");
         assert_eq!(count(&t, &chat.id, "permissionAsked"), 1, "{given}");
         assert_eq!(lines(&chat), ran, "{given}");
         assert_eq!(results(&t, &chat.id).len(), 1, "{given}");
-        assert_eq!((t.tt.requests().len(), t.bodies().len()), (1, 1));
+        assert_eq!((t.tt.requests().len(), t.bodies().len()), (1, turns));
         let body = t.last_body();
         let result = cl::blocks(&body).filter(|(_, block)| block["type"] == "tool_result");
         assert_eq!(result.count(), 1, "{given}: {body}");
@@ -124,10 +126,10 @@ async fn t40_without_the_new_providers_key() {
         t.wait_idle(&chat.id).await;
         if comes_back {
             picks(&mut c, &chat.id, HELIUM).await;
-            t.tt.push(say("Done."));
+            t.tt.push_all([say("Done."), say("Done.")]);
         } else {
             set_key(&mut c, ProviderId::Claude, &t.claude).await;
-            t.push([says("Done.")]);
+            t.push([says("Done."), says("Done.")]);
         }
         let events = resume(&t, &mut c, &chat.id).await;
         assert_ne!(last(&events, "taskState")["state"], "stopped");

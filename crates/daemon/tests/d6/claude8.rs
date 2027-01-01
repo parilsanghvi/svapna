@@ -12,7 +12,7 @@ use svapna_provider::clock::BoxFuture;
 use svapna_store::{ModelCall, Store};
 
 use crate::cl::{self, COUNT, Cl, MESSAGES, OPUS, Reply, SONNET};
-use crate::claude::{claude_key, models, not_released, on_claude, yes_to_claude};
+use crate::claude::{claude_key, models, not_released, on_claude, updated, yes_to_claude};
 use crate::claude4::{
     Claude, agrees, both, file, is_applied, needs_yes, pick, released, settings, shown, yes_to_both,
 };
@@ -47,7 +47,7 @@ impl Transport for Told {
     }
 }
 
-fn told(say: fn(usize) -> Reply) -> (Claude, Cl) {
+pub fn told(say: fn(usize) -> Reply) -> (Claude, Cl) {
     let key = claude_key();
     let cl = Cl::new(&key, []);
     let told = Told {
@@ -148,7 +148,9 @@ async fn c8_t32_a_build_that_no_longer_dreams_on_claude() {
     let (claude, cl) = told(stuck);
     let config = format!("[dreams]\n{}", yes_to_claude());
     let good = released(Some(config.clone()), &claude);
-    let dd = Off::new("c8t32m", "22 22:50").start(&good).await;
+    let off = Off::new("c8t32m", "22 22:50");
+    updated(&off);
+    let dd = off.start(&good).await;
     dd.script
         .calls(&["r1", "r2", "r3"], &["g1"], &[["a1", "s1", "v1"]]);
     dd.to("22 23:01").await;
@@ -175,7 +177,7 @@ async fn c8_t32_a_build_that_no_longer_dreams_on_claude() {
 
     let mut dd = dd.restart(&good).await;
     assert_eq!(settings(&mut dd.a).await["ask"], false, "no new card");
-    dd.to("24 23:59").await;
+    dd.to("24 21:59").await;
     is_applied(&dd);
     let paid = paid(&cl);
     assert_eq!((paid["r1"], paid["r2"], paid["r3"]), (1, 1, 2), "{paid:?}");
@@ -347,7 +349,7 @@ async fn c8_t10_another_model_of_the_same_provider() {
 }
 
 /// Nothing to learn, in the form a reading is asked for.
-const NOTHING: &str = r#"{"observations":[],"bad_tasks":[],"answers":[]}"#;
+pub const NOTHING: &str = r#"{"observations":[],"bad_tasks":[],"answers":[]}"#;
 
 /// A home with this many chats of one closed task each.
 fn chats(label: &str, count: usize) -> Off {
@@ -457,6 +459,7 @@ async fn c8_t26_t27_the_notes_word_for_what_ended_the_night() {
             ..released(Some(format!("[dreams]\n{}", yes_to_claude())), &claude)
         };
         let off = chats("c8t26", 4);
+        updated(&off);
         off.tf.allow(false);
         let mut dd = off.start(&how).await;
         dd.to("22 22:40").await;
