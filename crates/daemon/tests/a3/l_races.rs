@@ -98,6 +98,7 @@ async fn t57_a_rewrite_after_the_open_fails() {
     let (_w, a, mut c, ca) = auto_on("t57r", &[], &Opts::default()).await;
     let errors: Arc<Mutex<Vec<Option<i32>>>> = Arc::default();
     let seen = Arc::clone(&errors);
+    let checked_out = std::fs::read(ca.clone.join("build.sh")).expect("the script");
     let hook = svapna_agent::seams::on_held(
         &ca.clone,
         Box::new(move |path| {
@@ -112,7 +113,7 @@ async fn t57_a_rewrite_after_the_open_fails() {
     assert!(!errors.is_empty(), "the script was never held");
     assert!(errors.iter().all(|e| *e == Some(32)), "{errors:?}");
     let now = std::fs::read(ca.clone.join("build.sh")).expect("the script");
-    assert_eq!(now, b"echo build-ran\n");
+    assert_eq!(now, checked_out);
     a.fj.done();
 }
 

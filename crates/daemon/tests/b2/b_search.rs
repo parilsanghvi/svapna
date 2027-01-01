@@ -18,7 +18,6 @@ struct Chats {
     tools: String,
     pasted: String,
     both: String,
-    apart: String,
     deleted: String,
     /// The chats with "common", oldest first.
     common: Vec<String>,
@@ -89,6 +88,7 @@ fn seeded(seed: &Seed) -> Chats {
     let mut apart = seed.chat("Sea lemur", 107);
     apart.says(&["one lemur"]);
     apart.says(&["two tapir"]);
+    apart.done();
     let mut hidden = seed.of_kind("ibex", 108, ChatKind::Onboarding);
     hidden.says(&["an ibex"]);
     hidden.done();
@@ -149,7 +149,6 @@ fn seeded(seed: &Seed) -> Chats {
         tools: tools.done(),
         pasted: pasted.done(),
         both: both.done(),
-        apart: apart.done(),
         deleted,
         common,
         three: three.done(),

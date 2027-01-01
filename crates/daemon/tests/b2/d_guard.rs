@@ -182,6 +182,10 @@ async fn t79_t80_t81_nothing_told_logged_or_asked() {
     let meter = d.meter();
     asked_with_marks(&d, &world, &mut w, &chat, &seam).await;
     while let Some(note) = other.next_note(Duration::from_millis(500)).await {
+        // The rules file the test wrote names the denied file.
+        if note["method"] == "rules.status" {
+            continue;
+        }
         assert!(!note.to_string().contains("Zq"), "{note}");
         assert!(note.get("id").is_none(), "another window's answer: {note}");
     }

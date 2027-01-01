@@ -462,8 +462,11 @@ fn message_text(kind: &str, line: &[u8]) -> Option<String> {
     }
 }
 
-/// The chats to search, the newest activity first, each with its title; and how many can't be read.
-fn chats_to_search(shared: &Shared) -> Result<(Vec<(ChatId, Option<String>)>, u32), StoreError> {
+/// A chat with its title.
+type Titled = (ChatId, Option<String>);
+
+/// The chats to search, the newest activity first; and how many can't be read.
+fn chats_to_search(shared: &Shared) -> Result<(Vec<Titled>, u32), StoreError> {
     let mut chats = Vec::new();
     let mut unread = 0;
     for id in shared.store.list_chats()? {

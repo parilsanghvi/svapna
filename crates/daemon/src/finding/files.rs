@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::ops::ControlFlow;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -203,7 +203,7 @@ fn matching<'a>(files: &'a [File], query: &str) -> Vec<&'a File> {
 }
 
 /// Q12: whether the agent may read the file, at once or after the user's own ask rule.
-fn may_read(engine: &Engine, rules: &RulesView, context: &Context, path: PathBuf) -> bool {
+fn may_read(engine: &Engine, rules: &RulesView, context: &Context, path: &Path) -> bool {
     let action = Action::Read {
         path: path.to_string_lossy().into_owned(),
     };
@@ -233,7 +233,7 @@ fn choose(shared: &Shared, place: &Place, listing: &Listing, query: &str) -> Cha
         let context = permit::context(&place.root, &place.start, &shared.home, &profile, &shell);
         files = matching(&listing.files, query)
             .into_iter()
-            .filter(|file| may_read(&engine, &rules, &context, listing.base.join(&file.path)))
+            .filter(|file| may_read(&engine, &rules, &context, &listing.base.join(&file.path)))
             .take(MOST_SHOWN)
             .map(|file| file.path.clone())
             .collect();

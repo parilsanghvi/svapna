@@ -148,7 +148,7 @@ fn mixed(seed: &Seed, oldest_is_use: bool) -> (String, Vec<u64>) {
     (chat.done(), seqs)
 }
 
-/// T-B2-88 (CB10a, FC7): the newest 1,000 in the order of the chat, whichever kind the oldest is.
+/// T-B2-88 (`CB10a`, FC7): the newest 1,000 in the order of the chat, whichever kind the oldest is.
 async fn t88_limit(w: &mut Win, chats: &[(String, Vec<u64>)]) {
     for (chat, seqs) in chats {
         for (query, is_cut) in [("all", true), ("most", false)] {
@@ -190,11 +190,14 @@ fn logs(seed: &Seed) -> Logs {
     }
 }
 
-/// T-B2-91 (CB10a, CB10b): only this chat's own results count; a torn, a damaged and a missing log.
+/// T-B2-91 (`CB10a`, `CB10b`): only this chat's own results count; a torn, a damaged and a missing log.
 async fn t91_logs(on: &On, w: &mut Win, logs: &Logs) {
     let both = [(logs.seqs[0], 1), (logs.seqs[1], 1)];
     assert_eq!(counts(w, &logs.chat, "okapi").await, both);
-    assert!(counts(w, &logs.chat, "stranger").await.is_empty());
+    assert_eq!(
+        counts(w, &logs.chat, "stranger").await,
+        [] as [(u64, u64); 0]
+    );
     let found = counts(w, &logs.namesake, "stranger").await;
     assert_eq!(found, [(logs.namesake_seq, 1)]);
 

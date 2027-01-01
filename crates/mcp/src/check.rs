@@ -139,25 +139,25 @@ pub fn with_codes(text: &str) -> Cow<'_, str> {
     if text.is_ascii() || !text.chars().any(is_look_alike) {
         return Cow::Borrowed(text);
     }
-    let in_word = |c: char| {
+    let is_letter = |c: char| {
         let category = CodePointMapData::<GeneralCategory>::new().get(c);
         GeneralCategoryGroup::Letter.contains(category)
             || GeneralCategoryGroup::Mark.contains(category)
     };
     let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(first) = rest.chars().next() {
-        let is_word = in_word(first);
-        let end = rest
-            .find(|c: char| in_word(c) != is_word)
-            .unwrap_or(rest.len());
-        let (part, after) = rest.split_at(end);
-        rest = after;
-        if !is_word || !part.chars().any(|c| script(c) == Script::Latin) {
-            out.push_str(part);
+    let mut unread = text;
+    while let Some(first) = unread.chars().next() {
+        let is_word = is_letter(first);
+        let end = unread
+            .find(|c: char| is_letter(c) != is_word)
+            .unwrap_or(unread.len());
+        let (piece, after) = unread.split_at(end);
+        unread = after;
+        if !is_word || !piece.chars().any(|c| script(c) == Script::Latin) {
+            out.push_str(piece);
             continue;
         }
-        for c in part.chars() {
+        for c in piece.chars() {
             if is_look_alike(c) {
                 let _ = write!(out, "<U+{:04X}>", c as u32);
             } else {

@@ -119,14 +119,14 @@ impl Files {
                 .expect("a hard link");
         }
         Self {
-            w,
-            d,
-            c,
             seam,
+            c,
+            d,
             project,
             copied,
             copy,
             own,
+            w,
         }
     }
 
@@ -216,6 +216,8 @@ async fn t70_denied(f: &mut Files, w: &mut Win) {
         );
     }
 
+    write_rules(f.d.home(), &other, "v = 1\n");
+    acknowledge(&f.d, &mut f.c, &other).await;
     write_rules(f.d.home(), &f.project, "v = 1\n[[rule\n");
     for chat in &chats {
         assert_eq!(ask(w, chat, "").await.0, Vec::<String>::new());

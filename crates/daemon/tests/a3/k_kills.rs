@@ -274,19 +274,29 @@ async fn go(c: &mut Client, chat: &str) {
 fn after(w: &World, home: Root, replies: Vec<Reply>, judge: Vec<svapna_judge::Verdict>) -> A {
     let (tt, fj) = (Tt::default(), Fj::new());
     tt.push_all(replies);
-    judge.into_iter().for_each(|v| fj.out(v));
+    for v in judge {
+        fj.out(v);
+    }
     A::on(w, home, tt, fj, &Opts::default())
 }
 
 /// Waits until the resumed task's replies are used up and the chat is idle.
 async fn resumed(a: &A, chat: &str) {
-    wait("the resumed run", || {
-        let done = a.tt.remaining() == 0
+    let deadline = Instant::now() + LIMIT;
+    let is_done = || {
+        a.tt.remaining() == 0
             && !stored(a, chat, "resumed").is_empty()
-            && a.meta(chat)["state"] == "idle";
-        done.then_some(())
-    })
-    .await;
+            && a.meta(chat)["state"] == "idle"
+    };
+    while !is_done() {
+        let now = records(a.home(), chat);
+        let left = a.tt.remaining();
+        assert!(
+            Instant::now() < deadline,
+            "the resumed run hangs, {left} replies left: {now:#?}"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 /// T-A3-80 [P]: a daemon killed while an Auto prompt waits: the prompt is cancelled, then its call gets `notRun`, and the resumed task's same call asks again.
@@ -367,7 +377,7 @@ async fn t80_killed_after_the_answer() {
     let a = after(
         &w,
         home,
-        vec![rs(command), say("done")],
+        vec![rs(command), say("done"), say("done")],
         vec![allow_s("machineState")],
     );
     resumed(&a, &ca.id).await;
@@ -490,10 +500,10 @@ async fn t66_copies_after_a_kill() {
     let both: [&[u8]; 2] = [b"echo one\r\n", b"echo two\n"];
     assert_eq!(copies(), both);
 
-    let a = after(&w, home, vec![say("done")], Vec::new());
-    resumed(&a, &ca.id).await;
-    assert_eq!(copies(), both, "both stay over a restart");
+    // Cut off twice in a row, the task waits for the user.
+    let a = after(&w, home, Vec::new(), Vec::new());
     let mut c = a.ready().await;
+    assert_eq!(copies(), both, "both stay over a restart");
     let shown = &prompt["scripts"][0];
     let r = c
         .call(
@@ -572,6 +582,7 @@ async fn t82_state_and_handles_after_a_kill() {
         rs("echo d1"),
         rs("echo b3"),
         rs("./p1.sh"),
+        say("done"),
         say("done"),
     ];
     let a = after(&w, home, replies, vec![block("otherProcesses"), allow_l()]);

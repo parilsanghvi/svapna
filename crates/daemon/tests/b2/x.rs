@@ -164,8 +164,9 @@ impl Writer<'_> {
         self.tool("read_file", &json!({ "path": "a.txt" }), "ok", &ok(text))
     }
 
-    /// Writes the chat's meta, with its title and when it was last active.
-    pub fn done(self) -> String {
+    /// Ends its task, so that the daemon has nothing to resume, and writes the chat's meta, with its title and when it was last active.
+    pub fn done(mut self) -> String {
+        self.record(&json!({ "type": "taskState", "taskId": "t1", "state": "waiting" }));
         self.seed.store.flush_meta(&self.id).expect("the meta");
         let file = self.seed.dir(&self.id()).join("meta.json");
         let mut meta: Value =

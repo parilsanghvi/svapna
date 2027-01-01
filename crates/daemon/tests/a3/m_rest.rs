@@ -321,10 +321,10 @@ async fn t60_a_held_script_cannot_be_changed() {
     let python = "import os, time\nopen('t60.started', 'w').close()\nwhile not os.path.exists('t60.go'):\n    time.sleep(0.1)\n";
     let node = "const fs = require('fs');\nfs.writeFileSync('t60.started', '');\nconst t = setInterval(() => { if (fs.existsSync('t60.go')) clearInterval(t); }, 100);\n";
     let rows = [
-        ("./up/mid/in/w.sh", "w.sh", shell),
-        ("bash up/mid/in/w.sh", "w.sh", shell),
-        ("python up/mid/in/x.py", "x.py", python),
-        ("node up/mid/in/a.js", "a.js", node),
+        ("./up/mid/in/w.sh", "w.sh"),
+        ("bash up/mid/in/w.sh", "w.sh"),
+        ("python up/mid/in/x.py", "x.py"),
+        ("node up/mid/in/a.js", "a.js"),
     ];
     let w = World::new("t60");
     let files = [
@@ -339,7 +339,7 @@ async fn t60_a_held_script_cannot_be_changed() {
     let up = ca.clone.join("up");
     let parent = up.join("mid").join("in");
     let (started, go) = (ca.clone.join("t60.started"), ca.clone.join("t60.go"));
-    for (command, name, text) in rows {
+    for (command, name) in rows {
         let held = Held {
             file: parent.join(name),
             link: w.other.join("t60-link"),
@@ -347,6 +347,7 @@ async fn t60_a_held_script_cannot_be_changed() {
             parent: parent.clone(),
             up: up.clone(),
         };
+        let checked_out = std::fs::read(&held.file).expect("the script");
         a.fj.out(allow_l());
         script(&a, vec![rs(command)]);
         let r = a.send(&mut c, &ca.id, "go").await;
@@ -357,7 +358,7 @@ async fn t60_a_held_script_cannot_be_changed() {
         for by in ["Git Bash", "PowerShell", "Python"] {
             assert_eq!(held.tried(by), all("failed"), "{command}, by {by}");
             let now = std::fs::read(&held.file).expect("the script");
-            assert_eq!(now, text.as_bytes(), "{command}, by {by}");
+            assert_eq!(now, checked_out, "{command}, by {by}");
         }
         std::fs::write(&go, "").expect("go");
         let ev = finish(&a, &mut c, &ca.id).await;
@@ -365,7 +366,7 @@ async fn t60_a_held_script_cannot_be_changed() {
         let (outcome, out) = results(&a, &ca.id).pop().expect("a result");
         assert_eq!(outcome, "ok", "{command}: {out}");
         assert_eq!(held.tried("Python"), all("worked"), "{command}, ended");
-        std::fs::write(&held.file, text).expect("put back");
+        std::fs::write(&held.file, checked_out).expect("put back");
         for file in [&held.link, &started, &go] {
             std::fs::remove_file(file).expect("clean up");
         }

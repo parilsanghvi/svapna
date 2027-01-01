@@ -31,8 +31,8 @@ fn seeded(seed: &Seed, examples: &Value) -> Chats {
     for text in examples["texts"].as_array().expect("texts") {
         random.output(text.as_str().expect("text"));
     }
-    let mut chars = seed.chat("characters", 3);
-    chars.output(&edges(examples).0);
+    let mut odd = seed.chat("characters", 3);
+    odd.output(&edges(examples).0);
 
     let mut words = seed.chat("words", 4);
     words.says(&["flag, needle and onlysaid"]);
@@ -78,7 +78,7 @@ fn seeded(seed: &Seed, examples: &Value) -> Chats {
     let chats = Chats {
         pairs: pairs.done(),
         random: random.done(),
-        chars: chars.done(),
+        chars: odd.done(),
         words: words.done(),
         flags,
         small: small.done(),
@@ -181,7 +181,7 @@ async fn t42_numbers(w: &mut Win, chats: &Chats) {
     }
 }
 
-/// T-B2-43 (FC7, FC1a, Q5): the 1,000 newest results, each with its whole count.
+/// T-B2-43 (FC7, `FC1a`, Q5): the 1,000 newest results, each with its whole count.
 async fn t43_limit(w: &mut Win, chats: &Chats) {
     assert_eq!(
         counts(w, &chats.words, "many").await,
