@@ -400,8 +400,15 @@ impl Link {
         }
     }
 
+    /// Whether the service no longer knows this connection (S6).
+    pub(crate) fn is_forgotten(&self) -> bool {
+        let service = self.service.as_ref();
+        service.is_some_and(ServiceClient::is_forgotten)
+    }
+
     pub(crate) fn is_open(&self) -> bool {
         self.ended.borrow().is_none()
+            && !self.is_forgotten()
             && !self.client.is_closed()
             && !self.client.peer().is_transport_closed()
     }

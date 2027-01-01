@@ -4,14 +4,16 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::error::Error;
 use std::fmt;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use futures_util::StreamExt as _;
 use futures_util::stream::BoxStream;
 use http::{HeaderName, HeaderValue};
-use rmcp::model::{ClientJsonRpcMessage, ClientRequest, ServerJsonRpcMessage, ServerResult};
+use rmcp::model::{
+    ClientJsonRpcMessage, ClientRequest, RequestId, ServerJsonRpcMessage, ServerResult,
+};
 use rmcp::transport::common::client_side_sse::NeverRetry;
 use rmcp::transport::streamable_http_client::{
     SseError, StreamableHttpClient, StreamableHttpClientTransportConfig, StreamableHttpError,
@@ -86,6 +88,8 @@ pub(crate) struct ServiceClient {
     noted: Arc<Mutex<Option<Fault>>>,
     /// Set when an answer in pieces breaks a limit; the library doesn't end the request then.
     cut: Arc<watch::Sender<Option<Fault>>>,
+    /// Whether the service said that it no longer knows this connection's session.
+    forgotten: Arc<AtomicBool>,
 }
 
 impl ServiceClient {
@@ -110,6 +114,7 @@ impl ServiceClient {
             bad_notes: Arc::default(),
             noted: Arc::default(),
             cut: Arc::new(watch::Sender::new(None)),
+            forgotten: Arc::default(),
         })
     }
 
@@ -145,6 +150,11 @@ impl ServiceClient {
     /// Tools the library drops before svapna sees the list, for their header notes (L3).
     pub(crate) fn dropped_tools(&self) -> usize {
         self.bad_notes.load(Ordering::Relaxed)
+    }
+
+    /// Whether only a new connection can go on (S6).
+    pub(crate) fn is_forgotten(&self) -> bool {
+        self.forgotten.load(Ordering::Relaxed)
     }
 
     fn route(&self) -> std::sync::MutexGuard<'_, Route> {
@@ -209,14 +219,18 @@ impl ServiceClient {
         Ok(Some(next))
     }
 
-    /// The answer, with the tools counted that the library will drop, and a stream's fault noted.
+    /// The answer to the request `asked`, with the tools counted that the library will drop, and a stream's fault noted.
     fn watched(
         &self,
         answer: StreamableHttpPostResponse,
         drops_tools: bool,
+        asked: Option<RequestId>,
     ) -> StreamableHttpPostResponse {
         match answer {
-            StreamableHttpPostResponse::Json(message, session) => {
+            StreamableHttpPostResponse::Json(mut message, session) => {
+                if let (ServerJsonRpcMessage::Error(error), Some(asked)) = (&mut message, asked) {
+                    error.id = Some(asked);
+                }
                 if drops_tools {
                     let bad = bad_notes_in(&message);
                     self.bad_notes.fetch_add(bad, Ordering::Relaxed);
@@ -225,6 +239,10 @@ impl ServiceClient {
             }
             StreamableHttpPostResponse::Sse(events, session) => {
                 let me = self.clone();
+                let events = events.map(move |event| match &asked {
+                    Some(asked) => event.map(|event| with_id(event, asked)),
+                    None => event,
+                });
                 let events = events.inspect(move |event| match event {
                     Ok(event) if drops_tools => {
                         let data = event.data.as_deref().unwrap_or_default();
@@ -247,6 +265,35 @@ impl ServiceClient {
             }
             answer => answer,
         }
+    }
+}
+
+/// An event whose error names no request of svapna's, as an answer to the one it came for (S7); any other as it is.
+fn with_id(mut event: Sse, asked: &RequestId) -> Sse {
+    #[derive(serde::Deserialize)]
+    struct Head {
+        error: Option<serde::de::IgnoredAny>,
+    }
+    let data = event.data.as_deref().unwrap_or_default();
+    let is_error = data.contains("\"error\"")
+        && serde_json::from_str::<Head>(data).is_ok_and(|head| head.error.is_some());
+    if is_error
+        && let Ok(ServerJsonRpcMessage::Error(mut error)) = serde_json::from_str(data)
+        && !error.id.as_ref().is_some_and(is_of_svapna)
+    {
+        error.id = Some(asked.clone());
+        if let Ok(data) = serde_json::to_string(&ServerJsonRpcMessage::Error(error)) {
+            event.data = Some(data);
+        }
+    }
+    event
+}
+
+/// svapna's requests have numbers, which some services give back as text.
+fn is_of_svapna(id: &RequestId) -> bool {
+    match id {
+        RequestId::Number(_) => true,
+        RequestId::String(id) => id.parse::<i64>().is_ok(),
     }
 }
 
@@ -337,6 +384,10 @@ impl StreamableHttpClient for ServiceClient {
     ) -> Outcome<StreamableHttpPostResponse> {
         let is_call = matches!(&message, ClientJsonRpcMessage::Request(request)
             if matches!(request.request, ClientRequest::CallToolRequest(_)));
+        let asked = match &message {
+            ClientJsonRpcMessage::Request(request) => Some(request.id.clone()),
+            _ => None,
+        };
         // From this version on the library drops tools with a bad header note; before, svapna finds them in the list.
         let drops_tools = custom_headers
             .get(&HeaderName::from_static("mcp-protocol-version"))
@@ -367,7 +418,10 @@ impl StreamableHttpClient for ServiceClient {
                 Err(e) => Err(StreamableHttpError::Client(e)),
             };
             self.note(answer.as_ref().err().and_then(http_fault));
-            return answer.map(|answer| self.watched(answer, drops_tools));
+            if matches!(answer, Err(StreamableHttpError::SessionExpired)) {
+                self.forgotten.store(true, Ordering::Relaxed);
+            }
+            return answer.map(|answer| self.watched(answer, drops_tools, asked));
         }
     }
 
@@ -463,8 +517,8 @@ fn http_fault(e: &StreamableHttpError<HttpError>) -> Option<Fault> {
         E::UnexpectedServerResponse(_)
         | E::UnexpectedContentType(_)
         | E::Deserialize(_)
-        | E::MissingSessionIdInResponse
-        | E::SessionExpired => Fault::NotAToolServer,
+        | E::MissingSessionIdInResponse => Fault::NotAToolServer,
+        E::SessionExpired => Fault::ConnectionBroke,
         E::ResponseBodyTooLarge { max_size } => Fault::TooLarge {
             limit_mb: max_size / (1024 * 1024),
         },

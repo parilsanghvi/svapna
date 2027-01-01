@@ -40,6 +40,10 @@ The MCP library is `rmcp` 3.17.0, features `client`, `transport-async-rw`, `tran
 - **S4 No repeats.** `reinit_on_expired_session(false)`, no reconnect after a broken answer, `call_tool_once`.
 - **S5** No other address in an answer is contacted: no login pages, icons, linked documents, schema references, nor the message address of the 2024 form.
 
+- **S6 A forgotten session.** A service that answers 404 to the session it gave out doesn't know the connection any more. That use ends with `ConnectionBroke`; for a call "may have run" stays (C2), and it isn't sent again. The connection counts as ended, so the next use opens a new one. A list that is read again before a lookup or a call goes over to the new connection at once, since nothing was called yet. (issue 428)
+- **S7 An error without the request's id.** A request has an HTTP answer of its own, so an error in it is that request's failure, also when it names no request or one svapna never made, as the official servers do. In a stream, an error that names another number of svapna's stays as it is. (issue 429)
+- **S8 Refresh** runs beside the window's other requests, so a service that doesn't answer holds up nothing but its own row. If its entry is changed meanwhile, the entry is read as it is now. (issue 427)
+
 ## 4. Versions
 
 svapna asks with 2026-07-28 and falls back to 2025-11-25. When a server refuses the new one and lists only older ones, svapna connects once more the old way. No version in common, or the 2024 two-address form: `TooOld`, with both sides' versions when known. svapna knows that form by its first event, for which it asks the same address once, for at most 5 seconds; the second address is never asked.
