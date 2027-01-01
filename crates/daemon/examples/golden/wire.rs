@@ -528,7 +528,7 @@ impl Uncounted {
 
 /// Whether a provider that answers so may answer otherwise in a moment.
 const fn is_passing(status: u16) -> bool {
-    matches!(status, 408 | 429 | 500..)
+    matches!(status, 408 | 409 | 429 | 500..)
 }
 
 /// One try of a count: what came, and the number in it.
@@ -546,6 +546,7 @@ async fn count_once(
     let status = response.status;
     match tongue.read_count(&got).filter(|_| status == 200) {
         Some(count) => Ok((got, count)),
+        None if status == 200 => Err(Uncounted::passing("no answer")),
         None => Err(Uncounted {
             why: format!("status {status}"),
             is_final: !is_passing(status),

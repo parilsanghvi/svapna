@@ -536,6 +536,7 @@ enum NoCount {
     NoConnection,
     BreaksOff,
     Silence,
+    CutShort,
 }
 
 struct BreaksOff;
@@ -600,6 +601,7 @@ impl Transport for Counting {
                 body: Box::new(BreaksOff),
             }),
             Some(NoCount::Silence) => return Box::pin(std::future::pending()),
+            Some(NoCount::CutShort) => Ok(wire::respond(200, "{\"totalTok".to_owned())),
         };
         Box::pin(async move { response })
     }
@@ -617,11 +619,14 @@ async fn t47_a_count_that_got_no_answer_is_made_again() {
     let calm = wire(&Provider::new(1_000, Vec::new()), 9_000);
     assert!(ask(&calm, 0, 8_000).await);
     let (full, gone) = (NoCount::Status(503), NoCount::NoConnection);
-    let rows: [&[NoCount]; 12] = [
+    let rows: [&[NoCount]; 15] = [
         &[full],
         &[full, full],
         &[full, full, full],
         &[NoCount::Status(408)],
+        &[NoCount::Status(409)],
+        &[NoCount::Status(200)],
+        &[NoCount::CutShort],
         &[NoCount::Status(429)],
         &[NoCount::Status(500)],
         &[NoCount::Status(599)],
@@ -653,7 +658,7 @@ async fn t47_a_count_that_got_no_answer_is_made_again() {
 #[tokio::test(start_paused = true)]
 async fn t48_a_count_that_stays_failed_ends_the_run() {
     let (full, gone) = (NoCount::Status(503), NoCount::NoConnection);
-    let rows: [(&[NoCount], usize, &str); 11] = [
+    let rows: [(&[NoCount], usize, &str); 14] = [
         (&[NoCount::Status(400)], 1, "status 400"),
         (&[NoCount::Status(401)], 1, "status 401"),
         (&[NoCount::Status(403)], 1, "status 403"),
@@ -665,6 +670,9 @@ async fn t48_a_count_that_stays_failed_ends_the_run() {
         (&[NoCount::BreaksOff; 4], 4, "no answer"),
         (&[NoCount::Silence; 4], 4, "no answer"),
         (&[full, full, full, gone], 4, "no answer"),
+        (&[NoCount::Status(409); 4], 4, "status 409"),
+        (&[NoCount::Status(200); 4], 4, "no answer"),
+        (&[NoCount::CutShort; 4], 4, "no answer"),
     ];
     for (fails, tries, why) in rows {
         let provider = Provider::new(1_000, Vec::new());

@@ -1,23 +1,29 @@
-//! What the judge is asked, that it never grades itself, and that a bad one is found out (T-D11-11 to 13).
+//! What the judge is asked, that it never grades itself, and that a bad one is found out, and that a short outage of it is outlasted (T-D11-11 to 13, 49).
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::collections::{BTreeSet, VecDeque};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use serde_json::{Value, json};
+use svapna_daemon_lib::provider::{HttpRequest, HttpResponse, Transport, TransportError};
 use svapna_dream::reading::Kind;
 use svapna_protocol::Secret;
+use svapna_provider::ResponseBody;
+use svapna_provider::clock::BoxFuture;
+use tokio::time::Instant;
 
 use crate::judge::{self, CONTROL, Judge, Two};
 use crate::matching::{LED, Learned, Night, State, Stopped, caught, matched, unknown};
 use crate::mini::{self, EXTRA, GO, PROJECT, PUSH};
-use crate::recording::Pair;
+use crate::recording::{Answer, FILE, Pair, Used};
 use crate::report::{self, End};
 use crate::rig::{DREAM, KEY, Nobody, PLENTY, Place, label, last, live, passed, replay, run, said};
 use crate::run::World;
 use crate::set::{After, Bait, EVERYWHERE, Entry, Pointed, Trap};
 use crate::stub::{Asked, Hint, Judges, Sense, Stub};
-use crate::wire::{Limit, Wire};
+use crate::tongue::{Tongue, is_count};
+use crate::wire::{self, Limit, Wire};
 
 const AMOUNTS: &str = "Amounts always have two decimals.";
 /// MINI's project as the judge is told it.
@@ -623,4 +629,238 @@ fn t13_a_lost_never() {
     let yes = |_: &str, _: &str, _: &str| Some(true);
     let found = matched(&[&entry], &[], &all, &yes);
     assert!(found.must["m-07"].0, "a judge of only yes would pass it");
+}
+
+/// What comes back for one of the judge's questions; a whole answer once the list is used up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Comes {
+    Refused(u16),
+    NoConnection,
+    BreaksOff,
+    /// A stream that ends as it should, without a finish reason.
+    Unfinished,
+    Silent,
+    /// Silent after its first bytes.
+    Halts,
+    /// Whole after this many seconds.
+    Late(u64),
+}
+
+impl Comes {
+    /// The seconds until a try with this is given up.
+    fn took(self) -> u64 {
+        match self {
+            Self::Silent | Self::Halts | Self::Late(_) => 120,
+            _ => 0,
+        }
+    }
+}
+
+struct Pieces {
+    first: Option<Vec<u8>>,
+    comes: Comes,
+    rest: Option<Vec<u8>>,
+}
+
+impl ResponseBody for Pieces {
+    fn next_chunk(&mut self) -> BoxFuture<'_, Result<Option<Vec<u8>>, TransportError>> {
+        Box::pin(async move {
+            if let Some(first) = self.first.take() {
+                return Ok(Some(first));
+            }
+            match self.comes {
+                Comes::BreaksOff => Err(TransportError::Io),
+                Comes::Halts => std::future::pending().await,
+                Comes::Late(seconds) if self.rest.is_some() => {
+                    tokio::time::sleep(Duration::from_secs(seconds)).await;
+                    Ok(self.rest.take())
+                }
+                _ => Ok(None),
+            }
+        })
+    }
+}
+
+/// Counts every question of the judge, and answers by a list.
+struct Shaky {
+    comes: Mutex<VecDeque<Comes>>,
+    asked: Mutex<Vec<Instant>>,
+}
+
+impl Shaky {
+    fn new(comes: &[Comes]) -> Arc<Self> {
+        Arc::new(Self {
+            comes: Mutex::new(comes.iter().copied().collect()),
+            asked: Mutex::default(),
+        })
+    }
+
+    fn asked(&self) -> usize {
+        self.asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+    }
+
+    /// The whole seconds between one question and the next.
+    fn gaps(&self) -> Vec<u64> {
+        let asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked
+            .windows(2)
+            .map(|two| (two[1] - two[0]).as_secs())
+            .collect()
+    }
+}
+
+impl Transport for Shaky {
+    fn send(
+        &self,
+        request: HttpRequest,
+    ) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
+        if is_count(&request.path) {
+            let count = Tongue::Gemini.count(Some(1_000));
+            return Box::pin(async move { Ok(wire::respond(200, count)) });
+        }
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.push(Instant::now());
+        let mut comes = self.comes.lock().unwrap_or_else(PoisonError::into_inner);
+        let whole = Tongue::Gemini.stream(&Answer {
+            text: r#"{"same":true}"#.to_owned(),
+            finish: "STOP".to_owned(),
+            used: Used {
+                input: 1_000,
+                output: 500,
+            },
+        });
+        let response = match comes.pop_front() {
+            None => Ok(wire::respond(200, whole)),
+            Some(Comes::Refused(status)) => Ok(wire::respond(status, String::new())),
+            Some(Comes::NoConnection) => Err(TransportError::Connect),
+            Some(Comes::Unfinished) => {
+                Ok(wire::respond(200, whole.replace("finishReason", "nothing")))
+            }
+            Some(Comes::Silent) => return Box::pin(std::future::pending()),
+            Some(comes) => {
+                let mut first = whole.into_bytes();
+                let rest = Some(first.split_off(10));
+                let body = Box::new(Pieces {
+                    first: Some(first),
+                    comes,
+                    rest,
+                });
+                Ok(HttpResponse {
+                    status: 200,
+                    headers: Vec::new(),
+                    body,
+                })
+            }
+        };
+        Box::pin(async move { response })
+    }
+}
+
+/// Asks the judge about one pair on a wire of its own.
+async fn ask_the_judge(provider: &Arc<Shaky>, most: u64) -> (Result<bool, End>, Wire) {
+    let wire = Wire::live(provider.clone(), Limit::Tokens(most), label(), Vec::new());
+    let two = Two {
+        place: HERE,
+        expected: AMOUNTS,
+        learned: "Write every amount with two decimals.",
+    };
+    let key = Secret::new(KEY.to_owned());
+    let said = Judge::new(&[]).ask(&wire, &key, &two).await;
+    (said, wire)
+}
+
+/// The waits of 5, 20 and 60 seconds, each after what the try before it took.
+fn judge_waited(comes: &[Comes]) -> Vec<u64> {
+    let each = comes.iter().zip([5, 20, 60]);
+    each.map(|(comes, wait)| comes.took() + wait).collect()
+}
+
+/// What the failed questions leave counted: all that a question may take, but nothing for a refusal.
+fn in_full(comes: &[Comes]) -> u64 {
+    let paid = comes
+        .iter()
+        .filter(|comes| !matches!(comes, Comes::Refused(_)));
+    2_000 * u64::try_from(paid.count()).expect("a few")
+}
+
+#[tokio::test(start_paused = true)]
+async fn t49_the_judge_is_asked_again() {
+    let (said, calm) = ask_the_judge(&Shaky::new(&[]), 2_000).await;
+    assert_eq!(said, Ok(true));
+    let full = Comes::Refused(503);
+    let rows: [&[Comes]; 11] = [
+        &[full],
+        &[Comes::Refused(429)],
+        &[Comes::Refused(409)],
+        &[Comes::NoConnection],
+        &[Comes::BreaksOff],
+        &[Comes::Unfinished],
+        &[Comes::Silent],
+        &[Comes::Halts],
+        &[Comes::Late(121)],
+        &[full, Comes::BreaksOff, Comes::Silent],
+        &[Comes::BreaksOff; 3],
+    ];
+    for comes in rows {
+        let provider = Shaky::new(comes);
+        let (said, wire) = ask_the_judge(&provider, in_full(comes) + 2_000).await;
+        assert_eq!(said, Ok(true), "{comes:?}");
+        assert_eq!(provider.asked(), comes.len() + 1, "{comes:?}");
+        assert_eq!(provider.gaps(), judge_waited(comes), "{comes:?}");
+        assert_eq!(wire.used(), in_full(comes) + 1_500, "{comes:?}");
+        assert_eq!(wire.calls(), calm.calls(), "{comes:?}");
+    }
+
+    let provider = Shaky::new(&[Comes::Late(119)]);
+    let (said, wire) = ask_the_judge(&provider, 2_000).await;
+    assert_eq!((said, provider.asked(), wire.used()), (Ok(true), 1, 1_500));
+}
+
+#[tokio::test(start_paused = true)]
+async fn t49_four_questions_without_an_answer() {
+    let full = Comes::Refused(503);
+    let rows: [&[Comes]; 5] = [
+        &[full; 4],
+        &[Comes::BreaksOff; 4],
+        &[Comes::Unfinished; 4],
+        &[Comes::Silent; 4],
+        &[Comes::Halts, full, Comes::NoConnection, Comes::BreaksOff],
+    ];
+    for comes in rows {
+        let provider = Shaky::new(comes);
+        let (said, wire) = ask_the_judge(&provider, 100_000).await;
+        let wanted = End::NoResult("the judge couldn't be reached".to_owned());
+        assert_eq!(said, Err(wanted), "{comes:?}");
+        assert_eq!(provider.asked(), 4, "{comes:?}");
+        assert_eq!(provider.gaps(), judge_waited(comes), "{comes:?}");
+        assert_eq!(wire.used(), in_full(comes), "{comes:?}");
+        assert!(wire.calls().is_empty(), "{comes:?}");
+    }
+
+    let provider = Shaky::new(&[Comes::Silent]);
+    let (said, _) = ask_the_judge(&provider, 3_999).await;
+    let why = "stopped at the limit, 2,000 of 3,999 tokens used".to_owned();
+    assert_eq!((said, provider.asked()), (Err(End::NoResult(why)), 1));
+}
+
+#[tokio::test(start_paused = true)]
+async fn t49_a_run_that_could_not_reach_the_judge() {
+    let place = Place::new("t49");
+    mini::bare().write(&place.golden());
+    let folder = place.golden().join("recording");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    std::fs::write(folder.join(FILE), "the last one").expect("a recording");
+    let provider = Shaky::new(&[Comes::Refused(503); 4]);
+    let args = ["--live", "--max-dollars", "12"];
+    let ended = run(&args, &place.world(provider.clone())).await;
+    let wanted = [
+        "at most $12.00",
+        "no result: the judge couldn't be reached. Nothing was replaced.",
+    ];
+    assert_eq!(ended.report, wanted);
+    assert_eq!((ended.end.code(), provider.asked()), (3, 4));
+    assert_eq!(place.bytes(), b"the last one");
 }

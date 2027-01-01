@@ -777,6 +777,8 @@ Written from the section PS of the spec and the words above, before any of its c
   | a | one, two and three of status 503 | the count is sent once more for each, then the question once |
   | b | status 408, 429, 500, 599 | as a |
   | c | no connection, a body that breaks off, 30 seconds of silence | as a |
+  | d | status 409 | as a |
+  | e | status 200 with a body that holds no number: empty, or cut short | as a |
 
 - Expect: the waits are 2, 10 and 30 seconds, in that order. The question is answered as if nothing had been. The recording holds one count and one answer for it. The limit has only what the answer used, so a run with exactly enough for the question still asks it.
 - A replay of that recording counts once and asks once, and uses all of it.
@@ -791,10 +793,28 @@ Written from the section PS of the spec and the words above, before any of its c
   | a | status 400, 401, 403, 404 | 1 | `tokens couldn't be counted: status <it>` |
   | b | status 503, four times and more | 4 | `status 503` |
   | c | no answer, four times | 4 | `no answer` |
+  | d | status 409, four times | 4 | `status 409` |
+  | e | status 200 without a number, four times | 4 | `no answer` |
 
 - Expect: exit code 3, `no result: tokens couldn't be counted: <status or no answer>. Nothing was replaced.` The question itself is never sent, nothing is used of the limit, and the old recording is byte-identical.
 - The whole tool with `--live --max-dollars 12` and b says `at most $12.00` before the first count.
 - Plant: a runner that tries every failed status again, or that gives up one try early or one late.
+- Runs: [U], table, on a paused clock.
+
+**T-D11-49 The grader that gives no answer is asked again**
+- Verifies: RU2, RU5.
+- Setup: a provider that counts 1,000 tokens for each question of the grader, whose output limit is 1,000, and fails the questions it was told to. A whole answer uses 1,500.
+
+  | Row | The question | Expect | Counts against the limit |
+  |---|---|---|---|
+  | a | refused (503, 429, 409) | counted and asked again | nothing |
+  | b | no connection, it breaks off in the middle, or its stream ends without a finish reason | as a | in full, 2,000 |
+  | c | silent, before its answer or in the middle of it, or whole only after 121 seconds | as a | in full |
+  | d | whole after 119 seconds | taken, asked once | what it used |
+  | e | four failures of a to c | no fifth try | as a to c |
+
+- Expect: the waits are 5, 20 and 60 seconds, after the 2 minutes that a silent try took. The recording of the calls holds one count and one answer for a question that was answered at last, and nothing for one that never was. A limit with room for one full question stops the second try after a silent first: `stopped at the limit, 2,000 of 3,999 tokens used`. After the fourth failure: exit code 3, `no result: the judge couldn't be reached. Nothing was replaced.`, and the last recording is byte-identical.
+- Plant: a runner that waits for a silent answer for ever, or that ends the run at an answer that breaks off.
 - Runs: [U], table, on a paused clock.
 
 ---
@@ -818,10 +838,10 @@ MN1 and MN2 are the must nots in the spec's order. DELIVERS is "What this packag
 | MT3 | 03, 07, 08, 09, 10, 23, 30 |
 | MT4 | 03, 10, 14, 15, 16, 17, 21, 31, 33 |
 | RU1 | 18, 19, 20, 21, 22, 23, 24, 25, 33 |
-| RU2 | 19, 22, 26, 27, 28, 29, 33, 45, 46, 47, 48 |
+| RU2 | 19, 22, 26, 27, 28, 29, 33, 45, 46, 47, 48, 49 |
 | RU3 | 16, 31, 32, 33 |
 | RU4 | 30, 33 |
-| RU5 | 03, 14, 27, 46, 48 |
+| RU5 | 03, 14, 27, 46, 48, 49 |
 | PS1 | 37, 38 |
 | PS2 | 38 |
 | PS3 | 38 |
