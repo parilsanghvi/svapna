@@ -1081,7 +1081,7 @@ Updated on 29 Dec 2026 to T5, T8, T9 and T10 as Paril settled them, before the c
 - Verifies: I, C2, B8, L1, P4, T1, T7, T8, T10, MN3, MN4, D6-G3
 - [S] `svapna-dream` depends on no provider and not on `svapna-agent`. A request with the role `dream` or `dreamSkeptic` is built in one place, the `Caller` in `svapna-daemon`.
 - [S] No source sets a wake timer, a scheduled task, a service, or a machine-wide registry key, or asks for the screen or away mode.
-- [S] `SVAPNA_DREAM_TRIAL` and `dream-trial.toml` are in no file of `app/`, in no config key and in no text for users. The constant that keeps dreams off is `false` until the switch-on PR. Both variables and the folder's name stand in `dreams/trial.rs` alone, and `GEMINI_API_KEY` is read in one place there. `from_environment`, which reads both, is called once in the product's source: in the daemon's `main.rs`, at its start.
+- [S] `SVAPNA_DREAM_TRIAL` and `dream-trial.toml` are in no file of `app/`, in no config key and in no text for users. The constant that keeps dreams off is `false` until the switch-on PR. Both variables and the folder's name stand in `dreams/trial.rs` alone, and `GEMINI_API_KEY` is read in one place there. `from_environment`, which reads both, is called once in the product's source: in the daemon's `main.rs`, at its start. (The test sign-in of Claude C6 R8 has a function of the same name, which reads neither and isn't counted.)
 - [R] There is no code for a quota setting. Nothing deletes `dream-trial\`. The runner holds D1's run lock for the whole run.
 - Runs: [S] + [R].
 
