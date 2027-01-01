@@ -3,9 +3,9 @@ import type { ReactElement } from "react";
 import { placesOf } from "../../model/finds";
 import { AllOpen } from "../parts/Fold";
 
-// What is drawn but no part of the chat's words, and tool results, which are counted on their own.
+// What is drawn but no part of the chat's words, and tool results, which are counted on their own, with svapna's words between the parts of one.
 const LEFT_OUT =
-  '.sr-only, [aria-hidden="true"], .row-time, .date-line, button:not(.fold), input, textarea, select, [data-tool-result]';
+  '.sr-only, [aria-hidden="true"], .row-time, .date-line, button:not(.fold), input, textarea, select, [data-tool-result], [data-tool-detail]';
 
 const BLOCKS = new Set(
   "ADDRESS ARTICLE ASIDE BLOCKQUOTE BR DD DETAILS DIV DL DT FIELDSET FIGURE FOOTER FORM H1 H2 H3 H4 H5 H6 HEADER HR LI MAIN NAV OL P PRE SECTION SUMMARY TABLE TBODY TD TFOOT TH THEAD TR UL".split(
@@ -70,10 +70,12 @@ export interface Drawn {
 }
 
 // The finds in what is on the page now.
-export function drawnFinds(root: ParentNode, query: string): Drawn {
-  const spots = piecesOf(root).flatMap((piece) =>
-    placesOf(piece.text, query).map((at) => ({ piece, at })),
-  );
+export function drawnFinds(roots: readonly ParentNode[], query: string): Drawn {
+  const spots = roots
+    .flatMap(piecesOf)
+    .flatMap((piece) =>
+      placesOf(piece.text, query).map((at) => ({ piece, at })),
+    );
   return {
     count: spots.length,
     range: (i) => {

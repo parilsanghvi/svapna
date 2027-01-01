@@ -4,7 +4,6 @@ import {
   type ReactElement,
   memo,
   useCallback,
-  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -16,6 +15,7 @@ import {
   firstWaiting,
   isReplayed,
   isWorking,
+  isOutsideTool,
   liveAsk,
   pendingReview,
   runStart,
@@ -56,12 +56,14 @@ import { Helped, TaskNotice } from "./memory/Helped";
 import { keysStandDown } from "./Keys";
 import { ProposalRow } from "./Onboarding";
 import { Button } from "./parts/Button";
-import { AllOpen, Fold } from "./parts/Fold";
+import { Fold } from "./parts/Fold";
 import { Icon } from "./parts/Icon";
 import { ReviewCard } from "./Review";
 import { DateLine, RowTime } from "./RowTime";
 import { TaskActions, TaskDiscarded, TaskEnd } from "./Tasks";
 import { ToolGroupLine } from "./ToolGroup";
+import { OutsideToolLine } from "./OutsideLine";
+import { useToolLine } from "./toolLine";
 import { CopyButton, readOnlyLine } from "./Workspace";
 
 const WRITE_TOOLS = ["edit_file", "write_file", "run_shell"];
@@ -155,22 +157,6 @@ function StopRow({
       )}
     </div>
   );
-}
-
-// pol5 KY4: a call's details stay open for as long as the app runs, so Ctrl+O can close them all.
-function useToolLine(
-  store: AppStore,
-  chatId: string,
-  rowId: string,
-): [boolean, () => void] {
-  const isAllOpen = useContext(AllOpen);
-  const open = useAppState(store, (s) => s.toolLines[chatId]?.[rowId] === true);
-  return [
-    isAllOpen || open,
-    () => {
-      store.toggleToolLine(chatId, rowId);
-    },
-  ];
 }
 
 function ToolLine({
@@ -349,7 +335,11 @@ const RowView = memo(function RowView({
         </div>
       );
     case "tool":
-      return <ToolLine row={row} chatId={chatId} store={store} />;
+      return isOutsideTool(row.name) ? (
+        <OutsideToolLine row={row} chatId={chatId} store={store} />
+      ) : (
+        <ToolLine row={row} chatId={chatId} store={store} />
+      );
     case "retry":
       return live ? (
         <Countdown row={row} />
@@ -756,7 +746,14 @@ export function ChatRows({
   const followAfter = useRef(false);
   const tallCard = (el: HTMLElement) => {
     const card = el.querySelector<HTMLElement>("[data-ask-live]");
-    return card !== null && card.offsetHeight > el.clientHeight ? card : null;
+    if (card === null) {
+      return null;
+    }
+    // The first line of an MCP tool's card says whose tool it is, so the chat's end never cuts it off (V2.6 MCP5).
+    const isCutOff =
+      card.classList.contains("out-card") &&
+      topOf(el, card) < el.scrollHeight - el.clientHeight;
+    return card.offsetHeight > el.clientHeight || isCutOff ? card : null;
   };
   const topOf = (el: HTMLElement, card: HTMLElement) =>
     el.scrollTop +

@@ -433,7 +433,7 @@ describe("T-B2-48 when a search starts and stops (SE3, N1)", () => {
     expect(stops(s)).toBe(1);
   });
 
-  test.each(["c1", "Settings", "Memory"])(
+  test.each(["c1", "Settings", "Memory", "MCP servers"])(
     "e: Esc and Back lead to the page before: %s",
     async (before) => {
       const s = await open();
@@ -442,6 +442,8 @@ describe("T-B2-48 when a search starts and stops (SE3, N1)", () => {
           s.store.openSettings("p-c1");
         } else if (before === "Memory") {
           s.store.openMemory({ kind: "user" });
+        } else if (before === "MCP servers") {
+          s.store.openServers("p-c1");
         }
       });
       await settle();

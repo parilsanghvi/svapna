@@ -10,8 +10,7 @@ import {
   useState,
 } from "react";
 import type { ChatFindResult } from "../../generated/ChatFindResult";
-import type { Row } from "../../model/chat";
-import { escapedText } from "../../model/escape";
+import { type Row, isOutsideTool } from "../../model/chat";
 import {
   FIND_COPY,
   type Found,
@@ -21,6 +20,7 @@ import {
   countCopy,
   countIn,
   numberOf,
+  resultTexts,
   rowAt,
   searchedRows,
   sizeOf,
@@ -207,8 +207,9 @@ function slotOf(scroller: HTMLElement | null, index: number) {
   );
 }
 
-const resultOf = (slot: HTMLElement) =>
-  slot.querySelector<HTMLElement>("[data-tool-result]");
+const resultsOf = (slot: HTMLElement) => [
+  ...slot.querySelectorAll<HTMLElement>("[data-tool-result]"),
+];
 
 const rectsOf = (range: Range): DOMRect[] =>
   "getClientRects" in range ? [...range.getClientRects()] : [];
@@ -306,6 +307,7 @@ export function FindBar({
   const newest = Math.max(0, ...searched.map((s) => resultSeqOf(s) ?? 0));
   const answer = useAnswer(store, chatId, query, newest);
   const loaded = useAppState(store, (s) => s.toolResults);
+  const outsides = useAppState(store, (s) => s.outsideResults);
 
   const found = useMemo(() => {
     const hits = new Map(
@@ -313,8 +315,9 @@ export function FindBar({
     );
     return searched.map((s): Found => {
       const seq = resultSeqOf(s);
-      const result =
-        seq === null ? undefined : loaded[`${chatId}:${String(seq)}`];
+      const at = `${chatId}:${String(seq)}`;
+      const result = seq === null ? undefined : loaded[at];
+      const row = s.shown.kind === "row" ? s.shown.row : null;
       return {
         key: s.shown.key,
         group: s.group,
@@ -322,12 +325,12 @@ export function FindBar({
         result:
           seq === null || query === ""
             ? 0
-            : result === undefined
+            : result === undefined || row?.kind !== "tool"
               ? (hits.get(seq) ?? 0)
-              : countIn([escapedText(result)], query),
+              : countIn(resultTexts(row, result, outsides[at]), query),
       };
     });
-  }, [searched, texts, answer, loaded, chatId, query]);
+  }, [searched, texts, answer, loaded, outsides, chatId, query]);
 
   const [mark, setMark] = useState<Mark | null>(null);
   const markedFor = useRef<string | null>(null);
@@ -350,22 +353,17 @@ export function FindBar({
     if (words !== "") {
       for (const slot of scroller.querySelectorAll<HTMLElement>(".row-slot")) {
         const key = list.items[Number(slot.dataset.index)]?.key;
-        const own = drawnFinds(slot, words);
-        const result = resultOf(slot);
-        const inResult = result === null ? null : drawnFinds(result, words);
+        const own = drawnFinds([slot], words);
+        const inResult = drawnFinds(resultsOf(slot), words);
         const isHere = now !== null && key === now.key;
         const size = all.find((f) => f.key === key)?.own ?? 0;
         const atOwn = isHere && now.at < size ? now.at : null;
         const atResult = isHere && now.at >= size ? now.at - size : null;
         marks.push(...marksOf(own, atOwn));
-        if (inResult !== null) {
-          marks.push(...marksOf(inResult, atResult));
-        }
+        marks.push(...marksOf(inResult, atResult));
         if (isHere) {
           current =
-            atOwn !== null
-              ? own.range(atOwn)
-              : (inResult?.range(atResult ?? 0) ?? null);
+            atOwn !== null ? own.range(atOwn) : inResult.range(atResult ?? 0);
         }
       }
     }
@@ -488,8 +486,8 @@ export function FindBar({
       const isInResult = to.at >= target.own;
       const needsMore = () =>
         isInResult
-          ? resultOf(slot) === null
-          : drawnFinds(slot, words).count < target.own;
+          ? resultsOf(slot).length === 0
+          : drawnFinds([slot], words).count < target.own;
       if (needsMore() && row?.kind === "row" && row.row.kind === "tool") {
         open(target.key).line = row.row.id;
         store.toggleToolLine(chatId, row.row.id);
@@ -511,7 +509,7 @@ export function FindBar({
         const key = `${chatId}:${String(seq)}`;
         const read = () => store.getSnapshot().toolResults[key];
         if (seq !== null && read() === undefined) {
-          void store.fetchToolResult(chatId, seq);
+          void store.fetchToolResult(chatId, seq, isOutsideTool(row.row.name));
           await until(read, isOver, RESULT_WAIT_MS);
           await frame();
         }
@@ -521,12 +519,11 @@ export function FindBar({
       }
       const rangeNow = () => {
         const place = slotOf(scroller, indexNow() ?? index);
-        const root = isInResult && place != null ? resultOf(place) : place;
-        return root == null
+        return place == null
           ? null
-          : drawnFinds(root, words).range(
-              isInResult ? to.at - target.own : to.at,
-            );
+          : isInResult
+            ? drawnFinds(resultsOf(place), words).range(to.at - target.own)
+            : drawnFinds([place], words).range(to.at);
       };
       const range = await until(rangeNow, isOver, 200);
       if (isOver()) {
@@ -804,7 +801,7 @@ function startOf(
       return { key: f.key, at: sizeOf(f) - 1 };
     }
     const slot = slotOf(scroller, last);
-    const drawn = slot == null ? null : drawnFinds(slot, query);
+    const drawn = slot == null ? null : drawnFinds([slot], query);
     const below = (at: number) =>
       (rectsOf(drawn?.range(at) ?? document.createRange())[0]?.top ?? 0) >= end;
     let at = (drawn?.count ?? 0) === f.own ? f.own - 1 : sizeOf(f) - 1;

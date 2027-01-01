@@ -20,4 +20,8 @@ rule: string,
 /**
  * For `changed`: the rule as it was.
  */
-previous?: string | null, };
+previous?: string | null, 
+/**
+ * True for an allow rule of an outside tool that svapna has no approval of, so it won't count (V2.6 MCP4 U2).
+ */
+rests?: boolean | null, };

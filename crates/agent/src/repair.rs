@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value};
 use svapna_protocol::{
-    ChatEvent, GateCardAnswer, GateResult, StopReason, TaskClosedBy, TaskRunState,
+    ChatEvent, GateCardAnswer, GateResult, OutsideLine, StopReason, TaskClosedBy, TaskRunState,
     ToolResultOutcome,
 };
 use svapna_provider::ToolOutcome;
@@ -12,11 +12,12 @@ use crate::copy;
 use crate::gate::{self, GateEnd};
 use crate::history::ChatHistory;
 use crate::memory::StartMemory;
-use crate::records::{MODEL_COPY_FIELD, TEXT_FIELD, record_body};
+use crate::records::{MODEL_COPY_FIELD, OUTSIDE_FIELD, TEXT_FIELD, record_body};
 use crate::tail::{
     INTERRUPTED_BY_USER, INTERRUPTED_TEXT, OpenMessage, PendingClose, RunStart, Tail,
 };
 use crate::tools::finish_task::NOT_RUN_FINISHING;
+use crate::tools::outside_line::line_of_cut;
 
 mod onboarding;
 
@@ -34,6 +35,9 @@ pub const SHELL_INTERRUPTED: &str =
 
 /// The result of an edit or write a restart cut off after its `started` record (P2.4 L8, Q45).
 pub const FILE_INTERRUPTED: &str = "interrupted: the file may have been written; read it again";
+
+/// The result of an outside tool's call a restart cut off after its `started` record (V2.6 MCP3 R1).
+pub const OUTSIDE_INTERRUPTED: &str = "interrupted by a restart: the call may have run. Check what it did, or ask the user, before you call it again.";
 
 /// What a repair needs besides the records.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,7 +163,7 @@ impl Repairer<'_> {
         what: &str,
     ) -> Result<(), StoreError> {
         let display = format!("{}: {what}", crate::tools::text::one_line(&name, 40));
-        self.shown_result(call_id, name, text, outcome, display, Map::new())
+        self.shown_result(call_id, name, text, outcome, (display, None), Map::new())
     }
 
     fn shown_result(
@@ -168,7 +172,7 @@ impl Repairer<'_> {
         name: String,
         text: &str,
         outcome: ToolResultOutcome,
-        display: String,
+        (display, outside): (String, Option<OutsideLine>),
         mut stored: Map<String, Value>,
     ) -> Result<(), StoreError> {
         stored.insert(
@@ -184,6 +188,7 @@ impl Repairer<'_> {
                 name,
                 outcome,
                 display,
+                outside,
             },
             stored,
         )
@@ -222,6 +227,7 @@ fn answer_gate(
                 name,
                 outcome: ToolResultOutcome::Ok,
                 display: gate::CANCELLED_DISPLAY.to_owned(),
+                outside: None,
             },
             cancelled_fields(),
         )?;
@@ -236,7 +242,7 @@ fn answer_gate(
             name,
             &text,
             ToolResultOutcome::Error,
-            display,
+            (display, None),
             stored,
         )?;
         return Ok(true);
@@ -300,8 +306,17 @@ fn usage_logged(store: &Store, chat: &ChatId, message_id: &str) -> bool {
     })
 }
 
-/// What `started` records say of calls that began (P2.4 L8): call id to the temporary file's name and folder, `None` for a shell command.
-type Started = std::collections::HashMap<String, Option<(String, String)>>;
+/// What a `started` record says of a call that began (P2.4 L8).
+enum Began {
+    /// An edit or write, with its temporary file's name and folder.
+    File(String, String),
+    Command,
+    /// An outside tool's call, with what the note says (V2.6 MCP3 R1).
+    Outside(Map<String, Value>),
+}
+
+/// The calls that began, by call id.
+type Started = std::collections::HashMap<String, Began>;
 
 fn started_calls(store: &Store, chat: &ChatId) -> Started {
     let mut out = Started::new();
@@ -315,12 +330,13 @@ fn started_calls(store: &Store, chat: &ChatId) -> Started {
         let Some(call) = r.get("callId").and_then(Value::as_str) else {
             continue;
         };
-        let temp = r.get("tempName").and_then(Value::as_str).map(str::to_owned);
-        let folder = r.get("folder").and_then(Value::as_str).map(str::to_owned);
-        out.insert(
-            call.to_owned(),
-            temp.map(|t| (t, folder.unwrap_or_default())),
-        );
+        let text = |field: &str| r.get(field).and_then(Value::as_str).map(str::to_owned);
+        let began = match text("tempName") {
+            Some(temp) => Began::File(temp, text("folder").unwrap_or_default()),
+            None if r.contains_key(OUTSIDE_FIELD) => Began::Outside(r.clone()),
+            None => Began::Command,
+        };
+        out.insert(call.to_owned(), began);
     }
     out
 }
@@ -401,6 +417,7 @@ fn repair_close(
                         name,
                         outcome: ToolResultOutcome::Ok,
                         display: crate::tools::finish_task::display(files),
+                        outside: None,
                     },
                     stored,
                 )?;
@@ -566,28 +583,32 @@ fn repair(
                 r.not_run(call_id, name, NOT_RUN_FINISHING)?;
                 continue;
             }
-            match started.get(&call_id) {
-                Some(Some((temp, folder))) => {
+            let told = match started.get(&call_id) {
+                Some(Began::File(temp, folder)) => {
                     crate::tools::files::remove_leftover(std::path::Path::new(folder), temp);
-                    r.result(
+                    FILE_INTERRUPTED
+                }
+                Some(Began::Command) => SHELL_INTERRUPTED,
+                Some(Began::Outside(began)) => {
+                    let line = line_of_cut(began, user_stop);
+                    let display =
+                        format!("{}: interrupted", crate::tools::text::one_line(&name, 40));
+                    r.shown_result(
                         call_id,
                         name,
-                        FILE_INTERRUPTED,
+                        OUTSIDE_INTERRUPTED,
                         ToolResultOutcome::Error,
-                        "interrupted",
+                        (display, Some(line)),
+                        Map::new(),
                     )?;
+                    continue;
                 }
-                Some(None) => {
-                    r.result(
-                        call_id,
-                        name,
-                        SHELL_INTERRUPTED,
-                        ToolResultOutcome::Error,
-                        "interrupted",
-                    )?;
+                None => {
+                    r.not_run(call_id, name, text)?;
+                    continue;
                 }
-                None => r.not_run(call_id, name, text)?,
-            }
+            };
+            r.result(call_id, name, told, ToolResultOutcome::Error, "interrupted")?;
         }
         // O3 R7: a run held on the project's settings, or past its allowance, ends as it would have.
         let tail = r.target.tail();

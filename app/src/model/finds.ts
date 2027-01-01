@@ -1,6 +1,9 @@
 // What counts as a find (B2 FC2, Q3), the same rule as the daemon's `finding/text.rs`: letter case folded character by character, finds never overlap.
 import { displayRows, type DisplayRow, type Undos } from "./fold";
-import type { Row } from "./chat";
+import { type Row, isOutsideTool } from "./chat";
+import { escapedText, nameText } from "./escape";
+import type { OutsideHow } from "../generated/OutsideHow";
+import type { OutsideResult } from "../generated/OutsideResult";
 
 export const MOST_QUERY = 200;
 export const MOST_MARKS = 200;
@@ -41,6 +44,29 @@ export function countIn(texts: readonly string[], query: string): number {
 export function cutQuery(text: string): string {
   const [line = ""] = text.trim().split(/[\r\n]/, 1);
   return Array.from(line).slice(0, MOST_QUERY).join("");
+}
+
+// Whether an MCP tool was used, not only looked up or read on.
+export const isUse = (how: OutsideHow): boolean =>
+  how !== "lookup" && how !== "search" && how !== "read";
+
+// The texts of a tool's result that its opened line shows; the daemon counts the same ones (`finding.rs`).
+export function resultTexts(
+  { name, outside }: Extract<Row, { kind: "tool" }>,
+  text: string,
+  kept: OutsideResult | undefined,
+): string[] {
+  if (!isOutsideTool(name)) {
+    return [escapedText(text)];
+  }
+  if (outside === null || !isUse(outside.how) || kept === undefined) {
+    return [nameText(text, true)];
+  }
+  const input = kept.input == null ? null : JSON.stringify(kept.input, null, 2);
+  const answer = outside.isEmpty ? null : kept.kept;
+  return [kept.fault, kept.serverText, input, answer]
+    .filter((one) => one != null && one !== "")
+    .map((one) => nameText(one ?? "", true));
 }
 
 // Every row of a chat with all its groups open, each with the group that holds it.

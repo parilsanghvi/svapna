@@ -274,6 +274,12 @@ pub fn rules_state_path(root: &Path, project: &ProjectId) -> PathBuf {
     rules_dir(root).join(format!("{}.state.json", project.as_str()))
 }
 
+/// `tools-approved\<projectId>\`: the tools of outside servers as the user approved them, a file per rule (V2.6 MCP4 M5).
+#[must_use]
+pub fn approved_tools_dir(root: &Path, project: &ProjectId) -> PathBuf {
+    root.join("tools-approved").join(project.as_str())
+}
+
 /// `tool-servers.toml`: the outside tool servers the user added, for all projects (V2.6 MCP1 W2).
 #[must_use]
 pub fn tool_servers_path(root: &Path) -> PathBuf {

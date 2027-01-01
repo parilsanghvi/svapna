@@ -15,7 +15,7 @@ use tokio::time::Instant;
 use crate::book::{ReadyServer, ReadySetup, ToolServerBook};
 use crate::fault::{CallFailure, Fault};
 use crate::link::{Hides, Link, ToolResult, Why};
-use crate::lists::{ListOf, SavedLists};
+use crate::lists::{ListOf, SavedList, SavedLists};
 use crate::program::{Admitted, Command, ProgramPlace, StartFiles};
 use crate::tools::ToolList;
 
@@ -110,6 +110,8 @@ impl Prepared {
 /// A server's tools, as svapna knows them now.
 #[derive(Debug, Clone)]
 pub struct Found {
+    /// The server's id.
+    pub server_id: String,
     /// The name the user typed.
     pub server: String,
     /// The entry they belong to; a call gives it back.
@@ -293,16 +295,27 @@ impl ToolConnections {
         *lock(&self.listener) = Some(listener);
     }
 
-    /// What a server's page shows of its last reading.
-    #[must_use]
-    pub fn connection(&self, project: &ProjectId, server_id: &str) -> Option<ToolServerConnection> {
-        let (fingerprint, is_program) = self.book.fingerprint(project, server_id)?;
+    /// What was saved of a server as it is now, and whether it is a program.
+    fn saved(&self, project: &ProjectId, server_id: &str) -> Option<(Option<SavedList>, bool)> {
+        let (fingerprint, is_program) = self.book.entry(project, server_id)?;
         let of = ListOf {
             server_id: server_id.to_owned(),
             fingerprint,
             project: is_program.then(|| project.clone()),
         };
-        Some(self.lists.read(&of)?.connection())
+        Some((self.lists.read(&of), is_program))
+    }
+
+    /// What a server's page shows of its last reading.
+    #[must_use]
+    pub fn connection(&self, project: &ProjectId, server_id: &str) -> Option<ToolServerConnection> {
+        Some(self.saved(project, server_id)?.0?.connection())
+    }
+
+    /// The last list that was read of a server, also while it is off; it starts nothing and asks no server.
+    #[must_use]
+    pub fn saved_tools(&self, project: &ProjectId, server_id: &str) -> Option<ToolList> {
+        self.saved(project, server_id)?.0?.list
     }
 
     async fn entry(
@@ -331,6 +344,7 @@ impl ToolConnections {
                 .and_then(|saved| saved.list)
         {
             return Ok(Found {
+                server_id: entry.server_id,
                 server: entry.name,
                 fingerprint: entry.fingerprint,
                 list: Arc::new(list),
@@ -352,9 +366,11 @@ impl ToolConnections {
         who: &Who<'_>,
         entry: ReadyServer,
     ) -> Result<Found, Fault> {
+        let server_id = entry.server_id.clone();
         let (server, fingerprint) = (entry.name.clone(), entry.fingerprint.clone());
         let open = self.open(who, entry).await?;
         Ok(Found {
+            server_id,
             server,
             fingerprint,
             list: open.link.tools(),
@@ -409,6 +425,11 @@ impl ToolConnections {
         if matches!(entry.setup, ReadySetup::Program { .. }) {
             return Err(Fault::NeedsOwnCopy);
         }
+        let (book, at) = (Arc::clone(&self.book), project.clone());
+        let hidden = tokio::task::spawn_blocking(move || book.values_to_hide(&at)).await;
+        let Ok(hidden) = hidden else {
+            return Err(Fault::Stopped);
+        };
         // A slot of its own, so that a change of the entry ends the reading too.
         let page = uuid::Uuid::now_v7().to_string();
         let who = Who {
@@ -416,7 +437,7 @@ impl ToolConnections {
             chat: &page,
             task: &page,
             place: None,
-            hidden: &[],
+            hidden: &hidden,
         };
         let opened = self.open(&who, entry).await;
         self.end_where(Why::Unused, |(of, _), _| *of == page).await;
@@ -589,11 +610,11 @@ impl ToolConnections {
             }
         };
         let link = match (&entry.setup, &place) {
-            (ReadySetup::Service { address, header }, _) => {
+            (ReadySetup::Service { address, headers }, _) => {
                 tokio::select! {
                     biased;
                     fault = given_up => Err(fault),
-                    link = Link::service(address, header.as_ref(), hides) => link,
+                    link = Link::service(address, headers, hides) => link,
                 }
             }
             (ReadySetup::Program { command, args, env }, Some(place)) => {
@@ -694,6 +715,15 @@ impl ToolConnections {
     /// Ends all of a chat's programs and calls: Stop, Discard, or the chat is deleted.
     pub async fn end_chat(&self, chat: &str) {
         self.end_where(Why::Stopped, |(of, _), _| of == chat).await;
+        // What an earlier caller began to end counts too.
+        let ending: Vec<_> = lock(&self.ending)
+            .iter()
+            .filter(|((of, _), _)| of == chat)
+            .map(|(_, gone)| gone.clone())
+            .collect();
+        for mut gone in ending {
+            let _ = gone.wait_for(|gone| *gone).await;
+        }
     }
 
     /// Ends the services' connections of a chat whose task is over; its programs stay until they are idle.

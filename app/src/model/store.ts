@@ -26,6 +26,8 @@ import type { ChatRenameResult } from "../generated/ChatRenameResult";
 import type { ChatStateChangedParams } from "../generated/ChatStateChangedParams";
 import type { ChatSubscribeResult } from "../generated/ChatSubscribeResult";
 import type { ChatToolResultResult } from "../generated/ChatToolResultResult";
+import type { ToolServersListRead } from "../generated/ToolServersListRead";
+import type { ToolServersStatus } from "../generated/ToolServersStatus";
 import type { ChatUnqueueResult } from "../generated/ChatUnqueueResult";
 import type { ChatWorkspaceParams } from "../generated/ChatWorkspaceParams";
 import type { ConfigWarningParams } from "../generated/ConfigWarningParams";
@@ -35,6 +37,7 @@ import type { DreamStatus } from "../generated/DreamStatus";
 import type { MemoryScope } from "../generated/MemoryScope";
 import type { NewRule } from "../generated/NewRule";
 import type { OnboardingStartResult } from "../generated/OnboardingStartResult";
+import type { OutsideResult } from "../generated/OutsideResult";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PermissionScriptTextResult } from "../generated/PermissionScriptTextResult";
 import type { PendingChangedParams } from "../generated/PendingChangedParams";
@@ -132,6 +135,7 @@ import {
   visitOf,
 } from "./memory";
 import { MemoryPages } from "./memoryPages";
+import { NO_SERVERS, ServersBook, type ServersState } from "./servers";
 import { DreamPages, type PagesHost } from "./dreamPages";
 import { type Target, learningPage } from "./dreamNote";
 import { NotedThings } from "./noted";
@@ -235,6 +239,14 @@ export interface RulesAck {
 export type MainView =
   | { kind: "chat" }
   | { kind: "settings"; projectId: string }
+  | {
+      kind: "servers";
+      projectId: string;
+      origin: MemoryOrigin;
+      hasForm: boolean;
+      // The held change over an open form.
+      showsChange: boolean;
+    }
   | { kind: "onboardingForm"; projectId: string }
   | { kind: "memory"; scope: MemoryScope; page: MemoryPage }
   | { kind: "dreams"; page: DreamPage }
@@ -376,6 +388,8 @@ export interface AppState {
   keyCardClosedAt: string | null;
   keySaved: boolean;
   toolResults: Record<string, string>;
+  // What a use of an MCP tool sent and got, by the same key (V2.6 MCP5 D5).
+  outsideResults: Record<string, OutsideResult>;
   answers: Record<string, AnswerState>;
   gateAnswers: Record<string, GateAnswerState>;
   reviewAnswers: Record<string, ReviewAnswerState>;
@@ -428,6 +442,9 @@ export interface AppState {
   onboardingDrafts: Record<string, OnboardingDraft | null>;
   onboardingForm: OnboardingForm | null;
   settingsReturn: SettingsReturn;
+  // The section of the settings page to come back to.
+  settingsPlace: "servers" | null;
+  servers: ServersState;
   draftDeleted: boolean;
   // UI-2 UC6: the chats whose own unused delete is unanswered.
   leaving: Record<string, true>;
@@ -463,6 +480,7 @@ const initial: AppState = {
   keyCardClosedAt: null,
   keySaved: false,
   toolResults: {},
+  outsideResults: {},
   answers: {},
   gateAnswers: {},
   reviewAnswers: {},
@@ -514,6 +532,8 @@ const initial: AppState = {
   onboardingDrafts: {},
   onboardingForm: null,
   settingsReturn: "chat",
+  settingsPlace: null,
+  servers: NO_SERVERS,
   draftDeleted: false,
   leaving: {},
   composerFocus: 0,
@@ -674,6 +694,20 @@ export class AppStore {
   };
   readonly dreaming: DreamPages = new DreamPages(this.dreamsHost);
   readonly noted: NotedThings = new NotedThings(this.dreamsHost);
+
+  readonly mcp: ServersBook = new ServersBook({
+    req: (method, params) => this.req(method, params),
+    connected: () => this.state.connection === "connected",
+    servers: () => this.state.servers,
+    set: (servers) => {
+      this.set({ servers });
+    },
+    shown: () => this.serversProject() ?? this.settingsProject(),
+    chat: () => this.heldShown(),
+  });
+  // An open form with unsaved input; it asks before anything takes its place (V2.6 MCP5).
+  private hold: ((go: () => unknown) => void) | null = null;
+  private isLeaving = false;
 
   constructor(
     readonly relay: Relay,
@@ -1028,6 +1062,7 @@ export class AppStore {
     this.memory.onConnected();
     this.noted.onConnected();
     this.dreaming.onConnected();
+    this.mcp.onConnected();
     if (
       this.state.deleteConfirm !== null &&
       this.state.deleteAsk.phase === "reading"
@@ -1194,6 +1229,14 @@ export class AppStore {
         return;
       case "dream.changed":
         this.dreaming.onChanged();
+        return;
+      case "toolServers.changed":
+        this.mcp.onChanged(params as ToolServersStatus);
+        this.reloadShownRules();
+        return;
+      case "toolServers.listRead":
+        this.mcp.onListRead(params as ToolServersListRead);
+        this.reloadShownRules();
         return;
       case "pending.changed":
         this.noted.onChanged((params as PendingChangedParams).projectId);
@@ -1525,7 +1568,37 @@ export class AppStore {
   }
 
   // S5, N5, C5: only the chat on screen is subscribed; a chat coming back keeps its rows and catches up.
+  holdLeaving(hold: ((go: () => unknown) => void) | null): void {
+    this.hold = hold;
+  }
+
+  // The user leaves the form; one that is still there afterwards, such as after a folder that wasn't picked, is held again.
+  async leaveHeld(go: () => unknown): Promise<void> {
+    this.isLeaving = true;
+    try {
+      await go();
+    } finally {
+      this.isLeaving = false;
+    }
+  }
+
+  // Whether an open form keeps the page; it goes on with `go` once the user leaves the form.
+  private isHeldBack(go: () => unknown): boolean {
+    if (this.hold === null || this.isLeaving) {
+      return false;
+    }
+    this.hold(go);
+    return true;
+  }
+
   openChat(chatId: string): void {
+    if (
+      this.isHeldBack(() => {
+        this.openChat(chatId);
+      })
+    ) {
+      return;
+    }
     if (this.state.mainView.kind !== "chat" || this.state.draftDeleted) {
       this.set({ mainView: { kind: "chat" }, draftDeleted: false });
     }
@@ -1708,6 +1781,9 @@ export class AppStore {
 
   // S3: the native folder picker, then chat.create; a pending ask shows the project card; nothing while not connected.
   async newChat(): Promise<void> {
+    if (this.isHeldBack(() => this.newChat())) {
+      return;
+    }
     if (this.state.connection !== "connected") {
       return;
     }
@@ -1720,6 +1796,9 @@ export class AppStore {
 
   // F3: a new chat in a folder that is already open, with no picker, then S3; nothing while not connected.
   async newChatIn(folder: string): Promise<void> {
+    if (this.isHeldBack(() => this.newChatIn(folder))) {
+      return;
+    }
     if (this.state.connection !== "connected" || this.staysOn(folder)) {
       return;
     }
@@ -2414,6 +2493,14 @@ export class AppStore {
     return this.settingsProject() ?? this.formProject();
   }
 
+  // To the change of the MCP servers' list, from a chat.
+  openHeldServers(): void {
+    const project = this.heldShown();
+    if (project !== null) {
+      this.openServers(project);
+    }
+  }
+
   // UI-1 HC3: the project whose held settings the main pane already names.
   heldShown(): string | null {
     const { mainView, openChatId, sidebar, views } = this.state;
@@ -3086,6 +3173,13 @@ export class AppStore {
 
   // O9 V8: with a review card's id, the view waits for that card to be drawn.
   private reveal(chatId: string, reviewCardId: string | null = null): void {
+    if (
+      this.isHeldBack(() => {
+        this.reveal(chatId, reviewCardId);
+      })
+    ) {
+      return;
+    }
     this.set({ reveal: chatId, revealReview: reviewCardId });
     this.openChat(chatId);
   }
@@ -3692,6 +3786,13 @@ export class AppStore {
   }
 
   openSearch(words: string): void {
+    if (
+      this.isHeldBack(() => {
+        this.openSearch(words);
+      })
+    ) {
+      return;
+    }
     const { mainView, search } = this.state;
     const origin =
       mainView.kind === "search" && search !== null
@@ -3721,6 +3822,10 @@ export class AppStore {
         return { kind: "memory", left: this.memory.left() };
       case "dreams":
         return { kind: "dreams", left: this.dreaming.left() };
+      case "servers": {
+        const { projectId, origin } = this.state.mainView;
+        return { kind: "servers", projectId, origin };
+      }
       default:
         return this.originNow(null);
     }
@@ -4119,6 +4224,13 @@ export class AppStore {
     page: MemoryPage = { kind: "list" },
     title: string | null = null,
   ): void {
+    if (
+      this.isHeldBack(() => {
+        this.openMemory(scope, place, page, title);
+      })
+    ) {
+      return;
+    }
     this.hideReviewSecrets();
     this.dreaming.leftNote();
     this.memory.start(scope, this.originNow(place), page, title);
@@ -4151,6 +4263,8 @@ export class AppStore {
           projectId: mainView.projectId,
           back: settingsReturn,
         };
+      case "servers":
+        return mainView.origin;
       default:
         return mainView.kind === "onboardingForm" && form !== null
           ? { kind: "form" }
@@ -4181,6 +4295,13 @@ export class AppStore {
 
   // V2.5 D10b DP1: in place of what was there, as the Memory page.
   openDreams(): void {
+    if (
+      this.isHeldBack(() => {
+        this.openDreams();
+      })
+    ) {
+      return;
+    }
     this.hideReviewSecrets();
     this.dreaming.leftNote();
     this.dreaming.start({ kind: "dreams" }, this.originNow(null));
@@ -4221,6 +4342,8 @@ export class AppStore {
       this.dreaming.restore(origin.left);
     } else if (origin.kind === "memory") {
       this.memory.restore(origin.left);
+    } else if (origin.kind === "servers") {
+      this.showServers(origin.projectId, origin.origin);
     } else if (origin.kind === "settings") {
       const { projectId } = origin;
       this.set({
@@ -4229,6 +4352,7 @@ export class AppStore {
       });
       void this.loadConfig(projectId);
       void this.loadRules(projectId);
+      void this.mcp.load(projectId);
     } else if (origin.kind === "form" && form !== null) {
       const { projectId } = form;
       this.set({ mainView: { kind: "onboardingForm", projectId } });
@@ -4319,7 +4443,12 @@ export class AppStore {
 
   // O9 S1, S3: the page opens in place of the chat, which stays subscribed behind it.
   openSettings(projectId: string): void {
-    if (this.settingsProject() === projectId) {
+    if (
+      this.settingsProject() === projectId ||
+      this.isHeldBack(() => {
+        this.openSettings(projectId);
+      })
+    ) {
       return;
     }
     this.clearCallError(projectId);
@@ -4327,6 +4456,7 @@ export class AppStore {
     const settingsReturn = this.returnFromSettings();
     this.set({
       mainView: { kind: "settings", projectId },
+      settingsPlace: null,
       draftDeleted: false,
       settingsReturn,
       configForms: {
@@ -4344,6 +4474,68 @@ export class AppStore {
     });
     void this.loadConfig(projectId);
     void this.loadRules(projectId);
+    void this.mcp.load(projectId);
+  }
+
+  serversProject(): string | null {
+    const view = this.state.mainView;
+    return view.kind === "servers" ? view.projectId : null;
+  }
+
+  // V2.6 MCP5: the MCP servers page; Back leads to what it was opened from.
+  openServers(projectId: string): void {
+    if (this.state.mainView.kind === "servers") {
+      return;
+    }
+    this.hideReviewSecrets();
+    this.showServers(projectId, this.originNow(null));
+  }
+
+  private showServers(projectId: string, origin: MemoryOrigin): void {
+    this.set({
+      mainView: {
+        kind: "servers",
+        projectId,
+        origin,
+        hasForm: false,
+        showsChange: false,
+      },
+      draftDeleted: false,
+    });
+    this.mcp.open(projectId);
+  }
+
+  // "See the change": over an open form, or on the page itself.
+  showServerChange(shows: boolean): void {
+    const { mainView } = this.state;
+    if (mainView.kind === "servers") {
+      this.set({ mainView: { ...mainView, showsChange: shows } });
+    }
+  }
+
+  noteServerForm(hasForm: boolean): void {
+    const { mainView } = this.state;
+    if (mainView.kind === "servers") {
+      this.set({ mainView: { ...mainView, hasForm, showsChange: false } });
+    }
+  }
+
+  wantsServerChange(): boolean {
+    const { mainView, servers } = this.state;
+    return (
+      mainView.kind === "servers" &&
+      mainView.origin.kind !== "settings" &&
+      servers.status !== null &&
+      servers.status.state !== "ok"
+    );
+  }
+
+  leaveServers(): void {
+    const { mainView } = this.state;
+    if (mainView.kind === "servers") {
+      this.set({ settingsPlace: "servers" });
+      this.leaveMemory(mainView.origin);
+    }
   }
 
   // M5 PG3: a memory page whose Back leads to settings adds no step.
@@ -4353,6 +4545,10 @@ export class AppStore {
     switch (mainView.kind) {
       case "settings":
         return settingsReturn;
+      case "servers":
+        return mainView.origin.kind === "settings"
+          ? this.settingsBack(mainView.origin.back)
+          : "chat";
       case "memory":
         return memory.trail.length === 1 && memory.origin.kind === "settings"
           ? this.settingsBack(memory.origin.back)
@@ -4654,6 +4850,14 @@ export class AppStore {
     this.set({ rulesForms: { ...this.state.rulesForms, [projectId]: f } });
   }
 
+  // The rules list says how a rule's server is and whether it has the tool (V2.6 MCP5 B10).
+  private reloadShownRules(): void {
+    const project = this.settingsProject();
+    if (project !== null) {
+      void this.loadRules(project);
+    }
+  }
+
   // O9 R1: the project's rules, only the newest answer counting.
   private async loadRules(projectId: string): Promise<void> {
     if (this.state.connection !== "connected") {
@@ -4773,7 +4977,11 @@ export class AppStore {
     return error === null;
   }
 
-  async fetchToolResult(chatId: string, seq: number): Promise<void> {
+  async fetchToolResult(
+    chatId: string,
+    seq: number,
+    isOutside = false,
+  ): Promise<void> {
     const key = `${chatId}:${String(seq)}`;
     if (key in this.state.toolResults || this.fetching.has(key)) {
       return;
@@ -4784,7 +4992,14 @@ export class AppStore {
       const r = await this.req<ChatToolResultResult>("chat.toolResult", {
         chatId,
         seq,
+        ...(isOutside && { withKept: true }),
       });
+      if (r.outside != null) {
+        const { outside } = r;
+        this.set({
+          outsideResults: { ...this.state.outsideResults, [key]: outside },
+        });
+      }
       const copy = r.modelCopy as {
         output?: unknown;
         message?: unknown;

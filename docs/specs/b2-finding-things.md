@@ -112,7 +112,7 @@ For Paril's veto: the keys Ctrl+K, Ctrl+F, F3; four new methods for the window t
 - **PP6** With the file list open in a small window, no card button is left half cut above it.
 
 ## Changes while building (31 Dec)
-- **CB1** `chat.find`, `chat.search`, `chat.stopSearch` and `chat.files` come in one pull request and one protocol version (22).
+- **CB1** `chat.find`, `chat.search`, `chat.stopSearch` and `chat.files` come in one pull request and one protocol version (23).
 - **CB2** SE4: each found line also says `byUser`, so the page can show "You:" or "svapna:".
 - **CB3** SE1: the results are one Tab stop (#317), as every long list. Up and Down move.
 - **CB4** SE6: a chat opened from a result has "Back to the search" above its find bar until another chat or page opens. The find bar has the focus, not the message box. Esc closes the bar and gives the focus to the message box, since the search page is gone.
@@ -121,3 +121,9 @@ For Paril's veto: the keys Ctrl+K, Ctrl+F, F3; four new methods for the window t
 - **CB7** PA4: from two characters on, when nothing else matches, "Search all chats" is the one row under "Nothing matches" and Enter chooses it. With one character there is only "Nothing matches". While not connected the row is grey and Enter does nothing (PA7).
 - **CB8** PA9: a typed command is judged also while not connected, and says why it can't run.
 - **CB9** A fresh agent compared the real screens with the pictures (31 Dec): the marked file has the same bar as the palette, a chat in the palette takes two lines when the text is large for the window, a very long file name keeps its folder, and the search box stays in place when a search starts.
+
+## Since MCP tools came in (1 Jan 2027, v9; not read by Neon yet)
+- **CB10** FC2, FC3: a use of an MCP tool counts as a tool's result, and what counts is what its opened line shows of it: what went wrong, the server's own words, the input (kept values hidden) and the whole answer, each on its own. svapna's sentences between them ("What was sent") don't count. Looking up tools and reading on in a kept answer count as what the agent got. The daemon reads these texts from the chat's log, in one pass without a lock, after the one over the messages; a call that a restart cut off has only its input.
+- **CB11** FC4: a long answer of an MCP tool, shown up to 20,000 characters, is shown whole while the find bar is open, and stays whole.
+- **CB12** Ctrl+O closes the lines of MCP tools too, and an opened one stays open when it scrolls out of view, both as with every other tool.
+- **CB13** SE1: a search opened from the MCP servers page leads back to that page. A server form with something entered asks first, as it does before every other page.

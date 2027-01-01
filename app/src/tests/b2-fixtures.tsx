@@ -31,6 +31,17 @@ export const win = (o: WinOpts): Promise<Setup> =>
         unread: 0,
         stopped: false,
       }));
+      fr.on("toolServers.list", () => ({
+        status: {
+          state: "ok",
+          hash: null,
+          file: "C:\\h\\servers.toml",
+          changes: null,
+          canPutBack: false,
+          keysLeft: 0,
+        },
+        servers: [],
+      }));
     },
   });
 

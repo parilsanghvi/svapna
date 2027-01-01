@@ -13,6 +13,7 @@ pub const MAX_VALUE_CHARS: usize = 16_384;
 pub const MAX_VALUES_CHARS: usize = 65_536;
 pub const MAX_ARGS: usize = 100;
 pub const MAX_ENV: usize = 100;
+pub const MAX_HEADERS: usize = 100;
 
 /// The header a key goes in unless the user names another.
 pub const DEFAULT_HEADER: &str = "Authorization";
@@ -81,7 +82,9 @@ fn without(text: &str, bad: impl Fn(char) -> bool) -> Checked<()> {
     Ok(())
 }
 
-fn is_hidden(c: char) -> bool {
+/// Whether a character can't be seen or changes how others are read (C1).
+#[must_use]
+pub fn is_hidden(c: char) -> bool {
     let category = CodePointMapData::<GeneralCategory>::new().get(c);
     matches!(
         category,
@@ -147,6 +150,12 @@ pub(crate) fn is_this_pc(host: Option<&Host<&str>>) -> bool {
         Some(Host::Ipv6(ip)) => ip.is_loopback(),
         None => false,
     }
+}
+
+/// Whether an address as the list shows it stays on this PC.
+#[must_use]
+pub fn is_on_this_pc(address: &str) -> bool {
+    Url::parse(address).is_ok_and(|url| is_this_pc(url.host().as_ref()))
 }
 
 fn parsed(raw: &str) -> Checked<Url> {
@@ -270,6 +279,14 @@ pub fn key(header: &str, raw: &str) -> Checked<String> {
     filled(key, MAX_VALUE_CHARS)?;
     without(key, |c| !matches!(c, ' '..='~'))?;
     Ok(key.to_owned())
+}
+
+/// The value of a further header, sent as entered (C3a).
+pub fn header_text(raw: &str) -> Checked<String> {
+    let text = raw.trim();
+    filled(text, MAX_VALUE_CHARS)?;
+    without(text, |c| !matches!(c, ' '..='~'))?;
+    Ok(text.to_owned())
 }
 
 /// What is sent in the header for a key (C3).

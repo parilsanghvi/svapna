@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import type { RulesStatusParams } from "../generated/RulesStatusParams";
+import { liveAsk } from "../model/chat";
 import {
   AUTO_COPY,
   CARD_COPY,
@@ -24,6 +25,7 @@ import { DREAM_COPY, counted } from "../model/dreamCopy";
 import { needsCount } from "../model/dreamNote";
 import { PAGE_COPY, SIGN_COPY, wordsText } from "../model/memoryCopy";
 import { isWaiting } from "../model/review";
+import { SERVER_COPY } from "../model/serverCopy";
 import {
   type AppStore,
   type SidebarEntry,
@@ -503,7 +505,10 @@ export function Sidebar({
   const open = useAppState(store, (s) =>
     s.mainView.kind === "chat" ? s.openChatId : null,
   );
-  const settings = useAppState(store, () => store.settingsProject());
+  const settings = useAppState(
+    store,
+    () => store.settingsProject() ?? store.serversProject(),
+  );
   const memory = useAppState(store, ({ mainView: v }) =>
     v.kind !== "memory"
       ? null
@@ -763,6 +768,30 @@ const CONNECTION_LABEL: Record<string, string> = {
   quit: "Quitting",
 };
 
+const LOW_CHAT_REM = 20.5;
+
+// In a low window the card for an MCP tool takes the room of the notice above the message box (V2.6 MCP5 B4); the height is the one of the styles.
+function useIsChatLow(isAsked: boolean): boolean {
+  const [isLow, setIsLow] = useState(false);
+  useEffect(() => {
+    const chat = document.querySelector(".chat");
+    if (!isAsked || chat === null || typeof ResizeObserver === "undefined") {
+      return undefined;
+    }
+    const watch = new ResizeObserver(() => {
+      const rem = parseFloat(
+        getComputedStyle(document.documentElement).fontSize,
+      );
+      setIsLow(chat.clientHeight < LOW_CHAT_REM * rem);
+    });
+    watch.observe(chat);
+    return () => {
+      watch.disconnect();
+    };
+  }, [isAsked]);
+  return isAsked && isLow;
+}
+
 export function StatusLine({
   store,
   hidden,
@@ -791,6 +820,21 @@ export function StatusLine({
   const needs = useAppState(store, () => store.needsElsewhere());
   const hasUnsent = useAppState(store, () => store.hasUnsentElsewhere());
   const named = useAppState(store, () => store.heldShown());
+  const isUnreadable = useAppState(
+    store,
+    (s) => s.servers.status?.state === "unreadable",
+  );
+  const waitsUnseen = useIsChatLow(
+    useAppState(
+      store,
+      (s) =>
+        (s.servers.status?.state === "changedOutside" ||
+          s.servers.status?.state === "unreadable") &&
+        s.mainView.kind === "chat" &&
+        s.openChatId !== null &&
+        (liveAsk(s.views[s.openChatId])?.outside ?? null) !== null,
+    ),
+  );
   const gemini = usage?.providers.find((p) => p.provider === "gemini");
   const calls =
     gemini === undefined
@@ -834,6 +878,17 @@ export function StatusLine({
             {hasUnsent
               ? SIDEBAR_COPY.needs(needs)
               : SIDEBAR_COPY.waiting(needs)}
+          </Button>
+        )}
+        {waitsUnseen && (
+          <Button
+            kind="link"
+            className="held-small"
+            onClick={() => {
+              store.openHeldServers();
+            }}
+          >
+            {SERVER_COPY[isUnreadable ? "bad.lineCard" : "held.lineCard"]}
           </Button>
         )}
         <span className={`conn ${connection}`}>

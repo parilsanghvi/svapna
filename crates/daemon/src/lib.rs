@@ -428,6 +428,7 @@ fn make_shared(
         home_hash,
         Arc::clone(services.provider.key_store()),
     ));
+    rules.set_servers(Arc::clone(&tool_servers));
     let (servers_hub, servers_store) = (Arc::clone(&chats), Arc::clone(&store));
     tool_servers.set_listener(Arc::new(move |status| {
         tool_servers::broadcast(&servers_hub, &servers_store, status);

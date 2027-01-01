@@ -14,8 +14,8 @@ use svapna_policy::{
 };
 use svapna_protocol::{
     AutoClass, AutoDegraded, AutoOutcome, AutoStage, BlockEntry, ChatEvent, ChatMode, JudgeCause,
-    PermissionAnswer, PermissionAnswerResult, PromptStop, ReadOnlyReason, RulesState, ScriptPin,
-    ScriptView, ToolResultOutcome, Unheld,
+    OutsideLine, PermissionAnswer, PermissionAnswerResult, PromptStop, ReadOnlyReason, RulesState,
+    ScriptPin, ScriptView, ToolResultOutcome, Unheld,
 };
 use svapna_provider::ToolOutcome;
 use tokio::sync::{oneshot, watch};
@@ -31,6 +31,7 @@ use crate::permit::{self, INIT_DECLINED, TARGET_CHANGED, USER_DENIED};
 use crate::rules::RulesView;
 use crate::shell::{self, HeldKeys, RunRequest, Timeout};
 use crate::tools::files::Target;
+use crate::tools::outside_tools::{CALL_TOOL, FIND_TOOL};
 use crate::tools::paths::{PathError, RefusedEntry, Sandbox, is_secret_path};
 use crate::tools::{
     self, EDIT_FILE, LIST, MEMORY_APPLIED, MEMORY_OPEN, READ_FILE, RUN_SHELL, SEARCH, ToolContext,
@@ -47,6 +48,8 @@ pub(super) struct Done {
     pub(super) log: Map<String, Value>,
     /// Stored-only fields of its result.
     pub(super) stored: Map<String, Value>,
+    /// The line of a use of an outside tool (V2.6 MCP5 D4).
+    pub(super) line: Option<OutsideLine>,
 }
 
 impl Done {
@@ -55,6 +58,7 @@ impl Done {
             run,
             log: Map::new(),
             stored: Map::new(),
+            line: None,
         }
     }
 }
@@ -100,7 +104,7 @@ impl Plan {
 /// How the order of checks ended for a call.
 enum Decided {
     Run(Box<Plan>),
-    Done(Done),
+    Done(Box<Done>),
     Stopped,
 }
 
@@ -108,7 +112,7 @@ impl From<Asked> for Decided {
     fn from(asked: Asked) -> Self {
         match asked {
             Asked::Run(plan) => Self::Run(plan),
-            Asked::Fail(run) => Self::Done(Done::of(run)),
+            Asked::Fail(run) => Self::Done(Box::new(Done::of(run))),
             Asked::Stopped => Self::Stopped,
         }
     }
@@ -506,14 +510,15 @@ impl Loop {
         failure(&call.name, denial.text(), "denied")
     }
 
-    /// Runs one valid call and stores its result (L2, R5, H32); `None` when a Stop ended its prompt (A4) or its read of memory. A memory call is no action, so nothing judges it (M3 TD6).
+    /// Runs one valid call and stores its result (L2, R5, H32); `None` when a Stop ended its prompt (A4) or its read of memory. A memory call is no action, so nothing judges it (M3 TD6); an outside tool's call always asks (V2.6 MCP3).
     pub(super) async fn run_call(&mut self, call: &TurnCall) -> Result<Option<bool>, Fault> {
         let started_at = self.rec.now_rfc3339();
         let started = self.clock.now();
-        let done = if matches!(call.name.as_str(), MEMORY_OPEN | MEMORY_APPLIED) {
-            Box::pin(self.memory_call(call)).await
-        } else {
-            self.act(call).await?
+        let done = match call.name.as_str() {
+            MEMORY_OPEN | MEMORY_APPLIED => Box::pin(self.memory_call(call)).await,
+            FIND_TOOL => Box::pin(self.find_outside(call)).await?,
+            CALL_TOOL => Box::pin(self.call_outside(call)).await?,
+            _ => self.act(call).await?,
         };
         let Some(done) = done else {
             return Ok(None);
@@ -560,7 +565,13 @@ impl Loop {
         record.extend(done.log);
         self.rec.log(Value::Object(record)).await;
         self.rec
-            .result_with(call, outcome, &model_copy(&run), run.display, done.stored)
+            .result_with(
+                call,
+                outcome,
+                &model_copy(&run),
+                run.display,
+                (done.stored, done.line),
+            )
             .await
     }
 
@@ -630,7 +641,7 @@ impl Loop {
         };
         let plan = match self.decide(call, &action).await? {
             Decided::Run(plan) => plan,
-            Decided::Done(done) => return Ok(Some(done)),
+            Decided::Done(done) => return Ok(Some(*done)),
             Decided::Stopped => return Ok(None),
         };
         let mut done = self.execute(call, &plan).await;
@@ -862,7 +873,7 @@ impl Loop {
             if decision == Decision::Deny {
                 self.log_decision(call, Decision::Deny, &verdict, code_line.as_ref())
                     .await;
-                return Ok(Decided::Done(denied(&call.name, &verdict)));
+                return Ok(Decided::Done(Box::new(denied(&call.name, &verdict))));
             }
             let (was_denied, sticky) = {
                 let book = self.rec.history.auto();
@@ -899,11 +910,11 @@ impl Loop {
                 );
                 self.log_decision(call, Decision::Deny, &verdict, Some(&l))
                     .await;
-                return Ok(Decided::Done(failure(
+                return Ok(Decided::Done(Box::new(failure(
                     &call.name,
                     &auto::repeat_text(&sticky.class.label),
                     "blocked",
-                )));
+                ))));
             }
             match decision {
                 Decision::Allow => {
@@ -1067,11 +1078,11 @@ impl Loop {
                     .await?;
                     self.log_decision(call, Decision::Deny, &verdict, Some(&l))
                         .await;
-                    return Ok(Decided::Done(failure(
+                    return Ok(Decided::Done(Box::new(failure(
                         &call.name,
                         &auto::block_text(&class.label),
                         "blocked",
-                    )));
+                    ))));
                 }
                 Resolved::Unavailable(cause) if cause.is_outage() => {
                     let mut l = AutoLine::new("fallback", &key, &evidence).judged(
@@ -1113,7 +1124,7 @@ impl Loop {
         if verdict.decision == Decision::Deny {
             self.log_decision(call, Decision::Deny, &verdict, Some(&line))
                 .await;
-            return Ok(Decided::Done(denied(&call.name, &verdict)));
+            return Ok(Decided::Done(Box::new(denied(&call.name, &verdict))));
         }
         let (was_denied, sticky) = {
             let book = self.rec.history.auto();
@@ -1221,7 +1232,10 @@ impl Loop {
     }
 
     /// Waits for the prompt's answer or a Stop.
-    async fn wait_answer(&self, rx: oneshot::Receiver<AnswerRequest>) -> Option<AnswerRequest> {
+    pub(super) async fn wait_answer(
+        &self,
+        rx: oneshot::Receiver<AnswerRequest>,
+    ) -> Option<AnswerRequest> {
         tokio::select! {
             biased;
             () = self.cancel.cancelled() => None,
@@ -1435,6 +1449,7 @@ impl Loop {
             scripts: (!views.is_empty()).then_some(views),
             git_login_off: spec.git.then_some(true),
             gate_check: None,
+            outside: None,
         };
         let Some(rx) = self.open(event, &ask_id, spec.offers.clone()).await? else {
             return Ok(Asked::Fail(
@@ -1759,6 +1774,7 @@ impl Loop {
                         run: file_run.run,
                         log: file_run.log,
                         stored: Map::new(),
+                        line: None,
                     }
                 })
                 .await
@@ -1800,6 +1816,7 @@ impl Loop {
                 );
             }
             let keys = (services.held_keys)();
+            let also_hidden = services.values_to_hide(&ws.project_id);
             let held_keys = keys
                 .as_deref()
                 .map_or(HeldKeys::Unreadable, HeldKeys::Known);
@@ -1817,6 +1834,7 @@ impl Loop {
                 agent_job: &services.agent_job,
                 stop: &stop,
                 git_login_off: login_off,
+                also_hidden: &also_hidden,
             };
             let ran = shell::run(&request);
             let log = ran.log_fields();
@@ -1829,6 +1847,7 @@ impl Loop {
                 },
                 log,
                 stored: Map::new(),
+                line: None,
             }
         })
         .await

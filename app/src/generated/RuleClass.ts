@@ -3,4 +3,4 @@
 /**
  * A rule's tool class (P2.1 R1).
  */
-export type RuleClass = "read" | "write" | "shell";
+export type RuleClass = "read" | "write" | "shell" | "outside";

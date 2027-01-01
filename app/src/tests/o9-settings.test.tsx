@@ -247,6 +247,7 @@ describe("Hygiene", () => {
         "projectConfig.get",
         "rules.list",
         "provider.hasKey",
+        "toolServers.list",
       ]).toContain(m);
     }
     s.srv.configs.p2 = {
@@ -276,7 +277,14 @@ describe("S1 to S4: the page", () => {
     expect(head.querySelectorAll("input, textarea")).toHaveLength(0);
     expect(
       Array.from(head.querySelectorAll("button, a")).map((b) => text(b)),
-    ).toEqual([COPY.S3, COPY.S4, COPY.S5, w("PB1.link"), COPY.S6]);
+    ).toEqual([
+      COPY.S3,
+      COPY.S4,
+      COPY.S5,
+      w("PB1.link"),
+      "MCP servers",
+      COPY.S6,
+    ]);
     expect(text(root)).not.toMatch(/rename/i);
     const stops = Array.from(
       root.querySelectorAll<HTMLElement>(
@@ -419,14 +427,14 @@ describe("S1 to S4: the page", () => {
     });
     await openPage("alpha");
     expect(before(must(held()), must(page().querySelector("h2")))).toBe(true);
-    expect(headings()).toEqual([w("PB1.title"), COPY.S6]);
+    expect(headings()).toEqual([w("PB1.title"), "MCP servers", COPY.S6]);
     expect(page().querySelector(".save-bar")).toBeNull();
     expect(button(page(), COPY.S43).disabled).toBe(false);
     expect(page().querySelectorAll("input[type=number]")).toHaveLength(0);
     const own = Array.from(page().querySelectorAll("h2"), (h) =>
       must(h.closest("section")),
     );
-    expect(own).toHaveLength(2);
+    expect(own).toHaveLength(3);
     for (const el of page().querySelectorAll("textarea, input")) {
       expect(own.some((part) => part.contains(el))).toBe(true);
     }
@@ -440,6 +448,7 @@ describe("S1 to S4: the page", () => {
       COPY.S4,
       COPY.S5,
       w("PB1.title"),
+      "MCP servers",
       COPY.S6,
     ]);
     const again = button(page(), COPY.S43);

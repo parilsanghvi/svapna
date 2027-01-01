@@ -1,11 +1,12 @@
 //! `rules.list`, `rules.add` and `rules.remove` from the rules list (O9 RW).
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use svapna_agent::RulesError;
-use svapna_policy::{Decision, EnvVars, RuleDraft, RulePattern, ToolClass, rule_words};
+use svapna_policy::{Decision, EnvVars, RuleDraft, RulePattern, ToolClass, plain_name, rule_words};
 use svapna_protocol::{
     InvalidParamsReason, NewRule, RuleClass, RuleVerdict, RulesAddResult, RulesListParams,
     RulesRemoveResult,
@@ -48,7 +49,25 @@ async fn with_project<T: Serialize + Send + 'static>(
 pub async fn list(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, ChatError> {
     let p: RulesListParams = params_as(params)?;
     with_project(shared, &p.project_id, |shared, project| {
-        Ok(shared.rules.list(project))
+        let mut result = shared.rules.list(project);
+        let mut read = BTreeMap::new();
+        for view in result
+            .rules
+            .iter_mut()
+            .filter_map(|rule| rule.outside.as_mut())
+        {
+            let Some(name) = &view.tool else { continue };
+            let known = read.entry(view.server_id.clone()).or_insert_with(|| {
+                let list = shared
+                    .tool_connections
+                    .saved_tools(project, &view.server_id)?;
+                let names = list.tools.iter().map(|tool| plain_name(&tool.name));
+                Some(names.collect::<BTreeSet<String>>())
+            });
+            // A server whose tools were never read says nothing of a name.
+            view.is_unknown = known.as_ref().is_some_and(|known| !known.contains(name));
+        }
+        Ok(result)
     })
     .await
 }

@@ -3,7 +3,7 @@
 mod files;
 mod text;
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::ops::ControlFlow;
 use std::pin::Pin;
@@ -12,9 +12,11 @@ use std::sync::{Arc, OnceLock};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use svapna_agent::tools::outside_line::{Facts, line_of, result_of};
 use svapna_protocol::{
     ChatFilesParams, ChatFindParams, ChatFindResult, ChatKind, ChatSearchParams, ChatSearchResult,
-    ChatStopSearchResult, FoundChat, FoundLine, FoundResult, InvalidParamsReason, method,
+    ChatStopSearchResult, FoundChat, FoundLine, FoundResult, InvalidParamsReason, OutsideHow,
+    method,
 };
 use svapna_store::{ChatId, StoreError, USER_MESSAGE_TYPE};
 
@@ -243,7 +245,82 @@ async fn find(
 #[serde(rename_all = "camelCase")]
 struct ToolResultRecord {
     #[serde(default)]
+    call_id: String,
+    #[serde(default)]
     model_copy: Value,
+    #[serde(default)]
+    outside: Option<Facts>,
+}
+
+/// The uses of outside tools met in the chat, by call id: the result's place, and whether its line says the answer was empty.
+type Uses = HashMap<String, (u64, bool)>;
+
+/// Whether an outside tool was used, not only looked up or read on, which shows what the agent got.
+const fn is_use(how: OutsideHow) -> bool {
+    !matches!(
+        how,
+        OutsideHow::Lookup | OutsideHow::Search | OutsideHow::Read
+    )
+}
+
+/// The texts of a use that its opened line shows, the same ones as the window's `resultTexts`.
+fn use_texts(record: Facts, call: &str, is_empty: bool) -> Vec<String> {
+    let result = result_of(&[record], call, true);
+    let texts = [
+        result.fault,
+        result.server_text,
+        result
+            .input
+            .and_then(|input| serde_json::to_string_pretty(&input).ok()),
+        result.kept.filter(|_| !is_empty),
+    ];
+    texts.into_iter().flatten().collect()
+}
+
+fn count_in(texts: &[String], query: &str) -> u64 {
+    texts
+        .iter()
+        .map(|one| text::count(&text::shown(one), query))
+        .sum()
+}
+
+/// The finds in the uses of outside tools, from the log: how a call ended, or else the note that it began.
+fn find_in_uses(
+    shared: &Shared,
+    reading: &Reading,
+    chat: &ChatId,
+    query: &str,
+    uses: &Uses,
+) -> Result<Vec<FoundResult>, StoreError> {
+    let mut counts: HashMap<u64, (bool, u64)> = HashMap::new();
+    if !uses.is_empty() {
+        shared.store.scan_log(chat, |record| {
+            if reading.ended().is_some() {
+                return ControlFlow::Break(());
+            }
+            std::thread::yield_now();
+            let text = |key: &str| record.get(key).and_then(Value::as_str);
+            let has_ended = match text("type") {
+                Some("toolCall") => true,
+                Some("started") => false,
+                _ => return ControlFlow::Continue(()),
+            };
+            let Some((call, &(seq, is_empty))) =
+                text("callId").and_then(|call| uses.get_key_value(call))
+            else {
+                return ControlFlow::Continue(());
+            };
+            if has_ended || !counts.get(&seq).is_some_and(|(ended, _)| *ended) {
+                let count = count_in(&use_texts(record, call, is_empty), query);
+                counts.insert(seq, (has_ended, count));
+            }
+            ControlFlow::Continue(())
+        })?;
+    }
+    let found = counts.into_iter().filter(|(_, (_, count))| *count > 0);
+    Ok(found
+        .map(|(seq, (_, count))| FoundResult { seq, count })
+        .collect())
 }
 
 /// A tool result's text as the window shows it.
@@ -262,6 +339,7 @@ fn find_in(
     query: &str,
 ) -> Result<ChatFindResult, ChatError> {
     let mut hits = VecDeque::new();
+    let mut uses = Uses::new();
     let mut cut = false;
     shared.store.scan_message_lines(chat, |head, line| {
         shared.finding.step(&FindingStep::Record(chat, head.seq));
@@ -271,12 +349,19 @@ fn find_in(
         if head.kind == "toolResult"
             && let Ok(record) = serde_json::from_slice::<ToolResultRecord>(line)
         {
-            let count = text::count(&text::shown(&result_text(&record.model_copy)), query);
-            if count > 0 {
-                hits.push_back(FoundResult {
-                    seq: head.seq,
-                    count,
-                });
+            match record.outside.as_ref().map(line_of) {
+                Some(line) if is_use(line.how) => {
+                    uses.insert(record.call_id, (head.seq, line.is_empty));
+                }
+                _ => {
+                    let count = count_in(&[result_text(&record.model_copy)], query);
+                    if count > 0 {
+                        hits.push_back(FoundResult {
+                            seq: head.seq,
+                            count,
+                        });
+                    }
+                }
             }
             if hits.len() > MOST_RESULTS {
                 hits.pop_front();
@@ -286,13 +371,17 @@ fn find_in(
         std::thread::yield_now();
         ControlFlow::Continue(())
     })?;
+    let mut hits = Vec::from(hits);
+    hits.extend(find_in_uses(shared, reading, chat, query, &uses)?);
+    hits.sort_unstable_by_key(|hit| hit.seq);
+    if hits.len() > MOST_RESULTS {
+        hits.drain(..hits.len() - MOST_RESULTS);
+        cut = true;
+    }
     match reading.ended() {
         Some(Ended::Superseded) => Err(ChatError::Reason(InvalidParamsReason::Superseded)),
         Some(_) => Err(ChatError::Internal),
-        None => Ok(ChatFindResult {
-            hits: hits.into(),
-            cut,
-        }),
+        None => Ok(ChatFindResult { hits, cut }),
     }
 }
 

@@ -76,6 +76,8 @@ pub enum ToolClass {
     Write,
     /// Shell commands.
     Shell,
+    /// Tools of outside servers (V2.6 MCP4 M1); the engine never judges them.
+    Outside,
     /// Any other name, kept so it can be reported.
     Unknown(String),
 }
@@ -88,6 +90,7 @@ impl ToolClass {
             Self::Read => "read",
             Self::Write => "write",
             Self::Shell => "shell",
+            Self::Outside => "outside",
             Self::Unknown(other) => other,
         }
     }
@@ -112,6 +115,7 @@ impl<'de> Deserialize<'de> for ToolClass {
             "read" => Self::Read,
             "write" => Self::Write,
             "shell" => Self::Shell,
+            "outside" => Self::Outside,
             _ => Self::Unknown(name),
         })
     }
@@ -150,6 +154,20 @@ pub enum RulePattern {
         /// Whether no further words may follow.
         #[serde(default)]
         exact: bool,
+    },
+    /// A tool of an outside server, for `outside` rules (V2.6 MCP4 M1).
+    Outside {
+        /// The server's id.
+        server: String,
+        /// The tool's name; only a deny or ask rule may leave it out, for every tool of the server.
+        #[serde(default)]
+        tool: Option<String>,
+        /// For an allow rule: the fingerprint of the server's entry it was made for.
+        #[serde(default)]
+        entry: Option<String>,
+        /// For an allow rule: the hash of the tool it was made for.
+        #[serde(default)]
+        version: Option<String>,
     },
 }
 
