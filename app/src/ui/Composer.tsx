@@ -652,8 +652,11 @@ export function Composer({
         <p id={pictureId} className="picture-note">
           {pictureStop !== null && pictureStop !== "" && (
             <span className="picture-stop">{pictureStop}</span>
-          )}{" "}
-          {PICTURE_COPY.warning}
+          )}
+          {pictureStop === "" && (
+            <span className="picture-reading">{`${PICTURE_COPY.reading}. `}</span>
+          )}
+          <span className="picture-warning">{PICTURE_COPY.warning}</span>
         </p>
       )}
     </div>

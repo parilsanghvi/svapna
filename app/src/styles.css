@@ -1490,6 +1490,7 @@ input[type="checkbox"] {
 @media (prefers-reduced-motion: reduce) {
   .working-dot,
   .waiting-line,
+  .picture-reading,
   .picture-held {
     animation: none;
   }
@@ -1848,8 +1849,8 @@ input[type="checkbox"] {
   bottom: var(--space-0-5);
   min-width: 1lh;
   padding: 0 var(--space-1);
-  font-size: 11px;
-  line-height: 14px;
+  font-size: min(var(--text-xs), 16px);
+  line-height: 1.25;
   text-align: center;
   color: var(--bg);
   background: var(--text);
@@ -1891,7 +1892,12 @@ input[type="checkbox"] {
 }
 
 .picture-stop {
+  display: block;
   color: var(--text);
+}
+
+.box-pictures + .composer-text {
+  max-height: max(1lh, min(10lh, 40vh, 100cqh - 23rem));
 }
 
 .queued-pictures {
@@ -1936,7 +1942,8 @@ input[type="checkbox"] {
   font-size: var(--text-sm);
 }
 
-/* The note would only flash when the file goes at once. */
+/* These would only flash when the file is read or gone at once. */
+.picture-reading,
 .picture-held {
   animation: show-late 1s step-end;
 }
@@ -4040,6 +4047,28 @@ hr.task-start {
 
   .before-composer:not(:empty) ~ .below-rows .composer-text {
     max-height: max(1lh, min(10lh, 40vh, 100cqh - 14rem));
+  }
+
+  /* b8 WI6: pictures go beside the text, and one line under the box is enough. */
+  .composer-box:has(> .box-pictures) {
+    display: grid;
+    grid-template-columns: fit-content(50%) 1fr;
+    gap: var(--space-2) var(--space-4);
+    align-items: center;
+  }
+
+  .composer-box > .composer-bar {
+    grid-column: 1 / -1;
+  }
+
+  .box-pictures:has(> :nth-child(6)) {
+    max-height: 124px;
+    padding: var(--space-3) var(--space-3) 0 0;
+    overflow-y: auto;
+  }
+
+  .picture-stop + .picture-warning {
+    display: none;
   }
 }
 
