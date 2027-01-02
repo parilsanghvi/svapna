@@ -18,7 +18,8 @@ use svapna_agent::{
 };
 use svapna_judge::{ClassTable, CompletionJudge, JudgeInput, JudgeOutcome, MeterHandle};
 use svapna_protocol::{
-    ChatEvent, ChatMode, ProviderId, ReadOnlyReason, Secret, TaskRunState, UserMessageSpan,
+    ChatEvent, ChatMode, ChatPicture, ProviderId, ReadOnlyReason, Secret, TaskRunState,
+    UserMessageSpan,
 };
 use svapna_provider::{
     ClaudeParts, ClaudeProvider, GeminiOptions, GeminiParts, GeminiProvider, Jitter, KeyEntry,
@@ -120,6 +121,8 @@ pub struct Kept {
     points: Mutex<HashMap<(String, String), usize>>,
     without_notes: Mutex<HashSet<String>>,
     queue: Mutex<Vec<QueueEntry>>,
+    /// The pictures of the next message (b8).
+    pub pictures: Mutex<Vec<ChatPicture>>,
     /// The model each chat was changed to, as it changes.
     picked: Mutex<HashMap<String, watch::Sender<Option<String>>>>,
     /// As `picked`, for the thinking level.
@@ -133,7 +136,7 @@ impl Kept {
         lock(&self.queue).push(QueueEntry {
             queue_id: new_task_id(),
             spans: vec![span(text)],
-            pictures: Vec::new(),
+            pictures: std::mem::take(&mut lock(&self.pictures)),
         });
     }
 
@@ -330,6 +333,15 @@ fn span(text: &str) -> UserMessageSpan {
 impl Rig {
     /// Both keys are stored, and CL answers with this script.
     pub fn new(label: &str, script: impl IntoIterator<Item = Reply>) -> Self {
+        Self::reading(label, script, &[])
+    }
+
+    /// As `new`, with these models reading pictures (b8).
+    pub fn reading(
+        label: &str,
+        script: impl IntoIterator<Item = Reply>,
+        models: &'static [&'static str],
+    ) -> Self {
         diagnostics();
         let root = Root::new(label);
         let (home, folder) = (root.dir("home"), root.dir("work"));
@@ -371,7 +383,11 @@ impl Rig {
             cl,
             gm,
             keys,
-            providers: Arc::new(Providers::new(gemini).with_claude_client(claude)),
+            providers: Arc::new(
+                Providers::new(gemini)
+                    .with_claude_client(claude)
+                    .with_picture_models(models),
+            ),
             kept: Arc::default(),
             rules: String::new(),
             shell_timeout: 120,
@@ -451,7 +467,16 @@ impl Rig {
         let is_open = |state| !matches!(state, TaskRunState::Finished | TaskRunState::Discarded);
         let open = history.last_task().filter(|last| is_open(last.state));
         let open = open.map(|last| last.task_id.clone());
-        let seq = self.store.record_user_message(&chat.id, &[span(text)]);
+        let pictures = std::mem::take(&mut *lock(&self.kept.pictures));
+        let spans = [span(text)];
+        let seq = if pictures.is_empty() {
+            self.store.record_user_message(&chat.id, &spans)
+        } else {
+            let id = new_task_id();
+            self.store
+                .record_queued_user_message(&chat.id, &id, None, &spans, &pictures)
+                .map(|stored| stored.seq)
+        };
         let seq = seq.expect("the message");
         let task = open.clone().unwrap_or_else(new_task_id);
         let record = if open.is_some() {
