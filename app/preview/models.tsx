@@ -35,6 +35,7 @@ const LONG_MODEL =
   `gemini-4-${"hydrogen-preview-with-a-long-name-".repeat(6)}`.slice(0, 200);
 const NOTE =
   "The redirect target is read from the session, but logout() clears the session two lines earlier. That explains why a deep link always ends at /home. Before I change the order I want to see who else calls logout(), because the admin pages may rely on the session being empty at that point. If they do, the safer fix is to keep the target in a local variable and leave the order as it is, which also keeps the change to one file and makes the test for it short.";
+import { USAGE, limitStop, reached, totalsOf } from "./usage";
 const REMARK = "Let me see who else calls logout().";
 const REMARK_2 = "Nobody relies on it. I'll read the target first.";
 const ANSWER =
@@ -209,6 +210,7 @@ interface Scene {
   // The thinking level picked (B5 TL1).
   level?: string;
   pasted?: string;
+  hasOpenTask?: boolean;
   then?: (store: AppStore, relay: ModelsRelay) => unknown;
 }
 
@@ -273,6 +275,7 @@ const USED: ProviderUsage[] = [
     inputTokens: 2_300_000,
     cachedInputTokens: 1_100_000,
     outputTokens: 48_200,
+    room: "open",
   },
   {
     provider: "claude",
@@ -281,6 +284,7 @@ const USED: ProviderUsage[] = [
     cachedInputTokens: 510_000,
     cacheWriteTokens: 92_000,
     outputTokens: 12_400,
+    room: "open",
   },
 ];
 const ON = {
@@ -288,6 +292,39 @@ const ON = {
   agreed: ["gemini"],
 } satisfies Partial<DreamSettingsResult>;
 const TO_SONNET = { dream: SONNET, dreamSkeptic: SONNET };
+
+const typeLimits = async (store: AppStore) => {
+  store.openUsage();
+  await new Promise((go) => setTimeout(go, 100));
+  store.usagePages.pick("allTime");
+  store.usagePages.type("gemini", "calls", "1,5");
+  store.usagePages.type("gemini", "tokens", "10,000,000,001");
+  store.usagePages.type("claude", "calls", "1000");
+};
+const usageScene = (
+  at: keyof typeof USAGE,
+  then: Scene["then"] = (store) => {
+    store.openUsage();
+  },
+): Scene => ({
+  usage: totalsOf(USAGE[at]),
+  answers: { "usage.get": () => Promise.resolve(USAGE[at]) },
+  then,
+});
+const atLimit: Scene = {
+  state: "stopped",
+  hasOpenTask: true,
+  events: () => [
+    ...work(),
+    limitStop,
+    {
+      type: "taskState",
+      taskId: "t1",
+      state: "stopped",
+      reason: "dailyLimit",
+    },
+  ],
+};
 
 const SCENES: Record<string, Scene> = {
   "a-closed": {},
@@ -635,6 +672,28 @@ const SCENES: Record<string, Scene> = {
   "g-usage": { model: OPUS, usage: USED },
   "g-usage-gemini": { usage: USED },
   "g-usage-claude-only": { model: OPUS, usage: USED.slice(1) },
+  "h-page": usageScene("normal"),
+  "h-page-dream": usageScene("normal", (store) => {
+    store.openUsage("gemini");
+  }),
+  "h-page-worst": usageScene("worst", typeLimits),
+  "h-page-refused": {
+    ...usageScene("normal", async (store) => {
+      store.openUsage();
+      await new Promise((go) => setTimeout(go, 100));
+      store.usagePages.type("claude", "calls", "40");
+      await store.usagePages.save();
+    }),
+    answers: {
+      "usage.get": () => Promise.resolve(USAGE.normal),
+      "usage.setLimits": refuse(null),
+    },
+  },
+  "h-page-empty": usageScene("empty"),
+  "h-page-records": usageScene("noRecords"),
+  "h-page-file": usageScene("badFile"),
+  "h-stop": { ...atLimit, usage: reached(true) },
+  "h-stop-solved": { ...atLimit, usage: reached(false) },
 };
 
 const name = query.get("s") ?? "a-closed";
@@ -671,7 +730,7 @@ const chat: ChatInfo = {
   lastSeq: events.length,
   mode: scene.mode ?? "ask",
   pendingAsk: false,
-  openTask: false,
+  openTask: scene.hasOpenTask ?? false,
   autoNoticeVersion: null,
   autoDegraded: [],
   workspaceState: "ready",

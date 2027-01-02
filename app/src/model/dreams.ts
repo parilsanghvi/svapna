@@ -1,6 +1,8 @@
 // What the window knows of dreams, and what can be said of it without asking (V2.5 D10b).
 import { DREAM_COPY } from "./dreamCopy";
 import { type ActionId, SLASH_COMMANDS } from "./palette";
+import type { DreamSize } from "../generated/DreamSize";
+import type { ProviderId } from "../generated/ProviderId";
 import type { DreamLearning } from "../generated/DreamLearning";
 import type { DreamMarksResult } from "../generated/DreamMarksResult";
 import type { DreamMemoryResult } from "../generated/DreamMemoryResult";
@@ -157,6 +159,14 @@ export interface DreamsLeft {
 
 export type FocusOn = "heading" | "card" | "notice" | "limit";
 
+export interface NowSaid {
+  why: string;
+  fault: DreamFault | null;
+  // With a reason about a daily limit: whose, and what a dream needs (b6 D5c, D8).
+  provider?: ProviderId | undefined;
+  size?: DreamSize | undefined;
+}
+
 export interface DreamsState {
   on: boolean;
   said: Said | null;
@@ -170,7 +180,7 @@ export interface DreamsState {
   status: DreamStatus | null;
   statusFault: DreamFault | null;
   // Why "Dream now" started nothing, until the next status or change.
-  nowSaid: { why: string; fault: DreamFault | null } | null;
+  nowSaid: NowSaid | null;
   stop: "none" | "stopping" | "stopped" | "nothing";
   notes: { value: DreamNotesResult; readAt: number } | null;
   notesFault: DreamFault | null;

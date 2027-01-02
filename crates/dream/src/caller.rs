@@ -334,6 +334,8 @@ pub struct Caller<'a> {
     over: Option<Over>,
     /// Whether the last look at several calls found that they have to wait for midnight.
     is_held: bool,
+    /// Why reading left several calls undone that the day had no room for at once (b6 D5d).
+    left: Option<Daily>,
 }
 
 /// One HTTP request's outcome after it is paid for.
@@ -375,6 +377,7 @@ impl<'a> Caller<'a> {
             is_blocked: false,
             over: ended.map(Over::DailyLimit),
             is_held: false,
+            left: None,
         }
     }
 
@@ -387,6 +390,12 @@ impl<'a> Caller<'a> {
     #[must_use]
     pub const fn over(&self) -> Option<Over> {
         self.over
+    }
+
+    /// Why the night's work isn't done: what ended the model steps, or else the daily limit that several calls didn't fit under (b6 D5d).
+    #[must_use]
+    pub fn undone(&self) -> Option<Over> {
+        self.over.or_else(|| self.left.map(Over::DailyLimit))
     }
 
     /// Whether reservations of these sizes all fit now, as a debate's three calls must (D5 DB5).
@@ -410,7 +419,15 @@ impl<'a> Caller<'a> {
             Ok(looked) => looked.is_some(),
             Err(why) => {
                 let daily = self.refused(provider, day, why, Role::Dream);
+                let may_others_fit = phase == Phase::Read
+                    && reservations.len() > 1
+                    && !matches!(why, NoDreamRoom::Unreadable(_));
                 self.is_held = daily.waits;
+                if !daily.waits && may_others_fit {
+                    self.left = Some(daily);
+                } else if !daily.waits {
+                    self.daily_ended(daily);
+                }
                 false
             }
         })
@@ -506,11 +523,15 @@ impl<'a> Caller<'a> {
         if daily.waits {
             return Some(Stop::Paused(Pause::DailyLimit));
         }
+        Some(Stop::Over(self.daily_ended(daily)))
+    }
+
+    /// Ends the run's model steps for the user's own daily limit (b6 D5).
+    fn daily_ended(&mut self, daily: Daily) -> Over {
         let mut marks = self.parts.standing.marks();
         marks.daily.end(&self.parts.store, daily);
         drop(marks);
-        self.over = Some(Over::DailyLimit(daily));
-        Some(Stop::Over(Over::DailyLimit(daily)))
+        *self.over.insert(Over::DailyLimit(daily))
     }
 
     /// Ends the night's model steps because what is left is too little (B7).

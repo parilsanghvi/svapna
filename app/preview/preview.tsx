@@ -2382,6 +2382,7 @@ class MockRelay implements Relay {
             cachedInputTokens:
               scenario === "status-long" ? 8_765_432 : 1_120_000,
             outputTokens: scenario === "status-long" ? 7_123_456 : 48_200,
+            room: "open",
           },
         ],
       },

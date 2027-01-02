@@ -9,6 +9,7 @@ import type { CatchUpSkipReason } from "../generated/CatchUpSkipReason";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatMode } from "../generated/ChatMode";
 import type { DeclineStop } from "../generated/DeclineStop";
+import type { LimitStop } from "../generated/LimitStop";
 import type { GateCardAnswer } from "../generated/GateCardAnswer";
 import type { GateChange } from "../generated/GateChange";
 import type { GateCheck } from "../generated/GateCheck";
@@ -110,6 +111,7 @@ type RowBody =
       message: string;
       auth: AuthStop | null;
       declined: DeclineStop | null;
+      limit: LimitStop | null;
       // The answer above it was cut off.
       isHalf: boolean;
     }
@@ -917,6 +919,7 @@ function applyBody(
         message: event.message,
         auth: event.auth ?? null,
         declined: event.declined ?? null,
+        limit: event.limit ?? null,
         isHalf: event.kind === "declined" && v.rows.at(-1)?.kind === "text",
       });
     case "onboardingProposal":

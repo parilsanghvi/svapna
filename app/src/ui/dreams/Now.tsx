@@ -1,15 +1,18 @@
 // What a dream does now, or why none runs and the way out of that (V2.5 D10b DP4, RU3).
 import { useEffect } from "react";
 import type { DreamSettingsResult } from "../../generated/DreamSettingsResult";
+import type { ProviderId } from "../../generated/ProviderId";
 import type { DreamStatus } from "../../generated/DreamStatus";
 import { DREAM_COPY, type DreamKey, say } from "../../model/dreamCopy";
 import {
   type DreamFault,
   type DreamsState,
+  type NowSaid,
   mayDream,
   newProviders,
   providersNamed,
 } from "../../model/dreams";
+import { limitWords } from "../../model/dreamNote";
 import { type Words, wordsText } from "../../model/memoryCopy";
 import { type AppState, type AppStore, useAppState } from "../../model/store";
 import { timeCopy } from "../../model/times";
@@ -20,7 +23,7 @@ import { Act, Failed, Loading } from "./parts";
 
 export type StateFault = Extract<DreamFault, { kind: "state" }>;
 
-type Way = "now" | "chat" | "memory" | "limit";
+type Way = "now" | "chat" | "memory" | "limit" | "dailyLimit";
 
 interface Why {
   words: Words;
@@ -51,6 +54,7 @@ function whyNone(
   s: DreamSettingsResult | null,
   next: string | undefined,
   memory: string | undefined,
+  { provider, size }: Pick<NowSaid, "provider" | "size"> = {},
 ): Why {
   const byDay = s?.keepAwake === false;
   switch (why) {
@@ -108,6 +112,15 @@ function whyNone(
       return { words: say("RU3.purge"), way: null };
     case "capUsed":
       return { words: say("RU3.capUsed"), way: "limit" };
+    case "dailyLimit":
+    case "limitUnreadable":
+    case "limitTooSmall":
+      return provider === undefined
+        ? { words: say("RU3.other"), way: null }
+        : {
+            words: limitWords(`RU3.${why}`, provider, size),
+            way: "dailyLimit",
+          };
     case "alreadyRunning":
       return { words: say("RU3.alreadyRunning"), way: null };
     case "busy":
@@ -157,7 +170,15 @@ export function DreamNow({
   );
 }
 
-function WayOut({ store, way }: { store: AppStore; way: Way }) {
+function WayOut({
+  store,
+  way,
+  provider,
+}: {
+  store: AppStore;
+  way: Way;
+  provider: ProviderId | undefined;
+}) {
   const chat = useAppState(store, busiestChat);
   switch (way) {
     case "now":
@@ -189,6 +210,16 @@ function WayOut({ store, way }: { store: AppStore; way: Way }) {
           }}
         >
           {DREAM_COPY["NT2.openMemory"]}
+        </Button>
+      );
+    case "dailyLimit":
+      return (
+        <Button
+          onClick={() => {
+            store.openUsage(provider);
+          }}
+        >
+          {DREAM_COPY["RU3.changeDailyLimit"]}
         </Button>
       );
     case "limit":
@@ -283,7 +314,7 @@ function Running({
         !isStopping &&
         status.state !== "running" &&
         !(status.state === "paused" && why.way === "now") && (
-          <WayOut store={store} way={why.way} />
+          <WayOut store={store} way={why.way} provider={status.provider} />
         )}
       <Act
         store={store}
@@ -306,7 +337,7 @@ export function NowLine({ store }: { store: AppStore }) {
   const isNoYes = settings !== null && !mayDream(settings);
   const said =
     nowSaid?.fault === null
-      ? whyNone(nowSaid.why, settings, undefined, memory)
+      ? whyNone(nowSaid.why, settings, undefined, memory, nowSaid)
       : null;
   const spoken = said === null ? null : wordsText(said.words);
 
@@ -320,7 +351,8 @@ export function NowLine({ store }: { store: AppStore }) {
   if (fault !== null) {
     return <DreamFiles store={store} fault={fault} />;
   }
-  if (isNoYes) {
+  // b6 D5c: with an unreadable config.toml the yes can't be read either, so the limit is named first.
+  if (isNoYes && nowSaid?.why !== "limitUnreadable") {
     return (
       <div className="dream-now">
         <span className="dream-text">
@@ -335,7 +367,7 @@ export function NowLine({ store }: { store: AppStore }) {
       <Running
         store={store}
         status={live}
-        why={whyNone(live.why ?? "other", settings, live.next, memory)}
+        why={whyNone(live.why ?? "other", settings, live.next, memory, live)}
       />
     );
   }
@@ -366,7 +398,9 @@ export function NowLine({ store }: { store: AppStore }) {
         )}
         <Sentence words={words} />
       </span>
-      {way !== null && <WayOut store={store} way={way} />}
+      {way !== null && (
+        <WayOut store={store} way={way} provider={nowSaid?.provider} />
+      )}
       {status?.state === "waiting" && (
         <Act
           store={store}

@@ -1,4 +1,5 @@
 // The dream pages, the consent card and the note: what they read, where a press leads, and what it sends (V2.5 D10b).
+import type { ProviderId } from "../generated/ProviderId";
 import type { DreamItemsResult } from "../generated/DreamItemsResult";
 import type { DreamMarksResult } from "../generated/DreamMarksResult";
 import type { DreamMemoryResult } from "../generated/DreamMemoryResult";
@@ -49,6 +50,7 @@ export interface PagesHost extends DreamsHost {
     origin: MemoryOrigin,
   ) => void;
   toMessageBox: () => void;
+  toUsage: (provider: ProviderId) => void;
   // The open memory's page is read again.
   toMemoryAgain: (isChanged: boolean) => void;
   // After "This is wrong" on a memory's own page.
@@ -476,6 +478,10 @@ export class DreamPages {
   go(target: Target, from: string): void {
     if (target.to === "dream") {
       this.open(target.page, from);
+      return;
+    }
+    if (target.to === "usage") {
+      this.host.toUsage(target.provider);
       return;
     }
     this.host.toMemory(target.scope, target.page, target.field, {
@@ -1393,6 +1399,10 @@ export class DreamPages {
       nowSaid: {
         why,
         fault: fault?.kind === "state" ? fault : null,
+        ...("answer" in end && {
+          provider: end.answer.provider,
+          size: end.answer.size,
+        }),
       },
       stop: "none",
     });

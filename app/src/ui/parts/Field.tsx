@@ -55,6 +55,10 @@ export function TextField({
   saved,
   locked = false,
   help,
+  placeholder,
+  below,
+  action,
+  warning,
   focusKey,
   boxRef,
   onChange,
@@ -72,6 +76,11 @@ export function TextField({
   saved?: ReactNode;
   locked?: boolean;
   help?: ReactNode;
+  placeholder?: string;
+  // Read with the field: a line right under it, and one after its error (b6 G6, G8).
+  below?: ReactNode;
+  action?: ReactNode;
+  warning?: ReactNode;
   focusKey?: string;
   boxRef?: Ref<HTMLTextAreaElement>;
   onChange: (value: string) => void;
@@ -80,9 +89,11 @@ export function TextField({
   const id = useId();
   const about = [
     above === undefined ? "" : `${id}-above`,
+    below === undefined ? "" : `${id}-below`,
     error === null ? "" : `${id}-error`,
     count === undefined || over === undefined ? "" : `${id}-count`,
     saved == null ? "" : `${id}-saved`,
+    warning === undefined ? "" : `${id}-warning`,
   ].filter((part) => part !== "");
   return (
     <div className="field">
@@ -108,6 +119,7 @@ export function TextField({
         aria-invalid={error !== null}
         aria-describedby={about.length === 0 ? undefined : about.join(" ")}
         readOnly={locked}
+        placeholder={placeholder}
         data-focus={focusKey}
         onChange={(e) => {
           onChange(e.currentTarget.value);
@@ -120,7 +132,18 @@ export function TextField({
         }}
       />
       <Hidden text={value} oneLine={oneLine} />
+      {below !== undefined && (
+        <div id={`${id}-below`} className="help">
+          {below}
+        </div>
+      )}
       <FieldError id={`${id}-error`} text={error} />
+      {action}
+      {warning !== undefined && (
+        <div id={`${id}-warning`} className="help field-warning">
+          {warning}
+        </div>
+      )}
       {count !== undefined && (
         <div
           id={`${id}-count`}

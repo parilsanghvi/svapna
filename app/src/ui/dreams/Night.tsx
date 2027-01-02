@@ -100,7 +100,9 @@ export function Night({
         ) : (
           <Lines
             lines={lines.map((line) =>
-              line.isNeed ? line : { ...line, action: null },
+              line.isNeed || line.action?.target.to === "usage"
+                ? line
+                : { ...line, action: null },
             )}
             onGo={(target, line) => {
               store.dreaming.go(target, line.key);

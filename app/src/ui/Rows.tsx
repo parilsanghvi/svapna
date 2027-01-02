@@ -228,7 +228,9 @@ function WayButtons({
     (s) => s.models.pending[chatId] !== undefined,
   );
   const isOff = (way: Way) =>
-    way !== "write" && (off || (way === "switchGemini" && isPicking));
+    way !== "write" &&
+    way !== "changeLimit" &&
+    (off || (way === "switchGemini" && isPicking));
   const act: Record<Way, () => void> = {
     write: () => {
       store.focusMessageBox();
@@ -251,11 +253,15 @@ function WayButtons({
     tryAgain: () => {
       void store.goOn(chatId, stopId);
     },
+    changeLimit: () => {
+      store.changeLimit(chatId, stopId);
+    },
   };
   return ways.actions.map((way) => (
     <Button
       key={way}
       data-way={way}
+      data-from={way === "changeLimit" ? `limit:${stopId}` : undefined}
       aria-disabled={isOff(way) || undefined}
       onClick={() => {
         if (!isOff(way)) {

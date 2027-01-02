@@ -252,7 +252,10 @@ function stopLines(row: AskRow, stop: PromptStop | null): React.ReactNode[] {
         </ul>,
       ];
     case "judgeUnavailable":
-      return [judgeUnavailableCopy(stop.cause), ...reasonsOf(row.reasons)];
+      return [
+        judgeUnavailableCopy(stop.cause, stop.limit),
+        ...reasonsOf(row.reasons),
+      ];
     case "degraded":
       return [
         AUTO_COPY.degraded(degradedFirstTitle(stop.causes)),

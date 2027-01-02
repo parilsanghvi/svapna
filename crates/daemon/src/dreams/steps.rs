@@ -543,7 +543,7 @@ impl Steps for Dreaming {
     fn read<'a>(&'a mut self, caller: &'a mut Caller<'_>) -> BoxFuture<'a, StepResult> {
         Box::pin(async move {
             let ended = self.read_chats(caller).await;
-            self.ended_by(caller.over());
+            self.ended_by(caller.undone());
             ended
         })
     }
@@ -555,7 +555,7 @@ impl Steps for Dreaming {
     fn group<'a>(&'a mut self, caller: &'a mut Caller<'_>) -> BoxFuture<'a, StepResult> {
         Box::pin(async move {
             let ended = self.group_read(caller).await;
-            self.ended_by(caller.over());
+            self.ended_by(caller.undone());
             ended
         })
     }
@@ -563,7 +563,7 @@ impl Steps for Dreaming {
     fn debate<'a>(&'a mut self, caller: &'a mut Caller<'_>) -> BoxFuture<'a, StepResult> {
         Box::pin(async move {
             let ended = self.debate_grouped(caller).await;
-            self.ended_by(caller.over());
+            self.ended_by(caller.undone());
             ended
         })
     }

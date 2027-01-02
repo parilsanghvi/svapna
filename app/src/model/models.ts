@@ -1,11 +1,13 @@
 // Which model a chat and each job of svapna uses, and what stopped a chat on one (Claude C5 W1 to W5, C3 D5, C4 S5).
 import type { DeclineStop } from "../generated/DeclineStop";
+import type { LimitStop } from "../generated/LimitStop";
 import type { JobModels } from "../generated/JobModels";
 import type { ModelJob } from "../generated/ModelJob";
 import type { ProviderId } from "../generated/ProviderId";
 import type { StopReason } from "../generated/StopReason";
 import type { Row } from "./chat";
 import { MODEL_COPY, WAY_COPY } from "./modelCopy";
+import { solvedCopy } from "./usageCopy";
 
 export interface OfferedModel {
   id: string;
@@ -151,7 +153,8 @@ export type Way =
   | "addKey"
   | "replaceKey"
   | "continue"
-  | "tryAgain";
+  | "tryAgain"
+  | "changeLimit";
 
 export interface Ways {
   // What stands in place of the stop's own words; null keeps them.
@@ -171,6 +174,8 @@ export interface Standing {
   isStored: boolean;
   // Another Claude model declined the same results just before.
   isSecond: boolean;
+  // The provider of the chat's model has room under the user's own daily limit (b6 R3).
+  hasRoom: boolean;
 }
 
 const MOVED_ON: ReadonlySet<StopReason> = new Set<StopReason>([
@@ -242,6 +247,12 @@ function keyWays(row: StopRow, at: Standing): Ways | null {
   return { text, isSolved: false, actions: ["addKey"] };
 }
 
+// b6 R3, R8: a setup run can't go on, so it only leads to the limit.
+export const limitWays = (limit: LimitStop, canGoOn: boolean): Ways =>
+  canGoOn
+    ? goOn(solvedCopy(limit))
+    : { text: null, isSolved: false, actions: ["changeLimit"] };
+
 // The ways on from the chat's newest stop; null leaves it as it is shown today.
 export function waysOn(row: StopRow, at: Standing): Ways | null {
   if (row.reason === "declined") {
@@ -251,6 +262,9 @@ export function waysOn(row: StopRow, at: Standing): Ways | null {
   }
   if (row.reason === "authFailed") {
     return keyWays(row, at);
+  }
+  if (row.limit !== null) {
+    return limitWays(row.limit, at.hasRoom);
   }
   return at.now !== at.then && MOVED_ON.has(row.reason) ? goOn() : null;
 }
