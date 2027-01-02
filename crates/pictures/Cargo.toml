@@ -1,0 +1,17 @@
+[package]
+name = "svapna-pictures"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+# Reads and writes JPEG, and nothing else of it (b8 PC IN4, IN6).
+image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
+# Reads a PNG row by row, so a large one never stands whole in memory (b8 PC IN2).
+png = "0.18.1"
+
+[lints]
+workspace = true

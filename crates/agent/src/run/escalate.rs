@@ -55,6 +55,7 @@ impl Loop {
             .await?;
         loop {
             self.take_model();
+            self.read_pictures(&[]).await;
             let mut request = self.request(system, declarations);
             request.no_tool_calls = true;
             let model = self.provider.capabilities(&request.model);
@@ -65,6 +66,7 @@ impl Loop {
                 tracing::warn!(chat = %self.rec.chat_id, "the plan request is past the context budget, so the card has no plan");
                 return Ok(Some(()));
             }
+            self.pictures.data.clear();
             let turn = self.ask_model(request).await?;
             if !matches!(turn.ending, Ending::Moved) {
                 return Ok((!matches!(turn.ending, Ending::Cancelled)).then_some(()));

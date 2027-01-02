@@ -70,6 +70,7 @@ import { ToolGroupLine } from "./ToolGroup";
 import { OutsideToolLine } from "./OutsideLine";
 import { useToolLine } from "./toolLine";
 import { CopyButton, readOnlyLine } from "./Workspace";
+import { SentPictures } from "./Pictures";
 
 const WRITE_TOOLS = ["edit_file", "write_file", "run_shell"];
 import { MarkdownText } from "./Markdown";
@@ -479,6 +480,13 @@ const RowView = memo(function RowView({
           <div className="row user">
             <RowTime at={row.at} />
             <div className="bubble">
+              {row.pictures !== undefined && (
+                <SentPictures
+                  store={store}
+                  chatId={chatId}
+                  pictures={row.pictures}
+                />
+              )}
               {row.spans.map((s) => s.text).join("")}
             </div>
           </div>

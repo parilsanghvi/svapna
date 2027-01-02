@@ -11,7 +11,13 @@ import {
 } from "react";
 import type { ChatMode } from "../generated/ChatMode";
 import { liveAsk } from "../model/chat";
-import { MODE_COPY, MODE_LABEL, degradedCopy, modeTitle } from "../model/copy";
+import {
+  MODE_COPY,
+  MODE_LABEL,
+  PICTURE_COPY,
+  degradedCopy,
+  modeTitle,
+} from "../model/copy";
 import { type Draft, isLongPaste, originOf } from "../model/draft";
 import { pathText } from "../model/files";
 import { type AppStore, useAppState } from "../model/store";
@@ -24,6 +30,7 @@ import {
 } from "./dreams/Commands";
 import { FileMenu, markedFileId, useFiles } from "./FileList";
 import { ModelButton } from "./ModelMenu";
+import { BoxPictures } from "./Pictures";
 import { Button } from "./parts/Button";
 import { Menu } from "./parts/Menu";
 
@@ -118,6 +125,11 @@ export function QueuedList({
           >
             {entry.spans.map((s) => s.text).join("")}
           </span>
+          {entry.pictures !== undefined && entry.pictures.length > 0 && (
+            <span className="queued-pictures">
+              {PICTURE_COPY.queued(entry.pictures.length)}
+            </span>
+          )}
           <Button
             kind="ghost"
             onClick={() => {
@@ -256,6 +268,10 @@ export function Composer({
   const fieldId = `${ids}-field`;
   const menuId = `${ids}-commands`;
   const refusedId = `${ids}-refused`;
+  const pictureId = `${ids}-pictures`;
+  const hasPictures = draft.getPictures().length > 0;
+  // Null without a reason to wait; the box's own changes render it anew.
+  const pictureStop = useAppState(store, () => store.pictureStop(chatId));
   const isRefused = useAppState(
     store,
     (s) => s.dreams.refusals[chatId] !== undefined,
@@ -423,6 +439,14 @@ export function Composer({
       <FileMenu id={filesId} list={files} />
       <div className="composer-box">
         <CommandMenu id={menuId} labelledBy={fieldId} list={commands} />
+        <BoxPictures
+          store={store}
+          chatId={chatId}
+          draft={draft}
+          toText={() => {
+            ref.current?.focus();
+          }}
+        />
         <textarea
           id={fieldId}
           ref={ref}
@@ -443,7 +467,9 @@ export function Composer({
             markedFileId(filesId, files) ?? markedId(menuId, commands)
           }
           aria-invalid={isRefused || undefined}
-          aria-describedby={isRefused ? refusedId : undefined}
+          aria-describedby={
+            isRefused ? refusedId : hasPictures ? pictureId : undefined
+          }
           spellCheck
           onCompositionStart={() => {
             commands.setComposing(true);
@@ -473,6 +499,13 @@ export function Composer({
           }}
           onPaste={(e) => {
             const text = e.clipboardData.getData("text/plain");
+            // b8 IN1: a picture counts only when no words come with it.
+            const files = [...e.clipboardData.files];
+            if (text.trim() === "" && files.length > 0) {
+              e.preventDefault();
+              store.addPictures(chatId, files);
+              return;
+            }
             if (!isLongPaste(text)) {
               return;
             }
@@ -603,6 +636,7 @@ export function Composer({
               disabled={
                 !connected ||
                 leaving ||
+                pictureStop !== null ||
                 (draft.isBlank() && placeholder !== "Press Enter to resume")
               }
               onClick={() => {
@@ -614,6 +648,17 @@ export function Composer({
           )}
         </div>
       </div>
+      {hasPictures && (
+        <p id={pictureId} className="picture-note">
+          {pictureStop !== null && pictureStop !== "" && (
+            <span className="picture-stop">{pictureStop}</span>
+          )}
+          {pictureStop === "" && (
+            <span className="picture-reading">{`${PICTURE_COPY.reading}. `}</span>
+          )}
+          <span className="picture-warning">{PICTURE_COPY.warning}</span>
+        </p>
+      )}
     </div>
   );
 }

@@ -88,6 +88,7 @@ struct Block<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind<'a> {
     Text,
+    Picture,
     Reasoning,
     Call(&'a str),
     Result(&'a str),
@@ -194,7 +195,7 @@ impl<'a> Body<'a> {
                     }
                     Kind::Call(id) if calls.contains(&id) => return Some(Fault::OpenCall(id)),
                     Kind::Call(id) => calls.push(id),
-                    Kind::Text | Kind::Reasoning | Kind::Result(_) => {}
+                    Kind::Text | Kind::Picture | Kind::Reasoning | Kind::Result(_) => {}
                 }
             }
             if let Some(id) = open.iter().copied().find(|id| !answered.contains(id)) {
@@ -361,5 +362,18 @@ fn block<'a>(part: &'a Part, ids: &HashMap<&str, &str>) -> Option<(Kind<'a>, Val
             }
             Some((Kind::Result(call_id), result))
         }
+        Part::Picture {
+            media_type, data, ..
+        } => Some((
+            Kind::Picture,
+            json!({
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": media_type.name(),
+                    "data": data.as_str(),
+                },
+            }),
+        )),
     }
 }

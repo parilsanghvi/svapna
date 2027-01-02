@@ -10,6 +10,7 @@ import type { CatchUpSkipReason } from "./CatchUpSkipReason";
 import type { CatchUpTotals } from "./CatchUpTotals";
 import type { ChatMode } from "./ChatMode";
 import type { ChatMove } from "./ChatMove";
+import type { ChatPicture } from "./ChatPicture";
 import type { DeclineStop } from "./DeclineStop";
 import type { GateCardAnswer } from "./GateCardAnswer";
 import type { GateChange } from "./GateChange";
@@ -66,7 +67,11 @@ messageId: string,
 /**
  * The spans exactly as stored.
  */
-spans: Array<UserMessageSpan>, } | { "type": "messageStarted", 
+spans: Array<UserMessageSpan>, 
+/**
+ * Its pictures, in order (b8 ST2).
+ */
+pictures?: Array<ChatPicture>, } | { "type": "messageStarted", 
 /**
  * svapna's id for the message (a `UUIDv7`).
  */
@@ -374,7 +379,19 @@ model: string,
 /**
  * The one before; absent when the chat had none.
  */
-before?: string | null, } | { "type": "thinkingLevelChanged", 
+before?: string | null, } | { "type": "pictureDeleted", 
+/**
+ * The picture.
+ */
+id: string, 
+/**
+ * Its number in the chat.
+ */
+number: number, } | { "type": "pictureFileGone", 
+/**
+ * The picture.
+ */
+id: string, } | { "type": "thinkingLevelChanged", 
 /**
  * The level, by the provider's name for it; null when the chat follows each model's default again.
  */

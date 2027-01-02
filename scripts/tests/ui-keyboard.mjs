@@ -173,10 +173,12 @@ export function installWalk() {
   };
   const cutOff = (el, out) => {
     const r = el.getBoundingClientRect();
-    // Only a control that is itself too big for the box is let off.
-    return clips(el).find(([left, top, right, bottom, , free]) => {
-      const wide = r.width > right - left + 0.5;
-      const high = r.height > bottom - top - free + 0.5;
+    const [view, ...boxes] = clips(el);
+    let [wide, high] = [false, false];
+    // A control too big for a box is let off there and in the boxes around it, on that axis.
+    return [...boxes, view].find(([left, top, right, bottom, , free]) => {
+      wide ||= r.width > right - left + 0.5;
+      high ||= r.height > bottom - top - free + 0.5;
       return (
         (!wide && (r.left - out < left - 0.5 || r.right + out > right + 0.5)) ||
         (!high && (r.top - out < top - 0.5 || r.bottom + out > bottom + 0.5))

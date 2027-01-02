@@ -385,6 +385,13 @@ export function access({ $, add, later, log, again }) {
         className: "at-edge",
       });
     },
+    "ring-tall": () => {
+      spot(make("div", { className: "low-box" }, button("Tall")));
+    },
+    "ring-outer": () => {
+      const inner = make("div", { className: "wide-box" }, button("Outer"));
+      spot(make("div", { className: "outer-box" }, inner));
+    },
     "ring-dark": () => three()[1].classList.add("no-ring-dark"),
     "ring-always": () => three()[1].classList.add("always-ringed"),
     "ring-around-always": () => {

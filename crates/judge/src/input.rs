@@ -185,6 +185,8 @@ pub enum MessageSpan {
     Typed(String),
     /// Text the user pasted; the judge never sees it.
     Pasted,
+    /// A picture the user added; the judge never sees it (b8 OR1).
+    Picture,
 }
 
 /// One earlier action of this task: its command or path, no output and no description (I2).

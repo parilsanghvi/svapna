@@ -19,6 +19,7 @@ import {
 } from "./ui-parts.mjs";
 import { appPolicy, buildPreview, serve } from "./ui-checks.mjs";
 import { DREAM_SHOTS } from "../../app/src/tests/d10b-browser.js";
+import { PICTURE_SHOTS } from "../../app/src/tests/b8-browser.js";
 
 const { values } = parseArgs({
   options: {
@@ -9128,6 +9129,7 @@ const SHOTS = [
     ),
   ),
   ...DREAM_SHOTS,
+  ...PICTURE_SHOTS,
 ];
 
 const only = values.only.split(",").filter((x) => x !== "");

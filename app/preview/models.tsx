@@ -723,6 +723,12 @@ class ModelsRelay implements Relay {
   holdClose(): Promise<void> {
     return Promise.resolve();
   }
+  pickPictures(): Promise<null> {
+    return Promise.resolve(null);
+  }
+  addDroppedPicture(): Promise<never> {
+    return Promise.reject(new Error("no pictures here"));
+  }
 
   daemonRequest(method: AllowedMethod, params: object): Promise<unknown> {
     const answer = scene?.answers?.[method];

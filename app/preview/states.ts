@@ -18,6 +18,26 @@ export const STATES: Record<string, State> = {
   "stopped-outage": { show: [".composer textarea", "Send", "Try again"] },
   "stopped-restart": { show: [".composer textarea", "Send", "Resume"] },
   newest: { show: [".composer textarea", "Stop"] },
+  pictures: { show: [".composer textarea", "Send", ".box-picture"] },
+  "pictures-blind": { show: [".composer textarea", "Send", ".picture-note"] },
+  "pictures-words": { show: [".composer textarea", "Send", ".picture-note"] },
+  "pictures-kinds": { show: [".composer textarea", "Send"] },
+  "pictures-worst": {
+    show: [
+      ".composer textarea",
+      "Stop",
+      ".composer .model",
+      ".box-picture:first-child",
+    ],
+  },
+  "pictures-reading": {
+    show: [".composer textarea", "Send", ".box-picture:first-child"],
+  },
+  "pictures-many": {
+    show: [".composer textarea", "Send", ".box-picture:first-child"],
+  },
+  "pictures-large": { show: ["Close", "Use again", "Delete picture"] },
+  "pictures-delete": { show: ["Delete picture", "Keep it"] },
   rename: { show: [".composer textarea"], wide: [".chat-rename input"] },
   keys: { show: ["Close"] },
   "stopped-rate": { show: [".composer textarea", "Send", "Try again"] },

@@ -160,9 +160,70 @@ export function requestErrorCopy(e: unknown): string {
     case "rulesUnreadable":
       return RULES_LIST_COPY.held;
     default:
-      return e.message;
+      return PICTURE_REFUSED[reasonOf(e) ?? ""] ?? e.message;
   }
 }
+
+// b8 IN2, IN7, MG6: why a picture wasn't taken.
+const PICTURE_REFUSED: Partial<Record<string, string>> = {
+  notAPicture: "svapna takes PNG and JPEG pictures only.",
+  pictureTooManyBytes: "That picture's file is over 10 MB.",
+  pictureTooManyPixels:
+    "That picture has too many pixels. Make it smaller, then add it again.",
+  pictureUnreadable: "That picture can't be read.",
+  pictureStaysTooLarge:
+    "That picture stays too large, even made smaller. Add a part of it.",
+  pictureTooSlow: "That picture took too long to read.",
+  picturesOff:
+    "Reading a picture got stuck, so svapna takes no more until it starts anew.",
+  picturesFull:
+    "This task holds as many pictures as it can. Finish it, or start a new chat.",
+  picturesUnsupported: "This chat's model can't read pictures.",
+  tooManyPictures: "A message takes at most 5 pictures.",
+  unknownPicture:
+    "A picture in this message is gone. Take it out and add it again.",
+};
+
+const count = (n: number): string =>
+  n === 1 ? "1 picture" : `${String(n)} pictures`;
+
+export const PICTURE_COPY = {
+  warning:
+    "svapna can't check a picture for passwords or keys before it is sent.",
+  needsWords: "Add a few words about the picture.",
+  cantRead: (model: string) =>
+    `${model} can't read pictures. Switch the model or take the picture out.`,
+  overFull: (more: number) =>
+    `A message takes at most 5 pictures. Take ${count(more)} out.`,
+  tooMany: (more: number) =>
+    `A message takes at most 5 pictures, so ${count(more)} ${more === 1 ? "wasn't" : "weren't"} added.`,
+  leftOut: (numbers: readonly number[]) =>
+    numbers.length === 1
+      ? `Picture ${String(numbers[0])} can't be read, so it was left out.`
+      : `Pictures ${numbers.join(", ")} can't be read, so they were left out.`,
+  noCommand: "svapna's own commands take no pictures.",
+  reading: "Reading a picture",
+  name: (number: number) => `Picture ${String(number)}`,
+  size: (width: number, height: number) =>
+    `${String(width)} by ${String(height)}`,
+  takeOut: (number: number | null) =>
+    number === null
+      ? "Take the picture out"
+      : `Take picture ${String(number)} out`,
+  inBox: "Pictures in this message",
+  deleted: (number: number) => `Picture ${String(number)}, deleted`,
+  stillHeld:
+    "Another program has its file open. svapna deletes it once it can.",
+  unreadable: (number: number) => `Picture ${String(number)} can't be read`,
+  useAgain: "Use again",
+  delete: "Delete picture",
+  deleteAsk:
+    "Delete this picture? svapna removes it from this PC and sends it no more. What was already sent can't be called back.",
+  keep: "Keep it",
+  close: "Close",
+  queued: count,
+  action: "Add a picture",
+};
 
 export function retryCopy(
   reason: RetryingReason,
@@ -489,6 +550,7 @@ export const JUMP_COPY = "Jump to newest";
 // UI-1 NC-1 to NC-4.
 export const DROP_COPY = {
   layer: "Drop a folder to start a chat",
+  layerPictures: "Drop a folder to start a chat, or pictures to add them",
   notOne: "Drop one folder to start a chat in it.",
   slow: "That folder didn't answer. Check that you can open it, then drop it again.",
 };

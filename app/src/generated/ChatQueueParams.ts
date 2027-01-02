@@ -12,4 +12,8 @@ chatId: string,
 /**
  * The message, validated like `chat.send`'s.
  */
-spans: Array<UserMessageSpan>, };
+spans: Array<UserMessageSpan>, 
+/**
+ * The ids of its pictures, in order (b8 WA1).
+ */
+pictures?: Array<string>, };

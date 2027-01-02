@@ -15,6 +15,7 @@ export type ActionId =
   | "mode:acceptEdits"
   | "mode:auto"
   | "thinking"
+  | "addPicture"
   | "settings"
   | "memory"
   | "dreams"
@@ -44,6 +45,7 @@ export const ACTION_LABEL: Record<ActionId, string> = {
   "mode:acceptEdits": "Mode: Accept edits",
   "mode:auto": "Mode: Auto",
   thinking: "Thinking level",
+  addPicture: "Add a picture",
   settings: "Settings of this project",
   memory: "Memory",
   dreams: "Dreams",

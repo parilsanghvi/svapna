@@ -13,6 +13,7 @@ mod models;
 mod onboarding;
 mod outbox;
 mod pending;
+mod pictures;
 mod project_config;
 mod rules;
 mod token;
@@ -56,6 +57,7 @@ pub use dreams::{
 
 pub use finding::{FindingHook, FindingStep};
 pub use models::ModelSeams;
+pub use pictures::{Cleaner, PictureSeams};
 
 pub use auto::{AutoSetup, DefaultNotTaken, FirstMode, NewChatKind, first_mode};
 
@@ -95,6 +97,8 @@ pub struct Services {
     pub dreams: DreamSeams,
     /// Test-only: what this build lets Claude's models do; empty in the product (Claude C3 J5).
     pub models: ModelSeams,
+    /// Test-only: what cleans a picture, and how long it may take; empty in the product (b8 IN7).
+    pub pictures: PictureSeams,
 }
 
 /// A gate queued resumes wait behind until it opens (P1.5 W6, test-only).
@@ -171,6 +175,7 @@ impl Services {
             memory: MemorySeams::default(),
             dreams: DreamSeams::default(),
             models: ModelSeams::default(),
+            pictures: PictureSeams::default(),
         })
     }
 }
@@ -438,6 +443,7 @@ fn make_shared(
     let project_configs = Arc::new(svapna_agent::ProjectConfigBook::new(bound_home.clone()));
     let fixed_shell = services.shell.clone();
     let chats = Arc::new(chats::ChatHub::default());
+    chats.pictures.set_seams(services.pictures.clone());
     let status_hub = Arc::clone(&chats);
     rules.set_listener(Arc::new(move |status| {
         chats::broadcast_rules_status(&status_hub, status);
@@ -589,6 +595,7 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
         check_shared.pending.check(&check_shared.store, remembered);
     });
     dreams::start(&shared);
+    pictures::finish_deletes(&shared);
     // V2.6 MCP1 R6: a change cut off by a crash is finished or dropped, and keys left over are deleted.
     let servers = Arc::clone(&shared.tool_servers);
     tokio::task::spawn_blocking(move || servers.start());

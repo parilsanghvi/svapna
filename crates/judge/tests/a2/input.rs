@@ -682,7 +682,7 @@ fn t41_property_escaping() {
         );
         let message = match &input.user_messages[0].spans[0] {
             MessageSpan::Typed(t) => t.clone(),
-            MessageSpan::Pasted => String::new(),
+            MessageSpan::Pasted | MessageSpan::Picture => String::new(),
         };
         assert_eq!(v["userMessages"][0], message.as_str());
         let chat = render_chat(&input).expect("fits");

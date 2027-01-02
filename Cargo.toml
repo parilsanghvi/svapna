@@ -9,6 +9,7 @@ members = [
     "crates/judge",
     "crates/mcp",
     "crates/memory",
+    "crates/pictures",
     "crates/dream",
     "crates/agent",
     "crates/winsys",
@@ -46,4 +47,29 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.peg-runtime]
+opt-level = 3
+
+# b8 PC IN7: a picture has 10 seconds, in dev and test builds too.
+[profile.dev.package.svapna-pictures]
+opt-level = 3
+
+[profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.dev.package.fdeflate]
+opt-level = 3
+
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+[profile.dev.package.flate2]
+opt-level = 3
+
+[profile.dev.package.crc32fast]
 opt-level = 3

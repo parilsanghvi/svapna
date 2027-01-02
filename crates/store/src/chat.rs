@@ -4,12 +4,12 @@ use std::fmt;
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::ops::ControlFlow;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
-use svapna_protocol::{ChatKind, SpanOrigin, TaskRunState, UserMessageSpan};
+use svapna_protocol::{ChatKind, ChatPicture, SpanOrigin, TaskRunState, UserMessageSpan};
 
 use crate::clock::{parse_rfc3339, rfc3339_utc, rfc3339_utc_seconds};
 use crate::error::StoreError;
@@ -17,8 +17,9 @@ use crate::fsx::{self, Op, retry};
 use crate::ids::{ChatId, ProjectId};
 use crate::jsonl::{self, SCHEMA_VERSION};
 use crate::layout::{
-    DELETED_FILE, MESSAGES_FILE, META_FILE, TASKS_FILE, WORKSPACE_FILE, chat_dir, chats_dir,
-    deleted_path, log_path, messages_path, meta_path, tasks_path, workspace_path,
+    DELETED_FILE, MESSAGES_FILE, META_FILE, PICTURES_DIR, TASKS_FILE, WORKSPACE_FILE, chat_dir,
+    chats_dir, deleted_path, log_path, messages_path, meta_path, pictures_dir, tasks_path,
+    workspace_path,
 };
 use crate::store::Store;
 
@@ -258,6 +259,8 @@ struct UserMessageRecord<'a> {
     message_id: Option<&'a str>,
     author: Author,
     spans: &'a [UserMessageSpan],
+    #[serde(skip_serializing_if = "<[ChatPicture]>::is_empty")]
+    pictures: &'a [ChatPicture],
     #[serde(rename = "queueId", skip_serializing_if = "Option::is_none")]
     queue_id: Option<&'a str>,
 }
@@ -844,7 +847,10 @@ impl Store {
         self.chat_folders(|path| path.join(TASKS_FILE).try_exists().unwrap_or(true))
     }
 
-    fn chat_folders(&self, wanted: impl Fn(&Path) -> bool) -> Result<Vec<ChatId>, StoreError> {
+    pub(crate) fn chat_folders(
+        &self,
+        wanted: impl Fn(&Path) -> bool,
+    ) -> Result<Vec<ChatId>, StoreError> {
         let dir = chats_dir(self.root());
         let entries = match fs::read_dir(&dir) {
             Ok(entries) => entries,
@@ -883,15 +889,26 @@ impl Store {
             if kept || !entry.file_type().is_ok_and(|t| t.is_file()) {
                 continue;
             }
-            let path = entry.path();
-            if fsx::check_removable(&path).is_err() {
-                return Err(StoreError::DeleteIncomplete {
-                    chat_id: id.clone(),
-                    remaining: vec![path],
-                });
+            Self::check_one_deletable(id, entry.path())?;
+        }
+        let pictures = pictures_dir(self.root(), id);
+        if fs::symlink_metadata(&pictures).is_ok_and(|found| found.is_dir()) {
+            for entry in fs::read_dir(&pictures).map_err(|e| StoreError::io(&pictures, e))? {
+                let entry = entry.map_err(|e| StoreError::io(&pictures, e))?;
+                if !entry.file_type().is_ok_and(|t| t.is_file()) {
+                    continue;
+                }
+                Self::check_one_deletable(id, entry.path())?;
             }
         }
         Ok(())
+    }
+
+    fn check_one_deletable(id: &ChatId, path: PathBuf) -> Result<(), StoreError> {
+        fsx::check_removable(&path).map_err(|_| StoreError::DeleteIncomplete {
+            chat_id: id.clone(),
+            remaining: vec![path],
+        })
     }
 
     /// Deletes a chat, keeping `tasks.jsonl` and `tasks.jsonl.torn` for metrics until purged 30 days later (R3-3, S4, S41, D3).
@@ -997,6 +1014,8 @@ impl Store {
             let last = is_named(&path, META_FILE) || is_named(&path, WORKSPACE_FILE);
             let removed = if last && !remaining.is_empty() {
                 false
+            } else if is_named(&path, PICTURES_DIR) {
+                fsx::remove_entry(&path).is_ok()
             } else if is_dir {
                 retry(Op::RenameOrDelete, || fs::remove_dir_all(&path)).is_ok()
             } else {
@@ -1499,7 +1518,7 @@ impl Store {
         id: &ChatId,
         spans: &[UserMessageSpan],
     ) -> Result<u64, StoreError> {
-        self.record_user_message_inner(id, None, None, spans)
+        self.record_user_message_inner(id, None, None, spans, &[])
             .map(|stored| stored.seq)
     }
 
@@ -1512,11 +1531,11 @@ impl Store {
         message_id: &str,
         spans: &[UserMessageSpan],
     ) -> Result<u64, StoreError> {
-        self.record_user_message_inner(id, Some(message_id), None, spans)
+        self.record_user_message_inner(id, Some(message_id), None, spans, &[])
             .map(|stored| stored.seq)
     }
 
-    /// As [`Store::record_user_message_with_id`], with the queue entry's id in `queueId` (P1.6 Q3).
+    /// As [`Store::record_user_message_with_id`], with the queue entry's id in `queueId` (P1.6 Q3) and its pictures, whose files are there by now (b8 ST2, ST3).
     #[expect(clippy::missing_errors_doc, reason = "as for record_user_message")]
     pub fn record_queued_user_message(
         &self,
@@ -1524,8 +1543,9 @@ impl Store {
         message_id: &str,
         queue_id: Option<&str>,
         spans: &[UserMessageSpan],
+        pictures: &[ChatPicture],
     ) -> Result<Appended, StoreError> {
-        self.record_user_message_inner(id, Some(message_id), queue_id, spans)
+        self.record_user_message_inner(id, Some(message_id), queue_id, spans, pictures)
     }
 
     fn record_user_message_inner(
@@ -1534,6 +1554,7 @@ impl Store {
         message_id: Option<&str>,
         queue_id: Option<&str>,
         spans: &[UserMessageSpan],
+        pictures: &[ChatPicture],
     ) -> Result<Appended, StoreError> {
         check_spans(spans)?;
         let record = UserMessageRecord {
@@ -1541,6 +1562,7 @@ impl Store {
             message_id,
             author: Author::User,
             spans,
+            pictures,
             queue_id,
         };
         let Ok(Value::Object(body)) = serde_json::to_value(&record) else {

@@ -10,6 +10,7 @@ use svapna_provider::{Message, Part, ProviderId, Role, ToolOutcome};
 
 use crate::decline::{DECLINED_MESSAGE, DECLINED_RESULT, DeclineBook};
 use crate::memory::{MemoryBook, holds_memory};
+use crate::pictures::{PictureBook, PicturesRead};
 use crate::records::{DECLINED, MODEL_COPY_FIELD, MODEL_FIELD, PROVIDER_FIELD};
 use crate::repair::ends_waiting;
 use crate::tail::Tail;
@@ -41,6 +42,7 @@ pub struct ChatHistory {
     opened_memories: HashSet<String>,
     auto: crate::auto::AutoBook,
     declines: DeclineBook,
+    pictures: PictureBook,
 }
 
 /// The harness note a resume stores after its `taskState running` (P1.5 R3, W4).
@@ -365,12 +367,17 @@ impl ChatHistory {
     /// The conversation to send in the task whose opening user message is at `task_start` (CB1): earlier tasks' long arguments and results, and every memory they opened, shortened (CB2 to CB5, M3 TD7), the task's own entries as stored.
     #[must_use]
     pub fn request_messages(&self, task_start: Option<u64>) -> Vec<Message> {
-        self.messages_for(ProviderId::Gemini, task_start)
+        self.messages_for(ProviderId::Gemini, task_start, &PicturesRead::default())
     }
 
-    /// As [`Self::request_messages`], for `provider`: Claude gets a short text in the place of each entry it declined (Claude C3 D4).
+    /// As [`Self::request_messages`], for `provider` and with the pictures `read` for it: Claude gets a short text in the place of each entry it declined (Claude C3 D4).
     #[must_use]
-    pub fn messages_for(&self, provider: ProviderId, task_start: Option<u64>) -> Vec<Message> {
+    pub fn messages_for(
+        &self,
+        provider: ProviderId,
+        task_start: Option<u64>,
+        read: &PicturesRead,
+    ) -> Vec<Message> {
         let boundary = self.place_of(task_start);
         let sizes = ResultSizes::of(&self.messages[..boundary]);
         let hides = provider == ProviderId::Claude;
@@ -386,13 +393,16 @@ impl ChatHistory {
         };
         let messages = self.messages.iter().enumerate();
         messages
-            .map(|(at, message)| Message {
-                role: message.role,
-                parts: message
-                    .parts
-                    .iter()
-                    .map(|part| part_for(at, part))
-                    .collect(),
+            .map(|(at, message)| {
+                let parts = message.parts.iter().map(|part| part_for(at, part));
+                let mut message = Message {
+                    role: message.role,
+                    parts: parts.collect(),
+                };
+                if !(hides && self.declines.has_message(at)) {
+                    self.pictures.add_to(&mut message, at, read);
+                }
+                message
             })
             .collect()
     }
@@ -431,6 +441,17 @@ impl ChatHistory {
             }
             _ => None,
         }
+    }
+
+    /// The chat's pictures (b8 MG4).
+    #[must_use]
+    pub const fn pictures(&self) -> &PictureBook {
+        &self.pictures
+    }
+
+    /// Takes in that the user deleted this picture while the run goes on (b8 ST8).
+    pub(crate) fn picture_deleted(&mut self, id: &str) {
+        self.pictures.deleted(id);
     }
 
     /// What Claude declined in the chat (Claude C3 D).
@@ -613,6 +634,9 @@ impl ChatHistory {
     pub fn apply(&mut self, record: &Map<String, Value>) {
         self.tail.apply(record);
         self.auto.apply(record);
+        if record.get("type").and_then(Value::as_str) != Some("userMessage") {
+            self.pictures.apply(record, self.messages.len());
+        }
         let text = |key: &str| record.get(key).and_then(Value::as_str).map(str::to_owned);
         let provider = record.get(PROVIDER_FIELD).filter(|v| !v.is_null()).cloned();
         let place = record.get("partIndex").and_then(Value::as_u64).unwrap_or(0);
@@ -632,6 +656,7 @@ impl ChatHistory {
                     },
                 );
                 self.declines.user_message(self.messages.len());
+                self.pictures.apply(record, self.messages.len());
                 self.push_user_text(joined);
             }
             Some("messageStarted") => {

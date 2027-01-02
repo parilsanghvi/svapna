@@ -24,6 +24,7 @@ use crate::gemini::model::is_valid_model_name;
 use crate::keychain::{KeyEntry, KeyStore, read_key};
 use crate::retry::{RetryClass, give_up};
 use crate::secrets::Secrets;
+use crate::sizes::pictures_tokens;
 use crate::sse::SseReader;
 use crate::timing::CallTiming;
 use crate::transport::{Endpoint, HttpRequest, ReqwestTransport, ResponseBody, Transport};
@@ -161,7 +162,7 @@ impl Provider for ClaudeProvider {
     }
 
     fn estimate(&self, request: &CallRequest) -> u64 {
-        estimate(&request::body(request))
+        estimate(request)
     }
 
     fn counts_judged(&self, _model: &str) -> bool {
@@ -169,9 +170,11 @@ impl Provider for ClaudeProvider {
     }
 }
 
-fn estimate(body: &request::Body<'_>) -> u64 {
-    let bytes = serde_json::to_vec(body).map_or(0, |bytes| bytes.len());
-    estimate_tokens(bytes, body.format_bytes())
+fn estimate(request: &CallRequest) -> u64 {
+    let text = request.without_pictures();
+    let body = request::body(&text);
+    let bytes = serde_json::to_vec(&body).map_or(0, |bytes| bytes.len());
+    estimate_tokens(bytes, body.format_bytes()) + pictures_tokens(request)
 }
 
 fn invalid(message: &str) -> ProviderError {
@@ -276,9 +279,11 @@ impl Driver {
 
     /// The request's input as Claude counts it, else estimated (K1).
     async fn count(self) -> Result<u64, ProviderError> {
-        let body = self.body()?;
-        let estimate = estimate(&body);
-        let Ok(bytes) = serde_json::to_vec(&body.counted()) else {
+        self.body()?;
+        let estimate = estimate(&self.request);
+        let pictures = pictures_tokens(&self.request);
+        let text = self.request.without_pictures();
+        let Ok(bytes) = serde_json::to_vec(&request::body(&text).counted()) else {
             return Ok(estimate);
         };
         let http = self.http(request::COUNT_PATH, self.read_key()?, bytes);
@@ -293,7 +298,7 @@ impl Driver {
         tracing::info!(model, status, "count_tokens");
         let counted = || {
             let answer: Value = serde_json::from_slice(&bytes?).ok()?;
-            answer.get("input_tokens")?.as_u64()
+            Some(answer.get("input_tokens")?.as_u64()? + pictures)
         };
         match status {
             200..=299 => Ok(counted().unwrap_or(estimate)),

@@ -316,6 +316,10 @@ pub fn check(path: &str, beta: Option<&str>, body: &Value) -> Result<(), Refusal
     }
     check_settings(path, beta, body)?;
     check_messages(list(body, "messages"))?;
+    let pictures = blocks(body).filter(|(_, block)| block["type"] == "image");
+    if pictures.count() > 20 {
+        return Err(bad("Too many images for their size"));
+    }
     let marked: Vec<&Value> = blocks(body)
         .map(|(_, block)| block)
         .filter(|block| block.get("cache_control").is_some())
@@ -444,11 +448,30 @@ fn check_messages(messages: &[Value]) -> Result<(), Refusal> {
                     assert!(!is_model && block["content"].is_string(), "{block}");
                 }
                 Some("thinking" | "redacted_thinking") => assert!(is_model, "{block}"),
+                Some("image") => {
+                    assert!(!is_model, "{block}");
+                    if !is_picture(&block["source"]) {
+                        return Err(bad(format!("messages.{at}: Could not process image")));
+                    }
+                }
                 other => panic!("{other:?} isn't a block of Claude's"),
             }
         }
     }
     Ok(())
+}
+
+/// Whether a picture's type fits its bytes (b8 T-PC).
+fn is_picture(source: &Value) -> bool {
+    let fields = source.as_object().expect("a source");
+    assert_eq!(fields.len(), 3, "a source has three fields");
+    assert_eq!(source["type"], "base64");
+    let data = source["data"].as_str().expect("its bytes");
+    match source["media_type"].as_str() {
+        Some("image/png") => data.starts_with("iVBORw0KGgo"),
+        Some("image/jpeg") => data.starts_with("/9j/"),
+        _ => false,
+    }
 }
 
 /// What a reasoning block is known by; `None` for any other block.

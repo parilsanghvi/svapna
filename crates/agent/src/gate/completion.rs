@@ -269,7 +269,15 @@ impl TaskMessages {
                         text: DECLINED_MESSAGE.to_owned(),
                     }]
                 } else {
-                    spans.into_iter().map(span).collect()
+                    let count = crate::pictures::count_of(record);
+                    let pictures = (count > 0).then(|| CompletionSpan {
+                        origin: svapna_judge::SpanOrigin::Typed,
+                        text: crate::pictures::left_out_note(count),
+                    });
+                    pictures
+                        .into_iter()
+                        .chain(spans.into_iter().map(span))
+                        .collect()
                 };
                 if self.open {
                     self.messages.push(message);

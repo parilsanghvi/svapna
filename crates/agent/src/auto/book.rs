@@ -83,14 +83,13 @@ fn user_message(record: &Map<String, Value>) -> Option<UserMessage> {
         return None;
     }
     let spans: Vec<UserMessageSpan> = parsed(record, "spans")?;
+    let pictures = std::iter::repeat_n(MessageSpan::Picture, crate::pictures::count_of(record));
+    let spans = spans.into_iter().map(|s| match s.origin {
+        SpanOrigin::Typed => MessageSpan::Typed(s.text),
+        SpanOrigin::Pasted => MessageSpan::Pasted,
+    });
     Some(UserMessage {
-        spans: spans
-            .into_iter()
-            .map(|s| match s.origin {
-                SpanOrigin::Typed => MessageSpan::Typed(s.text),
-                SpanOrigin::Pasted => MessageSpan::Pasted,
-            })
-            .collect(),
+        spans: pictures.chain(spans).collect(),
     })
 }
 

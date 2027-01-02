@@ -7,6 +7,7 @@ import {
   screen,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, vi } from "vitest";
+import type { ChatAddPictureResult } from "../generated/ChatAddPictureResult";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatInfo } from "../generated/ChatInfo";
 import type { ChatState } from "../generated/ChatState";
@@ -24,6 +25,7 @@ import type {
   DaemonStatus,
   EventBatch,
   HoldClose,
+  PictureSet,
   Relay,
   RelayError,
 } from "../relay/types";
@@ -164,6 +166,12 @@ export class FakeRelay implements Relay {
   models: JobModels | undefined = undefined;
   // B5 TL7: chat.list's levels; undefined leaves the key out.
   thinking: ModelThinking[] | undefined = undefined;
+  // b8 MG8: chat.list's models that read pictures; undefined leaves the key out.
+  pictureModels: string[] | undefined = undefined;
+  // b8 IN1, IN3: what the dialog for pictures gives, and how a dropped file is added.
+  picked: PictureSet | null = null;
+  addsDropped: Relay["addDroppedPicture"] = () =>
+    Promise.reject(rpcError(-32602, "notAPicture"));
   private readonly answers = new Map<string, Answer>();
   private readonly holds = new Map<string, Deferred<unknown>[]>();
   private onBatch: ((b: EventBatch) => void) | null = null;
@@ -233,6 +241,9 @@ export class FakeRelay implements Relay {
           ...(this.shell === undefined ? {} : { shell: this.shell }),
           ...(this.models === undefined ? {} : { models: this.models }),
           ...(this.thinking === undefined ? {} : { thinking: this.thinking }),
+          ...(this.pictureModels === undefined
+            ? {}
+            : { pictureModels: this.pictureModels }),
         };
       case "provider.hasKey":
         return {
@@ -353,6 +364,21 @@ export class FakeRelay implements Relay {
     this.calls.push({ cmd: "notify_waiting", params: { pendingAskId } });
     return Promise.resolve();
   }
+
+  pickPictures(): Promise<PictureSet | null> {
+    this.calls.push({ cmd: "pick_pictures" });
+    return Promise.resolve(this.picked);
+  }
+
+  addDroppedPicture(
+    token: number,
+    index: number,
+    chatId: string,
+  ): Promise<ChatAddPictureResult> {
+    const params = { token, index, chatId };
+    this.calls.push({ cmd: "add_dropped_picture", params });
+    return this.addsDropped(token, index, chatId);
+  }
 }
 
 // V2.5 D10b: the methods the window's list gains with the dream screens.
@@ -398,6 +424,8 @@ export const KNOWN_COMMANDS = [
   "open_url",
   "notify_waiting",
   "hold_close",
+  "pick_pictures",
+  "add_dropped_picture",
 ];
 
 // Lets pending promise chains run (relay answers, store awaits) inside act.

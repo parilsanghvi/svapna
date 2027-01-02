@@ -69,6 +69,7 @@ const KEYS = "API keys";
 const SIDEBAR = "Show or hide the sidebar";
 const HERE = "New chat in this folder";
 const OWN = "Settings of this project";
+const PICTURE = "Add a picture";
 
 const many = (n = 400): ChatInfo[] =>
   Array.from({ length: n }, (_, i) =>
@@ -322,6 +323,7 @@ describe("T-B2-05 which actions are there (PA2)", () => {
     "New chat",
     HERE,
     ...own1,
+    PICTURE,
     OWN,
     "Memory",
     KEYS,

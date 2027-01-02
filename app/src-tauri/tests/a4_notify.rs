@@ -166,6 +166,10 @@ impl Dialogs for Idle {
     fn pick_folder(&self) -> BoxFuture<'_, Option<String>> {
         Box::pin(async { None })
     }
+
+    fn pick_pictures(&self) -> BoxFuture<'_, Vec<PathBuf>> {
+        Box::pin(async { Vec::new() })
+    }
 }
 
 impl Opener for Idle {

@@ -28,7 +28,6 @@ import type { ChatSubscribeResult } from "../generated/ChatSubscribeResult";
 import type { ChatToolResultResult } from "../generated/ChatToolResultResult";
 import type { ToolServersListRead } from "../generated/ToolServersListRead";
 import type { ToolServersStatus } from "../generated/ToolServersStatus";
-import type { ChatUnqueueResult } from "../generated/ChatUnqueueResult";
 import type { ChatWorkspaceParams } from "../generated/ChatWorkspaceParams";
 import type { ConfigWarningParams } from "../generated/ConfigWarningParams";
 import type { GateCardAnswer } from "../generated/GateCardAnswer";
@@ -68,6 +67,7 @@ import type {
   ConnectionState,
   DaemonStatus,
   EventBatch,
+  PictureSet,
   Relay,
 } from "../relay/types";
 import { reasonOf } from "../relay/types";
@@ -99,6 +99,7 @@ import {
 import {
   DELETE_COPY,
   DROP_COPY,
+  PICTURE_COPY,
   REVIEW_COPY,
   RULES_LIST_COPY,
   bringBackErrorCopy,
@@ -138,6 +139,8 @@ import {
 } from "./memory";
 import { MemoryPages } from "./memoryPages";
 import { ModelPicks, type ModelsState, NO_MODELS } from "./modelPicks";
+import { modelName } from "./models";
+import { MAX_PICTURES, Pictures } from "./pictures";
 import { NO_SERVERS, ServersBook, type ServersState } from "./servers";
 import { DreamPages, type PagesHost } from "./dreamPages";
 import { type Target, learningPage } from "./dreamNote";
@@ -372,7 +375,7 @@ export interface ChatRename {
 }
 
 // What a request in a chat was for; sending and queueing are one kind (pol2 WE2).
-export type RequestKind = "send" | "resume" | "mode" | "model";
+export type RequestKind = "send" | "resume" | "mode" | "model" | "picture";
 
 export interface ComposerError {
   kind: RequestKind;
@@ -412,6 +415,8 @@ export interface AppState {
   hasKey: boolean | null;
   keyCardClosedAt: string | null;
   models: ModelsState;
+  // The models that read pictures (b8 MG8).
+  pictureModels: readonly string[];
   toolResults: Record<string, string>;
   // What a use of an MCP tool sent and got, by the same key (V2.6 MCP5 D5).
   outsideResults: Record<string, OutsideResult>;
@@ -515,6 +520,7 @@ const initial: AppState = {
   hasKey: null,
   keyCardClosedAt: null,
   models: NO_MODELS,
+  pictureModels: [],
   toolResults: {},
   outsideResults: {},
   answers: {},
@@ -697,6 +703,31 @@ export class AppStore {
   private readonly left = new Set<string>();
   private swept = false;
   private connectionNo = 0;
+  // The chats whose queue this connection has told of (b8 ST5).
+  private readonly freshQueues = new Set<string>();
+  // The deleted pictures whose file is known to be gone (b8 ST8).
+  private readonly goneFiles = new Set<string>();
+  private readonly pictures: Pictures = new Pictures({
+    req: (method, params) => this.req(method, params),
+    addDropped: (token, index, chatId) =>
+      this.relay.addDroppedPicture(token, index, chatId),
+    draft: (chatId) => this.draft(chatId),
+    drafts: () => this.drafts,
+    tell: (chatId, text) => {
+      if (text === null) {
+        this.settle(chatId, "picture");
+      } else {
+        this.failWith(chatId, "picture", text);
+      }
+    },
+    arrived: (chatId, text) => {
+      const draft = this.draft(chatId);
+      if (draft.display() === text) {
+        this.clearDraft(draft);
+      }
+      this.settle(chatId, "send");
+    },
+  });
   readonly memory: MemoryPages = new MemoryPages({
     req: (method, params) => this.req<unknown>(method, params),
     connected: () => this.state.connection === "connected",
@@ -1040,6 +1071,8 @@ export class AppStore {
       this.closeAsked();
     } else if (item.kind === "folderDropped") {
       this.folderDropped(item.path, item.slow);
+    } else if (item.kind === "picturesDropped") {
+      this.picturesDropped(item.set);
     } else {
       this.onNotification(item.method, item.params);
     }
@@ -1077,6 +1110,8 @@ export class AppStore {
       this.noted.onDisconnected();
       this.dreaming.onDisconnected();
       this.picks.onDisconnected();
+      this.freshQueues.clear();
+      this.pictures.onDisconnected();
       this.set({ deleteAsk: { ...this.state.deleteAsk, busy: false } });
     }
     if (item.state === "connected" && was !== "connected") {
@@ -1155,6 +1190,7 @@ export class AppStore {
     });
     void this.loadList(true);
     this.picks.onConnected();
+    this.pictures.onConnected();
     if (configs !== null) {
       void this.loadConfig(configs);
     }
@@ -1280,6 +1316,7 @@ export class AppStore {
         noticeAcks,
         degraded,
         shell: list.shell ?? null,
+        pictureModels: list.pictureModels ?? [],
       });
       this.picks.onList(list.chats, list.models, list.thinking);
       const { composerErrors, unsent, openChatId } = this.state;
@@ -1498,6 +1535,10 @@ export class AppStore {
 
   // S5, N5: only the chat on screen applies events; seq == last + 1 only, older ignored, a gap re-subscribes with one in flight.
   private onChatEvent(p: ChatEventParams): void {
+    if (p.event.type === "pictureFileGone") {
+      this.pictureFileGone(p.chatId, p.event.id);
+      return;
+    }
     this.readDraft(p);
     const view = this.state.views[p.chatId];
     if (
@@ -1550,6 +1591,33 @@ export class AppStore {
     }
     this.checkHeld(p.chatId);
     this.checkSetupCard();
+    this.findLostPictures(p.chatId);
+  }
+
+  private pictureFileGone(chatId: string, id: string): void {
+    this.goneFiles.add(id);
+    this.setView(chatId, (v) => ({
+      ...v,
+      picturesHeld: without(v.picturesHeld, id),
+    }));
+  }
+
+  // b8 ST5: only once the chat's queue and records are in.
+  private findLostPictures(chatId: string): void {
+    const view = this.state.views[chatId];
+    if (
+      view !== undefined &&
+      this.freshQueues.has(chatId) &&
+      !view.resubscribing &&
+      view.replayTo !== null &&
+      view.lastSeq >= view.replayTo
+    ) {
+      this.pictures.findLost(
+        chatId,
+        [...view.pending, ...view.returned],
+        (id) => view.pictureRows[id] !== undefined,
+      );
+    }
   }
 
   // M1: the indicator follows ChatInfo.mode and modeChanged, the highest seq winning (P1.6 S2).
@@ -1593,6 +1661,8 @@ export class AppStore {
       queueNotice: v.queueNotice || p.notice === "queueUnreadable",
     }));
     this.checkHeld(p.chatId);
+    this.freshQueues.add(p.chatId);
+    this.findLostPictures(p.chatId);
     this.restoreReturned(p.chatId);
   }
 
@@ -1612,11 +1682,7 @@ export class AppStore {
       for (const entry of entries) {
         this.unqueueing.add(entry.queueId);
         try {
-          const r = await this.req<ChatUnqueueResult>("chat.unqueue", {
-            chatId,
-            queueId: entry.queueId,
-          });
-          this.draft(chatId).appendRestored(r.spans);
+          await this.pictures.takeBack(chatId, entry);
         } catch {
           // Another window took it, or it was delivered.
         } finally {
@@ -1648,7 +1714,13 @@ export class AppStore {
         resubscribing: false,
         resubscribeAgain: false,
         replayTo: r.lastSeq,
+        picturesHeld: Object.fromEntries(
+          (r.picturesHeld ?? [])
+            .filter((id) => !this.goneFiles.has(id))
+            .map((id) => [id, true as const]),
+        ),
       }));
+      this.findLostPictures(chatId);
       if (again) {
         void this.subscribeChat(chatId);
       }
@@ -1936,6 +2008,107 @@ export class AppStore {
     void this.newChatIn(path);
   }
 
+  // b8 IN3: the chat whose message box is on screen and takes pictures.
+  pictureChat(): string | null {
+    return this.state.connection === "connected" ? this.pictureBox() : null;
+  }
+
+  private pictureBox(): string | null {
+    const chatId = this.shownChat();
+    const info = chatId === null ? undefined : this.state.sidebar[chatId]?.info;
+    return chatId !== null &&
+      info?.kind === "chat" &&
+      this.state.views[chatId]?.deleted !== true &&
+      this.state.leaving[chatId] !== true &&
+      !this.isReadOnly(chatId)
+      ? chatId
+      : null;
+  }
+
+  private picturesDropped(set: PictureSet): void {
+    this.set({ folderDrag: false });
+    if (!this.takesDrop()) {
+      return;
+    }
+    const chatId = this.pictureChat();
+    if (chatId === null) {
+      this.set({ banner: DROP_COPY.notOne });
+      return;
+    }
+    this.pictures.addSet(chatId, set);
+    this.focusMessageBox();
+  }
+
+  private async pickPictures(chatId: string): Promise<void> {
+    const set = await this.relay.pickPictures().catch(() => null);
+    if (set !== null) {
+      this.pictures.addSet(chatId, set);
+      this.focusMessageBox();
+    }
+  }
+
+  addPictures(chatId: string, files: readonly File[]): void {
+    if (this.pictureChat() === chatId) {
+      this.pictures.addFiles(chatId, files);
+    }
+  }
+
+  takePictureOut(chatId: string, key: number): void {
+    this.pictures.takeOut(chatId, key);
+  }
+
+  usePictureAgain(chatId: string, pictureId: string): void {
+    this.pictures.useAgain(chatId, pictureId);
+    this.focusMessageBox();
+  }
+
+  // b8 WA2: a picture of the chat by an address that ends with the returned call.
+  showPicture(
+    chatId: string,
+    pictureId: string,
+    onDone: (address: string | null, error: unknown) => void,
+  ): () => void {
+    return this.pictures.show(chatId, pictureId, onDone);
+  }
+
+  // b8 ST8: what went wrong, or null.
+  async deletePicture(
+    chatId: string,
+    pictureId: string,
+  ): Promise<string | null> {
+    try {
+      await this.req("chat.deletePicture", { chatId, pictureId });
+      return null;
+    } catch (e) {
+      return requestErrorCopy(e);
+    }
+  }
+
+  // b8 ST4, MG8: why a message with pictures can't go now; an empty text while one is still read.
+  pictureStop(chatId: string): string | null {
+    const draft = this.draft(chatId);
+    const pictures = draft.getPictures();
+    if (pictures.length === 0) {
+      return null;
+    }
+    if (pictures.length > MAX_PICTURES) {
+      return PICTURE_COPY.overFull(pictures.length - MAX_PICTURES);
+    }
+    const model = this.picks.modelOf(chatId);
+    if (model === null || !this.state.pictureModels.includes(model)) {
+      return PICTURE_COPY.cantRead(
+        model === null ? "This chat's model" : modelName(model),
+      );
+    }
+    if (
+      pictures.some((p) => !p.isReady) ||
+      this.pictures.isUnanswered(chatId)
+    ) {
+      return "";
+    }
+    return draft.isBlank() ? PICTURE_COPY.needsWords : null;
+  }
+
   // B1 UP3, UP4: the newest message in the chat's records, or none while they are still read or messages are queued.
   lastSent(chatId: string): readonly UserMessageSpan[] | null {
     const view = this.state.views[chatId];
@@ -2069,6 +2242,7 @@ export class AppStore {
       this.picks.thinkingAt(openChatId) !== null
         ? (["thinking"] as const)
         : []),
+      ...(this.pictureBox() === null ? [] : (["addPicture"] as const)),
       ...(isChat ? (["settings"] as const) : []),
       "memory",
       ...(this.state.dreams.on ? (["dreams"] as const) : []),
@@ -2124,6 +2298,11 @@ export class AppStore {
         if (chatId !== null) {
           this.openChat(chatId);
           this.picks.openMenu(chatId, "thinking");
+        }
+        break;
+      case "addPicture":
+        if (chatId !== null) {
+          void this.pickPictures(chatId);
         }
         break;
       case "memory":
@@ -2747,11 +2926,19 @@ export class AppStore {
       return;
     }
     const draft = this.draft(chatId);
+    const pictures = draft.getPictures();
+    if (pictures.length > 0 && this.isOwnCommand(draft)) {
+      this.noted.refuseCommand(chatId, [PICTURE_COPY.noCommand]);
+      return;
+    }
     if (this.ranSlash(chatId, draft) || this.state.connection !== "connected") {
       return;
     }
     const state = this.chatState(chatId);
     const view = this.state.views[chatId];
+    if (this.pictureStop(chatId) !== null) {
+      return;
+    }
     if (draft.isBlank()) {
       if (
         draft.isEmpty() &&
@@ -2775,21 +2962,31 @@ export class AppStore {
       return;
     }
     const sent = draft.display();
+    const ids = pictures.flatMap((p) => (p.picture ? [p.picture.id] : []));
+    const withPictures = ids.length > 0 ? { pictures: ids } : {};
     const queue = state === "running" || state === "interrupted";
     const runs = this.runsOf(chatId);
+    const { connectionNo } = this;
     this.sending.add(chatId);
     try {
       if (queue) {
-        await this.req("chat.queue", { chatId, spans });
+        await this.req("chat.queue", { chatId, spans, ...withPictures });
       } else {
         try {
-          await this.req("chat.send", { chatId, message: spans });
+          await this.req("chat.send", {
+            chatId,
+            message: spans,
+            ...withPictures,
+          });
         } catch (e) {
           if (reasonOf(e) !== "chatBusy") {
             throw e;
           }
-          await this.req("chat.queue", { chatId, spans });
+          await this.req("chat.queue", { chatId, spans, ...withPictures });
         }
+      }
+      for (const { key } of pictures) {
+        draft.dropPicture(key);
       }
       if (draft.display() === sent) {
         this.clearDraft(draft);
@@ -2801,10 +2998,30 @@ export class AppStore {
       } else {
         this.fail(chatId, "send", e);
       }
+      if (relayTag(e) === "disconnected" && ids.length > 0) {
+        this.pictures.onUnanswered(chatId, sent, pictures);
+        // The news of the lost connection may come after this error.
+        if (this.connectionNo === connectionNo) {
+          this.freshQueues.delete(chatId);
+        }
+        this.findLostPictures(chatId);
+      }
     } finally {
       this.sending.delete(chatId);
       this.checkHeld(chatId);
     }
+  }
+
+  // b8 WI8: what the box holds would run as one of svapna's own commands.
+  private isOwnCommand(draft: Draft): boolean {
+    const spans = draft.spans();
+    const text = textOf(spans);
+    const isTyped = draft.isTypedCommand();
+    return (
+      searchCommand(spans, draft.isFilled("/search")) !== null ||
+      (isTyped && slashCommandOf(text) !== null) ||
+      commandOf(text, this.state.dreams.on && isTyped) !== null
+    );
   }
 
   // B2 PA9: a command that can't be carried out now stays in the box, with the reason.
@@ -2890,14 +3107,15 @@ export class AppStore {
       return;
     }
     this.unqueueing.add(queueId);
+    const pending = this.state.views[chatId]?.pending ?? [];
+    const entry = pending.find((e) => e.queueId === queueId) ?? {
+      queueId,
+      spans: [],
+    };
     try {
-      const r = await this.req<ChatUnqueueResult>("chat.unqueue", {
-        chatId,
-        queueId,
-      });
-      if (intoDraft) {
-        this.draft(chatId).appendRestored(r.spans);
-      }
+      await (intoDraft
+        ? this.pictures.takeBack(chatId, entry)
+        : this.pictures.removeQueued(chatId, entry));
     } catch {
       // Already delivered.
     } finally {
@@ -4634,6 +4852,7 @@ export class AppStore {
     this.runningNow.delete(chatId);
     this.runs.delete(chatId);
     this.picks.onChatGone(chatId);
+    this.pictures.onChatGone(chatId);
     this.held.get(chatId)?.();
     this.held.delete(chatId);
     const patch: Partial<AppState> = {

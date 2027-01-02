@@ -13,17 +13,45 @@ pub fn text_tokens(bytes: usize) -> u64 {
     u64::try_from(bytes.div_ceil(3)).unwrap_or(u64::MAX)
 }
 
+/// The side of the squares a picture is counted in.
+const PICTURE_SQUARE: u32 = 28;
+/// The least a picture counts.
+const LEAST_PICTURE_TOKENS: u64 = 1_120;
+/// The most a picture counts.
+const MOST_PICTURE_TOKENS: u64 = 4_784;
+
+/// The fixed tokens of one picture, the same for every provider (b8 CO1).
+#[must_use]
+pub fn picture_tokens(width: u32, height: u32) -> u64 {
+    let squares = |side: u32| u64::from(side.div_ceil(PICTURE_SQUARE));
+    (squares(width) * squares(height)).clamp(LEAST_PICTURE_TOKENS, MOST_PICTURE_TOKENS)
+}
+
+/// The fixed tokens of every picture a request sends (b8 CO2).
+#[must_use]
+pub fn pictures_tokens(request: &CallRequest) -> u64 {
+    let parts = request.messages.iter().flat_map(|message| &message.parts);
+    parts
+        .map(|part| match part {
+            Part::Picture { width, height, .. } => picture_tokens(*width, *height),
+            _ => 0,
+        })
+        .sum()
+}
+
 /// The estimated tokens of a request's messages.
 #[must_use]
 pub fn history_tokens(request: &CallRequest) -> u64 {
-    let form = contents(&request.messages, request.options.signed_from);
-    text_tokens(serde_json::to_vec(&form).map_or(0, |bytes| bytes.len()))
+    let text = request.without_pictures();
+    let form = contents(&text.messages, request.options.signed_from);
+    text_tokens(serde_json::to_vec(&form).map_or(0, |bytes| bytes.len())) + pictures_tokens(request)
 }
 
 /// The estimated tokens of a whole request.
 #[must_use]
 pub fn request_tokens(request: &CallRequest) -> u64 {
-    text_tokens(serde_json::to_vec(&request_body(request)).map_or(0, |bytes| bytes.len()))
+    let text = request_body(&request.without_pictures());
+    text_tokens(serde_json::to_vec(&text).map_or(0, |bytes| bytes.len())) + pictures_tokens(request)
 }
 
 /// What tool results take in a history, each with the id its call came with.

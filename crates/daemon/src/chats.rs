@@ -1,6 +1,6 @@
 //! Chats: the chat methods, their subscriptions, the agent loops, start-up repair and resumes (P1.4 M1 to M5; P1.5 M1 to M3, S1 to S5, P1 to P6, R1 to R5, T1 to T3).
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
@@ -10,6 +10,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use svapna_agent::gate::ReviewServices;
 use svapna_agent::memory::{self, FinishedMemory, OpenedMemory, RunMemory, StartMemory};
+use svapna_agent::pictures::PictureBook;
 use svapna_agent::task::{self, CloseError, CloseKind};
 use svapna_agent::tools::outside_line::result_of;
 use svapna_agent::workspace::review::{self, Clicked, Closed, NewCard, ReviewBook};
@@ -28,21 +29,21 @@ use svapna_memory::NodeId;
 use svapna_protocol::{
     AutoDegraded, BranchAt, BringBackChoice, BringBackHeldReason, ChatCancelResult,
     ChatDeleteParams, ChatDeleteResult, ChatDeletedParams, ChatEvent, ChatGetResult, ChatInfo,
-    ChatKind, ChatListResult, ChatMode, ChatQueueChangedParams, ChatQueueResult, ChatRenameParams,
-    ChatRenameResult, ChatResumeResult, ChatSendResult, ChatSetModeParams, ChatSetModeResult,
-    ChatSetModelParams, ChatSetModelResult, ChatSetThinkingLevelParams, ChatSetThinkingLevelResult,
-    ChatStateChangedParams, ChatSubscribeResult, ChatToolResultResult, ChatUnqueueResult,
-    ChatUnsubscribeResult, ChatWaitsFor, GateAnswerParams, GateAnswerResult, GateCardAnswer,
-    GateResult, InvalidParamsData, InvalidParamsReason, JsonRpcVersion, Notification,
-    PermissionAnswerParams, PlanAcceptParams, PlanAcceptResult, ProviderId, QueueNotice,
-    QueuedMessage, ResumeCause, ReviewAnswer, ReviewAnswerParams, ReviewDiffParams,
+    ChatKind, ChatListResult, ChatMode, ChatPicture, ChatQueueChangedParams, ChatQueueResult,
+    ChatRenameParams, ChatRenameResult, ChatResumeResult, ChatSendResult, ChatSetModeParams,
+    ChatSetModeResult, ChatSetModelParams, ChatSetModelResult, ChatSetThinkingLevelParams,
+    ChatSetThinkingLevelResult, ChatStateChangedParams, ChatSubscribeResult, ChatToolResultResult,
+    ChatUnqueueResult, ChatUnsubscribeResult, ChatWaitsFor, GateAnswerParams, GateAnswerResult,
+    GateCardAnswer, GateResult, InvalidParamsData, InvalidParamsReason, JsonRpcVersion,
+    Notification, PermissionAnswerParams, PlanAcceptParams, PlanAcceptResult, ProviderId,
+    QueueNotice, QueuedMessage, ResumeCause, ReviewAnswer, ReviewAnswerParams, ReviewDiffParams,
     ReviewDiffResult, RulesAcknowledgeParams, RulesAcknowledgeResult, RulesRemoveParams,
     RulesRemoveResult, RulesStatusParams, ShellName, StopReason, StoredChatEvent,
     SubscriptionEndedParams, SubscriptionEndedReason, TaskActionResult, TaskBringBackParams,
     TaskBringBackResult, TaskClosedAs, TaskClosedBy, TaskRunState, UserMessageSpan, method,
 };
 use svapna_provider::levels::{has_level, level_of, thinking_of};
-use svapna_provider::{OFFERED_MODELS, provider_of};
+use svapna_provider::{OFFERED_MODELS, Provider as _, provider_of};
 use svapna_store::{
     Appended, ChatId, ChatMeta, ChatQueue, ChatState, ProjectId, Purge, QUEUE_ID_FIELD, QueueEntry,
     StartModel, Store, StoreError, USER_MESSAGE_TYPE, WorkspaceRecord, rfc3339_utc,
@@ -61,6 +62,7 @@ use crate::conn::Shared;
 use crate::dreams;
 use crate::models::ModelBook;
 use crate::outbox::{MAX_BYTES, MAX_EVENTS, Outbox, PushError};
+use crate::pictures::{self, Claimed, Pictures};
 use crate::workspaces;
 
 /// The copy and reason of a Stop (S4), also used for Quit (T3).
@@ -434,6 +436,8 @@ pub struct ChatHub {
     loop_hook: std::sync::OnceLock<LoopHook>,
     /// Run when tasks begin or stop being at work, with nothing locked (V2.5 D6 S6).
     tasks_hook: std::sync::OnceLock<LoopHook>,
+    /// The pictures in chats (b8 PC).
+    pub pictures: Pictures,
 }
 
 /// The steps of a chat's delete, in order (P2.2 Y9, UI-2 UC4).
@@ -510,6 +514,7 @@ fn queued_messages(entries: &[QueueEntry]) -> Vec<QueuedMessage> {
         .map(|e| QueuedMessage {
             queue_id: e.queue_id.clone(),
             spans: e.spans.clone(),
+            pictures: e.pictures.clone(),
         })
         .collect()
 }
@@ -886,15 +891,58 @@ impl ChatHub {
     }
 
     /// Removes a pending or returned entry (P1.6 Q1).
-    fn unqueue(&self, chat: &ChatId, queue_id: &str) -> Option<Vec<UserMessageSpan>> {
+    fn unqueue(&self, chat: &ChatId, queue_id: &str) -> Option<QueueEntry> {
         let mut state = self.lock();
         let queue = &mut state.chats.get_mut(chat)?.queue;
         for list in [&mut queue.pending, &mut queue.returned] {
             if let Some(pos) = list.iter().position(|e| e.queue_id == queue_id) {
-                return Some(list.remove(pos).spans);
+                return Some(list.remove(pos));
             }
         }
         None
+    }
+
+    /// The pictures of the chat's pending and of its returned messages (b8 MG6).
+    pub fn queued_pictures(&self, chat: &ChatId) -> (Vec<ChatPicture>, Vec<ChatPicture>) {
+        let state = self.lock();
+        let queue = state.chats.get(chat).map(|rt| &rt.queue);
+        let of = |entries: Option<&Vec<QueueEntry>>| {
+            let entries = entries.into_iter().flatten();
+            entries.flat_map(|entry| entry.pictures.clone()).collect()
+        };
+        (
+            of(queue.map(|queue| &queue.pending)),
+            of(queue.map(|queue| &queue.returned)),
+        )
+    }
+
+    /// Returns the first pending message with pictures and every one behind it; false when there is none (b8 MG8).
+    fn return_pictures(&self, chat: &ChatId) -> bool {
+        let mut state = self.lock();
+        let Some(rt) = state.chats.get_mut(chat) else {
+            return false;
+        };
+        let queue = &mut rt.queue;
+        let has_pictures = |entry: &QueueEntry| !entry.pictures.is_empty();
+        let Some(first) = queue.pending.iter().position(has_pictures) else {
+            return false;
+        };
+        let mut back = queue.pending.split_off(first);
+        queue.returned.append(&mut back);
+        true
+    }
+
+    /// Whether the chat has an open task (b8 MG6). Blocking.
+    pub fn has_open_task(&self, store: &Store, chat: &ChatId) -> bool {
+        open_task_flag(store, self, chat)
+    }
+
+    /// Whether the connection is still there.
+    pub fn is_open(&self, conn: u64) -> bool {
+        self.listeners
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains_key(&conn)
     }
 
     /// The entries a claimed turn stores, still pending: those of `queued`, or the newer ones when it has nothing else. A Stop or Quit returns every entry instead (P1.6 Q7), and a turn with nothing to store is released (M3 PN4).
@@ -1422,7 +1470,7 @@ impl ChatHub {
     }
 
     /// The chat's write lock (P2, W1).
-    fn write_lock(&self, chat: &ChatId) -> Arc<Mutex<()>> {
+    pub(crate) fn write_lock(&self, chat: &ChatId) -> Arc<Mutex<()>> {
         Arc::clone(&self.lock().chats.entry(chat.clone()).or_default().write)
     }
 
@@ -1588,6 +1636,7 @@ impl ChatHub {
 
     /// Drops a deleted chat's runs, subscriptions and queue.
     fn forget(&self, chat: &ChatId) {
+        self.pictures.forget(chat);
         if let Some(rt) = self.lock().chats.remove(chat) {
             for sub in &rt.subs {
                 sub.outbox.purge(sub.id);
@@ -1971,6 +2020,7 @@ impl ChatHub {
     ) {
         let seq = stored.seq;
         let line = event_line(chat_id, stored, payload);
+        self.pictures.follow(chat_id, event);
         let mut state = self.lock();
         follow_gate(&mut state, chat_id, event);
         state
@@ -1992,6 +2042,21 @@ impl ChatHub {
         };
         if let Some(rt) = state.chats.get_mut(chat_id) {
             rt.subs.retain_mut(|sub| deliver(chat_id, sub, seq, &line));
+        }
+    }
+
+    /// Sends an event that no record holds to the chat's subscriptions, with 0 in the place of its `seq` (b8 ST8).
+    pub fn publish_unstored(&self, chat: &ChatId, event: &ChatEvent) {
+        let unstored = Appended {
+            seq: 0,
+            stored_at: None,
+        };
+        let Some(line) = event_line(chat, &unstored, event) else {
+            return;
+        };
+        if let Some(rt) = self.lock().chats.get_mut(chat) {
+            rt.subs
+                .retain_mut(|sub| deliver(chat, sub, u64::MAX, &line));
         }
     }
 }
@@ -2040,7 +2105,19 @@ impl EventSink for RunSink {
     }
 
     fn restore_queued(&self, chat_id: &ChatId, entries: Vec<QueueEntry>) {
+        let has_pictures = entries.iter().any(|entry| !entry.pictures.is_empty());
         self.hub.restore_pending(chat_id, entries);
+        if has_pictures
+            && !pictures::can_read_pictures(&self.shared, chat_id).unwrap_or(true)
+            && self.hub.return_pictures(chat_id)
+        {
+            let (store, hub, chat) = (self.store.clone(), self.hub.clone(), chat_id.clone());
+            tokio::task::spawn_blocking(move || persist_queue(&store, &hub, &chat));
+        }
+    }
+
+    fn deleted_pictures(&self, chat_id: &ChatId) -> Vec<String> {
+        self.hub.pictures.deleted(chat_id)
     }
 
     fn queue_delivered(&self, chat_id: &ChatId) {
@@ -2203,7 +2280,7 @@ fn drop_recorded(queue: &mut ChatQueue, recorded: &HashSet<String>) -> bool {
 }
 
 /// Reads, reconciles and installs a chat's queue if it is not loaded yet (P1.6 Q2, Q3).
-async fn ensure_queue(shared: &Shared, chat: &ChatId) -> Result<(), ChatError> {
+pub async fn ensure_queue(shared: &Shared, chat: &ChatId) -> Result<(), ChatError> {
     if shared.chats.queue_loaded(chat) {
         return Ok(());
     }
@@ -2581,13 +2658,19 @@ pub async fn list(shared: &Arc<Shared>) -> Result<Value, ChatError> {
     let used = chats
         .iter()
         .flat_map(|chat| [chat.model.as_deref(), chat.start_model.as_deref()]);
-    let thinking = thinking_of(used.flatten());
+    let used: Vec<&str> = used.flatten().collect();
+    let thinking = thinking_of(used.iter().copied());
+    let reads_pictures = |model: &&str| shared.services.provider.capabilities(model).images;
+    let all: BTreeSet<&str> = OFFERED_MODELS.into_iter().chain(used).collect();
+    let picture_models = all.into_iter().filter(reads_pictures);
+    let picture_models = picture_models.map(str::to_owned).collect();
     serde_json::to_value(ChatListResult {
         chats,
         thinking: Some(thinking),
         auto_availability: Some(shared.auto.availability()),
         shell,
         models: Some(models),
+        picture_models,
     })
     .map_err(|_| ChatError::Internal)
 }
@@ -2645,7 +2728,12 @@ pub async fn get(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, 
     chat.project_path = project_path;
     chat.auto_notice_version = auto.auto_notice_version;
     chat.auto_degraded = auto.auto_degraded;
-    let result = ChatGetResult { chat, events };
+    let pictures_held = shared.chats.pictures.held(&loaded.meta.chat_id);
+    let result = ChatGetResult {
+        chat,
+        events,
+        pictures_held,
+    };
     serde_json::to_value(result).map_err(|_| ChatError::Internal)
 }
 
@@ -3079,6 +3167,13 @@ impl Accepted {
 struct Outgoing {
     queue_id: Option<String>,
     spans: Vec<UserMessageSpan>,
+    pictures: Option<Claimed>,
+}
+
+impl Outgoing {
+    fn pictures(&self) -> &[ChatPicture] {
+        self.pictures.as_ref().map_or(&[], Claimed::pictures)
+    }
 }
 
 /// What a send-like turn stored before answering.
@@ -3379,6 +3474,7 @@ pub async fn send(
 ) -> Result<Sent, ChatError> {
     let (id, spans) = checked_message(shared, params, "message").await?;
     ensure_queue(shared, &id).await?;
+    let pictures = pictures::claim(shared, conn, &id, pictures::ids_of(params)?).await?;
     let hub = Arc::clone(&shared.chats);
     let mut wanted = None;
     let (claim, cancel, queued) = loop {
@@ -3394,6 +3490,7 @@ pub async fn send(
     let own = Outgoing {
         queue_id: None,
         spans,
+        pictures,
     };
     Turn::new(id, claim, cancel, queued, Some(own))
         .begin(shared)
@@ -3409,11 +3506,15 @@ pub async fn queue(
 ) -> Result<Sent, ChatError> {
     let (id, spans) = checked_message(shared, params, "spans").await?;
     ensure_queue(shared, &id).await?;
+    let pictures = pictures::claim(shared, conn, &id, pictures::ids_of(params)?).await?;
     let queue_id = new_message_id();
     let hub = Arc::clone(&shared.chats);
     let entry = QueueEntry {
         queue_id: queue_id.clone(),
         spans,
+        pictures: pictures
+            .as_ref()
+            .map_or_else(Vec::new, |pictures| pictures.pictures().to_vec()),
     };
     let mut outcome = hub
         .queue_or_claim(&id, entry.clone())
@@ -3431,10 +3532,21 @@ pub async fn queue(
     match outcome {
         QueueOrClaim::Closing => Err(ChatError::Internal),
         QueueOrClaim::Queued => {
-            let store = Arc::clone(&shared.store);
-            let persist_hub = Arc::clone(&hub);
-            let target = id.clone();
-            blocking(move || persist_queue(&store, &persist_hub, &target)).await?;
+            let (own, target) = (Arc::clone(shared), id.clone());
+            blocking(move || {
+                if let Some(pictures) = &pictures {
+                    pictures.queued();
+                }
+                let lock = own.chats.write_lock(&target);
+                let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+                // b8 MG8: the model may have been switched since the pictures were checked.
+                if pictures.is_some() && !pictures::can_read_pictures(&own, &target).unwrap_or(true)
+                {
+                    own.chats.return_pictures(&target);
+                }
+                persist_queue_held(&own.store, &own.chats, &target);
+            })
+            .await?;
             let result = serde_json::to_value(ChatQueueResult {
                 queue_id,
                 delivered: false,
@@ -3451,6 +3563,7 @@ pub async fn queue(
             let own = Outgoing {
                 queue_id: Some(queue_id),
                 spans: entry.spans,
+                pictures,
             };
             Turn::new(id, claim, cancel, queued, Some(own))
                 .begin(shared)
@@ -3459,8 +3572,12 @@ pub async fn queue(
     }
 }
 
-/// `chat.unqueue` (P1.6 Q1, Q7): removes a pending or returned entry and answers its spans.
-pub async fn unqueue(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatError> {
+/// `chat.unqueue` (P1.6 Q1, Q7): removes a pending or returned entry and answers its spans and pictures, which the window holds from now on (b8 ST5).
+pub async fn unqueue(
+    shared: &Arc<Shared>,
+    conn: u64,
+    params: Option<&Value>,
+) -> Result<Value, ChatError> {
     let id = chat_id_param(params)?;
     let queue_id = params
         .and_then(|p| p.get("queueId"))
@@ -3469,19 +3586,24 @@ pub async fn unqueue(shared: &Shared, params: Option<&Value>) -> Result<Value, C
         .to_owned();
     known(shared, &id).await?;
     ensure_queue(shared, &id).await?;
-    let store = Arc::clone(&shared.store);
-    let hub = Arc::clone(&shared.chats);
+    let own = Arc::clone(shared);
     let target = id.clone();
-    let spans = blocking(move || {
+    let entry = blocking(move || {
+        let hub = &own.chats;
         let lock = hub.write_lock(&target);
         let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
-        let spans = hub.unqueue(&target, &queue_id)?;
-        persist_queue_held(&store, &hub, &target);
-        Some(spans)
+        let entry = hub.unqueue(&target, &queue_id)?;
+        persist_queue_held(&own.store, hub, &target);
+        pictures::taken_back(&own, conn, &target, &entry.pictures);
+        Some(entry)
     })
     .await?
     .ok_or(ChatError::Reason(InvalidParamsReason::NotQueued))?;
-    serde_json::to_value(ChatUnqueueResult { spans }).map_err(|_| ChatError::Internal)
+    serde_json::to_value(ChatUnqueueResult {
+        spans: entry.spans,
+        pictures: entry.pictures,
+    })
+    .map_err(|_| ChatError::Internal)
 }
 
 /// `chat.toolResult` (P1.6 I5): the stored model copy of the `toolResult` at `seq`, by a streamed scan.
@@ -3620,20 +3742,24 @@ fn store_send_held(
         let answer = GateCardAnswer::KeepWorking;
         answer_card(store, hub, chat, &mut history, &card, answer)?;
     }
-    let queued = pending.iter().map(|e| (Some(&e.queue_id), &e.spans));
-    let own = sending.own.iter().map(|m| (m.queue_id.as_ref(), &m.spans));
+    let queued = pending.iter();
+    let queued = queued.map(|e| (Some(&e.queue_id), &e.spans, &e.pictures[..]));
+    let own = sending.own.iter();
+    let own = own.map(|m| (m.queue_id.as_ref(), &m.spans, m.pictures()));
     let mut seqs = Vec::with_capacity(pending.len() + 1);
-    for (queue_id, spans) in queued.chain(own) {
+    for (queue_id, spans, pictures) in queued.chain(own) {
         let message_id = new_message_id();
         let stored = store.record_queued_user_message(
             chat,
             &message_id,
             queue_id.map(String::as_str),
             spans,
+            pictures,
         )?;
         let user_event = ChatEvent::UserMessage {
             message_id,
             spans: spans.clone(),
+            pictures: pictures.to_vec(),
         };
         let mut stored_only = Map::new();
         if let Some(q) = queue_id {
@@ -3899,7 +4025,7 @@ async fn chat_kind(shared: &Shared, chat: &ChatId) -> Result<ChatKind, ChatError
 }
 
 /// As [`known`], refusing an onboarding chat (O7 H3 to H5).
-async fn known_plain(shared: &Shared, chat: &ChatId) -> Result<(), ChatError> {
+pub async fn known_plain(shared: &Shared, chat: &ChatId) -> Result<(), ChatError> {
     if chat_kind(shared, chat).await? == ChatKind::Onboarding {
         return Err(ChatError::Reason(InvalidParamsReason::OnboardingChat));
     }
@@ -4029,8 +4155,11 @@ pub async fn subscribe(
         return Err(ChatError::SeqAhead(last));
     }
     hub.set_upto(&id, sub, last);
-    let result = serde_json::to_value(ChatSubscribeResult { last_seq: last })
-        .map_err(|_| ChatError::Internal)?;
+    let result = ChatSubscribeResult {
+        last_seq: last,
+        pictures_held: hub.pictures.held(&id),
+    };
+    let result = serde_json::to_value(result).map_err(|_| ChatError::Internal)?;
     let line_hub = Arc::clone(&shared.workspaces);
     let line_store = Arc::clone(&shared.store);
     let line_chat = id.clone();
@@ -4240,6 +4369,7 @@ struct Repaired {
     review_card: Option<(String, ChatMode)>,
     gate_card: Option<String>,
     rest: Rest,
+    pictures: PictureBook,
 }
 
 /// Repairs one chat at start (R2, M3, W14; P1.6 Q2, Q3, Q8), and gives `found` its `/remember`s: records streamed once, the repair stored, `meta.json` written when needed, the queue reconciled, and pending entries returned unless the task resumes by itself.
@@ -4263,9 +4393,11 @@ fn repair_at_start(
     let mut tail = Tail::new();
     let mut reviews = ReviewBook::default();
     let mut rest = Rest::default();
+    let mut pictures = PictureBook::default();
     store.scan_messages(chat, |record| {
         reviews.apply(&record);
         rest.follow_record(&record);
+        pictures.apply(&record, 0);
         if !onboarding
             && record.get("type").and_then(Value::as_str) == Some(records::REMEMBERED_TYPE)
         {
@@ -4295,6 +4427,9 @@ fn repair_at_start(
         let repaired = repair_tail(store, chat, &mut tail, settings)?;
         (repaired, state_of(&tail, queue_resume))
     };
+    for (_, event) in &repaired {
+        pictures.apply(&records::record_body(event, Map::new()), 0);
+    }
     if meta.state != state || !repaired.is_empty() {
         store.set_chat_state(chat, state)?;
     }
@@ -4329,6 +4464,7 @@ fn repair_at_start(
         },
         model: tail.model,
         thinking: tail.thinking,
+        pictures,
     })
 }
 
@@ -4354,6 +4490,10 @@ pub fn repair_all(
             return (Vec::new(), unread);
         }
     };
+    let with_pictures = store.chats_with_pictures().unwrap_or_else(|error| {
+        tracing::warn!(%error, "the chats with pictures could not be listed");
+        Vec::new()
+    });
     let mut resumes = Vec::new();
     let mut found = Records::default();
     for chat in ids {
@@ -4381,6 +4521,12 @@ pub fn repair_all(
                 hub.set_pending_review(&chat, repaired.review_card);
                 hub.set_pending_gate(&chat, repaired.gate_card);
                 hub.set_rest(&chat, repaired.rest);
+                if with_pictures.contains(&chat) || !repaired.pictures.is_empty() {
+                    // A queue that was set aside may still name pictures.
+                    let queue = repaired.queue.as_ref().map(|(queue, _)| queue);
+                    let queue = queue.filter(|_| !store.has_queue_aside(&chat));
+                    hub.pictures.install(store, &chat, repaired.pictures, queue);
+                }
                 if let Some((q, unreadable)) = repaired.queue {
                     hub.install_queue(&chat, q, unreadable);
                 }
@@ -5999,6 +6145,9 @@ fn store_model(
     let stored = store.append_message_quiet(chat, &records::record_body(&event, Map::new()))?;
     hub.set_model(chat, Some(model.to_owned()));
     hub.publish_event(chat, &stored, &event);
+    if !shared.services.provider.capabilities(model).images && hub.return_pictures(chat) {
+        persist_queue_held(store, hub, chat);
+    }
     drop(guard);
     let kept = models.start_chats_on(store, model).err();
     if let Some(error) = &kept {

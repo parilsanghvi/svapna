@@ -1,4 +1,4 @@
-//! P1.6 relay cases against the relay core (C26) with test parts, an in-process daemon (`TestDaemon`) and a test-owned fake daemon, written by the test agent from p1.6-app-tests.md (T-P1.6-18, 20, 22, 30, 32, 53, 89 to 95, 99, 100, 102, 104, 166, 169, 174, 177, 191, 225 to 230), and from p2.6-cards-tests.md and p2.6-rest-tests.md (T-P2.6-49, 50, 52, 61), and from b1-quick-wins-tests.md (T-B1-32 to 34, 45, 46). Nothing touches the real home, the Credential Manager or the network.
+//! P1.6 relay cases against the relay core (C26) with test parts, an in-process daemon (`TestDaemon`) and a test-owned fake daemon, written by the test agent from p1.6-app-tests.md (T-P1.6-18, 20, 22, 30, 32, 53, 89 to 95, 99, 100, 102, 104, 166, 169, 174, 177, 191, 225 to 230), and from p2.6-cards-tests.md and p2.6-rest-tests.md (T-P2.6-49, 50, 52, 61), and from b1-quick-wins-tests.md (T-B1-32 to 34, 45, 46), and from b8-pictures-tests.md (T-PC-02). Nothing touches the real home, the Credential Manager or the network.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_collect,
@@ -14,6 +14,9 @@
 )]
 #[path = "../../../crates/agent/tests/p1_4/fixture.rs"]
 mod fixture;
+#[expect(dead_code, reason = "the cleaner's tests use the rest")]
+#[path = "../../../crates/pictures/tests/b8/make.rs"]
+mod make;
 #[expect(dead_code, reason = "the relay tests use part of the harness")]
 #[path = "../../../crates/daemon/tests/p1_4/support.rs"]
 mod support;
@@ -25,8 +28,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use svapna_app_lib::relay::{
-    BoxFuture, Clock, Connector, Dialogs, EventSink, Opener, QuitOutcome, Relay, RelayParts,
-    dropped_folder,
+    BoxFuture, Clock, Connector, Dialogs, EventSink, Found, Opener, QuitOutcome, Relay, RelayParts,
+    dropped_folder, what_dropped,
 };
 use svapna_daemon_lib::provider::{KeyStore as _, MemoryKeyStore, TokioClock};
 use svapna_daemon_lib::test_support::{TestDaemon, TestOptions, TestParts};
@@ -184,6 +187,7 @@ struct TestDialogs {
     answers: Mutex<VecDeque<bool>>,
     asked: Mutex<Vec<(String, String)>>,
     folder: Mutex<Option<String>>,
+    pictures: Mutex<Vec<PathBuf>>,
 }
 
 impl Dialogs for TestDialogs {
@@ -196,6 +200,11 @@ impl Dialogs for TestDialogs {
     fn pick_folder(&self) -> BoxFuture<'_, Option<String>> {
         let f = lock(&self.folder).clone();
         Box::pin(async move { f })
+    }
+
+    fn pick_pictures(&self) -> BoxFuture<'_, Vec<PathBuf>> {
+        let picked = lock(&self.pictures).clone();
+        Box::pin(async move { picked })
     }
 }
 
@@ -2169,8 +2178,8 @@ fn t_p26_50_lists_agree() {
     assert_eq!(rust_only, [""; 0], "only the relay lets these through");
     assert_eq!(
         window.len(),
-        109,
-        "P2.6 L1's 21, P2.8 A2's task.bringBack, the catch-up's chat.moveBranch, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, O6 P8's review.answer and review.diff, O7 P6's onboarding.start, O9 RW4's rules.list and rules.add, M4 WT5's 28 memory methods, V2.5 D10b's 26 for the dream screens, V2.6 MCP1's seven and MCP5's two for the tool servers, pol6 RN6's chat.rename, B2 CB1's four, and Claude C3 and C4's provider.removeKey, chat.setModel and models.set, b4's two, b7's plan.accept, and b5's chat.setThinkingLevel"
+        113,
+        "P2.6 L1's 21, P2.8 A2's task.bringBack, the catch-up's chat.moveBranch, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, O6 P8's review.answer and review.diff, O7 P6's onboarding.start, O9 RW4's rules.list and rules.add, M4 WT5's 28 memory methods, V2.5 D10b's 26 for the dream screens, V2.6 MCP1's seven and MCP5's two for the tool servers, pol6 RN6's chat.rename, B2 CB1's four, and Claude C3 and C4's provider.removeKey, chat.setModel and models.set, b4's two, b7's plan.accept, b5's chat.setThinkingLevel, and b8's four for pictures"
     );
     for m in [
         "permission.answer",
@@ -2620,9 +2629,11 @@ async fn t_b1_34_the_drags_events() {
     until("over", || drops(&r.sink) == [over(true)]).await;
     r.relay.folder_drag(false);
     until("left", || drops(&r.sink).len() == 2).await;
-    r.relay.folder_dropped(|| Some(r"C:\work".to_owned())).await;
+    r.relay
+        .folder_dropped(|| Found::Folder(r"C:\work".to_owned()))
+        .await;
     until("a folder", || drops(&r.sink).len() == 3).await;
-    r.relay.folder_dropped(|| None).await;
+    r.relay.folder_dropped(|| Found::Other).await;
     until("no folder", || drops(&r.sink).len() == 4).await;
     let told = [
         over(true),
@@ -2637,8 +2648,10 @@ async fn t_b1_34_the_drags_events() {
     for on in [true, false, true, false] {
         held.relay.folder_drag(on);
     }
-    held.relay.folder_dropped(|| None).await;
-    held.relay.folder_dropped(|| Some("C:\\b".to_owned())).await;
+    held.relay.folder_dropped(|| Found::Other).await;
+    held.relay
+        .folder_dropped(|| Found::Folder("C:\\b".to_owned()))
+        .await;
     assert_eq!(drops(&held.sink), Vec::<Value>::new());
     let first = lock(&held.sink.batches)[0]["batchId"].as_u64().expect("id");
     held.relay.ack(first);
@@ -2688,7 +2701,7 @@ async fn t_b1_45_a_folder_that_does_not_answer() {
     let check = tokio::spawn(async move {
         let late = move || {
             let _ = wait.recv();
-            Some(r"\\silent\share".to_owned())
+            Found::Folder(r"\\silent\share".to_owned())
         };
         relay.folder_dropped(late).await;
     });
@@ -2723,13 +2736,13 @@ async fn t_b1_46_only_the_latest_drop_counts() {
         let first = tokio::spawn(async move {
             let late = move || {
                 let _ = wait.recv();
-                Some(r"C:\first".to_owned())
+                Found::Folder(r"C:\first".to_owned())
             };
             relay.folder_dropped(late).await;
         });
         until("the first check runs", || clock.sleeping()).await;
         r.relay
-            .folder_dropped(|| Some(r"C:\second".to_owned()))
+            .folder_dropped(|| Found::Folder(r"C:\second".to_owned()))
             .await;
         let second = [dropped(Some(r"C:\second"), false)];
         until("the second", || drops(&r.sink) == second).await;
@@ -2770,4 +2783,214 @@ async fn t_b2_79_only_the_exact_names() {
             assert_eq!(refused.expect_err("refused").code, -32601, "{near}");
         }
     }
+}
+
+/// T-PC-02 (b8 IN3, B1 DR2, DR5): files alone are pictures to look at, one folder is a folder, and everything else is nothing, a device path unread.
+#[test]
+fn t_pc_02_what_a_drop_is() {
+    let root = Root::new("b8r02");
+    let folder = root.path.join("folder");
+    std::fs::create_dir(&folder).expect("a folder");
+    let file = |name: &str| {
+        let path = root.path.join(name);
+        std::fs::write(&path, "x").expect("a file");
+        path
+    };
+    let (one, two, three) = (file("one.png"), file("two.jpg"), file("three"));
+    let all = vec![one.clone(), two, three];
+    assert_eq!(
+        what_dropped(vec![one.clone()]),
+        Found::Files(vec![one.clone()])
+    );
+    assert_eq!(what_dropped(all.clone()), Found::Files(all.clone()));
+    let text = folder.display().to_string();
+    assert_eq!(what_dropped(vec![folder.clone()]), Found::Folder(text));
+    let device = |start: &str| PathBuf::from(format!("{start}{}", one.display()));
+    let mut rows = vec![
+        ("a folder and a picture", vec![folder.clone(), one.clone()]),
+        ("a picture and a folder", vec![one.clone(), folder.clone()]),
+        ("two folders", vec![folder.clone(), folder]),
+        ("nothing", vec![]),
+        ("deleted", vec![root.path.join("gone.png")]),
+        (
+            "one of two is deleted",
+            vec![one.clone(), root.path.join("gone.png")],
+        ),
+        ("relative", vec![PathBuf::from("one.png")]),
+    ];
+    for start in [r"\\?\", r"\\.\", "//?/"] {
+        rows.push((start, vec![device(start)]));
+        rows.push((start, vec![one.clone(), device(start)]));
+    }
+    for (what, paths) in rows {
+        assert_eq!(what_dropped(paths), Found::Other, "{what}");
+    }
+}
+
+fn small_png(seed: u64) -> Vec<u8> {
+    let noise = make::Dice::new(seed).bytes(8 * 8 * 3);
+    let at = |x: u32, y: u32| {
+        let from = usize::try_from((y * 8 + x) * 3).expect("a place");
+        [noise[from], noise[from + 1], noise[from + 2], 255]
+    };
+    make::Png::of((8, 8), (2, 8), at).file()
+}
+
+/// What the window is told of pictures: a token and how many, with no path and no bytes.
+async fn told_of(r: &Rig, count: usize) -> u64 {
+    let about = |i: &Value| i["kind"] == "picturesDropped";
+    let sets = || -> Vec<Value> { r.sink.items().into_iter().filter(about).collect() };
+    until("the pictures", || !sets().is_empty()).await;
+    let set = sets().pop().expect("a set");
+    let token = set["set"]["token"].as_u64().expect("a token");
+    let whole = json!({ "kind": "picturesDropped", "set": { "token": token, "count": count } });
+    assert_eq!(set, whole);
+    token
+}
+
+fn why(answer: Result<Value, svapna_app_lib::relay::RelayError>) -> Value {
+    let error = answer.expect_err("refused");
+    error.data.expect("its data")
+}
+
+/// T-PC-02 (b8 IN3, WA1): a token gives each of its files to the daemon once; a second, a made-up and a homeless use bring nothing, and each other kind of file has its reason.
+#[tokio::test]
+async fn t_pc_02_a_token_gives_each_file_once() {
+    let d = D::start("b8r02t");
+    let f = F0::new("b8r02t");
+    let files = Root::new("b8r02f");
+    let r = rig(d.home());
+    let write = |name: &str, bytes: &[u8]| {
+        let path = files.path.join(name);
+        std::fs::write(&path, bytes).expect("a file");
+        path
+    };
+    let too_long = vec![0; 10 * 1024 * 1024 + 1];
+    let paths = vec![
+        write("my diagnosis.png", &small_png(1)),
+        write("named.txt", &small_png(2)),
+        write("text.png", b"words"),
+        write("link.lnk", b"L\0\0\0\x01\x14\x02\0"),
+        write("long.png", &too_long),
+        write("gone.png", &small_png(3)),
+        write("homeless.png", &small_png(4)),
+        write("left.png", &small_png(5)),
+    ];
+    let (gone, count) = (paths[5].clone(), paths.len());
+    r.relay.folder_dropped(move || what_dropped(paths)).await;
+    let token = told_of(&r, count).await;
+    let add = |token: u64, index: usize, chat: String| {
+        let relay = Arc::clone(&r.relay);
+        async move { relay.add_dropped_picture(token, index, &chat).await }
+    };
+
+    let early = add(token, 0, "c".to_owned()).await;
+    assert_eq!(why(early), json!({ "relay": "disconnected" }));
+    run(&r);
+    connected(&r).await;
+    let chat = create(&r, &f.repo).await;
+    let other = create(&r, &f.repo).await;
+    for index in [0, 1] {
+        let added = add(token, index, chat.clone()).await.expect("added");
+        assert_eq!(added["picture"]["type"], "image/png");
+        assert!(!added.to_string().contains("diagnosis"));
+    }
+    std::fs::remove_file(gone).expect("gone");
+    for (index, reason) in [
+        (2, "notAPicture"),
+        (3, "notAPicture"),
+        (4, "pictureTooManyBytes"),
+        (5, "pictureUnreadable"),
+    ] {
+        let refused = why(add(token, index, chat.clone()).await);
+        assert_eq!(refused, json!({ "reason": reason }), "{index}");
+    }
+    for (token, index) in [
+        (token, 0),
+        (token, 2),
+        (token, count),
+        (token + 1, 0),
+        (0, 0),
+    ] {
+        let refused = why(add(token, index, chat.clone()).await);
+        assert_eq!(refused["relay"], "noPicture", "{token} {index}: {refused}");
+    }
+    let pictures = |chat: &str| {
+        let dir = d.home().join("chats").join(chat).join("pictures");
+        std::fs::read_dir(dir).map_or(0, Iterator::count)
+    };
+    assert_eq!(pictures(&chat), 2);
+    let params = json!({ "chatId": other });
+    r.relay
+        .request("chat.delete", params)
+        .await
+        .expect("deleted");
+    assert!(add(token, 6, other.clone()).await.is_err());
+    assert_eq!(pictures(&other), 0);
+    let told = Value::from(r.sink.items()).to_string();
+    for word in ["diagnosis", "b8r02f", "homeless"] {
+        assert!(!told.contains(word), "{word}");
+    }
+}
+
+/// T-PC-02 (b8 IN1): the dialog's files come as a drop's do; cancelled, nothing comes; only the last four sets are kept.
+#[tokio::test]
+async fn t_pc_02_the_dialog() {
+    let d = D::start("b8r02d");
+    let f = F0::new("b8r02d");
+    let files = Root::new("b8r02p");
+    let r = rig(d.home());
+    run(&r);
+    connected(&r).await;
+    assert_eq!(r.relay.pick_pictures().await, None);
+    let paths = [1, 2].map(|n| {
+        let path = files.path.join(format!("{n}.png"));
+        std::fs::write(&path, small_png(n)).expect("a file");
+        path
+    });
+    *lock(&r.dialogs.pictures) = paths.to_vec();
+    let set = r.relay.pick_pictures().await.expect("two files");
+    let token = set["token"].as_u64().expect("a token");
+    assert_eq!(set, json!({ "token": token, "count": 2 }));
+    let chat = create(&r, &f.repo).await;
+    for index in 0..2 {
+        let added = r.relay.add_dropped_picture(token, index, &chat).await;
+        let number = added.expect("added")["picture"]["number"].clone();
+        assert_eq!(number, index + 1);
+    }
+    let oldest = r.relay.pick_pictures().await.expect("a set");
+    for _ in 0..4 {
+        r.relay.pick_pictures().await.expect("a later set");
+    }
+    let oldest = oldest["token"].as_u64().expect("a token");
+    let forgotten = r.relay.add_dropped_picture(oldest, 0, &chat).await;
+    assert_eq!(why(forgotten)["relay"], "noPicture");
+}
+
+/// T-PC-02 (B1 DR5): pictures on a share that doesn't answer are told of as slow after 3 seconds, and a late answer brings no token.
+#[tokio::test]
+async fn t_pc_02_a_slow_share() {
+    let root = Root::new("b8r02s");
+    let clock = TestClock::new();
+    let r = rig_with(&root.path, Arc::new(clock.clone()), true);
+    let (answer, wait) = std::sync::mpsc::channel::<()>();
+    let relay = Arc::clone(&r.relay);
+    let check = tokio::spawn(async move {
+        let late = move || {
+            let _ = wait.recv();
+            Found::Files(vec![PathBuf::from(r"\\silent\share\one.png")])
+        };
+        relay.folder_dropped(late).await;
+    });
+    until("the check runs", || clock.sleeping()).await;
+    clock.advance(Duration::from_secs(3));
+    check.await.expect("the check ends");
+    until("slow", || {
+        drops(&r.sink).last() == Some(&dropped(None, true))
+    })
+    .await;
+    answer.send(()).expect("the check still waits");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let items = r.sink.items();
+    assert!(items.iter().all(|i| i["kind"] != "picturesDropped"));
 }

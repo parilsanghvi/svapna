@@ -5,7 +5,7 @@ use std::sync::PoisonError;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use svapna_protocol::UserMessageSpan;
+use svapna_protocol::{ChatPicture, UserMessageSpan};
 
 use crate::chat::whole_file_json;
 use crate::error::StoreError;
@@ -15,6 +15,9 @@ use crate::jsonl::SCHEMA_VERSION;
 use crate::layout::{chat_dir, queue_path};
 use crate::store::Store;
 
+/// How the names of queue files that were set aside begin.
+const ASIDE: &str = "queue.json.damaged-";
+
 /// One queue entry, its spans exactly as composed (Q2).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,6 +26,9 @@ pub struct QueueEntry {
     pub queue_id: String,
     /// The spans.
     pub spans: Vec<UserMessageSpan>,
+    /// Its pictures, in order (b8 ST5).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<ChatPicture>,
 }
 
 /// A chat's queue: entries waiting for a boundary, and entries a stop returned (Q2, Q7).
@@ -110,9 +116,22 @@ impl Store {
             .now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis());
-        let aside = file.with_file_name(format!("queue.json.damaged-{millis}"));
+        let aside = file.with_file_name(format!("{ASIDE}{millis}"));
         retry(Op::RenameOrDelete, || std::fs::rename(&file, &aside))
             .map_err(|e| e.into_store(&file))?;
         Ok(aside)
+    }
+
+    /// Whether a queue file of the chat was set aside; yes when that can't be told.
+    #[must_use]
+    pub fn has_queue_aside(&self, id: &ChatId) -> bool {
+        let Some(Ok(entries)) = queue_path(self.root(), id).parent().map(std::fs::read_dir) else {
+            return true;
+        };
+        entries.into_iter().any(|entry| {
+            entry.map_or(true, |entry| {
+                entry.file_name().to_string_lossy().starts_with(ASIDE)
+            })
+        })
     }
 }

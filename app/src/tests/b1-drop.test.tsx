@@ -34,7 +34,7 @@ const KNOWN = "C:\\work\\c2-folder";
 const NOT_ONE = "Drop one folder to start a chat in it.";
 const SLOW =
   "That folder didn't answer. Check that you can open it, then drop it again.";
-const LAYER = "Drop a folder to start a chat";
+const LAYER = "Drop a folder to start a chat, or pictures to add them";
 
 const drag = (over: boolean): BatchItem => ({ kind: "folderDrag", over });
 const dropped = (path: string | null, slow = false): BatchItem => ({

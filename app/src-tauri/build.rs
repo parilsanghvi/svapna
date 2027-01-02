@@ -16,6 +16,8 @@ const COMMANDS: &[&str] = &[
     "open_url",
     "notify_waiting",
     "hold_close",
+    "pick_pictures",
+    "add_dropped_picture",
 ];
 
 const TEST_SEAM_COMMANDS: &[&str] = &[
@@ -31,6 +33,8 @@ const TEST_SEAM_COMMANDS: &[&str] = &[
     "open_url",
     "notify_waiting",
     "hold_close",
+    "pick_pictures",
+    "add_dropped_picture",
     "test_drop_connection",
 ];
 

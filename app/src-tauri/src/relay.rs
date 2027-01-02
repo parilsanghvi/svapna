@@ -7,22 +7,24 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use crate::pictures::{self, PictureSets};
 use serde::Serialize;
 use serde_json::{Value, json};
 use svapna_ipc::{
     CallError, Client, ConnectError, ConnectNotice, Connection, NotificationQueue, Notifications,
 };
 use svapna_protocol::{
-    ChatListParams, ChatListResult, ChatState, ErrorObject, HelloResult, Notification, ProviderId,
-    ProviderSetKeyParams, Secret, ShutdownReason, WindowOpenParams, WindowOpenResult, method,
+    ChatListParams, ChatListResult, ChatState, ErrorObject, HelloResult, InvalidParamsReason,
+    Notification, ProviderId, ProviderSetKeyParams, Secret, ShutdownReason, WindowOpenParams,
+    WindowOpenResult, method,
 };
 use tokio::sync::mpsc;
 
 /// A boxed future, so the injectable parts stay object-safe.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// The only methods `daemon_request` forwards (A2, P2.6 L1, P2.8 A2, O1 P7, O6 P8, O7 P6, O9 RW4, M4 WT5, V2.5 D9 E4).
-pub const ALLOWED_METHODS: [&str; 109] = [
+/// The only methods `daemon_request` forwards (A2, P2.6 L1, P2.8 A2, O1 P7, O6 P8, O7 P6, O9 RW4, M4 WT5, V2.5 D9 E4, b8 WA1).
+pub const ALLOWED_METHODS: [&str; 113] = [
     method::PROJECT_RESOLVE,
     method::PROJECT_ANSWER,
     method::CHAT_CREATE,
@@ -132,6 +134,10 @@ pub const ALLOWED_METHODS: [&str; 109] = [
     method::DREAM_CONSENT,
     method::DREAM_SETTINGS,
     method::DREAM_SET_SETTINGS,
+    method::CHAT_ADD_PICTURE,
+    method::CHAT_DROP_PICTURE,
+    method::CHAT_DELETE_PICTURE,
+    method::CHAT_PICTURE,
 ];
 
 /// How long the pipe may stay absent after a drop before the daemon-died card (S10).
@@ -168,6 +174,8 @@ pub trait Dialogs: Send + Sync {
     fn confirm(&self, title: String, message: String) -> BoxFuture<'_, bool>;
     /// The folder picker; the picked folder, if any.
     fn pick_folder(&self) -> BoxFuture<'_, Option<String>>;
+    /// The dialog for pictures; none when it was cancelled.
+    fn pick_pictures(&self) -> BoxFuture<'_, Vec<PathBuf>>;
 }
 
 /// Opens links and the diagnostics log outside the window (A5, A2).
@@ -304,6 +312,14 @@ impl RelayError {
         Self::relay(-32600, "not available now", "unavailable")
     }
 
+    fn refused_picture(reason: InvalidParamsReason) -> Self {
+        Self {
+            code: -32602,
+            message: "invalid params".to_owned(),
+            data: Some(json!({ "reason": reason })),
+        }
+    }
+
     fn from_call(e: CallError) -> Self {
         match e {
             CallError::Rpc(ErrorObject {
@@ -376,6 +392,7 @@ struct State {
     drag: Option<bool>,
     close_held: bool,
     dropped: Option<Dropped>,
+    pictures: PictureSets,
     drops: u64,
 }
 
@@ -438,10 +455,30 @@ fn error_daemon(e: &ConnectError) -> Option<&HelloResult> {
 /// How long a dropped folder has to answer (B1 DR5).
 pub const DROP_CHECK: Duration = Duration::from_secs(3);
 
+/// What a drop brought.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Found {
+    /// One folder (B1 DR1).
+    Folder(String),
+    /// Files alone (b8 IN3).
+    Files(Vec<PathBuf>),
+    /// Anything else (B1 DR2).
+    Other,
+}
+
 enum Dropped {
     Folder(String),
+    Pictures(Value),
     Other,
     Slow,
+}
+
+/// The path's text, unless it names a device or depends on where svapna runs (B1 DR5).
+fn plain_path(path: &std::path::Path) -> Option<&str> {
+    let text = path.to_str()?;
+    let same = text.replace('/', r"\");
+    let is_device = same.starts_with(r"\\.\") || same.starts_with(r"\\?\");
+    (!is_device && path.is_absolute()).then_some(text)
 }
 
 /// The folder a drop brought: exactly one path, and a folder; a device path is refused unread (B1 DR2, DR5).
@@ -450,10 +487,21 @@ pub fn dropped_folder(paths: &[PathBuf]) -> Option<String> {
     let [path] = paths else {
         return None;
     };
-    let text = path.to_str()?;
-    let same = text.replace('/', r"\");
-    let is_device = same.starts_with(r"\\.\") || same.starts_with(r"\\?\");
-    (!is_device && path.is_absolute() && path.is_dir()).then(|| text.to_owned())
+    let text = plain_path(path)?;
+    path.is_dir().then(|| text.to_owned())
+}
+
+/// What the dropped paths are: one folder, files alone, or something svapna doesn't take (B1 DR2, b8 IN3).
+#[must_use]
+pub fn what_dropped(paths: Vec<PathBuf>) -> Found {
+    if let Some(folder) = dropped_folder(&paths) {
+        return Found::Folder(folder);
+    }
+    let is_file = |path: &PathBuf| plain_path(path).is_some() && path.is_file();
+    if !paths.is_empty() && paths.iter().all(is_file) {
+        return Found::Files(paths);
+    }
+    Found::Other
 }
 
 fn notification_item(n: &Notification) -> Value {
@@ -493,6 +541,7 @@ impl Relay {
                 drag: None,
                 close_held: false,
                 dropped: None,
+                pictures: PictureSets::default(),
                 drops: 0,
             }),
             commands,
@@ -566,12 +615,13 @@ impl Relay {
                 items.push(json!({ "kind": "closeHeld" }));
             }
             if let Some(dropped) = st.dropped.take() {
-                let (path, slow) = match dropped {
-                    Dropped::Folder(path) => (Some(path), false),
-                    Dropped::Other => (None, false),
-                    Dropped::Slow => (None, true),
-                };
-                items.push(json!({ "kind": "folderDropped", "path": path, "slow": slow }));
+                let folder = |path: Option<String>, slow: bool| json!({ "kind": "folderDropped", "path": path, "slow": slow });
+                items.push(match dropped {
+                    Dropped::Folder(path) => folder(Some(path), false),
+                    Dropped::Pictures(set) => json!({ "kind": "picturesDropped", "set": set }),
+                    Dropped::Other => folder(None, false),
+                    Dropped::Slow => folder(None, true),
+                });
             }
             while items.len() < BATCH_MAX {
                 let Some(n) = st.queue.pop() else {
@@ -641,23 +691,28 @@ impl Relay {
     }
 
     /// A drop on the window: `check` runs off its thread and has [`DROP_CHECK`] to answer; only the latest drop counts (B1 DR5).
-    pub async fn folder_dropped(&self, check: impl FnOnce() -> Option<String> + Send + 'static) {
+    pub async fn folder_dropped(&self, check: impl FnOnce() -> Found + Send + 'static) {
         let drop = {
             let mut st = self.lock();
             st.drops += 1;
             st.drops
         };
         let answer = tokio::task::spawn_blocking(check);
-        let dropped = tokio::select! {
-            found = answer => found.ok().flatten().map_or(Dropped::Other, Dropped::Folder),
-            () = self.parts.clock.sleep(DROP_CHECK) => Dropped::Slow,
+        let found = tokio::select! {
+            found = answer => Some(found.unwrap_or(Found::Other)),
+            () = self.parts.clock.sleep(DROP_CHECK) => None,
         };
         {
             let mut st = self.lock();
             if st.drops != drop {
                 return;
             }
-            st.dropped = Some(dropped);
+            st.dropped = Some(match found {
+                Some(Found::Folder(path)) => Dropped::Folder(path),
+                Some(Found::Files(paths)) => Dropped::Pictures(st.pictures.keep(paths)),
+                Some(Found::Other) => Dropped::Other,
+                None => Dropped::Slow,
+            });
         }
         self.flush();
     }
@@ -870,6 +925,39 @@ impl Relay {
     /// `pick_folder` (A2, S3).
     pub async fn pick_folder(&self) -> Option<String> {
         self.parts.dialogs.pick_folder().await
+    }
+
+    /// `pick_pictures`: the picked files as a drop's would come (b8 IN1).
+    pub async fn pick_pictures(&self) -> Option<Value> {
+        let paths = self.parts.dialogs.pick_pictures().await;
+        (!paths.is_empty()).then(|| self.lock().pictures.keep(paths))
+    }
+
+    /// `add_dropped_picture`: reads one file of a drop or a dialog and hands it to the daemon (b8 IN3, WA1).
+    pub async fn add_dropped_picture(
+        &self,
+        token: u64,
+        index: usize,
+        chat_id: &str,
+    ) -> Result<Value, RelayError> {
+        let path = {
+            let mut st = self.lock();
+            if st.client.is_none() {
+                return Err(RelayError::disconnected());
+            }
+            st.pictures.take(token, index)
+        };
+        let Some(path) = path else {
+            return Err(RelayError::relay(-32602, "no such picture", "noPicture"));
+        };
+        let reading = tokio::task::spawn_blocking(move || pictures::read(&path));
+        let data = tokio::select! {
+            read = reading => read.unwrap_or(Err(InvalidParamsReason::PictureUnreadable)),
+            () = self.parts.clock.sleep(pictures::READ_LIMIT) => Err(InvalidParamsReason::PictureTooSlow),
+        };
+        let data = data.map_err(RelayError::refused_picture)?;
+        let params = json!({ "chatId": chat_id, "data": data });
+        self.request(method::CHAT_ADD_PICTURE, params).await
     }
 
     /// Test-only: drops the daemon connection as a broken pipe would (C26).

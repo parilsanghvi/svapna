@@ -14,6 +14,7 @@ mod models;
 mod nights;
 mod pending;
 mod permission;
+mod pictures;
 mod plan;
 mod project;
 mod project_config;
@@ -135,6 +136,10 @@ pub use permission::{
     RulesListParams, RulesListResult, RulesRemoveParams, RulesRemoveResult, RulesState,
     RulesStatusParams,
 };
+pub use pictures::{
+    ChatAddPictureParams, ChatAddPictureResult, ChatPicture, ChatPictureDone, ChatPictureParams,
+    ChatPictureResult, MAX_MESSAGE_PICTURES, PictureType,
+};
 pub use plan::{PlanAcceptParams, PlanAcceptResult};
 pub use project::{
     ANSWER_NEW_PROJECT, ConfigWarningParams, FolderGitState, InvalidParamsData,
@@ -180,8 +185,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 26 since a chat can be in Plan mode (b7).
-pub const PROTOCOL_VERSION: u32 = 27;
+/// The protocol version, raised on any incompatible wire change: 28 since a message can have pictures (b8).
+pub const PROTOCOL_VERSION: u32 = 28;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -278,6 +283,14 @@ pub mod method {
     pub const MODELS_CHANGED: &str = "models.changed";
     /// Gives a chat the user's own name (pol6 RN6).
     pub const CHAT_RENAME: &str = "chat.rename";
+    /// Takes a picture into a chat's message box (b8 WA1).
+    pub const CHAT_ADD_PICTURE: &str = "chat.addPicture";
+    /// Takes out a picture that no message names yet (b8 WA1).
+    pub const CHAT_DROP_PICTURE: &str = "chat.dropPicture";
+    /// Deletes a sent picture (b8 ST8).
+    pub const CHAT_DELETE_PICTURE: &str = "chat.deletePicture";
+    /// Reads one picture's bytes (b8 WA2).
+    pub const CHAT_PICTURE: &str = "chat.picture";
     /// The notification of a project's rules state (P2.4 R7).
     pub const RULES_STATUS: &str = "rules.status";
     /// Lists a project's outside tool servers (V2.6 MCP1).
