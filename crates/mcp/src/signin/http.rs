@@ -148,6 +148,8 @@ pub struct Http {
     refused: Arc<AtomicBool>,
     limit: Duration,
     last: Mutex<Option<Last>>,
+    /// The host of the last request, answered or not.
+    asked_last: Mutex<Option<String>>,
     /// Every whole document a `GET` brought, the newest last.
     documents: Mutex<Vec<Vec<u8>>>,
 }
@@ -195,6 +197,7 @@ impl Http {
             refused,
             limit,
             last: Mutex::default(),
+            asked_last: Mutex::default(),
             documents: Mutex::default(),
         })
     }
@@ -242,6 +245,15 @@ impl Http {
         last.clone()
     }
 
+    /// The host that was asked last, also while its answer is awaited.
+    pub fn asked_last(&self) -> Option<String> {
+        let asked = self
+            .asked_last
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        asked.clone()
+    }
+
     /// The documents the service and its sign-in server gave, the newest last.
     pub fn documents(&self) -> Vec<Vec<u8>> {
         let documents = self
@@ -254,6 +266,10 @@ impl Http {
     /// Sends one request by the rules of part 4.
     pub async fn send(&self, request: Request<Vec<u8>>) -> Result<Response<Vec<u8>>, NoAnswer> {
         let host = request.uri().host().unwrap_or_default().to_owned();
+        *self
+            .asked_last
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(host.clone());
         let is_get = request.method() == Method::GET;
         let answer = tokio::time::timeout(self.limit, self.follow(request))
             .await

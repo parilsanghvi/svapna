@@ -130,14 +130,14 @@ The tags, rules, helpers and placeholders are those of [mcp1-server-list-and-key
 **T-MCP6-9 Which descriptions are good enough**
 - Proves: S2, W2, the standard's discovery, `noSignIn`, `noRegistration`, `unsafeSignIn`.
 - Where: (c), one table. FA's registration is counted.
-- Good rows: the details at the address of the challenge; at the well-known address with the path; only at the one without; a `WWW-Authenticate` with `Basic` and `Bearer` in one line, and in two; a quoted text with a comma; FA's details in each of the two forms; an issuer with a path, whose details lie at each of the standard's three addresses; for a server at `/a/mcp`, a `resource` of `/a/mcp`, `/a/mcp/`, `/a`, and the bare host with and without a slash; an issuer that is a bare host, named with a slash in one description and without in the other; two sign-in servers, where the first answers 404 at each of its addresses; the server's own address has a "?" part.
+- Good rows: the details at the address of the challenge; at the well-known address with the path; only at the one without; a `WWW-Authenticate` with `Basic` and `Bearer` in one line, and in two; a quoted text with a comma; FA's details in each of the two forms; an issuer with a path, whose details lie at each of the standard's three addresses; for a server at `/a/mcp`, a `resource` of `/a/mcp`, `/a`, and the bare host with and without a slash; an issuer that is a bare host, named with a slash in one description and without in the other; two sign-in servers, where the first answers 404 at each of its addresses; the server's own address has a "?" part.
 - Bad rows:
 
   | What is wrong | Fault |
   |---|---|
   | no details anywhere, though FS has `/authorize`, `/token` and `/register` at the addresses the library guesses | `noSignIn` |
   | the details name no sign-in server; a list that is empty; two, and both answer 404 | `noSignIn` |
-  | `resource` is missing; another host; the same host with another port; another path beside this one; `/a/mc` and `/a/mcp/x` for `/a/mcp`; its own address with a "?" part; a host that begins with the right one | `unsafeSignIn`, another server |
+  | `resource` is missing; another host; the same host with another port; another path beside this one; `/a/mcp/`, `/a/mc` and `/a/mcp/x` for `/a/mcp`; its own address with a "?" part; a host that begins with the right one | `unsafeSignIn`, another server |
   | the issuer in FA's details is another; one with a path and a slash more at its end; a bare host in capital letters | `unsafeSignIn`, another issuer |
   | `code_challenge_methods_supported` is missing; holds only `plain` | `unsafeSignIn`, no S256 |
   | the sign-in, token, registration or sign-out address is `http` at another host | `unsafeSignIn`, not encrypted |
@@ -195,7 +195,7 @@ The tags, rules, helpers and placeholders are those of [mcp1-server-list-and-key
   | at FS's own address, while FS has details of its own that name FA | FA is used |
   | at FS's own address, while FS has details that are bad (another server) | `unsafeSignIn`; no way around it |
 
-- Expect also: `resource` is the address as entered, without its "?" part, the same in the link, the exchange and the renewal. Its sign-in and token addresses may lie at another host and go by A1. With the path ticked as secret: `noSignIn` (T-MCP6-57).
+- Expect also: `resource` is the address as entered, without its "?" part, the same in the link, the exchange and the renewal. Its sign-in and token addresses may lie at another host and go by A1; without the promise to name the issuer in the answer, a sign-in page there is `unsafeSignIn`. With the path ticked as secret: `noSignIn` (T-MCP6-57).
 - Plant: an issuer at another host is taken, since the details "came from the right place".
 
 **T-MCP6-56 A call that wanted a sign-in where connecting doesn't**
@@ -211,8 +211,8 @@ The tags, rules, helpers and placeholders are those of [mcp1-server-list-and-key
 **T-MCP6-57 No secret part of the address goes along**
 - Proves: S2b, S2 (the "?" part), K7 of MCP1.
 - Where: (c).
-- Rows, the address with MARK-1 in its path and MARK-2 in its "?" part: nothing ticked; the path ticked as secret, and FS names its whole address as `resource`; ticked, and FS names the bare host; ticked, and FS names a parent that holds MARK-1, and one that doesn't; ticked, and the older way.
-- Expect: a link in the first row, with the bare host, and with the parent without MARK-1; `noSignIn` in the other three, before anything is registered. MARK-2 is never at FA, in the link, in a view or in the log. MARK-1 is there only in the first row.
+- Rows, the address with MARK-1 in its path and MARK-2 in its "?" part: nothing ticked; the path ticked as secret, and FS names its whole address as `resource`; ticked, and FS names the bare host; ticked, and FS names a parent that holds MARK-1, and one that doesn't; ticked, and the older way. (Changed on 2 Jan: any part of the path counts as secret.)
+- Expect: a link in the first row and with the bare host; `noSignIn` in the other four, before anything is registered. MARK-2 is never at FA, in the link, in a view or in the log. MARK-1 is there only in the first row.
 - Plant: only the whole address is compared with the secret path, so a parent with half of it passes.
 
 **T-MCP6-13 Where svapna waits**

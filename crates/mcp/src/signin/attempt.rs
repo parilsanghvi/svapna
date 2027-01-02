@@ -11,7 +11,7 @@ use super::find::{self, Found, OFFLINE, words};
 use super::http::Http;
 use super::keep::{Client, Kept, Start, millis, view};
 use super::wait::{Port, What};
-use super::{Challenge, News, Running, SignIn, SignInEntry, Tell, lock};
+use super::{Challenge, LastUse, News, Running, SignIn, SignInEntry, Tell, lock};
 use crate::book::{ReadySetup, ToolServerError};
 use crate::fault::{Fault, server_words};
 use crate::link::{Hides, Link, Why};
@@ -55,6 +55,8 @@ impl Drop for Over {
 /// What an attempt knows of the sign-in before it.
 struct Before {
     kept: Option<Kept>,
+    /// Whether it still works and lacks nothing.
+    is_enough: bool,
     lacks: Vec<String>,
     challenge: Option<Challenge>,
     asks_less: bool,
@@ -231,8 +233,7 @@ impl ToolConnections {
         let http = Arc::new(http.ok_or(SignInFault::NoSignIn)?);
         let finding = self.find(project, entry, &before, &http);
         let Ok(found) = tokio::time::timeout(self.limits.find, finding).await else {
-            let asked = http.last().map(|last| last.host);
-            let host = asked.unwrap_or_else(|| host_of(address));
+            let host = http.asked_last().unwrap_or_else(|| host_of(address));
             return Err(SignInFault::NotReached { host }.into());
         };
         let (found, ready, port, rights, added) = found?;
@@ -319,9 +320,12 @@ impl ToolConnections {
                 loaded.await.ok().flatten()
             }
         };
+        let now = millis((self.sign_ins.around.clock)());
+        let is_good = kept.as_ref().is_some_and(|kept| kept.is_good(now));
         self.sign_ins
             .at(&server.server_id, &server.fingerprint, |desk| Before {
                 kept,
+                is_enough: is_good && desk.last_use != LastUse::Again && desk.lacks.is_empty(),
                 lacks: desk.lacks.clone(),
                 challenge: desk.challenge.clone(),
                 asks_less: desk.asks_less,
@@ -343,7 +347,9 @@ impl ToolConnections {
         let challenge = match self.knock(project, entry).await {
             Knock::Refused(challenge) => challenge,
             // It works without, but a use wanted one, or the one there is isn't enough.
-            Knock::Works if before.kept.is_some() => before.challenge.clone().and_then(|c| c.0),
+            Knock::Works if before.kept.is_some() && !before.is_enough => {
+                before.challenge.clone().and_then(|c| c.0)
+            }
             Knock::Works => before.challenge.clone().ok_or(End::NoneNeeded)?.0,
             Knock::Failed => return Err(End::NoneNeeded),
         };

@@ -15,7 +15,6 @@ use crate::records::OUTSIDE_FIELD;
 /// The facts of a use, as its log record keeps them.
 pub type Facts = Map<String, Value>;
 
-/// The most of a name or a query on a line.
 /// The largest whole number a window holds exactly.
 const MAX_WINDOW_NUMBER: u64 = (1 << 53) - 1;
 const MAX_LINE_CHARS: usize = 200;

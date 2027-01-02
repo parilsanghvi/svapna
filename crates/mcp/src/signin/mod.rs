@@ -132,7 +132,9 @@ impl Desk {
             }
             News::Fine { .. } => LastUse::Fine,
         };
-        let is_new = self.last_use != last_use;
+        // A first use that works changes nothing a window shows.
+        let is_new = self.last_use != last_use
+            && (self.last_use, last_use) != (LastUse::Unknown, LastUse::Fine);
         self.last_use = last_use;
         is_new
     }

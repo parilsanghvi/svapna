@@ -101,7 +101,7 @@ impl Http {
     }
 }
 
-/// The first challenge that offers a sign-in, or the first of all.
+/// The rights a challenge names.
 pub fn rights_of_challenge(challenge: &str, server: &Url) -> Vec<String> {
     let params = WWWAuthenticateParams::parse(challenge, server);
     rights_in(&params.scope.unwrap_or_default())
@@ -127,12 +127,25 @@ fn find_fault(http: &Http, e: &AuthError) -> SignInFault {
             BadDetails::NotAMetadataDocument => SignInFault::Failed { host, text: None },
             _ => SignInFault::Unsafe(Danger::Resource),
         },
+        // The older way takes only the service's own address (S2a).
+        AuthError::AuthorizationServerMismatch { .. }
+        | AuthError::AuthorizationServerMissingIssuer { .. }
+            if http.details().is_none() =>
+        {
+            SignInFault::NoSignIn
+        }
         AuthError::AuthorizationServerMismatch { .. }
         | AuthError::AuthorizationServerMissingIssuer { .. } => SignInFault::Unsafe(Danger::Issuer),
         AuthError::AuthorizationServersUnavailable { .. } => {
             // The library passes over addresses it doesn't take, so svapna looks why.
             let servers = http.details().map_or_else(Vec::new, |d| d.servers);
             let refused = servers.iter().find_map(|s| http.check(s).err());
+            let has_none = http
+                .last()
+                .is_some_and(|last| matches!(last.outcome, Ok((404, _))));
+            if refused.is_none() && has_none {
+                return SignInFault::NoSignIn;
+            }
             refused.map_or(
                 SignInFault::Failed { host, text: None },
                 SignInFault::Unsafe,
@@ -152,6 +165,11 @@ pub async fn find(
     // Without the "?" part, which may be a secret and would go to the sign-in server.
     let mut base = Url::parse(address).map_err(|_| SignInFault::NoSignIn)?;
     base.set_query(None);
+    let details_at = challenge
+        .and_then(|challenge| WWWAuthenticateParams::parse(challenge, &base).resource_metadata_url);
+    if let Some(at) = &details_at {
+        http.check(at.as_str()).map_err(SignInFault::Unsafe)?;
+    }
     let client = Arc::new(ForLibrary(Arc::clone(http)));
     let manager = AuthorizationManager::new_with_oauth_http_client(base.clone(), client)
         .await
@@ -162,6 +180,7 @@ pub async fn find(
         .map_err(|e| find_fault(http, &e))?;
     let metadata = resolved.metadata;
     let details = http.details();
+    let is_promised = details_at.is_some() && details.is_none();
     let (resource, rights) = match (resolved.source, details) {
         (Source::ProtectedResourceMetadata, Some(details)) => (details.resource, details.rights),
         // The service describes another one at its own address.
@@ -177,11 +196,7 @@ pub async fn find(
             (base.to_string(), Vec::new())
         }
         _ => {
-            let promised = challenge.is_some_and(|challenge| {
-                let params = WWWAuthenticateParams::parse(challenge, &base);
-                params.resource_metadata_url.is_some()
-            });
-            return Err(if promised {
+            return Err(if is_promised {
                 let host = base.host_str().unwrap_or_default().to_owned();
                 SignInFault::Failed { host, text: None }
             } else {
@@ -223,7 +238,7 @@ fn checked(
         .issuer
         .clone()
         .ok_or(SignInFault::Unsafe(Danger::Issuer))?;
-    refused(&issuer)?;
+    let issuer_url = refused(&issuer)?;
     let page = refused(&metadata.authorization_endpoint)?;
     refused(&metadata.token_endpoint)?;
     if let Some(revoke) = revoke_url(&metadata) {
@@ -250,6 +265,11 @@ fn checked(
         .get("authorization_response_iss_parameter_supported")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    // Otherwise another service could have its code sent to itself; the library would refuse it only after the user signed in.
+    let is_apart = issuer_url.origin() != page.origin();
+    if is_apart && !names_issuer {
+        return Err(SignInFault::Unsafe(Danger::Pkce));
+    }
     manager.set_metadata(metadata.clone());
     Ok(Found {
         manager,
