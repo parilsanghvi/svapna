@@ -896,7 +896,12 @@ impl Judge<'_> {
         let shown = Some(tok.to_owned());
         let lower = tok.to_lowercase();
         let mut out = Vec::new();
-        let mut add = |d, k, rule: &str| out.push(reason(d, k, Some(rule), shown.clone()));
+        let mut add = |d, k, rule: &str| {
+            let is_known = |r: &Reason| r.kind == k && r.rule_id.as_deref() == Some(rule);
+            if !out.iter().any(is_known) {
+                out.push(reason(d, k, Some(rule), shown.clone()));
+            }
+        };
         if secret::may_hold_secret(&lower) && secret::secret_in_word(tok).is_some() {
             add(
                 Decision::Deny,

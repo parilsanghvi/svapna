@@ -242,6 +242,22 @@ fn is_unsure_in_double_parens(text: &str, tokens: &[Token]) -> bool {
     false
 }
 
+/// The `{name}` before a redirect, which bash sets to the stream's number.
+fn redirect_name<'t>(text: &str, tokens: &'t [Token]) -> Option<&'t str> {
+    tokens.windows(2).find_map(|pair| {
+        let [Token::Word(word, at), Token::Operator(op, next)] = pair else {
+            return None;
+        };
+        let name = word.strip_prefix('{')?.strip_suffix('}')?;
+        let gap = text.get(at.end.byte_offset..next.start.byte_offset);
+        let is_glued = gap.is_none_or(str::is_empty);
+        let base = name.split('[').next()?;
+        let is_name = base.starts_with(|c: char| c.is_alphabetic() || c == '_')
+            && base.chars().all(|c| c.is_alphanumeric() || c == '_');
+        (is_glued && is_name && op.starts_with(['<', '>'])).then_some(word.as_str())
+    })
+}
+
 /// The parser options: bash, not POSIX or sh mode.
 fn options() -> ParserOptions {
     ParserOptions::default()
@@ -288,6 +304,12 @@ pub(crate) fn parse(text: &str) -> Parsed {
     }
     if is_unsure_in_double_parens(text, &tokens) {
         issues.push(issue(ParseCause::ParseError));
+    }
+    if let Some(name) = redirect_name(text, &tokens) {
+        issues.push(ParseIssue {
+            detail: Some(name.to_owned()),
+            ..issue(ParseCause::Assignment)
+        });
     }
     let program = catch_unwind(AssertUnwindSafe(|| {
         brush_parser::parse_tokens(&tokens, &opts)
