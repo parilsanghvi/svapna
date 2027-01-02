@@ -511,11 +511,14 @@ async fn t61_another_tool_in_the_new_list() {
     assert_told_twice(w, &ids);
 }
 
+/// What the service does, the fault, and the connections in all.
+type NoWay = (&'static str, fn(&Old), Kind, usize);
+
 /// T-MCP2-61 f, g and i: one fault and the older list, when there is no new connection, when it is forgotten too, and when the service only failed inside.
 #[tokio::test]
 async fn t61_no_way_over() {
     let w = World::new("t61c");
-    let rows: [(&str, fn(&Old), Kind, usize); 3] = [
+    let rows: [NoWay; 3] = [
         (
             "shut",
             |old| {
@@ -1029,7 +1032,7 @@ async fn t65_an_error_with_the_other_calls_number() {
         two: |seen, s| vec![stream(), after(&s.both), event(&result_of(seen, "two"))],
         want: [Ok("one"), Ok("two")],
     };
-    two_calls(&w, &row).await;
+    Box::pin(two_calls(&w, &row)).await;
 }
 
 /// T-MCP2-65 c: errors with a number that was answered long ago, or never used, end nothing.
@@ -1053,7 +1056,7 @@ async fn t65_an_error_with_a_number_of_no_call() {
         two: |seen, s| vec![stream(), after(&s.both), event(&result_of(seen, "two"))],
         want: [Ok("one"), Ok("two")],
     };
-    two_calls(&w, &row).await;
+    Box::pin(two_calls(&w, &row)).await;
 }
 
 /// T-MCP2-65 g: a large good answer full of errors arrives whole, plainly and as a stream in small pieces.
