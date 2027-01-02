@@ -41,6 +41,7 @@ mod d1;
 mod d9;
 mod deny;
 mod evidence;
+mod forms;
 mod fuzz;
 mod golden;
 mod hard_stops;
