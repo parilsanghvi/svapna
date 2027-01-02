@@ -346,7 +346,9 @@ async fn change_it(
     match change {
         Change::Address => {
             assert_tools(&answer["result"]["connection"], 1, &row);
-            assert_eq!(new.count("tools/list"), 1, "{row}: one reading");
+            // svapna's own reading after the edit joins this one unless it is over by then.
+            let readings = new.count("tools/list");
+            assert!((1..=2).contains(&readings), "{row}: {readings} readings");
             let has_key = new.seen().iter().any(|s| s.head.contains(KEY));
             assert!(!has_key, "{row}: the old key at the new address");
             let view = b.view(&t.pa, id).await;

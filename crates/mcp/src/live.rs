@@ -425,12 +425,17 @@ impl ToolConnections {
     ) -> Result<(), Fault> {
         let mut last = String::new();
         loop {
-            let (fingerprint, read) = self.refresh_once(project, server_id).await?;
-            // An entry that was changed meanwhile is read as it is now; one that is off or gone fails above.
-            if read != Err(Fault::OffOrGone) || fingerprint == last {
+            let (read_for, read) = self.refresh_once(project, server_id).await?;
+            let (me, at, id) = (Arc::clone(self), project.clone(), server_id.to_owned());
+            let now = tokio::task::spawn_blocking(move || me.book.fingerprint(&at, &id));
+            let Some((now, _)) = now.await.ok().flatten() else {
+                return self.entry(project, server_id).await.and(read);
+            };
+            // An entry that was changed meanwhile is read as it is now, also when the old one still answered (S8).
+            if now == read_for && (read != Err(Fault::OffOrGone) || read_for == last) {
                 return read;
             }
-            last = fingerprint;
+            last = read_for;
         }
     }
 

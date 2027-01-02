@@ -132,7 +132,7 @@ More words for these cases:
 - Rows, each once from A and once from B: (a) the address is changed to FS2; (b) only the name is changed; (c) it is turned off; (d) it is deleted. At the end FS answers in every row.
 - Expect:
   - The change itself is answered while FS is held.
-  - a: the refresh is answered while FS is still held, with FS2's address, 1 tool and no failure. FS2 is read once: the refresh and the reading after the edit are one (T-MCP2-57). KEY of the old address never reaches FS2.
+  - a: the refresh is answered while FS is still held, with FS2's address, 1 tool and no failure. FS2 is read once or twice: svapna's own reading after the edit joins the refresh (T-MCP2-57) unless that is over by then. KEY of the old address never reaches FS2.
   - b: the refresh gives 3 tools under the new name.
   - c and d: the refresh is refused while FS is still held, as for a service that is off and for an unknown id (T-MCP2-39). Nothing more goes to FS.
   - After FS's late answer nothing changes: a still has FS2's tool, c is off without a failure, and in d the entry is gone and has no file in `tool-lists\`. The refresh is answered once.
