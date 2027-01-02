@@ -197,10 +197,10 @@ Test agent, 23 Dec 2026. Source: [ui1-app-fixes.md](ui1-app-fixes.md) as approve
 
 | Availability | Items |
 |---|---|
-| `on`, `dev` | Ask, Accept edits, Auto |
-| `off`, missing, an unknown value | Ask, Accept edits |
+| `on`, `dev` | Plan, Ask, Accept edits, Auto |
+| `off`, missing, an unknown value | Plan, Ask, Accept edits |
 
-- Expect: the click sends nothing. Items hold MO-1, MO-2, MO-3. Only the current mode is checked, and it has focus. U1-07's keys and U1-08's closing rows hold with the mode button as opener. [B] The menu lies above the button and inside the window at 720x480.
+- Expect: the click sends nothing. Items hold what Plan mode (b7) says of itself, MO-1, MO-2, MO-3. Only the current mode is checked, and it has focus. U1-07's keys and U1-08's closing rows hold with the mode button as opener. [B] The menu lies above the button and inside the window at 720x480.
 
 **U1-29 Choosing a mode** (MO4, A9) [V]
 
