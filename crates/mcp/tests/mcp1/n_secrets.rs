@@ -902,7 +902,6 @@ fn t14_arguments() {
     for arg in [
         "--workspace=production",
         "X-Team: production",
-        "X-Team:production",
         "--header=X-Team: production",
     ] {
         for args in [vec![hidden(arg)], vec![plain("--password"), hidden(arg)]] {
@@ -993,6 +992,63 @@ fn t14_the_nearest_name_in_an_option() {
     ] {
         let server = with_args("S", vec![hidden(arg)]);
         assert_eq!(words_of(&server), these(counts), "{arg}");
+    }
+}
+
+/// T-432-14: the password of a login under a telling name counts, also in the argument after that name; with a space behind the colon it is a header.
+#[test]
+fn t14_a_login_in_an_argument() {
+    const PASSWORD: &str = "swordfish";
+    let login = "admin:swordfish";
+    let after = |option: &str, arg: &str| vec![plain(option), hidden(arg)];
+    let rows: [(Vec<NewToolServerArg>, &[&str]); 10] = [
+        (vec![hidden("--password=admin:swordfish")], &[PASSWORD]),
+        (vec![hidden("--auth=admin:swordfish")], &[PASSWORD]),
+        (after("--auth", login), &[PASSWORD]),
+        (after("--password", "X-Team:production"), &[WORD]),
+        (after("--password", "X-Team: production"), &[]),
+        (vec![hidden("--workspace=admin:swordfish")], &[]),
+        (after("--workspace", login), &[]),
+        (vec![hidden(login)], &[]),
+        (vec![hidden("X-Team:production")], &[]),
+        (vec![hidden("--header=X-Team:production")], &[]),
+    ];
+    for (n, (args, counts)) in rows.into_iter().enumerate() {
+        let server = with_args("S", args);
+        assert_eq!(words_of(&server), these(counts), "row {n}");
+    }
+}
+
+/// T-432-14: so does that of a login whose user is an address, or that a variable with a telling name holds.
+#[test]
+fn t14_other_logins_in_an_argument() {
+    let rows = [
+        vec![hidden("--auth=me@example.com:swordfish")],
+        vec![plain("--auth"), hidden("me@example.com:swordfish")],
+        vec![hidden("--env=DB_AUTH=admin:swordfish")],
+    ];
+    let missed = rows.into_iter().enumerate().filter_map(|(n, args)| {
+        let words = words_of(&with_args("S", args));
+        (words != ["swordfish"]).then_some(n)
+    });
+    assert_eq!(missed.collect::<Vec<_>>(), [0; 0], "rows that miss it");
+}
+
+/// T-432-14: what an option hands on is a name and its value when it looks so, and else all of it is the value.
+#[test]
+fn t14_two_equals_signs() {
+    for (arg, counts, ordinary) in [
+        (
+            "--env=NODE_ENV=Abc12345=zz",
+            "Abc12345=zz",
+            &["NODE_ENV", "Abc12345"][..],
+        ),
+        ("--password=SECRETPART=x", "SECRETPART", &[]),
+    ] {
+        let all = alone(&with_args("S", vec![hidden(arg)]));
+        assert!(all.iter().any(|s| s == counts), "{arg}: {all:?}");
+        let found = all.iter().find(|s| ordinary.contains(&s.as_str()));
+        assert_eq!(found, None, "{arg}: {all:?}");
     }
 }
 

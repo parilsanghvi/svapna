@@ -337,6 +337,10 @@ Test agent, 1 Jan 2027. Source: the seven issues and the task's description of w
 | added after reading the code: `--env=DB_PASSWORD=hunterhunter`; `--env=NODE_ENV=production`; `--env=NODE_ENVIRONMENT=x` | `hunterhunter` | `production`, and no name: `DB_PASSWORD`, `NODE_ENVIRONMENT` |
 | `--password`, or `--password=x`, not ticked, and then `hunterhunter` | `hunterhunter` | |
 | `hunterhunter` as the first argument; after `--workspace`; after `--workspace=x`; after `--password`, `x`; after a ticked `--password`; in front of `--password` | | `hunterhunter` |
+| `--password=admin:swordfish`; `--auth=admin:swordfish`; `--auth`, not ticked, and then `admin:swordfish`; `--password`, not ticked, and then `X-Team:production`, which without a space is a login too | `swordfish`; `production` | |
+| added after reading the code: `--auth=me@example.com:swordfish`; `--auth`, not ticked, and then `me@example.com:swordfish`; `--env=DB_AUTH=admin:swordfish` | `swordfish` | |
+| `--workspace=admin:swordfish`; `--workspace`, not ticked, and then `admin:swordfish`; `admin:swordfish` or `--header=X-Team:production` alone | | `swordfish`, `production` |
+| `--env=NODE_ENV=Abc12345=zz`; `--password=SECRETPART=x` | `Abc12345=zz`; `SECRETPART` | `NODE_ENV`, `Abc12345` |
 | `--password`, not ticked, and then `team=production` or `X-Team: production` | | `production`, which has a name of its own |
 | a hidden address `/projects`, `/projects/`, of which nothing at all counts; `/v1/projects?production`; `?team=production` | | `projects`, `production` |
 | a variable, a header and the argument `--path=…` with `/projects`, `projects/`, `/projects/` | | the word, with its slashes and without |
@@ -598,6 +602,6 @@ Files are under `crates/`. Tests are named after the case (`t430_01_…`) unless
 
 Existing tests that had to change, because a request for a chat under delete now waits: U2-67 (`ui2_delete/c_held.rs`) and T-POL3-76, 77 (`pol3/e_race.rs`) let go of the delete while the request waits. T-POL3-76 deletes by hand and expects `unknownChat` alone; T-POL3-77 takes either winner; U2-67 expects `unknownChat` only once the record is gone. T-M4-136 (`m4/s_static.rs`) follows the list of secrets to `workspaces.rs`.
 
-By a run of `parts.rs` alone at commit 09f3f2f, two tests of T-432-14 don't hold: `t14_the_nearest_name_in_a_cookie` and `t14_the_name_in_an_option`.
+By a run of `parts.rs` alone at commit 406228d, one test of T-432-14 doesn't hold: `t14_other_logins_in_an_argument`.
 
 Two tests showed gaps that are repaired now: `t05_beside_one_that_cant_be_read` (T-432-05) and `t426_08_by_hand_beside_an_unused_one` (T-426-08 a).
