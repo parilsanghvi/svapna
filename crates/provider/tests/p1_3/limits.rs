@@ -393,6 +393,7 @@ async fn t102_capabilities() {
         tools: false,
         decide: true,
         chat: false,
+        context_tokens: None,
         thinking_levels: &[],
         default_thinking_level: None,
         ..helium

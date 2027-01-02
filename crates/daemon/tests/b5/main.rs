@@ -3,6 +3,7 @@
 #![expect(
     clippy::format_collect,
     clippy::format_push_string,
+    clippy::many_single_char_names,
     reason = "the shared harnesses build their text with plain formatting"
 )]
 
@@ -34,7 +35,11 @@ mod h24;
 mod pick;
 #[path = "../../../provider/tests/claude2/schema.rs"]
 mod schema;
-#[expect(dead_code, reason = "the P1.4 harness serves several targets")]
+#[expect(
+    dead_code,
+    unused_imports,
+    reason = "the P1.4 harness serves several targets"
+)]
 #[path = "../p1_4/support.rs"]
 mod support;
 

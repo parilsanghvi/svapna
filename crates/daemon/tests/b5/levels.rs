@@ -67,15 +67,15 @@ async fn t05_what_it_takes_and_stores() {
     let t = T::start("b5t05", &BOTH, &How::wake(HELIUM).on(&w));
     let mut a = t.client().await;
     let chat = chat_in(&t, &mut a, &w, "ask").await.id;
-    let mut b = t.window(&chat).await;
+    let (mut a, mut b) = (t.window(&chat).await, t.window(&chat).await);
     let (low, none) = (json!("low"), Value::Null);
 
     sets(&mut a, &chat, "high").await;
-    assert!(stored(&t, &chat).is_empty(), "its default");
+    assert_eq!(stored(&t, &chat).len(), 0, "its default");
     assert_eq!(pick_of(&mut a, &chat).await, None);
     sets(&mut a, &chat, "low").await;
     sets(&mut b, &chat, "low").await;
-    assert_eq!(stored(&t, &chat), [low.clone()]);
+    assert_eq!(stored(&t, &chat), std::slice::from_ref(&low));
     for window in [&mut a, &mut b] {
         assert_eq!(hears(window, &chat).await, low);
         assert_eq!(pick_of(window, &chat).await, Some(low.clone()));
@@ -189,6 +189,6 @@ async fn t05_a_model_without_levels() {
     let (_, list) = info(&mut c, &chat).await;
     let thinking = list["thinking"].as_array().expect("the levels");
     assert!(thinking.iter().all(|one| one["model"] != UNLISTED));
-    assert!(stored(&t, &chat).is_empty());
+    assert_eq!(stored(&t, &chat).len(), 0);
     t.done();
 }

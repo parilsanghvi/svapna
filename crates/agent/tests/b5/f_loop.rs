@@ -263,7 +263,7 @@ async fn t25_ends_as_any_request() {
             let ran = long.say("go").await;
             assert!(matches!(ran.outcome, RunOutcome::Stopped(_)), "{row}");
             stops.push(ran.stop());
-            assert!(long.made().is_empty());
+            assert_eq!(long.made(), Vec::<String>::new());
             assert_eq!(long.asked(), usize::from(files > 0), "{row}");
             long.rig.used();
         }

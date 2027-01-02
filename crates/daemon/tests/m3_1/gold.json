@@ -10,6 +10,11 @@
         "role": "user"
       }
     ],
+    "generationConfig": {
+      "thinkingConfig": {
+        "thinkingLevel": "high"
+      }
+    },
     "store": false,
     "toolCount": 8
   },
@@ -50,6 +55,11 @@
         "role": "user"
       }
     ],
+    "generationConfig": {
+      "thinkingConfig": {
+        "thinkingLevel": "high"
+      }
+    },
     "store": false,
     "toolCount": 8
   },
@@ -126,6 +136,11 @@
         "role": "user"
       }
     ],
+    "generationConfig": {
+      "thinkingConfig": {
+        "thinkingLevel": "high"
+      }
+    },
     "store": false,
     "toolCount": 8
   },
@@ -218,6 +233,11 @@
         "role": "user"
       }
     ],
+    "generationConfig": {
+      "thinkingConfig": {
+        "thinkingLevel": "high"
+      }
+    },
     "store": false,
     "toolCount": 8
   },
@@ -326,6 +346,11 @@
         "role": "user"
       }
     ],
+    "generationConfig": {
+      "thinkingConfig": {
+        "thinkingLevel": "high"
+      }
+    },
     "store": false,
     "toolCount": 8
   },
@@ -476,6 +501,11 @@
         "role": "user"
       }
     ],
+    "generationConfig": {
+      "thinkingConfig": {
+        "thinkingLevel": "high"
+      }
+    },
     "store": false,
     "toolCount": 8
   }

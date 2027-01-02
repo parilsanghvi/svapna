@@ -497,10 +497,7 @@ impl Connection {
                     self.reply_chat(id, method::PERMISSION_ANSWER, outcome)
                         .await;
                 }
-                method::CHAT_SET_MODE => {
-                    let outcome = chats::set_mode(&self.shared, params.as_ref()).await;
-                    self.reply_chat(id, method::CHAT_SET_MODE, outcome).await;
-                }
+                method::CHAT_SET_MODE => self.set_mode(id, params).await,
                 method::CHAT_SET_MODEL => self.set_model(id, params).await,
                 method::CHAT_SET_THINKING_LEVEL => self.set_thinking_level(id, params).await,
                 method::CHAT_RENAME => self.rename(id, params).await,
@@ -535,6 +532,11 @@ impl Connection {
             },
         }
         Flow::Continue
+    }
+
+    async fn set_mode(&mut self, id: RequestId, params: Option<Value>) {
+        let outcome = chats::set_mode(&self.shared, params.as_ref()).await;
+        self.reply_chat(id, method::CHAT_SET_MODE, outcome).await;
     }
 
     async fn set_model(&mut self, id: RequestId, params: Option<Value>) {

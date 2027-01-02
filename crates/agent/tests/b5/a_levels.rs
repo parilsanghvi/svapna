@@ -105,7 +105,7 @@ async fn t03_a_wait_keeps_its_level() {
     long.rig.done();
     let seen = long.rig.cl.seen();
     assert_eq!(seen[0].text(), seen[1].text());
-    assert!(seen[1].at - seen[0].at >= Duration::from_secs(1));
+    assert!(seen[1].at >= seen[0].at + Duration::from_secs(1));
     assert_eq!(levels(&long.rig.bodies()), ["medium", "medium", "high"]);
     assert_eq!(logged(&long), ["medium", "high"]);
 }
@@ -175,5 +175,5 @@ async fn t12_the_budget_follows_the_model() {
     let with = at("messageEnded", 1, move |_| menu.pick(HELIUM));
     assert_eq!(long.run(Some("go"), with).await.outcome, DONE);
     long.rig.done();
-    assert!(long.stored("summaryStarted").is_empty());
+    assert_eq!(long.stored("summaryStarted").len(), 0);
 }

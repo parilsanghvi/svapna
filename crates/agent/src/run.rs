@@ -2694,8 +2694,6 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
     };
     let (task_start, previous_start, start_memory) =
         starts_of(Arc::clone(&store), chat_id.clone(), task_id.clone()).await;
-    let picked = sink.model_watch(&chat_id);
-    let picked_level = sink.thinking_watch(&chat_id);
     let rec = Recorder {
         store: Arc::clone(&store),
         sink,
@@ -2715,10 +2713,10 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
             .map(|tools| Arc::clone(&tools.connections)),
     };
     let mut agent = Loop {
+        picked: rec.sink.model_watch(&chat_id),
+        picked_level: rec.sink.thinking_watch(&chat_id),
         rec,
         model: settings.model.clone().unwrap_or_default(),
-        picked,
-        picked_level,
         cancel,
         resume,
         tool_hook,
@@ -2740,12 +2738,12 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
     };
     let outcome = match mode {
         RunMode::Chat => Box::pin(agent.run()).await,
-        RunMode::Onboarding { prompt_version } => agent.run_onboarding(prompt_version).await,
+        RunMode::Onboarding { prompt_version } => {
+            Box::pin(agent.run_onboarding(prompt_version)).await
+        }
     }
     .unwrap_or(RunOutcome::Failed);
-    if outcome == RunOutcome::Finished && mode == RunMode::Chat {
-        agent.tell_next_fullness();
-    }
+    agent.tell_next_fullness(outcome);
     // A store failure leaves the run cut off for the next repair (P1.5 R2, H38); `stopped` until then.
     if !agent.rec.finished && set_state(ChatState::Stopped).await {
         let last = store.last_seq(&chat_id).unwrap_or(0);

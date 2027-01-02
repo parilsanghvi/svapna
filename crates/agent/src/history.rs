@@ -674,18 +674,9 @@ impl ChatHistory {
                 if let Some(seq) = record.get("seq").and_then(Value::as_u64) {
                     self.user_starts.push((seq, self.messages.len()));
                 }
-                let joined: String = record.get("spans").and_then(Value::as_array).map_or_else(
-                    String::new,
-                    |spans| {
-                        spans
-                            .iter()
-                            .filter_map(|s| s.get("text").and_then(Value::as_str))
-                            .collect()
-                    },
-                );
                 self.declines.user_message(self.messages.len());
                 self.summaries.user_message(self.messages.len(), record);
-                self.push_user_text(joined);
+                self.push_user_text(joined_spans(record));
             }
             Some("messageStarted") => {
                 self.close_model();
@@ -740,7 +731,6 @@ impl ChatHistory {
                 }
                 self.push_user_text(text("text").unwrap_or_default());
             }
-            Some("planProposed") => self.summaries.proposed(text("planId"), text("text")),
             Some("planAccepted") => {
                 self.close_model();
                 let plan_id = text("planId");
@@ -748,6 +738,29 @@ impl ChatHistory {
                     .accepted(self.messages.len(), plan_id.as_deref());
                 self.push_user_text(crate::plan::ACCEPTED_NOTE.to_owned());
             }
+            Some("layer1Reask") => {
+                self.declines.asked_again();
+                let error = text("error").unwrap_or_default();
+                self.push_user_text(harness_note(&error));
+            }
+            Some("taskState") => {
+                let state = record
+                    .get("state")
+                    .cloned()
+                    .and_then(|v| serde_json::from_value::<TaskRunState>(v).ok());
+                if let (Some(task_id), Some(state)) = (text("taskId"), state) {
+                    self.last_task = Some(TaskMark { task_id, state });
+                }
+            }
+            _ => self.apply_to_summaries(record),
+        }
+    }
+
+    /// The records that only the summaries read (b5 SU).
+    fn apply_to_summaries(&mut self, record: &Map<String, Value>) {
+        let text = |key: &str| record.get(key).and_then(Value::as_str).map(str::to_owned);
+        match record.get("type").and_then(Value::as_str) {
+            Some("planProposed") => self.summaries.proposed(text("planId"), text("text")),
             Some("taskFinished" | "taskDiscarded") => self.summaries.task_over(),
             Some("modelChanged") => self.summaries.model_changed(),
             Some("summaryStarted") => self.summaries.started(),
@@ -768,21 +781,17 @@ impl ChatHistory {
                         .made((cut, self.messages.len()), record, is_in_plan);
                 }
             }
-            Some("layer1Reask") => {
-                self.declines.asked_again();
-                let error = text("error").unwrap_or_default();
-                self.push_user_text(harness_note(&error));
-            }
-            Some("taskState") => {
-                let state = record
-                    .get("state")
-                    .cloned()
-                    .and_then(|v| serde_json::from_value::<TaskRunState>(v).ok());
-                if let (Some(task_id), Some(state)) = (text("taskId"), state) {
-                    self.last_task = Some(TaskMark { task_id, state });
-                }
-            }
             _ => {}
         }
     }
+}
+
+/// The whole text of a stored user message.
+fn joined_spans(record: &Map<String, Value>) -> String {
+    let spans = record.get("spans").and_then(Value::as_array);
+    spans
+        .into_iter()
+        .flatten()
+        .filter_map(|span| span.get("text").and_then(Value::as_str))
+        .collect()
 }

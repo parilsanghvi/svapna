@@ -391,5 +391,5 @@ fn b5_t10_a_history_for_each_model() {
 
     let flat = load("[context]\nhistory_tokens = 5\n");
     assert_eq!(keys(&flat), ["context.history_tokens"]);
-    assert!(own(&flat).is_empty());
+    assert_eq!(own(&flat), []);
 }

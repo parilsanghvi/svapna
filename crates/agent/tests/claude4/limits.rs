@@ -28,26 +28,28 @@ fn may_go_on(rig: &Rig, chat: &Chat) -> Option<ResumeCause> {
     history.tail().resume_cause(Some(&chat.first))
 }
 
+/// Under three quarters of the budget, so that no summary is asked for (b5 SU1).
 #[tokio::test]
 async fn t11_what_fits_one_fits_the_other() {
     let rig = Rig::new("c4t11", [says("Yes.")]);
     let chat = rig.chat_on(HELIUM);
     rig.gm.push([gm::say("Read.")]);
-    let first = rig.say(&chat, &long(550_000)).await;
+    let first = rig.say(&chat, &long(440_000)).await;
     assert_eq!(first.outcome, RunOutcome::Finished);
     rig.switch(&chat, SONNET);
     let ran = rig.say(&chat, "all of it?").await;
     assert_eq!(ran.outcome, RunOutcome::Finished);
-    assert!(rig.last_body().to_string().len() > 550_000);
+    assert!(rig.last_body().to_string().len() > 440_000);
     rig.done();
 }
 
-/// Over svapna's own budget the text is too long for every model, and no request goes out.
+/// Over svapna's own budget the text is too long for every model, and no request goes out: this budget is too small for a summary to help (b5 SU3).
 #[tokio::test]
 async fn t11_over_the_budget_on_both() {
-    let rig = Rig::new("c4t11b", []);
+    let mut rig = Rig::new("c4t11b", []);
+    rig.budgets.history = 30_000;
     let chat = rig.chat_on(HELIUM);
-    let ran = rig.say(&chat, &long(610_000)).await;
+    let ran = rig.say(&chat, &long(100_000)).await;
     assert_eq!(ran.outcome, TOO_LONG);
     assert_eq!(ran.stop().1, CONTEXT_LIMIT);
     assert_eq!(may_go_on(&rig, &chat), None);

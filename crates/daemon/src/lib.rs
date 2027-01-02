@@ -35,8 +35,8 @@ use svapna_ipc::server::PipeListener;
 use svapna_judge::{CompletionJudge, Judge};
 use svapna_protocol::{BuildVersion, ConfigWarningParams, Secret};
 use svapna_provider::{
-    ClaudeProvider, Clock, GeminiOptions, GeminiProvider, KeyEntry, KeyStore, Providers, Secrets,
-    TokioClock, WindowsKeyStore,
+    ClaudeProvider, Clock, GeminiOptions, GeminiProvider, KeyEntry, KeyStore, Provider as _,
+    Providers, Secrets, TokioClock, WindowsKeyStore,
 };
 use svapna_store::{Config, ConfigWarning, GitLocatorInputs, ProjectResolver, Store, locate_git};
 use svapna_winsys::pipe::is_name_in_use;

@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use crate::a3::{World, chat_in, info};
 use crate::cl::{HAIKU, says};
+use crate::fixture::git;
 use crate::h::{BOTH, HELIUM, How, T, last};
 use crate::support::{Client, call, say, turn};
 
@@ -61,12 +62,14 @@ async fn t30_a_long_chat() {
         ..How::default().on(&w)
     };
     let small = with("[context.history_tokens]\n\"gemini-helium\" = 40000");
+    (1..=FILES).for_each(|n| write_file(&w.repo, n));
+    git(&w.repo, &["add", "-A"]);
+    git(&w.repo, &["commit", "-q", "-m", "files"]);
     let t = T::start("b5t30", &BOTH, &small);
     let mut a = t.client().await;
     let chat = chat_in(&t, &mut a, &w, "ask").await;
     let mut b = t.window(&chat.id).await;
     for n in 1..=FILES {
-        write_file(&chat.clone, n);
         let read = call("read_file", &json!({ "path": format!("f{n}.txt") }));
         t.tt.push(turn(&[read], "STOP"));
     }
@@ -113,7 +116,7 @@ async fn t30_a_long_chat() {
     t.tt.push(say("Done."));
     t.say(&mut c, &chat.id, "And now?").await;
     assert_eq!(first_text(&t), before);
-    assert!(told(&mut c, &chat.id).await.is_empty());
+    assert_eq!(told(&mut c, &chat.id).await.len(), 0);
     t.done();
 }
 
@@ -130,7 +133,7 @@ async fn t30_haiku_and_a_general_budget() {
     assert_eq!(fullness(&mut c, &chat).await, None);
     t.say(&mut c, &chat, &"word ".repeat(1_900)).await;
     let want = json!({ "percent": 64, "canSummarise": true });
-    assert_eq!(told(&mut c, &chat).await, [want.clone()]);
+    assert_eq!(told(&mut c, &chat).await, std::slice::from_ref(&want));
     assert_eq!(fullness(&mut c, &chat).await, Some(want));
     drop(c);
 
@@ -149,6 +152,6 @@ async fn t30_haiku_and_a_general_budget() {
     );
     t.push([says("Done.")]);
     t.say(&mut c, &chat, "more").await;
-    assert!(told(&mut c, &chat).await.is_empty());
+    assert_eq!(told(&mut c, &chat).await.len(), 0);
     t.done();
 }

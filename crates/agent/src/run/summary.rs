@@ -229,7 +229,10 @@ impl Loop {
     }
 
     /// After a task's end: how full the chat is for the next one (FL3).
-    pub(super) fn tell_next_fullness(&self) {
+    pub(super) fn tell_next_fullness(&self, outcome: RunOutcome) {
+        if outcome != RunOutcome::Finished || self.mode != super::RunMode::Chat {
+            return;
+        }
         let budget = self.held_history();
         let messages = self.rec.history.messages_after(provider_of(&self.model));
         self.tell_fullness(Fullness {

@@ -128,7 +128,7 @@ fn sha(text: &str) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// T-M3-34 (M3-A3, Q13): with no memory to show, every request is the one sent before this package; `gold.json` was recorded on the merge base with this `system.md`, and `store` (GS1) and an eighth tool (b7 PL1) added since.
+/// T-M3-34 (M3-A3, Q13): with no memory to show, every request is the one sent before this package; `gold.json` was recorded on the merge base with this `system.md`, and `store` (GS1) an eighth tool (b7 PL1) and the thinking level (b5 TL3) added since.
 #[tokio::test(flavor = "multi_thread")]
 async fn t34_the_requests_as_before() {
     let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/m3_1/gold.json");
