@@ -122,7 +122,11 @@ impl Resolve for PublicOnly {
             let policy = public();
             let allowed: Vec<SocketAddr> = found
                 .into_iter()
-                .filter(|address| policy.is_some_and(|p| p.allows_resolved_ip(address.ip())))
+                .filter(|address| {
+                    policy
+                        .as_ref()
+                        .is_some_and(|p| p.allows_resolved_ip(address.ip()))
+                })
                 .collect();
             if allowed.is_empty() && count > 0 {
                 refused.store(true, Ordering::SeqCst);

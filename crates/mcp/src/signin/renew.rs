@@ -241,7 +241,7 @@ impl SignIn {
         let fields = [
             ("grant_type", "refresh_token"),
             ("refresh_token", renewal.expose()),
-            ("resource", &kept.resource),
+            ("resource", kept.resource.as_str()),
         ];
         let request = form(&kept.token_url, client, &fields).ok_or(Fault::SignInNotReached)?;
         let http = Http::new(self.address.expose(), self.limit, &self.around);
