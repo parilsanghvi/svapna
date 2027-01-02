@@ -320,6 +320,23 @@ describe("T-PC-40 the box (WI1, WI3, WI7, SE1)", () => {
     expect(composer().value).toBe("");
   });
 
+  test("one is in and one is still read: neither goes without the other", async () => {
+    const { s, d } = await open8();
+    type(composer(), "look at both");
+    await pasteFiles(pngFile("a"));
+    const held = s.fr.hold("chat.addPicture");
+    await pasteFiles(pngFile("b"));
+    expect(boxNumbers()).toEqual(["1", undefined]);
+    await enter();
+    await clicked(sendButton());
+    expect(went(s.fr)).toEqual([]);
+    held.resolve(d.add(d.world("c1"), btoa("png:b"), false));
+    await calm();
+    expect(went(s.fr)).toEqual([]);
+    await enter();
+    expect(went(s.fr)).toMatchObject([{ pictures: [{}, {}] }]);
+  });
+
   test("one taken out while it is read stays out and is dropped", async () => {
     const { s, d } = await open8();
     const held = s.fr.hold("chat.addPicture");

@@ -23,7 +23,12 @@ export const STATES: Record<string, State> = {
   "pictures-words": { show: [".composer textarea", "Send", ".picture-note"] },
   "pictures-kinds": { show: [".composer textarea", "Send"] },
   "pictures-worst": {
-    show: [".composer textarea", "Stop", ".model", ".box-picture:first-child"],
+    show: [
+      ".composer textarea",
+      "Stop",
+      ".composer .model",
+      ".box-picture:first-child",
+    ],
   },
   "pictures-large": { show: ["Close", "Use again", "Delete picture"] },
   "pictures-delete": { show: ["Delete picture", "Keep it"] },
