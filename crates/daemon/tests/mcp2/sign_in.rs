@@ -355,11 +355,11 @@ async fn s39_outside_text() {
     assert!(!words.contains('\u{7}'), "{words}");
 
     let text = t.text();
-    let line = text.lines().find(|line| line.starts_with("signIn"));
-    let places = line.expect("its places").split('"').skip(1).step_by(2);
-    let list = a.list(&t.pa).await.to_string();
-    for place in places {
-        assert!(!list.contains(place), "{place}");
+    let entry = text.lines().find(|line| line.starts_with("signIn"));
+    let kept_at = entry.expect("its places").split('"').skip(1).step_by(2);
+    let shown = a.list(&t.pa).await.to_string();
+    for place in kept_at {
+        assert!(!shown.contains(place), "{place}");
     }
     t.swept(&[&a], &[&at(1), &rt(1)]);
 }
@@ -571,7 +571,7 @@ async fn s42_secrets() {
         printed.contains("one") && printed.contains("two"),
         "{printed}"
     );
-    assert!(printed.contains("[hidden by svapna]"), "{printed}");
+    assert!(printed.contains("[redacted:tool server key]"), "{printed}");
     let mut shown: Vec<String> = results.into_iter().map(|(_, text)| text).collect();
     shown.extend(lines(&events).iter().map(Value::to_string));
     let asked = cards(&events)

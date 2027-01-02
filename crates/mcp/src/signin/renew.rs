@@ -79,6 +79,11 @@ impl SignIn {
         &self.places
     }
 
+    /// Whether it belongs to these places and this whole address.
+    pub fn is_for(&self, places: &Places, address: &Secret) -> bool {
+        self.places == *places && self.address == *address
+    }
+
     /// Whether the sign-in can still be used.
     pub fn is_good(&self) -> bool {
         self.kept().is_some_and(|kept| kept.is_good(self.time()))

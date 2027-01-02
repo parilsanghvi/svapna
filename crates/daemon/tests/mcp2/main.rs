@@ -34,7 +34,6 @@ mod fp;
 mod fs;
 #[expect(
     dead_code,
-    unused_imports,
     reason = "the mcp1 harness serves its own target; this one uses part of it"
 )]
 #[path = "../mcp1/h.rs"]

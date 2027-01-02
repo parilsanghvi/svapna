@@ -140,10 +140,7 @@ fn find_fault(http: &Http, e: &AuthError) -> SignInFault {
             // The library passes over addresses it doesn't take, so svapna looks why.
             let servers = http.details().map_or_else(Vec::new, |d| d.servers);
             let refused = servers.iter().find_map(|s| http.check(s).err());
-            let has_none = http
-                .last()
-                .is_some_and(|last| matches!(last.outcome, Ok((404, _))));
-            if refused.is_none() && has_none {
+            if refused.is_none() && http.found_nothing_more() {
                 return SignInFault::NoSignIn;
             }
             refused.map_or(

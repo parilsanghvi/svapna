@@ -169,7 +169,7 @@ async fn s20_private_addresses() {
     }))
     .await;
     let asked = p.names.asked();
-    assert!(!asked.is_empty());
+    assert_ne!(asked.len(), 0);
     assert!(asked.iter().all(|name| name == "inside.example.test"));
 }
 
@@ -466,6 +466,10 @@ async fn renewed(label: &str, rows: Vec<(&'static str, Option<Change>)>, is_take
     let p = P::new(label);
     let p = &p;
     let signed = join_all(rows.iter().map(|(name, _)| p.signed(name))).await;
+    // With the connection open, the call is one request and so one renewal.
+    for (_, id) in &signed {
+        assert_eq!(p.look("ch1", id).await, Ok(2));
+    }
     p.clock.on(3_590);
     join_all(
         rows.into_iter()

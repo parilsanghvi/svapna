@@ -3985,6 +3985,7 @@ $specDailyTests = [ordered]@{
     'svapna-daemon/golden'       = @('g_real::daily_t01_the_set_is_fixed_bytes', 'g_real::daily_t18_the_whole_recording_twice', 'g_real::daily_t24_the_whole_run_with_bait', 'g_real::daily_t24_the_whole_run_with_right_answers',
         'h_live::daily_t28_a_provider_that_is_full', 'h_live::daily_t30_a_look_that_was_not_read', 'h_live::daily_t31_a_look_that_was_not_read', 'h_live::daily_t31_no_looks_after_an_unread_chat', 'h_live::daily_t30_a_trap_that_falls_in_the_first_look', 'h_live::daily_t30_stopped_once_and_cut_short', 'h_live::daily_t31_looks_that_find_too_little', 'h_live::daily_t31_more_looks_are_replayed',
         'h_live::daily_t32_a_recording_that_cannot_be_written', 'h_live::daily_t33_a_model_that_learns_nothing', 'h_live::daily_t33_a_worse_prompt_is_caught', 'h_live::daily_t33_rubbish_with_traps')
+    'svapna-daemon/mcp2'         = @('sign_in::s40_a_call', 'sign_in::s40_a_lookup', 'sign_in::s41_a_card_that_waited', 'sign_in::s41_remembered_tools', 'sign_in::s42_secrets')
     'svapna-daemon/perf_log'     = @('a_workspace::perf01_prepare_line', 'a_workspace::perf02_close_lines', 'a_workspace::perf03_git_calls_edges', 'b_probe::perf04_probe_line', 'c_model::perf06_fields_and_times', 'c_model::perf07_retries_and_edges', 'c_model::perf08_one_line_per_call', 'd_session::perf09_session_lines')
     'svapna-daemon/perf_z5_seams' = @('perf50_list_does_not_read_the_transcript')
     'svapna-dream/d1'            = @('heavy::t51_many_random_nights', 'heavy::t70_size', 'heavy::t72_c_a_state_over_the_snapshots_cap')
@@ -3993,12 +3994,13 @@ $specDailyTests = [ordered]@{
     'svapna-dream/d7'            = @('random::t26_t27_many_random_histories')
     'svapna-dream/d8'            = @('eight::t25_eight_weeks_of_real_nights', 'random::t20_many_ledgers', 'whole::t23_the_program')
     'svapna-ipc/perf_buffer'     = @('perf64_buffer_stays_bounded', 'perf64_stalled_reader_does_not_grow_the_buffer')
+    'svapna-mcp/mcp2'            = @('p_net::s17_not_taken_at_a_renewal', 'p_net::s17_not_taken_at_the_exchange', 'p_net::s17_taken_at_a_renewal', 'p_net::s17_taken_at_the_exchange')
     'svapna-store/m1_git'        = @('history::heavy_ten_seconds_at_most')
     'svapna-store/p1_2'          = @('perf_probe::perf33_spawns_per_probe', 'perf_stream::perf44_marked_file_is_not_reparsed')
     'svapna-winsys/perf_spawn'   = @('perf11_in_job_from_the_start', 'perf13_returns_at_exit', 'perf13_cancel_and_deadline')
 }
 
-Test-Case 'T-P1.0-352 (static)' 'the daily list in ci.ps1 is the spec''s 76 tests in 16 targets, each with the file that defines it; every crate a member, every target a test target; perf05 and perf13_callers_use_the_helper stay on pull requests (C24.22)' {
+Test-Case 'T-P1.0-352 (static)' 'the daily list in ci.ps1 is the spec''s 85 tests in 18 targets, each with the file that defines it; every crate a member, every target a test target; perf05 and perf13_callers_use_the_helper stay on pull requests (C24.22)' {
     if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
     $got = @($liveDailyTests.Keys | Sort-Object)
     $want = @($specDailyTests.Keys | Sort-Object)
@@ -4029,7 +4031,7 @@ Test-Case 'T-P1.0-352 (static)' 'the daily list in ci.ps1 is the spec''s 76 test
             if ($parts.Count -gt 2 -and $text -notmatch "(?m)^\s*mod\s+$([regex]::Escape($parts[1]))\b") { "${pair} $($row.Name): $($row.File) has no mod $($parts[1])" }
         }
     }
-    if ($total -ne 76) { "the daily list holds $total tests, expected 76" }
+    if ($total -ne 85) { "the daily list holds $total tests, expected 85" }
     foreach ($keep in @(@('svapna-daemon/perf_log', 'perf05_no_path_or_text'), @('svapna-winsys/perf_spawn', 'perf13_callers_use_the_helper'))) {
         if ($liveDailyTests.ContainsKey($keep[0]) -and @($liveDailyTests[$keep[0]] | Where-Object { $_.Name -match [regex]::Escape($keep[1]) }).Count) { "$($keep[0]) lists $($keep[1]), which stays on pull requests" }
     }

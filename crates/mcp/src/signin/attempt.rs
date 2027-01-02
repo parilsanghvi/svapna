@@ -492,7 +492,7 @@ impl ToolConnections {
         if let Some(sign_in) = sign_in {
             let now = self.book().places_of(server_id);
             if now.as_ref() != Some(sign_in.places()) {
-                self.sign_ins.forget(sign_in.places());
+                self.sign_ins.forget(server_id, sign_in.places());
                 tokio::spawn(sign_in.say_goodbye());
             }
         }

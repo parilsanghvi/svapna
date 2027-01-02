@@ -1376,6 +1376,13 @@ $dailyTests = @{
         @{ Name = 'h_live::daily_t33_a_worse_prompt_is_caught'; File = 'crates/daemon/tests/golden/h_live.rs' }
         @{ Name = 'h_live::daily_t33_rubbish_with_traps'; File = 'crates/daemon/tests/golden/h_live.rs' }
     )
+    'svapna-daemon/mcp2' = @(
+        @{ Name = 'sign_in::s40_a_call'; File = 'crates/daemon/tests/mcp2/sign_in.rs' }
+        @{ Name = 'sign_in::s40_a_lookup'; File = 'crates/daemon/tests/mcp2/sign_in.rs' }
+        @{ Name = 'sign_in::s41_a_card_that_waited'; File = 'crates/daemon/tests/mcp2/sign_in.rs' }
+        @{ Name = 'sign_in::s41_remembered_tools'; File = 'crates/daemon/tests/mcp2/sign_in.rs' }
+        @{ Name = 'sign_in::s42_secrets'; File = 'crates/daemon/tests/mcp2/sign_in.rs' }
+    )
     'svapna-daemon/perf_log' = @(
         @{ Name = 'a_workspace::perf01_prepare_line'; File = 'crates/daemon/tests/perf_log/a_workspace.rs' }
         @{ Name = 'a_workspace::perf02_close_lines'; File = 'crates/daemon/tests/perf_log/a_workspace.rs' }
@@ -1413,6 +1420,12 @@ $dailyTests = @{
     'svapna-ipc/perf_buffer' = @(
         @{ Name = 'perf64_buffer_stays_bounded'; File = 'crates/ipc/tests/perf_buffer.rs' }
         @{ Name = 'perf64_stalled_reader_does_not_grow_the_buffer'; File = 'crates/ipc/tests/perf_buffer.rs' }
+    )
+    'svapna-mcp/mcp2' = @(
+        @{ Name = 'p_net::s17_not_taken_at_a_renewal'; File = 'crates/mcp/tests/mcp2/p_net.rs' }
+        @{ Name = 'p_net::s17_not_taken_at_the_exchange'; File = 'crates/mcp/tests/mcp2/p_net.rs' }
+        @{ Name = 'p_net::s17_taken_at_a_renewal'; File = 'crates/mcp/tests/mcp2/p_net.rs' }
+        @{ Name = 'p_net::s17_taken_at_the_exchange'; File = 'crates/mcp/tests/mcp2/p_net.rs' }
     )
     'svapna-store/m1_git' = @(
         @{ Name = 'history::heavy_ten_seconds_at_most'; File = 'crates/store/tests/m1_git/history.rs' }

@@ -154,7 +154,7 @@ async fn s34_while_a_change_waits() {
     p.put("v = 1\n[[server\n");
     let refused = p.con.sign_out(&id);
     assert!(matches!(refused, Err(ToolServerError::Unreadable)));
-    assert!(!p.ks.names().is_empty());
+    assert_ne!(p.ks.names(), Vec::<String>::new());
     p.put(&text_then.replace("\"Wiki\"", "\"Mine\""));
     p.sign_out(&id).await;
     p.accept().await;
@@ -182,6 +182,9 @@ fn key_in(server: &mut NewToolServer, name: &str) {
 fn header_named(server: &mut NewToolServer, name: &str) {
     let plain = server.clone();
     *server = with_headers(plain, vec![entered(name, KEY)]);
+    if let NewToolServerSetup::Service { header, .. } = &mut server.setup {
+        "X-Api-Key".clone_into(header);
+    }
 }
 
 /// T-MCP6-35, in the app: a key in `Authorization` and another address sign out and are told; anything else keeps the sign-in, which is used as before.
@@ -262,7 +265,7 @@ async fn s35_deleted_switched_renamed() {
                 assert!(p.places(&id).is_some());
                 p.set_on(&id, true).await;
                 assert_eq!(text(p.call("ch1", &id).await), "issue 1");
-                assert!(told(&site).is_empty());
+                assert_eq!(told(&site).len(), 0);
                 return;
             }
             _ => {

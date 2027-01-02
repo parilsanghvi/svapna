@@ -120,11 +120,14 @@ async fn s24_redirects() {
     other.assert_untouched("a redirect");
 }
 
+/// A life, and the renewals after so many seconds.
+type Life = (Option<u64>, [(u64, usize); 3]);
+
 /// T-MCP6-25: a token is renewed with less than 30 seconds left, or less than half its life when that is shorter, and only when a request goes out.
 #[tokio::test]
 async fn s25_when_it_is_renewed() {
     // The life, and after how many seconds a use renews it or doesn't.
-    let rows: [(Option<u64>, [(u64, usize); 3]); 3] = [
+    let rows: [Life; 3] = [
         (Some(3_600), [(3_569, 0), (3_570, 0), (3_571, 1)]),
         (Some(40), [(19, 0), (20, 0), (21, 1)]),
         (None, [(1, 0), (86_400, 0), (315_360_000, 0)]),
@@ -192,6 +195,8 @@ async fn s26_one_renewal_for_all() {
     let meanwhile = async {
         p.wait("FA has the renewal", || site.fa.count(Door::Renewal) == 1)
             .await;
+        // The other nine are on their way to the same renewal; nothing tells when they are there.
+        tokio::time::sleep(Duration::from_millis(300)).await;
         p.con.end_chat("ch1").await;
         assert_eq!(p.book.list(&p.project).servers.len(), 2);
         assert_eq!(text(p.call("ch3", &calm_id).await), "issue 1");
@@ -899,6 +904,8 @@ async fn s33_from_the_sign_in_server() {
 async fn s33_the_log() {
     let log = Log::default();
     let _guard = tracing::subscriber::set_default(log.clone());
+    // With a single subscriber, a line first met by another test's thread would stay off here.
+    let _second = tracing::Dispatch::new(log.clone());
     let p = P::new("s33c");
     let (site, id) = p.signed("Wiki").await;
     p.clock.on(3_590);

@@ -26,7 +26,7 @@ const ISSUER: &str = "the answer came from somewhere else than the sign-in page"
 
 /// What was asked of both servers from the `from`-th request to the service on, in order, each kind once in a row.
 fn steps(site: &Site, from: usize) -> Vec<String> {
-    let of_fs = site.fs.seen().into_iter().skip(from).map(|seen| {
+    let service = site.fs.seen().into_iter().skip(from).map(|seen| {
         let what = if seen.verb == "GET" {
             format!("FS {}", seen.path)
         } else {
@@ -34,9 +34,9 @@ fn steps(site: &Site, from: usize) -> Vec<String> {
         };
         (seen.at, what)
     });
-    let of_fa = site.fa.door.seen().into_iter();
-    let of_fa = of_fa.map(|seen| (seen.at, format!("FA {}", seen.path)));
-    let mut all: Vec<_> = of_fs.chain(of_fa).collect();
+    let page = site.fa.door.seen().into_iter();
+    let page = page.map(|seen| (seen.at, format!("FA {}", seen.path)));
+    let mut all: Vec<_> = service.chain(page).collect();
     all.sort_by_key(|(at, _)| *at);
     let mut steps: Vec<String> = all.into_iter().map(|(_, what)| what).collect();
     steps.dedup();

@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::fmt;
 use std::net::{SocketAddr, ToSocketAddrs as _};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use http::{Method, Request, Response, header};
@@ -141,9 +141,10 @@ impl Resolve for PublicOnly {
 pub struct Http {
     server: Url,
     is_this_pc: bool,
-    /// For the server's own address and, if it is on this PC, others on it.
-    near: reqwest::Client,
-    far: reqwest::Client,
+    around: Around,
+    /// For the server's own address and, if it is on this PC, others on it; each is made at its first use, since that takes long.
+    near: OnceLock<Option<reqwest::Client>>,
+    far: OnceLock<Option<reqwest::Client>>,
     asked: Arc<Mutex<HashSet<String>>>,
     refused: Arc<AtomicBool>,
     limit: Duration,
@@ -152,6 +153,8 @@ pub struct Http {
     asked_last: Mutex<Option<String>>,
     /// Every whole document a `GET` brought, the newest last.
     documents: Mutex<Vec<Vec<u8>>>,
+    /// The status of each answer to a `GET`; 0 for none that counts.
+    statuses: Mutex<Vec<u16>>,
 }
 
 impl fmt::Debug for Http {
@@ -165,41 +168,43 @@ impl Http {
     pub fn new(address: &str, limit: Duration, around: &Around) -> Option<Self> {
         let server = Url::parse(address).ok()?;
         let is_this_pc = is_this_pc(server.host().as_ref());
-        let (asked, refused) = (Arc::default(), Arc::<AtomicBool>::default());
-        let builder = || {
-            let builder = reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .pool_max_idle_per_host(0);
-            match around.proxy.as_deref().map(reqwest::Proxy::all) {
-                None => Some(builder),
-                Some(proxy) => Some(builder.proxy(proxy.ok()?)),
-            }
-        };
-        let near = if is_this_pc {
-            reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .pool_max_idle_per_host(0)
-                .no_proxy()
-        } else {
-            builder()?
-        };
-        let far = builder()?.dns_resolver(Arc::new(PublicOnly {
-            lookup: Arc::clone(&around.lookup),
-            asked: Arc::clone(&asked),
-            refused: Arc::clone(&refused),
-        }));
         Some(Self {
-            near: near.build().ok()?,
-            far: far.build().ok()?,
+            around: around.clone(),
+            near: OnceLock::new(),
+            far: OnceLock::new(),
             server,
             is_this_pc,
-            asked,
-            refused,
+            asked: Arc::default(),
+            refused: Arc::default(),
             limit,
             last: Mutex::default(),
             asked_last: Mutex::default(),
             documents: Mutex::default(),
+            statuses: Mutex::default(),
         })
+    }
+
+    /// A client without redirects and kept connections; `None` if it can't be made.
+    fn make(&self, is_near: bool) -> Option<reqwest::Client> {
+        let plain = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .pool_max_idle_per_host(0);
+        if is_near && self.is_this_pc {
+            return plain.no_proxy().build().ok();
+        }
+        let builder = match &self.around.proxy {
+            None => plain,
+            Some(proxy) => plain.proxy(reqwest::Proxy::all(proxy.as_str()).ok()?),
+        };
+        if is_near {
+            return builder.build().ok();
+        }
+        let public_only = PublicOnly {
+            lookup: Arc::clone(&self.around.lookup),
+            asked: Arc::clone(&self.asked),
+            refused: Arc::clone(&self.refused),
+        };
+        builder.dns_resolver(Arc::new(public_only)).build().ok()
     }
 
     /// Whether svapna may use an address by its text alone (A1, A2, A4).
@@ -263,6 +268,14 @@ impl Http {
         documents.clone()
     }
 
+    /// Whether nobody the service's details name has any details: after the first document only 404s came.
+    pub fn found_nothing_more(&self) -> bool {
+        let statuses = self.statuses.lock().unwrap_or_else(PoisonError::into_inner);
+        let first = statuses.iter().position(|status| *status == 200);
+        let later = first.map_or(&[][..], |first| &statuses[first + 1..]);
+        !later.is_empty() && later.iter().all(|status| *status == 404)
+    }
+
     /// Sends one request by the rules of part 4.
     pub async fn send(&self, request: Request<Vec<u8>>) -> Result<Response<Vec<u8>>, NoAnswer> {
         let host = request.uri().host().unwrap_or_default().to_owned();
@@ -278,6 +291,11 @@ impl Http {
             Ok(answer) => Ok((answer.status().as_u16(), answer.body().clone())),
             Err(e) => Err(*e),
         };
+        if is_get {
+            let status = outcome.as_ref().map_or(0, |(status, _)| *status);
+            let mut statuses = self.statuses.lock().unwrap_or_else(PoisonError::into_inner);
+            statuses.push(status);
+        }
         if is_get && let Ok((200, body)) = &outcome {
             let mut documents = self
                 .documents
@@ -319,13 +337,15 @@ impl Http {
 
     async fn ask(&self, request: reqwest::Request) -> Result<reqwest::Response, NoAnswer> {
         let client = if self.is_near(request.url()) {
-            &self.near
+            self.near.get_or_init(|| self.make(true))
         } else {
             let host = plain_host(request.url().host_str().unwrap_or_default());
             let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
             asked.insert(host);
-            &self.far
+            drop(asked);
+            self.far.get_or_init(|| self.make(false))
         };
+        let client = client.as_ref().ok_or(NoAnswer::NotReached)?;
         self.refused.store(false, Ordering::SeqCst);
         client.execute(request).await.map_err(|_| {
             if self.refused.load(Ordering::SeqCst) {
@@ -340,7 +360,8 @@ impl Http {
 /// The whole answer, unless it is over the limit.
 async fn whole(mut answer: reqwest::Response) -> Result<Response<Vec<u8>>, NoAnswer> {
     let mut body = Vec::new();
-    while let Some(piece) = answer.chunk().await.map_err(|_| NoAnswer::NotReached)? {
+    // Somebody answered, so an answer that breaks off is one that can't be used.
+    while let Some(piece) = answer.chunk().await.map_err(|_| NoAnswer::Unusable)? {
         if piece.len() > MAX_ANSWER_BYTES - body.len() {
             return Err(NoAnswer::Unusable);
         }

@@ -1166,6 +1166,7 @@ impl Loop {
         let found = match found {
             Ok(found) => found,
             Err(fault) => {
+                refused_call(facts, fault.kind(), &server.id, &server.name);
                 let (text, theirs) = self.why_not_open(&fault, &server.name);
                 return refuse(facts, (&text, theirs), self.how_not_open(&fault));
             }

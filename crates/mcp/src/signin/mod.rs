@@ -147,8 +147,8 @@ pub(crate) struct SignIns {
     /// The time for one answer of a sign-in server.
     answer: Duration,
     desks: Mutex<HashMap<String, Desk>>,
-    /// Those in use, one for all connections of an entry.
-    in_use: Mutex<HashMap<Places, Arc<SignIn>>>,
+    /// Those in use by their server's id, one for all connections of an entry.
+    in_use: Mutex<HashMap<String, Arc<SignIn>>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -190,13 +190,23 @@ impl SignIns {
             )
         };
         let mut in_use = lock(&self.in_use);
-        let sign_in = in_use.entry(places.clone()).or_insert_with(new);
+        // Another entry with the same places, or this one at another address, gets nothing of it (K5).
+        if let Some(old) = in_use.get(&entry.server_id)
+            && !old.is_for(places, address)
+        {
+            old.end();
+            in_use.remove(&entry.server_id);
+        }
+        let sign_in = in_use.entry(entry.server_id.clone()).or_insert_with(new);
         Some(Arc::clone(sign_in))
     }
 
     /// Ends the use of a sign-in that no entry names any more.
-    pub(crate) fn forget(&self, places: &Places) {
-        if let Some(sign_in) = lock(&self.in_use).remove(places) {
+    pub(crate) fn forget(&self, server_id: &str, places: &Places) {
+        let mut in_use = lock(&self.in_use);
+        if in_use.get(server_id).is_some_and(|s| s.places() == places)
+            && let Some(sign_in) = in_use.remove(server_id)
+        {
             sign_in.end();
         }
     }
@@ -214,8 +224,9 @@ impl SignIns {
 
     /// After a change of the list: ends what belongs to an entry that is off, gone or another one; gives the servers a window has to hear of.
     pub(crate) fn recheck(&self, entries: &HashMap<String, Entry>) -> Vec<String> {
-        lock(&self.in_use).retain(|places, sign_in| {
-            let is_named = entries.values().any(|e| e.sign_in.as_ref() == Some(places));
+        lock(&self.in_use).retain(|server_id, sign_in| {
+            let entry = entries.get(server_id);
+            let is_named = entry.is_some_and(|e| e.sign_in.as_ref() == Some(sign_in.places()));
             if !is_named {
                 sign_in.end();
             }
