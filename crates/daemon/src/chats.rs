@@ -358,6 +358,8 @@ pub struct ChatHub {
     creating_hook: std::sync::OnceLock<WorkspaceHook>,
     /// Test-only: run at each step of a chat's delete.
     delete_hook: std::sync::OnceLock<DeleteHook>,
+    /// Test-only: run once a chat's state is noted for a new subscriber and nothing of it is sent yet.
+    opening_hook: std::sync::OnceLock<WorkspaceHook>,
     /// Run when a chat's loop ends (M4 HK2).
     loop_hook: std::sync::OnceLock<LoopHook>,
     /// Run when tasks begin or stop being at work, with nothing locked (V2.5 D6 S6).
@@ -651,6 +653,18 @@ impl ChatHub {
     fn delete_step(&self, chat: &ChatId, step: DeleteStep) {
         if let Some(hook) = self.delete_hook.get() {
             hook(chat, step);
+        }
+    }
+
+    /// Sets what runs in the middle of each `chat.subscribe`; only the first call counts.
+    #[cfg(feature = "test-support")]
+    pub fn set_opening_hook(&self, hook: WorkspaceHook) {
+        let _ = self.opening_hook.set(hook);
+    }
+
+    fn opening_step(&self, chat: &ChatId) {
+        if let Some(hook) = self.opening_hook.get() {
+            hook(chat);
         }
     }
 
@@ -1995,11 +2009,8 @@ fn persist_queue_held(store: &Store, hub: &ChatHub, chat: &ChatId) {
     if let Err(e) = store.write_queue(chat, &queue) {
         tracing::warn!(chat = %chat, error = %e, "the chat's queue could not be written");
     }
-    let line = notification_line(
-        method::CHAT_QUEUE_CHANGED,
-        serde_json::to_value(params).ok(),
-    );
-    hub.broadcast(&queue_key(chat), method::CHAT_QUEUE_CHANGED, &line);
+    let (key, line) = queue_line(chat, params);
+    hub.broadcast(&key, method::CHAT_QUEUE_CHANGED, &line);
 }
 
 /// As [`persist_queue_held`], taking the chat's write lock. Blocking.
@@ -2097,13 +2108,27 @@ async fn ensure_queue(shared: &Shared, chat: &ChatId) -> Result<(), ChatError> {
     .map_err(ChatError::from)
 }
 
-/// The `chat.queueChanged` line for one chat, if its queue is loaded.
-fn queue_changed_line(hub: &ChatHub, chat: &ChatId) -> Option<String> {
-    let (params, _) = hub.queue_snapshot(chat)?;
-    Some(notification_line(
-        method::CHAT_QUEUE_CHANGED,
-        serde_json::to_value(params).ok(),
-    ))
+/// The queue's line and its outbox key; a line with a notice has its own key, so a later one never replaces it.
+fn queue_line(chat: &ChatId, params: ChatQueueChangedParams) -> (String, String) {
+    let mut key = queue_key(chat);
+    if params.notice.is_some() {
+        key.push_str(":notice");
+    }
+    let params = serde_json::to_value(params).ok();
+    (key, notification_line(method::CHAT_QUEUE_CHANGED, params))
+}
+
+/// Sends a new subscriber the chat's queue, if it is loaded (P1.6 Q4); the write lock keeps it in order with the changes. Blocking.
+fn send_queue(hub: &ChatHub, chat: &ChatId, sub: u64, outbox: &Outbox) {
+    let lock = hub.write_lock(chat);
+    let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    if !hub.sub_alive(chat, sub) {
+        return;
+    }
+    if let Some((params, _)) = hub.queue_snapshot(chat) {
+        let (key, line) = queue_line(chat, params);
+        let _ = outbox.push_latest(key, method::CHAT_QUEUE_CHANGED, line);
+    }
 }
 
 /// Appends and sends events under the chat's write lock (P2, W1). Blocking.
@@ -3798,8 +3823,6 @@ pub struct Replay {
     after: u64,
     upto: u64,
     outbox: Arc<Outbox>,
-    /// The chat's queue, sent once right after the answer (P1.6 Q4).
-    queue_line: Option<String>,
     /// The chat's workspace, sent once right after the answer (P2.2 S2).
     workspace_line: Option<String>,
 }
@@ -3846,16 +3869,19 @@ pub async fn subscribe(
     hub.set_upto(&id, sub, last);
     let result = serde_json::to_value(ChatSubscribeResult { last_seq: last })
         .map_err(|_| ChatError::Internal)?;
-    let queue_line = queue_changed_line(hub, &id);
     let line_hub = Arc::clone(&shared.workspaces);
     let line_store = Arc::clone(&shared.store);
     let line_chat = id.clone();
     let places = hub.places(&id);
-    let workspace_line =
-        blocking(move || workspaces::current_line(&line_hub, &line_store, &line_chat, places))
-            .await
-            .ok()
-            .flatten();
+    let step_hub = Arc::clone(hub);
+    let workspace_line = blocking(move || {
+        let line = workspaces::current_line(&line_hub, &line_store, &line_chat, places);
+        step_hub.opening_step(&line_chat);
+        line
+    })
+    .await
+    .ok()
+    .flatten();
     Ok((
         result,
         Replay {
@@ -3864,7 +3890,6 @@ pub async fn subscribe(
             after,
             upto: last,
             outbox: Arc::clone(outbox),
-            queue_line,
             workspace_line,
         },
     ))
@@ -3875,15 +3900,10 @@ impl Replay {
     pub fn start(self, shared: &Shared) {
         let store = Arc::clone(&shared.store);
         let hub = Arc::clone(&shared.chats);
-        if let Some(line) = &self.queue_line {
-            let _ = self.outbox.push_latest(
-                queue_key(&self.chat),
-                method::CHAT_QUEUE_CHANGED,
-                line.clone(),
-            );
-        }
-        if let Some(line) = &self.workspace_line {
-            let _ = self.outbox.push_latest(
+        if let Some(line) = &self.workspace_line
+            && hub.sub_alive(&self.chat, self.sub)
+        {
+            let _ = self.outbox.push_unless_queued(
                 workspaces::workspace_key(&self.chat),
                 method::CHAT_WORKSPACE,
                 line.clone(),
@@ -3896,9 +3916,14 @@ impl Replay {
                 after,
                 upto,
                 outbox,
-                queue_line: _,
                 workspace_line: _,
             } = self;
+            let (queue_hub, queue_chat) = (Arc::clone(&hub), chat.clone());
+            let queue_outbox = Arc::clone(&outbox);
+            let _ = blocking(move || {
+                send_queue(&queue_hub, &queue_chat, sub, &queue_outbox);
+            })
+            .await;
             if upto > after {
                 let (tx, mut rx) = mpsc::channel::<String>(64);
                 let scan_chat = chat.clone();

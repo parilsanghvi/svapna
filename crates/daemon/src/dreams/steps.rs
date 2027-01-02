@@ -242,6 +242,9 @@ impl Dreaming {
         let Some((library, files)) = library.flatten() else {
             return Ok(Some(Stop::Retry));
         };
+        let held = held_keys(shared)().ok_or(DreamError::SecretsUnavailable)?;
+        let secrets = redaction_values(&held);
+        let hides = Hides::new(&secrets).ok_or(DreamError::SecretsUnavailable)?;
         let (state, facts) = (&tonight.state.ledger, &tonight.facts);
         let corrections = Corrections::of(state, &tonight.labels);
         let seen = Seen {
@@ -273,6 +276,7 @@ impl Dreaming {
             days: &active_days(state, facts, clock),
             read,
             library: &library,
+            redact: &|text| hides.find(text),
             corrections: &corrections.messages,
             is_corrected: &|task| corrections.tasks.contains(task),
             had: &|chat, task, memory| seen.had(chat, task, memory),

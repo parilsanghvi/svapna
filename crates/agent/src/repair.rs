@@ -20,7 +20,7 @@ use crate::records::{
     DECLINED, MODEL_COPY_FIELD, MODEL_LEFT, OUTSIDE_FIELD, TEXT_FIELD, record_body,
 };
 use crate::tail::{
-    INTERRUPTED_BY_USER, INTERRUPTED_TEXT, OpenMessage, PendingClose, RunStart, Tail,
+    INTERRUPTED_BY_USER, INTERRUPTED_TEXT, OpenMessage, PendingClose, RunStart, Tail, mark_stop,
 };
 use crate::tools::finish_task::NOT_RUN_FINISHING;
 use crate::tools::outside_line::line_of_cut;
@@ -192,6 +192,7 @@ impl Repairer<'_> {
             })
             .unwrap_or(Value::Null),
         );
+        mark_stop(&mut stored, self.target.tail().user_stopped);
         self.put(
             ChatEvent::ToolResult {
                 call_id,
