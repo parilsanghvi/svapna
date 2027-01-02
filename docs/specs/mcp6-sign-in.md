@@ -192,3 +192,8 @@ Neon's 12 findings on the first draft are worked in, but for two: another rule f
 28. A sign-in page at another address than the issuer's works only if the service promises to name the issuer in the browser's answer (S9). Of the 18 services measured on 1 Jan only Slack is of that kind, and it lets no new app register anyway.
 29. A service that names its own address with a slash more or less than the user entered is refused, as the standard says (S2).
 30. Of a path ticked as secret no part may go along, not even one in front (S2b).
+
+**After the first test run (2 Jan).** Settled in the same way:
+
+31. The cleaning of memories knows the secrets of every sign-in as well: both tokens and the app's secret, and those replaced or signed out in this run. Of each server the newest 100 are remembered, about two days of steady use; what drops out has run out or been used up.
+32. An answer that breaks off halfway is `signInFailed`, like any other that can't be used; `signInServerNotReached` is for silence (section 8).

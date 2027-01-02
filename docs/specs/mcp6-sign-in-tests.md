@@ -107,6 +107,8 @@ The tags, rules, helpers and placeholders are those of [mcp1-server-list-and-key
 - Expect also: with the renewed one only in memory, sign out, or delete the server. A later use sends no token.
 - Plant: after a failed write the next use takes the used-up renewal token from KS.
 
+**T-MCP6-58 What memories may not hold of a sign-in** (c): `secrets()` names the access token, the renewal token and the app's secret "svapna key", and nothing else of the kept value: of a sign-in of an earlier run that nobody used in this one, the old tokens too after a renewal, and all of them after a sign-out or a delete, in the app or outside, used in this run or not; `None` while KS can't be read. Plant: only a use notes them.
+
 ## Part 2: signing in (section 3)
 
 **T-MCP6-7 The whole way, and nothing before it**
@@ -440,6 +442,8 @@ The tags, rules, helpers and placeholders are those of [mcp1-server-list-and-key
 - Expect also: where it stays, the next use sends AT1, and the edit's answer to the window holds no id of a place.
 - Plant: an edit of the name writes the entry without `signIn`.
 
+**T-MCP6-59 Another address from outside, while the sign-in is in use** (c): LIST gets another address with `signIn` left in, and the user accepts it, while a connection uses the sign-in, or its renewal is in memory only because KS refuses it, for good or until then: `needsSignIn`, no token at the new address, no request to the old one or to FA, and both places empty. Plant: only the ids of the places say which sign-in is in use.
+
 ## Part 6: the daemon (sections 7 and 8)
 
 **T-MCP6-36 Only the app can ask for it**
@@ -527,6 +531,8 @@ The tags, rules, helpers and placeholders are those of [mcp1-server-list-and-key
 - Proves: S2, S7, S8, S9, A3, A4, U2, O2, S3's 10 tries.
 - Where: (c), a pure row beside T-MCP2-49.
 - Expect of the normal `Limits`: finding 30 seconds; waiting 10 minutes; one connection to the port 5 seconds, 64 KB, 8 at once; an answer 30 seconds and 1 MB; the exchange 30 seconds; the news of a sign-out 10 seconds; renewing at 30 seconds left; 10 ports; 3 redirects.
+
+**T-MCP6-60 A call before any sign-in** (d): the first row of T-MCP6-40 by itself, for the normal run: at a server without a list, `notSent` with `needsSignIn`, and `signIn` names the server. Plant: only a server with a list gets the field.
 
 ## Part 7: the window (section 7, the approved pictures and words)
 
@@ -682,7 +688,7 @@ This part can be automated without the rest of the file. What it needs:
 | K2 | 2 |
 | K3 | 1, 17, 23 |
 | K4 | 1, 3, 4, 5 |
-| K5 | 5, 35 |
+| K5 | 5, 35, 59 |
 | K6, K7 | 28; 6, 28 |
 | S1 | 37 |
 | S2 | 7, 8, 9, 21, 56 |
@@ -698,10 +704,10 @@ This part can be automated without the rest of the file. What it needs:
 | A3, A4, A5 | 20; 17, 21, 22; 7, 23 |
 | U1, U2, U3 | 24; 25; 26 |
 | U4, U5, U6 | 27; 4, 29; 30 |
-| U7, U8, U9 | 31; 29, 32; 33, 42 |
+| U7, U8, U9 | 31; 29, 32; 33, 42, 58 |
 | O1, O2 | 34; 28, 34 |
 | O3, O4 | 35, 28 |
-| Section 7 | 36 to 40, 43, 45 to 52 |
+| Section 7 | 36 to 40, 43, 45 to 52, 60 |
 | Section 8 | 30, 31, 39, 40, 46 |
 | Section 10, one test for every request | 20 |
 

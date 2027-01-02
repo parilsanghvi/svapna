@@ -22,6 +22,7 @@ use crate::build::{self, NewValue, Origin};
 use crate::check::{self, Refused};
 use crate::file::{self, EMPTY_LIST, MAX_LIST_BYTES, MAX_SERVERS};
 use crate::kept::{KeptId, KeptValues, NoValue};
+use crate::parts;
 use crate::record::{Record, Unfinished};
 use crate::server::{Arg, Place, Server, Setup, sha256_hex};
 use crate::signin::{Entry, Kept, Places, SignInEntry, SignInFault};
@@ -248,6 +249,8 @@ struct Inner {
     swept: bool,
     keys_left: u32,
     last_sent: Option<ToolServersStatus>,
+    /// The secrets seen in this run, each with its name, which stay secret once they are replaced or removed.
+    seen: Vec<(String, Secret)>,
 }
 
 /// The tool servers of one svapna home, read lazily and shared by all chats. Every method blocks.
@@ -350,6 +353,15 @@ impl Inner {
             .and_then(|r| r.revisions.get(&server.id))
             .map_or("", String::as_str);
         sha256_hex(format!("{revision}\n{}", server.hash()).as_bytes())
+    }
+
+    /// Adds what is secret of a kept value, with its name.
+    fn see(&mut self, kept: &Secret, place: Place<'_>, name: &str) {
+        for part in parts::of(kept, place, name) {
+            if !self.seen.iter().any(|(_, seen)| *seen == part) {
+                self.seen.push((parts::name(place).to_owned(), part));
+            }
+        }
     }
 
     fn record(&mut self) -> &mut Record {
@@ -1131,6 +1143,52 @@ impl ToolServerBook {
         (is_same && !new.has_authorization()).then(|| places.clone())
     }
 
+    /// The secrets of every server of every project, on or off, each with its name, for what may hold none of them. `None` while one can't be read; one that is gone for good has no text to look for.
+    #[must_use]
+    pub fn secrets(&self) -> Option<Vec<(String, Secret)>> {
+        let mut inner = lock(&self.inner);
+        self.refresh(&mut inner, false);
+        inner.record.as_ref()?;
+        self.see_those(&mut inner, |_| true).ok()?;
+        let mut all = inner.seen.clone();
+        // The tokens of a sign-in are kept apart, since each renewal brings new ones.
+        for seen in lock(&self.seen).values() {
+            let long = |secret: &&Secret| secret.expose().chars().count() >= parts::MIN_CHARS;
+            let named = |secret: &Secret| (parts::name(Place::SignIn).to_owned(), secret.clone());
+            all.extend(lock(seen).iter().filter(long).map(named));
+        }
+        Some(all)
+    }
+
+    /// Adds the secrets of these kept values of the accepted list to those seen in this run.
+    fn see_those(
+        &self,
+        inner: &mut Inner,
+        is_one: impl Fn(&KeptId) -> bool,
+    ) -> Result<(), NoValue> {
+        let servers = inner.accepted_servers().to_vec();
+        let mut outcome = Ok(());
+        for server in &servers {
+            for (value, place) in server.kept() {
+                let id = kept_id(server, value);
+                if !is_one(&id) {
+                    continue;
+                }
+                match self.keys.read(&id, &server.purpose(place)) {
+                    Ok(kept) if place == Place::SignIn => {
+                        if let Some(kept) = Kept::read(&kept) {
+                            self.saw_secrets(&server.id, kept.secrets());
+                        }
+                    }
+                    Ok(kept) => inner.see(&kept, place, server.name_of(value, place)),
+                    Err(NoValue::EnterAgain) => {}
+                    Err(NoValue::Unavailable) => outcome = Err(NoValue::Unavailable),
+                }
+            }
+        }
+        outcome
+    }
+
     /// One kept value; it goes to `hidden` too, with the parts of it that are secret alone.
     fn kept_value(
         &self,
@@ -1272,6 +1330,8 @@ impl ToolServerBook {
             .filter(|l| l.servers == after)
             .map_or(change.accepted, |l| l.text.clone());
         let now = kept_ids(&after);
+        // A value that this change drops stays secret.
+        let _ = self.see_those(inner, |id| !now.contains(id));
         let dropped = kept_ids(inner.accepted_servers())
             .difference(&now)
             .cloned()

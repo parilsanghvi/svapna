@@ -1,4 +1,4 @@
-//! Signing out, what else ends a sign-in, and what happens to a renewal that is going on meanwhile: T-MCP6-28, 34 and 35.
+//! Signing out, what else ends a sign-in, and what happens to a renewal that is going on meanwhile: T-MCP6-28, 34, 35 and 59.
 
 use std::time::Duration;
 
@@ -334,6 +334,45 @@ async fn s35_from_outside() {
             assert!(told(&site).is_empty(), "{name}: nobody is told");
         }),
     )
+    .await;
+}
+
+/// T-MCP6-59: at an address that was changed outside nobody gets a token of a sign-in that is in use, or whose renewal is in memory only; the old address and FA aren't asked either, and nothing of it stays.
+#[tokio::test]
+async fn s59_another_address_from_outside() {
+    let rows = ["in use", "in memory only", "in memory only, then stored"];
+    join_all(rows.map(|name| async move {
+        let p = P::new("s59");
+        let (site, id) = p.signed("Wiki").await;
+        let other = Site::new();
+        if name != "in use" {
+            p.ks.fail_from(Op::Write, 1, KeyStoreError::Failed);
+            p.clock.on(3_601);
+        }
+        assert_eq!(text(p.call("ch1", &id).await), "issue 1", "{name}");
+        let newest = if name == "in use" { at(1) } else { at(2) };
+        assert_eq!(site.tokens().last(), Some(&format!("Bearer {newest}")));
+        p.put(&p.list().replace(&site.url(), &other.url()));
+        p.accept().await;
+        if name == "in memory only, then stored" {
+            p.ks.heal();
+        }
+        assert!(p.places(&id).is_some(), "{name}: the entry still names it");
+        let before = (site.fs.seen().len(), site.fa.door.seen().len());
+        for chat in ["ch1", "ch2"] {
+            let called = failed(p.call(chat, &id).await);
+            assert_eq!(called, (Kind::NeedsSignIn, false), "{name}");
+        }
+        let after = (site.fs.seen().len(), site.fa.door.seen().len());
+        assert_eq!(after, before, "{name}");
+        assert_ne!(other.fs.seen().len(), 0, "{name}: it was asked");
+        for seen in other.fs.seen() {
+            let all = format!("{} {}", seen.head, seen.raw);
+            assert!(!all.contains("TESTONLY"), "{name}: {all}");
+        }
+        other.fa.door.assert_untouched("a token");
+        assert_eq!(p.both(&id), [None, None], "{name}");
+    }))
     .await;
 }
 

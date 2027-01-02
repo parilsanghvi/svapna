@@ -391,6 +391,115 @@ fn t49_which_files_are_scanned() {
     assert_eq!(found(&other), NONE);
 }
 
+/// T-433-03: a file of which only the links or its time are new takes up no text, so it isn't searched; any other change to it is, and so is a file that moved.
+#[test]
+fn t433_03_only_the_links_are_new() {
+    let known = [("GITHUB_TOKEN", RV1)];
+    let bench = "PA/bench/hhhhhhh1";
+    let first = base().with(|t| {
+        for at in [A2_AT, bench] {
+            t.edit(at, |node| {
+                node.body = format!("holds {RV1}\n");
+                node.links = conflicts([A1]);
+            });
+        }
+    });
+    let later = svapna_memory::Timestamp::parse("2027-01-01T09:08:07Z").expect("a time");
+    let against = |next: &Files| briefs(&check(next, Some(&first), &known));
+    for at in [A2_AT, bench] {
+        let want = [format!("{at} secret body GITHUB_TOKEN")];
+        let relinked = first.with(|t| {
+            t.edit(at, |node| {
+                node.links.clear();
+                node.updated = later.clone();
+            });
+        });
+        assert_eq!(against(&relinked), NONE, "{at}");
+        let pinned = relinked.with(|t| t.edit(at, |node| node.pinned = !node.pinned));
+        assert_eq!(against(&pinned), want, "{at}");
+        let titled = relinked.with(|t| t.edit(at, |node| node.title.push('x')));
+        assert_eq!(against(&titled), want, "{at}");
+    }
+    assert_eq!(
+        with(&first, &known).len(),
+        2,
+        "with no base both are searched"
+    );
+}
+
+/// T-433-01, 06: a tombstone may withhold its title and its summary, and nothing else, and it is still its memory's own.
+#[test]
+fn t433_01_what_a_tombstone_withholds() {
+    use svapna_memory::{DeleteReason, WITHHELD};
+
+    let known = [("GITHUB_TOKEN", RV1)];
+    let text = format!("with {RV1}");
+    let next = |base: &Files, change: &dyn Fn(Tombstone) -> Tombstone, why: DeleteReason| {
+        let node = base.node(A2_AT);
+        base.with(|t| {
+            t.gone(A2_AT);
+            t.unlink(A2);
+            let gone = Tombstone::because(&node, deleted(), vec![why]);
+            t.tomb("PA/tombstones/aaaaaaa2", change(gone));
+        })
+    };
+    let secrets = values(&known);
+    for (in_title, in_summary) in [(true, false), (false, true), (true, true), (false, false)] {
+        let base = a2(|node| {
+            if in_title {
+                node.title.clone_from(&text);
+            }
+            if in_summary {
+                node.summary.clone_from(&text);
+            }
+            node.body = format!("{text}\n");
+        });
+        for why in [
+            DeleteReason::UserDeleted,
+            DeleteReason::Dropped,
+            DeleteReason::UserRejected,
+            DeleteReason::Undone,
+        ] {
+            let what = format!("{in_title} {in_summary} {why:?}");
+            let after = next(&base, &|gone| gone.withheld(&secrets), why);
+            assert_eq!(briefs(&check(&after, Some(&base), &known)), NONE, "{what}");
+            let own = Tombstone::because(&base.node(A2_AT), deleted(), vec![why]);
+            let is = own.clone().withheld(&secrets);
+            assert_eq!(is.title == WITHHELD, in_title, "{what}");
+            assert_eq!(is.title == own.title, !in_title, "{what}");
+            let summary = is.told.as_ref().map(|told| told.0.as_str());
+            let is_told = matches!(why, DeleteReason::UserRejected | DeleteReason::Undone);
+            assert_eq!(summary.is_some(), is_told, "{what}");
+            assert_eq!(summary == Some(WITHHELD), is_told && in_summary, "{what}");
+            let want = Tombstone {
+                title: is.title.clone(),
+                told: is.told.clone(),
+                ..own.clone()
+            };
+            assert_eq!(is, want, "{what}: nothing else");
+            assert_eq!(is.clone().withheld(&secrets), is, "{what}: twice");
+            assert!(is.is_of(&base.node(A2_AT)), "{what}");
+
+            let forged = next(
+                &base,
+                &|gone| Tombstone {
+                    digest: hash_of(&"d".repeat(64)),
+                    ..gone.withheld(&secrets)
+                },
+                why,
+            );
+            assert!(
+                !against(&base, &forged).is_empty(),
+                "{what}: another memory's digest"
+            );
+        }
+    }
+    let held = a2(|node| node.title.clone_from(&text));
+    let as_it_is = next(&held, &|gone| gone, DeleteReason::UserDeleted);
+    let want = ["PA/tombstones/aaaaaaa2 secret title GITHUB_TOKEN"];
+    assert_eq!(briefs(&check(&as_it_is, Some(&held), &known)), want);
+}
+
 #[test]
 fn t51_private_keys() {
     let word = "PRIVATE KEY";

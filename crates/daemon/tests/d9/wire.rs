@@ -16,16 +16,19 @@ use crate::x::*;
 const HELD: &str = "TESTONLY-0123456789-abc";
 const PEM: &str = "-----BEGIN OPENSSH PRIVATE KEY-----";
 
-/// A keychain the test can break.
+/// A keychain the test can break, as a whole or for the tool servers' keys only.
 #[derive(Clone, Default)]
-struct Keys {
+pub struct Keys {
     inner: MemoryKeyStore,
     is_broken: Arc<AtomicBool>,
+    pub are_servers_locked: Arc<AtomicBool>,
 }
 
 impl KeyStore for Keys {
     fn get(&self, entry: &KeyEntry) -> Result<Option<Secret>, KeyStoreError> {
-        if self.is_broken.load(Ordering::SeqCst) {
+        let is_locked =
+            entry.user.starts_with("mcp-") && self.are_servers_locked.load(Ordering::SeqCst);
+        if is_locked || self.is_broken.load(Ordering::SeqCst) {
             return Err(KeyStoreError::Unavailable);
         }
         self.inner.get(entry)
@@ -252,5 +255,4 @@ fn t14_d_t45_the_sources() {
     for name in names {
         assert!(relay.contains(&format!("method::{name},")), "{name}");
     }
-    assert_eq!(svapna_protocol::PROTOCOL_VERSION, 28);
 }

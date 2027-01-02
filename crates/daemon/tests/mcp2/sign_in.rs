@@ -1,4 +1,4 @@
-//! Signing in at a service over the pipe, and what windows, the chat and the agent get of it: T-MCP6-37 to 42.
+//! Signing in at a service over the pipe, and what windows, the chat and the agent get of it: T-MCP6-37 to 42 and 60.
 
 use std::time::{Duration, Instant};
 
@@ -399,6 +399,19 @@ fn lacks(site: &Site, text: &'static str) {
     site.on("tools/call", move |_| {
         page(403, &[("www-authenticate", text)], "text/plain", "MARK-403")
     });
+}
+
+/// T-MCP6-60: a call at a server that was never signed in and has no list yet isn't sent, and its line names the server that a sign-in would help.
+#[tokio::test]
+async fn s60_a_call_before_any_sign_in() {
+    let mut s = S::new("m6-s60").await;
+    let site = Site::new();
+    let id = s.add_read(&service("Wiki", &site.url(), None)).await;
+    let helped = json!([{ "serverId": id, "server": "Wiki" }]);
+    let more = json!({ "fault": "needsSignIn", "signIn": helped });
+    let line = line_of(&mut s, get(), "allowOnce").await;
+    assert_eq!(line, line_with("notSent", false, &more));
+    assert_eq!(site.fs.sent(), 0);
 }
 
 /// T-MCP6-40: how each end of a call that is about the sign-in stands in the chat and is told to the agent.

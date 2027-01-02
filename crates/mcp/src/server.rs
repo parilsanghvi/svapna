@@ -166,6 +166,22 @@ impl Server {
         }
     }
 
+    /// The name that a kept value goes by: its variable's or header's, or the argument before it; empty when it has none.
+    pub(crate) fn name_of<'a>(&'a self, value: &str, place: Place<'a>) -> &'a str {
+        let before = match (&self.setup, place) {
+            (_, Place::Env(name) | Place::Header(name)) => return name,
+            (Setup::Program { args, .. }, Place::Argument) => {
+                let mut pairs = args.windows(2);
+                pairs.find_map(|pair| (pair[1].kept() == Some(value)).then_some(&pair[0]))
+            }
+            _ => None,
+        };
+        match before {
+            Some(Arg::Text(name)) => name,
+            _ => "",
+        }
+    }
+
     /// What a value of this server is for, as a hash: its kind, address and place (K2, K4).
     pub fn purpose(&self, place: Place<'_>) -> String {
         let of = match &self.setup {

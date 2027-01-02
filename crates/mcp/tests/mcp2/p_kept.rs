@@ -1,4 +1,4 @@
-//! What is kept of a sign-in, where, and what a crash or a refusing key store leaves: T-MCP6-1 to 6.
+//! What is kept of a sign-in, where, and what a crash or a refusing key store leaves, and which of it is secret: T-MCP6-1 to 6 and 58.
 
 use std::sync::Arc;
 
@@ -16,7 +16,7 @@ use crate::fa::*;
 use crate::h::{failed, text};
 use crate::h1::{
     KEY, entry_of, hide, pa, program_lines, service, service_lines, service_with, uid, value,
-    with_headers,
+    with_headers, without_entry,
 };
 use crate::ks::{Op, long_key};
 use crate::p::*;
@@ -572,4 +572,78 @@ async fn s01_nothing_without_a_press() {
     assert_eq!(p.look("ch1", &id).await, Err(Fault::NeedsSignIn));
     assert_eq!(p.files(), files);
     p.assert_nothing_kept(&id, "before a press");
+}
+
+const APP_SECRET: &str = "TESTONLY-CSECRET-kZqWvTnBxLmPdRsYhGfJ";
+
+/// What svapna's memories may not hold, each as `name: value`, in the order of their letters; `None` while that can't be told.
+fn counted(p: &P) -> Option<Vec<String>> {
+    let all = p.book.secrets()?;
+    let each = all.iter();
+    let lines = each.map(|(name, secret)| format!("{name}: {}", secret.expose()));
+    let mut lines: Vec<String> = lines.collect();
+    lines.sort();
+    Some(lines)
+}
+
+/// The same lines for the app's secret and the tokens of the first `n` answers.
+fn of_tokens(n: usize) -> Vec<String> {
+    let tokens = (1..=n).flat_map(|one| [at(one), rt(one)]);
+    let all = tokens.chain([APP_SECRET.to_owned()]);
+    let mut lines: Vec<String> = all.map(|secret| format!("svapna key: {secret}")).collect();
+    lines.sort();
+    lines
+}
+
+/// A sign-in of an app that has a secret.
+async fn signed_as_an_app(p: &P) -> (Site, String) {
+    let site = Site::new();
+    site.fa.gives_secret("client_secret_post", APP_SECRET, 0);
+    let id = p.add_site("Wiki", &site);
+    p.sign(&site, &id).await;
+    (site, id)
+}
+
+/// T-MCP6-58: the secrets of a sign-in count before anyone uses it in this run, the old tokens after a renewal too, and nothing else of it; while the key store can't be read, nobody can tell.
+#[tokio::test]
+async fn s58_what_is_secret_of_a_sign_in() {
+    let mut p = P::new("s58");
+    let (site, id) = signed_as_an_app(&p).await;
+    p.restart();
+    for answers in [1, 2] {
+        if answers == 2 {
+            p.clock.on(3_590);
+            assert!(p.call("ch1", &id).await.is_ok());
+            assert_eq!(site.fa.count(Door::Renewal), 1);
+        }
+        p.ks.fail_from(Op::Read, 1, KeyStoreError::Unavailable);
+        assert_eq!(counted(&p), None, "{answers}");
+        p.ks.heal();
+        assert_eq!(counted(&p), Some(of_tokens(answers)), "{answers}");
+    }
+}
+
+/// T-MCP6-58: they still count once the sign-in is gone, also when nobody used it in this run.
+#[tokio::test]
+async fn s58_secret_after_it_is_gone() {
+    let ways = ["signed out", "deleted", "taken out outside"];
+    let rows = ways.map(|way| [true, false].map(|is_used| (way, is_used)));
+    join_all(rows.into_iter().flatten().map(|(way, is_used)| async move {
+        let mut p = P::new("s58b");
+        let (_site, id) = signed_as_an_app(&p).await;
+        if !is_used {
+            p.restart();
+        }
+        match way {
+            "signed out" => p.sign_out(&id).await,
+            "deleted" => p.remove(&id).await,
+            _ => {
+                p.put(&without_entry(&p.list(), &id));
+                p.accept().await;
+            }
+        }
+        p.assert_nothing_kept(&id, way);
+        assert_eq!(counted(&p), Some(of_tokens(1)), "{way}, used: {is_used}");
+    }))
+    .await;
 }
