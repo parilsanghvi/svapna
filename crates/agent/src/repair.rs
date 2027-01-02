@@ -173,6 +173,29 @@ impl Repairer<'_> {
         self.shown_result(call_id, name, text, outcome, (display, None), Map::new())
     }
 
+    /// The result of the call whose plan is stored (b7 PL2).
+    fn plan_shown(&mut self, call_id: String, name: String) -> Result<(), StoreError> {
+        let mut stored = Map::new();
+        stored.insert(
+            MODEL_COPY_FIELD.to_owned(),
+            serde_json::to_value(ToolOutcome::Ok {
+                output: Value::from(crate::plan::SHOWN),
+            })
+            .unwrap_or(Value::Null),
+        );
+        let display = crate::plan::SHOWN.to_owned();
+        self.put(
+            ChatEvent::ToolResult {
+                call_id,
+                name,
+                outcome: ToolResultOutcome::Ok,
+                display,
+                outside: None,
+            },
+            stored,
+        )
+    }
+
     fn shown_result(
         &mut self,
         call_id: String,
@@ -636,7 +659,16 @@ fn repair(
             logged_calls(store, chat)
         };
         r.actions = cut_actions(store, chat, &unanswered, judged)?;
+        let plan = r.target.tail().open_plan.clone();
         for (call_id, name) in unanswered {
+            if let Some(plan) = &plan {
+                if plan.call_id == call_id {
+                    r.plan_shown(call_id, name)?;
+                } else {
+                    r.not_run(call_id, name, crate::plan::NOT_RUN)?;
+                }
+                continue;
+            }
             if let Some(gate) = pending_gate.as_ref().filter(|g| g.call_id == call_id) {
                 finishing = answer_gate(&mut r, call_id, name, gate.end.as_ref())?;
                 continue;
@@ -675,7 +707,8 @@ fn repair(
         // O3 R7: a run held on the project's settings, or past its allowance, ends as it would have.
         let tail = r.target.tail();
         let card_due = tail.gate().card_due(&task_id);
-        let waits = tail.gate_held() || card_due || tail.gate().pending_card().is_some();
+        let waits =
+            tail.gate_held() || card_due || plan.is_some() || tail.gate().pending_card().is_some();
         if waits && !user_stop && tail.pending_error.is_none() {
             if card_due {
                 let card = tail.gate().new_card(&task_id);

@@ -42,6 +42,7 @@ mod limits;
 mod origins;
 mod outside;
 mod places;
+mod plans;
 mod prompts;
 mod quotes;
 mod random;

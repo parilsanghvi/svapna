@@ -475,6 +475,7 @@ async fn t63_an_argument_no_file_name_can_hold() {
         ("after a script", "bash ok.sh 'a*'"),
         ("after a python script", "python ok.py 'a*' || true"),
         ("after a module", "python -m this 'a*' || true"),
+        ("after inline text", "bash +c 'exit 0' 'a*'"),
     ];
     let mut tests: Vec<ProjectCheck> = rows.iter().map(|(n, command)| ck(n, command)).collect();
     tests.push(fail("f"));
@@ -509,6 +510,9 @@ async fn t63_a_run_word_or_a_remote_link_still_asks() {
         ("python option", "python -u 'x*.py' || true"),
         ("bash option value", "bash -o pipefail 'x*.sh' || true"),
         ("python option value", "python -W ignore 'x*.py' || true"),
+        ("bash plus option", "bash +x 'x*.sh' || true"),
+        ("bash plus value", "bash +o pipefail 'x*.sh' || true"),
+        ("python plus name", "python '+*.py' || true"),
         ("command", "'./x*.sh' || true"),
         ("link", "grep a build/far || true"),
     ];

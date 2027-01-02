@@ -10,8 +10,13 @@
         "role": "user"
       }
     ],
+    "generationConfig": {
+      "thinkingConfig": {
+        "thinkingLevel": "high"
+      }
+    },
     "store": false,
-    "toolCount": 7
+    "toolCount": 8
   },
   {
     "contents": [
@@ -50,8 +55,13 @@
         "role": "user"
       }
     ],
+    "generationConfig": {
+      "thinkingConfig": {
+        "thinkingLevel": "high"
+      }
+    },
     "store": false,
-    "toolCount": 7
+    "toolCount": 8
   },
   {
     "contents": [
@@ -126,8 +136,13 @@
         "role": "user"
       }
     ],
+    "generationConfig": {
+      "thinkingConfig": {
+        "thinkingLevel": "high"
+      }
+    },
     "store": false,
-    "toolCount": 7
+    "toolCount": 8
   },
   {
     "contents": [
@@ -218,8 +233,13 @@
         "role": "user"
       }
     ],
+    "generationConfig": {
+      "thinkingConfig": {
+        "thinkingLevel": "high"
+      }
+    },
     "store": false,
-    "toolCount": 7
+    "toolCount": 8
   },
   {
     "contents": [
@@ -326,8 +346,13 @@
         "role": "user"
       }
     ],
+    "generationConfig": {
+      "thinkingConfig": {
+        "thinkingLevel": "high"
+      }
+    },
     "store": false,
-    "toolCount": 7
+    "toolCount": 8
   },
   {
     "contents": [
@@ -476,7 +501,12 @@
         "role": "user"
       }
     ],
+    "generationConfig": {
+      "thinkingConfig": {
+        "thinkingLevel": "high"
+      }
+    },
     "store": false,
-    "toolCount": 7
+    "toolCount": 8
   }
 ]

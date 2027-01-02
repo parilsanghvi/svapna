@@ -399,11 +399,11 @@ async fn t41_place_and_bytes() {
         w.stop().await;
     }
     let (without, with) = (&sent[0], &sent[1]);
-    assert_eq!(with.0[..7], without.0[..]);
+    assert_eq!(with.0[..8], without.0[..]);
     let end = without.0.last().expect("a tool").to_string();
     let end = without.1.find(&end).expect("finish_task's bytes") + end.len();
     assert_eq!(with.1[..end], without.1[..end], "every byte before them");
-    let [open, applied] = &with.0[7..] else {
+    let [open, applied] = &with.0[8..] else {
         panic!("not two: {:?}", with.0);
     };
     let parameters = |tool: &Value| {
@@ -451,7 +451,7 @@ async fn t41_place_and_bytes() {
         properties["note"]["description"],
         "How they were used, in one line of at most 200 characters."
     );
-    let text = with.0[7..].iter().map(Value::to_string).collect::<String>();
+    let text = with.0[8..].iter().map(Value::to_string).collect::<String>();
     for never in ["$ref", "pattern", "maxLength"] {
         assert!(!text.contains(never), "{never} in {text}");
     }
@@ -537,7 +537,7 @@ async fn t44_what_each_event_changes() {
     let mut c = w.client().await;
     let chat = w.chat(&mut c, "pa").await;
     let mut last = both(&w, &mut c, &chat, &listing).await;
-    assert_eq!((last.0.clone(), last.1.len()), (None, 7));
+    assert_eq!((last.0.clone(), last.1.len()), (None, 8));
     let live = mem().with(|t| {
         for at in [
             "PB/nodes/b7b7b7b7",
@@ -599,7 +599,7 @@ async fn t44_what_each_event_changes() {
     w = stopped.on(&Opts::default()).await;
     c = w.client().await;
     let without = both(&w, &mut c, &chat, &listing).await;
-    assert_eq!((without.0, without.1.len()), (None, 7), "unavailable");
+    assert_eq!((without.0, without.1.len()), (None, 8), "unavailable");
     let stopped = w.stop().await;
     if repo.exists() {
         remove_folder(&repo);

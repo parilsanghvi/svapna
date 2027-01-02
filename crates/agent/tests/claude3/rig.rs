@@ -1,7 +1,8 @@
 //! Chats on both providers in a plain folder, the runs of the agent's loop, and what the daemon keeps between them.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
@@ -17,7 +18,7 @@ use svapna_agent::{
 };
 use svapna_judge::{ClassTable, CompletionJudge, JudgeInput, JudgeOutcome, MeterHandle};
 use svapna_protocol::{
-    ChatEvent, ProviderId, ReadOnlyReason, Secret, TaskRunState, UserMessageSpan,
+    ChatEvent, ChatMode, ProviderId, ReadOnlyReason, Secret, TaskRunState, UserMessageSpan,
 };
 use svapna_provider::{
     ClaudeParts, ClaudeProvider, GeminiOptions, GeminiParts, GeminiProvider, Jitter, KeyEntry,
@@ -121,6 +122,10 @@ pub struct Kept {
     queue: Mutex<Vec<QueueEntry>>,
     /// The model each chat was changed to, as it changes.
     picked: Mutex<HashMap<String, watch::Sender<Option<String>>>>,
+    /// As `picked`, for the thinking level.
+    levels: Mutex<HashMap<String, watch::Sender<Option<String>>>>,
+    /// Whether the chat is in Plan mode.
+    pub is_planning: AtomicBool,
 }
 
 impl Kept {
@@ -136,6 +141,12 @@ impl Kept {
         let mut picked = lock(&self.picked);
         let tx = picked.entry(chat.as_str().to_owned()).or_default();
         tx.send_replace(model);
+    }
+
+    fn pick_level(&self, chat: &ChatId, level: Option<String>) {
+        let mut levels = lock(&self.levels);
+        let tx = levels.entry(chat.as_str().to_owned()).or_default();
+        tx.send_replace(level);
     }
 }
 
@@ -155,6 +166,15 @@ impl Menu {
         let stored = self.store.append_message(&self.chat, record);
         stored.expect("the record");
         self.kept.pick(&self.chat, Some(model.to_owned()));
+    }
+
+    /// The user picks a thinking level, as `chat.setThinkingLevel` stores it; `None` for the default.
+    pub fn level(&self, level: Option<&str>) {
+        let record = json!({ "type": "thinkingLevelChanged", "level": level });
+        let record = record.as_object().expect("a record");
+        let stored = self.store.append_message(&self.chat, record);
+        stored.expect("the record");
+        self.kept.pick_level(&self.chat, level.map(str::to_owned));
     }
 }
 
@@ -184,6 +204,17 @@ impl EventSink for Sink {
         let picked = lock(&self.kept.picked);
         picked.get(chat.as_str()).map(watch::Sender::subscribe)
     }
+    fn thinking_watch(&self, chat: &ChatId) -> Option<watch::Receiver<Option<String>>> {
+        let levels = lock(&self.kept.levels);
+        levels.get(chat.as_str()).map(watch::Sender::subscribe)
+    }
+    fn mode(&self, _: &ChatId) -> ChatMode {
+        if self.kept.is_planning.load(Ordering::SeqCst) {
+            ChatMode::Plan
+        } else {
+            ChatMode::Ask
+        }
+    }
     fn reasoning_from(&self, chat: &ChatId, task: &str) -> Option<usize> {
         lock(&self.kept.points).get(&key_of(chat, task)).copied()
     }
@@ -204,6 +235,10 @@ impl EventSink for Sink {
     }
     fn take_queued(&self, _: &ChatId) -> Vec<QueueEntry> {
         std::mem::take(&mut lock(&self.kept.queue))
+    }
+    fn restore_queued(&self, _: &ChatId, entries: Vec<QueueEntry>) {
+        let mut queue = lock(&self.kept.queue);
+        drop(queue.splice(0..0, entries));
     }
 }
 
@@ -271,6 +306,8 @@ pub struct Rig {
     /// Stands in the description of a tool.
     pub shell_timeout: u32,
     pub budgets: ContextBudgets,
+    /// The history's budget of single models.
+    pub history_tokens: BTreeMap<String, u64>,
 }
 
 /// A key of Claude's shape, made at run time so that no source holds one.
@@ -338,6 +375,7 @@ impl Rig {
             rules: String::new(),
             shell_timeout: 120,
             budgets: ContextBudgets::default(),
+            history_tokens: BTreeMap::new(),
         }
     }
 
@@ -429,6 +467,7 @@ impl Rig {
         let last = self.history(chat);
         let model = self.model(chat);
         self.kept.pick(&chat.id, last.tail().model.clone());
+        self.kept.pick_level(&chat.id, last.tail().thinking.clone());
         let (task_id, resume) = if let Some(text) = text {
             (self.open_task(chat, text), None)
         } else {
@@ -468,6 +507,7 @@ impl Rig {
                 model: Some(model),
                 layer1_retries: 2,
                 budgets: self.budgets,
+                history_tokens: self.history_tokens.clone(),
             },
             history: self.history(chat),
             cancel,

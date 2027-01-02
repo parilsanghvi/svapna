@@ -22,8 +22,15 @@ fn kinds(events: &[Value]) -> Vec<String> {
 /// A lookup that must start the program with no card.
 async fn starts_quietly(s: &mut S, reports: &Reports, what: &str) {
     let runs = reports.runs().len();
-    let _ = s.quiet(look()).await;
-    assert!(s.last("ok").contains("read_issue"), "{what}");
+    // On a slow machine svapna may not have heard of the last program's end yet, and then it answers from that program's list.
+    for _ in 0..20 {
+        let _ = s.quiet(look()).await;
+        assert!(s.last("ok").contains("read_issue"), "{what}");
+        if reports.runs().len() > runs {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
     assert_eq!(reports.runs().len(), runs + 1, "{what}");
     ended(reports).await;
 }

@@ -297,14 +297,27 @@ export function installWalk() {
         }
       }
       const inGroup = el.closest('[role="radiogroup"]') !== null;
+      const isMoved = el.parentElement?.hasAttribute("data-one-stop") === true;
       if (
         CONTROLS.split(" ").includes(role) &&
         !(role === "radio" && inGroup) &&
+        !isMoved &&
         el.tabIndex < 0 &&
         !el.hasAttribute("aria-disabled") &&
         shown(el)
       ) {
         note("tab-order", `${naming(el)} can't be reached`);
+      }
+    }
+    // Controls of one kind that the arrow keys go through, such as a file's lines: one of them is the stop.
+    for (const box of top.querySelectorAll("[data-one-stop]")) {
+      const items = [...box.children].filter(
+        (el) =>
+          CONTROLS.split(" ").includes(el.getAttribute("role")) && shown(el),
+      );
+      const stops = items.filter((el) => el.tabIndex >= 0);
+      if (items.length > 0 && stops.length !== 1) {
+        note("tab-order", `${naming(box)} has ${stops.length} stops, not one`);
       }
     }
     for (const el of top.querySelectorAll("[tabindex]")) {

@@ -1,6 +1,7 @@
 //! The svapna daemon (P1.1 to P1.4); the binary only prepares home and the log and calls [`run`], so tests can start one in-process (P1.3 F1, V18).
 
 mod auto;
+mod changes;
 mod chats;
 mod checks;
 mod conn;
@@ -34,8 +35,8 @@ use svapna_ipc::server::PipeListener;
 use svapna_judge::{CompletionJudge, Judge};
 use svapna_protocol::{BuildVersion, ConfigWarningParams, Secret};
 use svapna_provider::{
-    ClaudeProvider, Clock, GeminiOptions, GeminiProvider, KeyEntry, KeyStore, Providers, Secrets,
-    TokioClock, WindowsKeyStore,
+    ClaudeProvider, Clock, GeminiOptions, GeminiProvider, KeyEntry, KeyStore, Provider as _,
+    Providers, Secrets, TokioClock, WindowsKeyStore,
 };
 use svapna_store::{Config, ConfigWarning, GitLocatorInputs, ProjectResolver, Store, locate_git};
 use svapna_winsys::pipe::is_name_in_use;
@@ -395,6 +396,21 @@ fn check_warnings(services: &Services, config: &Config) -> Vec<svapna_judge::Con
     warnings
 }
 
+/// The lines of `context.history_tokens` that are over their model's size, which the run holds them to (b5 BM3).
+fn history_warnings(services: &Services, config: &Config) -> Vec<ConfigWarning> {
+    let mut warnings = Vec::new();
+    for (model, tokens) in config.history_tokens() {
+        let size = services.provider.capabilities(model).context_tokens;
+        if let Some(size) = size.filter(|size| size < tokens) {
+            tracing::warn!(%model, tokens, size, "the history set for a model is over the model's size");
+            warnings.push(ConfigWarning::Clamped {
+                key: format!("context.history_tokens.\"{model}\""),
+            });
+        }
+    }
+    warnings
+}
+
 /// The state every connection shares, built from a bound pipe.
 fn make_shared(
     bound: Bound,
@@ -406,7 +422,7 @@ fn make_shared(
         token,
         version,
         home: bound_home,
-        config_warnings,
+        mut config_warnings,
         resolver,
         store,
         config,
@@ -414,6 +430,7 @@ fn make_shared(
         agent_job,
         home_hash,
     } = bound;
+    config_warnings.extend(history_warnings(&services, &config));
     let judge_warnings = check_warnings(&services, &config);
     let auto = Arc::new(auto::AutoHub::new(services.auto.clone(), &store));
     let config_warning = config_warning_params(&config_warnings, &judge_warnings);

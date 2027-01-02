@@ -586,6 +586,8 @@ pub enum OutsideWhy {
     ReadOnly,
     /// The chat is in Auto.
     Auto,
+    /// The chat is in Plan (b7 MD3).
+    Plan,
     /// The project's rules can't be read.
     RulesUnreadable,
     /// A change of the rules waits for the user.

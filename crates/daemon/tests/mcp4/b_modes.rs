@@ -10,7 +10,7 @@ use crate::r::*;
 use crate::s::*;
 use crate::support::{reason, say};
 
-async fn mode(s: &mut S, mode: &str) {
+pub async fn mode(s: &mut S, mode: &str) {
     let set = a3::set_mode(&mut s.a.c, &s.chat, mode).await;
     assert!(set["result"].is_object(), "{mode}: {set}");
 }

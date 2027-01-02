@@ -22,6 +22,7 @@ import {
   reviewReasonCopy,
   reviewSectionCopy,
 } from "../model/copy";
+import { CHANGES_COPY, hiddenLine } from "../model/changes";
 import {
   type DiffState,
   type ReviewPart,
@@ -45,7 +46,7 @@ import { Panel } from "./parts/Panel";
 
 type TaskEndRow = Extract<Row, { kind: "taskEnd" }>;
 
-const QUEUED: DiffState = { state: "loading", reveal: false };
+const QUEUED: DiffState = { state: "loading", reveal: null };
 const CAN_OBSERVE = "IntersectionObserver" in window;
 const PLACEHOLDER_LINES = 30;
 // Only a diff's top edge is watched, since drawing it never moves that; above the view it reaches past --pre-max-height.
@@ -153,7 +154,9 @@ function Diff({
       return (
         <>
           <div className="ask-count">
-            {REVIEW_COPY.secret}{" "}
+            {diff.why === "secretName"
+              ? REVIEW_COPY.secret
+              : hiddenLine(diff.why)}{" "}
             <Button kind="ghost" disabled={!connected} onClick={onShow}>
               {REVIEW_COPY.show}
             </Button>
@@ -170,16 +173,19 @@ const File = memo(function File({
   store,
   chatId,
   cardId,
+  rowId,
   sectionId,
   change,
 }: {
   store: AppStore;
   chatId: string;
   cardId: string;
+  rowId: string;
   sectionId: string;
   change: GateChange;
 }) {
   const { path, status } = change;
+  const from = `change:${cardId}:${sectionId}:${path}`;
   const connected = useAppState(store, (s) => s.connection === "connected");
   const open = useAppState(
     store,
@@ -203,6 +209,23 @@ const File = memo(function File({
             {pathStatusCopy(status)}
           </>
         }
+        between={
+          <Button
+            kind="ghost"
+            className="file-link"
+            aria-label={`${CHANGES_COPY.open}: ${escapedText(path)}`}
+            data-from={from}
+            onClick={() => {
+              store.openChanges(chatId, { kind: "card", cardId }, path, {
+                chatId,
+                row: rowId,
+                key: from,
+              });
+            }}
+          >
+            {CHANGES_COPY.open}
+          </Button>
+        }
       >
         <div className="review-diff">
           <Diff
@@ -222,6 +245,7 @@ const Section = memo(function Section({
   store,
   chatId,
   cardId,
+  rowId,
   part,
   isOnly,
   toOpen,
@@ -229,6 +253,7 @@ const Section = memo(function Section({
   store: AppStore;
   chatId: string;
   cardId: string;
+  rowId: string;
   part: ReviewPart;
   isOnly: boolean;
   toOpen: boolean;
@@ -276,6 +301,7 @@ const Section = memo(function Section({
               store={store}
               chatId={chatId}
               cardId={cardId}
+              rowId={rowId}
               sectionId={part.id}
               change={change}
             />
@@ -464,6 +490,7 @@ function Pending({
               store={store}
               chatId={chatId}
               cardId={row.cardId}
+              rowId={row.id}
               part={part}
               isOnly={isOnly}
               toOpen={part.flagged && inspects(row)}

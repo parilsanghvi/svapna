@@ -74,7 +74,8 @@ impl Resolver for FsResolver {
 #[must_use]
 pub fn mode_of(mode: ChatMode) -> Mode {
     match mode {
-        ChatMode::Ask => Mode::Ask,
+        // b7 MD3: what an allow rule covers asks all the same.
+        ChatMode::Ask | ChatMode::Plan => Mode::Ask,
         ChatMode::AcceptEdits => Mode::AcceptEdits,
         ChatMode::Auto => Mode::Auto,
     }

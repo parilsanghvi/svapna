@@ -468,7 +468,7 @@ async fn t56_secret_names() {
     )
     .await;
     l.done(&[sh("sh scripts/mk.sh")]).await;
-    let hidden = |path: &str, status: &str| json!({ "path": path, "status": status, "binary": false, "secret": true, "cut": false });
+    let hidden = |path: &str, status: &str| json!({ "path": path, "status": status, "binary": false, "secret": true, "hidden": "secretName", "cut": false });
     let rows = ADDED.iter().map(|p| (*p, "added", "+s\n"));
     for (path, status, end) in rows.chain([(".env", "modified", "-v1\n+v2\n")]) {
         assert_eq!(l.diff(path).await, hidden(path, status));

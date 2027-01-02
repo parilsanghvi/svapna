@@ -7,8 +7,10 @@ import type { DreamSettingsResult } from "../src/generated/DreamSettingsResult";
 import type { JobModel } from "../src/generated/JobModel";
 import type { JobModels } from "../src/generated/JobModels";
 import type { ModelJob } from "../src/generated/ModelJob";
+import type { ModelThinking } from "../src/generated/ModelThinking";
 import type { ProviderId } from "../src/generated/ProviderId";
 import type { ProviderUsage } from "../src/generated/ProviderUsage";
+import type { MenuPage } from "../src/model/modelPicks";
 import { HELIUM, START_MODEL, providerOf } from "../src/model/models";
 import { AppStore } from "../src/model/store";
 import type {
@@ -204,11 +206,23 @@ interface Scene {
   usage?: ProviderUsage[];
   answers?: Partial<Record<string, () => Promise<unknown>>>;
   keyError?: string;
+  // The thinking level picked (B5 TL1).
+  level?: string;
   pasted?: string;
   then?: (store: AppStore, relay: ModelsRelay) => unknown;
 }
 
 const BOTH: ProviderId[] = ["gemini", "claude"];
+const CLAUDE_LEVELS = ["low", "medium", "high", "xhigh", "max"];
+const THINKING: ModelThinking[] = [
+  {
+    model: HELIUM,
+    levels: ["minimal", "low", "medium", "high", "xhigh"],
+    defaultLevel: "high",
+  },
+  { model: OPUS, levels: CLAUDE_LEVELS, defaultLevel: "medium" },
+  { model: SONNET, levels: CLAUDE_LEVELS, defaultLevel: "medium" },
+];
 const never = () => new Promise(() => undefined);
 const refuse = (reason: string | null) => () =>
   Promise.reject(
@@ -219,9 +233,9 @@ const refuse = (reason: string | null) => () =>
     }),
   );
 const menu =
-  (job: ModelJob | null = null) =>
+  (page: MenuPage | null = null) =>
   (store: AppStore) => {
-    store.picks.openMenu("c1", job);
+    store.picks.openMenu("c1", page);
   };
 const pick = (model: string) => (store: AppStore) =>
   store.picks.setModel("c1", model);
@@ -318,6 +332,25 @@ const SCENES: Record<string, Scene> = {
     events: work,
     state: "running",
     then: menu(),
+  },
+  "a-thinking": { then: menu("thinking") },
+  "a-thinking-low": { level: "low", then: menu("thinking") },
+  "a-thinking-run": {
+    model: OPUS,
+    level: "xhigh",
+    events: work,
+    state: "running",
+    then: menu("thinking"),
+  },
+  "a-low": { level: "low" },
+  "a-extra-high": { model: OPUS, level: "xhigh" },
+  "a-thinking-pending": {
+    answers: { "chat.setThinkingLevel": never },
+    then: (store) => store.picks.setLevel("c1", "low"),
+  },
+  "a-thinking-failed": {
+    answers: { "chat.setThinkingLevel": refuse(null) },
+    then: (store) => store.picks.setLevel("c1", "low"),
   },
   "a-dreams": { isReleased: true, dreams: ON, then: menu("dreams") },
   "a-dreams-off": { dreams: { enabled: false }, then: menu() },
@@ -645,6 +678,7 @@ const chat: ChatInfo = {
   model,
   provider: model === null ? null : providerOf(model),
   startModel: scene.start ?? null,
+  thinkingPick: scene.level ?? null,
 };
 const settings: DreamSettingsResult = {
   enabled: null,
@@ -686,6 +720,10 @@ class ModelsRelay implements Relay {
     this.push([{ kind: "connection", state: "reconnecting", detail: null }]);
   }
 
+  holdClose(): Promise<void> {
+    return Promise.resolve();
+  }
+
   daemonRequest(method: AllowedMethod, params: object): Promise<unknown> {
     const answer = scene?.answers?.[method];
     if (answer !== undefined) {
@@ -702,6 +740,7 @@ class ModelsRelay implements Relay {
           autoAvailability: "on",
           shell: "gitBash",
           models: jobs,
+          thinking: THINKING,
         });
       case "provider.hasKey": {
         const { provider } = params as { provider: ProviderId };

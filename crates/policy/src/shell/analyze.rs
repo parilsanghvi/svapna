@@ -1,6 +1,6 @@
 //! Walking the shell tree: simple commands, wrappers, P4's lists, `cd` tracking and path arguments (P2 to P7, A1 to A5).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use super::issue;
 use super::tree::{
@@ -134,6 +134,7 @@ const INTERPRETERS: [&str; 17] = [
     "bash", "sh", "zsh", "dash", "ksh", "python", "python3", "py", "pypy", "node", "deno", "bun",
     "perl", "ruby", "php", "lua", "rscript",
 ];
+const SHELLS: [&str; 5] = ["bash", "sh", "zsh", "dash", "ksh"];
 const ALWAYS_INLINE: [&str; 3] = ["pwsh", "powershell", "cmd"];
 const RUNNERS: [&str; 25] = [
     "xargs", "parallel", "watch", "nohup", "setsid", "stdbuf", "winpty", "busybox", "sudo", "doas",
@@ -149,7 +150,27 @@ const GIT_GLOBAL_REFUSED: [&str; 6] = [
     "--exec-path",
     "--config-env",
 ];
-const GIT_GLOBAL_WITH_VALUE: [&str; 3] = ["--namespace", "--super-prefix", "--attr-source"];
+const GIT_PROGRAM_OPTIONS: [&str; 3] = ["--upload-pack", "--receive-pack", "--exec"];
+const GIT_TAKES_PROGRAM: [&str; 12] = [
+    "archive",
+    "clone",
+    "fetch",
+    "fetch-pack",
+    "ls-remote",
+    "pull",
+    "push",
+    "rebase",
+    "remote",
+    "send-pack",
+    "submodule",
+    "upload-archive",
+];
+const GIT_GLOBAL_WITH_VALUE: [&str; 4] = [
+    "--namespace",
+    "--super-prefix",
+    "--attr-source",
+    "--shallow-file",
+];
 
 /// A command name as P4 and the wrappers see it: its base name, lower-cased, `.exe`, `.cmd`, `.bat` or `.com` stripped (W15).
 pub(crate) fn command_key(word: &str) -> String {
@@ -187,6 +208,17 @@ pub(crate) fn is_interpreter(name: &str) -> bool {
         })
     };
     INTERPRETERS.contains(&name) || versioned("python") || versioned("pypy") || name == "pythonw"
+}
+
+/// Whether an interpreter reads `word` as an option: one with `-`, and for the shells one with `+`.
+fn is_interpreter_option(name: &str, word: &str) -> bool {
+    word.starts_with('-') || (word.starts_with('+') && SHELLS.contains(&name))
+}
+
+/// Whether the interpreter that `path` names reads `word` as an option.
+#[must_use]
+pub fn reads_as_option(path: &str, word: &str) -> bool {
+    is_interpreter_option(&command_key(path), word)
 }
 
 /// Whether a path's file has an interpreter's name (A1 S2c).
@@ -281,6 +313,19 @@ fn short_cluster_has(word: &str, letter: char) -> bool {
         .is_some_and(|rest| !rest.starts_with('-') && rest.contains(letter))
 }
 
+/// Whether `word` is the long option `full`, with or without a value, or a start of it as git accepts.
+fn is_start_of(word: &str, full: &str) -> bool {
+    let name = word.split('=').next().unwrap_or("");
+    name.len() > 2 && name.starts_with("--") && full.starts_with(name)
+}
+
+/// Whether a `git grep` word is `-O`, also behind letters that take no value, or its long form, which open the results in a program.
+fn opens_pager(word: &str) -> bool {
+    let short = word.strip_prefix('-').filter(|r| !r.starts_with('-'));
+    let letter = short.and_then(|r| r.chars().find(|c| "OefABCm".contains(*c)));
+    letter == Some('O') || is_start_of(word, "--open-files-in-pager")
+}
+
 /// The git form that makes the action not fully parsed, if any (P4, W15, W22).
 fn git_form(args: &[Word]) -> Option<String> {
     for a in args {
@@ -312,13 +357,17 @@ fn git_form(args: &[Word]) -> Option<String> {
     let sub = args.get(i)?.text.to_lowercase();
     let rest = &args[i + 1..];
     let any = |f: &dyn Fn(&str) -> bool| rest.iter().find(|w| f(&w.text)).map(|w| w.text.clone());
-    let exec = |w: &str| w == "--exec" || w.starts_with("--exec=");
+    if GIT_TAKES_PROGRAM.contains(&sub.as_str())
+        && let Some(form) = any(&|w| GIT_PROGRAM_OPTIONS.iter().any(|o| is_start_of(w, o)))
+    {
+        return Some(form);
+    }
     match sub.as_str() {
         "config" => Some(sub),
         "submodule" => any(&|w| w == "foreach"),
         "bisect" => any(&|w| w == "run"),
-        "rebase" => any(&|w| exec(w) || short_cluster_has(w, 'x')),
-        "push" | "archive" => any(&exec),
+        "rebase" => any(&|w| short_cluster_has(w, 'x')),
+        "grep" => any(&opens_pager),
         "clone" | "fetch" | "pull" | "ls-remote" => any(&|w| short_cluster_has(w, 'u')),
         _ => None,
     }
@@ -395,6 +444,10 @@ pub(crate) struct Walker<'a> {
     pub(crate) unresolved_runs: Vec<(ParseIssue, Option<ParseIssue>)>,
     auto: bool,
     state_changes: Vec<usize>,
+    /// The names that `for … in` loops set.
+    loop_names: BTreeSet<String>,
+    /// The names in `for ((…))` headers.
+    header_names: BTreeSet<String>,
     resolved: HashMap<String, Vec<(NormPath, Outcome)>>,
 }
 
@@ -415,6 +468,8 @@ impl<'a> Walker<'a> {
             unresolved_runs: Vec::new(),
             auto,
             state_changes: Vec::new(),
+            loop_names: BTreeSet::new(),
+            header_names: BTreeSet::new(),
             resolved: HashMap::new(),
         }
     }
@@ -472,6 +527,10 @@ impl<'a> Walker<'a> {
     pub(crate) fn walk(&mut self, script: &Script, start: &NormPath) {
         self.walk_script(script, start, Scope::Top);
         let last = self.commands.len();
+        let shared = self.loop_names.intersection(&self.header_names).next();
+        if let Some(name) = shared.cloned() {
+            self.note(ParseCause::UnknownWord, &name);
+        }
         if self.state_changes.iter().any(|i| i + 1 < last) {
             self.issues.push(issue(ParseCause::StateBeforeCommand));
         }
@@ -603,6 +662,37 @@ impl<'a> Walker<'a> {
         }
     }
 
+    /// A loop that sets a name with a capital letter asks, as an assignment does (P4).
+    fn loop_name(&mut self, name: &str) {
+        if name.contains(char::is_uppercase) {
+            self.note(ParseCause::Assignment, name);
+        }
+    }
+
+    /// A `for ((…))` header: each name is known only when the header's first part sets it to a plain number.
+    fn loop_header(&mut self, parts: &[String]) {
+        let set: Vec<&str> = parts
+            .first()
+            .into_iter()
+            .flat_map(|first| first.split(','))
+            .map_while(|one| one.split_once('='))
+            .map_while(|(name, value)| is_number(value.trim()).then_some(name.trim()))
+            .collect();
+        for text in parts {
+            self.arithmetic(text);
+            let names = text
+                .split(|c: char| !c.is_alphanumeric() && c != '_')
+                .filter(|n| !n.is_empty() && !n.starts_with(|c: char| c.is_ascii_digit()));
+            for name in names.clone() {
+                self.loop_name(name);
+                self.header_names.insert(name.to_owned());
+            }
+            if text.contains(['"', '\'', '\\']) || names.clone().any(|n| !set.contains(&n)) {
+                self.note(ParseCause::UnknownWord, text);
+            }
+        }
+    }
+
     fn pseudo(&mut self, words: Vec<Word>) {
         let mut facts = CommandFacts::empty(Wrapping::None, Origin::Test);
         facts.secrets = Self::secrets_of(&words);
@@ -617,6 +707,8 @@ impl<'a> Walker<'a> {
             Compound::Group(s) => self.walk_script(s, cwd, Scope::Group(tail)),
             Compound::Block {
                 header,
+                variable,
+                patterns,
                 arithmetic,
                 bodies,
             } => {
@@ -624,9 +716,15 @@ impl<'a> Walker<'a> {
                 self.check_words(&words);
                 let secrets = Self::secrets_of(&words);
                 self.header_secrets.extend(secrets);
-                for a in arithmetic {
-                    self.arithmetic(a);
+                if let Some(name) = variable {
+                    self.loop_name(name);
+                    self.loop_names.insert(name.clone());
                 }
+                for raw in patterns.iter().filter(|p| p.contains(['$', '`'])) {
+                    let word = self.eval(raw);
+                    self.check_words(&[word]);
+                }
+                self.loop_header(arithmetic);
                 for b in bodies {
                     self.walk_script(b, cwd, Scope::Nested);
                 }
@@ -746,7 +844,7 @@ impl<'a> Walker<'a> {
         }
         if is_interpreter(&name) {
             match args.first() {
-                Some(first) if !first.text.starts_with('-') => {
+                Some(first) if !is_interpreter_option(&name, &first.text) => {
                     script = Some(e + 1);
                     if self.auto {
                         auto_script = self.auto_script(words, e, &name, e + 1);
@@ -844,9 +942,12 @@ impl<'a> Walker<'a> {
     fn redirects(&mut self, redirects: &[Redirect], cwd: &NormPath, facts: &mut CommandFacts) {
         for r in redirects {
             match (&r.op, &r.target) {
-                (_, Target::Body(body)) => {
-                    if body.contains("$(") || body.contains('`') {
+                (_, Target::Body { text, end }) => {
+                    if text.contains("$(") || text.contains('`') {
                         self.issues.push(issue(ParseCause::HeredocSubstitution));
+                    }
+                    if end.contains(['$', '`']) {
+                        self.note(ParseCause::UnknownWord, end);
                     }
                 }
                 (_, Target::Fd) => {}

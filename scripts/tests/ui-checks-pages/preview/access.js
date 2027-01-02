@@ -64,6 +64,19 @@ export function access({ $, add, later, log, again }) {
       attrs(make("div", {}, ...rows), list),
     );
   };
+  const moved = (...stops) => {
+    const lines = ["Oak", "Elm", "Ash"].map((name, i) =>
+      attrs(make("div", { textContent: name }), {
+        role: "button",
+        tabindex: stops[i],
+      }),
+    );
+    spot(
+      attrs(make("div", { className: "moved" }, ...lines), {
+        "data-one-stop": "",
+      }),
+    );
+  };
   const tree = (stops) => {
     const rows = ["Oak", "Elm", "Ash"].map((name, i) =>
       attrs(make("li", {}, make("span", { textContent: name })), {
@@ -270,6 +283,9 @@ export function access({ $, add, later, log, again }) {
     "order-no-focus": () => {
       spot(attrs(make("div", { textContent: "Press" }), { role: "button" }));
     },
+    "moved-one": () => moved(0, -1, -1),
+    "moved-none": () => moved(-1, -1, -1),
+    "moved-two": () => moved(0, 0, -1),
     "order-nothing": () => {
       const [a] = three();
       onTab(a, () => a.blur());

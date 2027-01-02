@@ -209,6 +209,39 @@ fn nesting_depth(tokens: &[Token]) -> usize {
     deepest
 }
 
+/// Whether a `((` holds a comment, a heredoc or, outside a `for` header, several commands, which bash reads another way than the parser.
+fn is_unsure_in_double_parens(text: &str, tokens: &[Token]) -> bool {
+    let mut depth = 0_usize;
+    let mut before = 0;
+    let mut is_for = false;
+    for (i, token) in tokens.iter().enumerate() {
+        let (Token::Operator(_, span) | Token::Word(_, span)) = token;
+        let (start, end) = (span.start.byte_offset, span.end.byte_offset);
+        let op = match token {
+            Token::Operator(op, _) => op.as_str(),
+            Token::Word(..) => "",
+        };
+        if depth > 0 {
+            let skipped = text.get(before..if op == "\n" { end } else { start });
+            let is_split = !is_for && matches!(op, ";" | "\n");
+            if is_split || op.starts_with("<<") || skipped.is_none_or(|s| s.contains('#')) {
+                return true;
+            }
+        }
+        before = end;
+        match op {
+            "(" if depth > 0 => depth += 1,
+            "(" if text.get(end..).is_some_and(|t| t.starts_with('(')) => {
+                depth = 1;
+                is_for = i > 0 && tokens[i - 1].to_str() == "for";
+            }
+            ")" => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    false
+}
+
 /// The parser options: bash, not POSIX or sh mode.
 fn options() -> ParserOptions {
     ParserOptions::default()
@@ -252,6 +285,9 @@ pub(crate) fn parse(text: &str) -> Parsed {
             script: None,
             issues,
         };
+    }
+    if is_unsure_in_double_parens(text, &tokens) {
+        issues.push(issue(ParseCause::ParseError));
     }
     let program = catch_unwind(AssertUnwindSafe(|| {
         brush_parser::parse_tokens(&tokens, &opts)

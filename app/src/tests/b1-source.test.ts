@@ -14,9 +14,9 @@ const importers = (name: string): string[] =>
     .map(([path]) => path.slice(3))
     .sort();
 
-test("T-B1-11 only the rows' answers reach the colours (HL7)", () => {
+test("T-B1-11 only the rows' answers and a plan (b7 CD1) reach the colours (HL7)", () => {
   expect(importers("highlight")).toEqual(["ui/Markdown.tsx"]);
-  expect(importers("Markdown")).toEqual(["ui/Rows.tsx"]);
+  expect(importers("Markdown")).toEqual(["ui/PlanCard.tsx", "ui/Rows.tsx"]);
 });
 
 test("T-B1-08 no HTML string (HL3)", () => {

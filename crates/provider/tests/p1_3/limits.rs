@@ -371,7 +371,7 @@ async fn t102_capabilities() {
         assert_eq!(h.provider.capabilities(name), unknown, "{name}");
     }
     let helium = ModelCapabilities {
-        context_tokens: None,
+        context_tokens: Some(1_048_576),
         tools: true,
         images: false,
         input_tpm: None,
@@ -384,6 +384,7 @@ async fn t102_capabilities() {
     };
     assert_eq!(h.provider.capabilities("gemini-helium"), helium);
     let hydrogen = ModelCapabilities {
+        context_tokens: None,
         thinking_levels: &["low", "medium", "high", "xhigh"],
         ..helium
     };
@@ -392,6 +393,7 @@ async fn t102_capabilities() {
         tools: false,
         decide: true,
         chat: false,
+        context_tokens: None,
         thinking_levels: &[],
         default_thinking_level: None,
         ..helium

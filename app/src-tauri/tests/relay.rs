@@ -1947,6 +1947,10 @@ async fn t_p26_49_61_l1_methods() {
             json!({ "chatId": chat, "model": "nobody-1" }),
         ),
         (
+            "chat.setThinkingLevel",
+            json!({ "chatId": chat, "level": "nobody-1" }),
+        ),
+        (
             "models.set",
             json!({ "job": "endCheck", "model": "nobody-1" }),
         ),
@@ -2165,8 +2169,8 @@ fn t_p26_50_lists_agree() {
     assert_eq!(rust_only, [""; 0], "only the relay lets these through");
     assert_eq!(
         window.len(),
-        105,
-        "P2.6 L1's 21, P2.8 A2's task.bringBack, the catch-up's chat.moveBranch, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, O6 P8's review.answer and review.diff, O7 P6's onboarding.start, O9 RW4's rules.list and rules.add, M4 WT5's 28 memory methods, V2.5 D10b's 26 for the dream screens, V2.6 MCP1's seven and MCP5's two for the tool servers, pol6 RN6's chat.rename, B2 CB1's four, and Claude C3 and C4's provider.removeKey, chat.setModel and models.set"
+        109,
+        "P2.6 L1's 21, P2.8 A2's task.bringBack, the catch-up's chat.moveBranch, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, O6 P8's review.answer and review.diff, O7 P6's onboarding.start, O9 RW4's rules.list and rules.add, M4 WT5's 28 memory methods, V2.5 D10b's 26 for the dream screens, V2.6 MCP1's seven and MCP5's two for the tool servers, pol6 RN6's chat.rename, B2 CB1's four, and Claude C3 and C4's provider.removeKey, chat.setModel and models.set, b4's two, b7's plan.accept, and b5's chat.setThinkingLevel"
     );
     for m in [
         "permission.answer",
@@ -2181,6 +2185,7 @@ fn t_p26_50_lists_agree() {
         "chat.stopSearch",
         "chat.files",
         "chat.setModel",
+        "chat.setThinkingLevel",
         "models.set",
         "provider.removeKey",
         "chat.moveBranch",
@@ -2192,6 +2197,7 @@ fn t_p26_50_lists_agree() {
         "projectConfig.set",
         "projectConfig.acknowledge",
         "gate.answer",
+        "plan.accept",
         "onboarding.start",
         "review.answer",
         "review.diff",
@@ -2640,6 +2646,35 @@ async fn t_b1_34_the_drags_events() {
         drops(&held.sink),
         [over(false), dropped(Some("C:\\b"), false)]
     );
+}
+
+fn asked(sink: &Sink) -> Vec<Value> {
+    let about = |i: &Value| i["kind"] == "closeHeld";
+    sink.items().into_iter().filter(about).collect()
+}
+
+/// T-B4-78 (B4 NT4): the page is told once that the window was asked to close, also when it reads late.
+#[tokio::test]
+async fn t_b4_78_the_page_hears_of_a_held_close() {
+    let item = json!({ "kind": "closeHeld" });
+    let root = Root::new("b4r78");
+    let r = rig(&root.path);
+    r.relay.close_held();
+    until("asked", || asked(&r.sink).len() == 1).await;
+    r.relay.folder_drag(true);
+    until("the next batch", || !drops(&r.sink).is_empty()).await;
+    assert_eq!(asked(&r.sink), std::slice::from_ref(&item), "said once");
+    r.relay.close_held();
+    until("asked again", || asked(&r.sink).len() == 2).await;
+
+    let late = rig_with(&root.path, Arc::new(TestClock::new()), false);
+    until("a first batch", || !lock(&late.sink.batches).is_empty()).await;
+    late.relay.close_held();
+    late.relay.close_held();
+    assert_eq!(asked(&late.sink), Vec::<Value>::new());
+    let first = lock(&late.sink.batches)[0]["batchId"].as_u64().expect("id");
+    late.relay.ack(first);
+    assert_eq!(asked(&late.sink), [item]);
 }
 
 /// T-B1-45 (B1 DR2, DR5): a folder has 3 seconds to answer; the drag is told meanwhile, and an answer that comes later says nothing.

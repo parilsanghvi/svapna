@@ -1,6 +1,12 @@
 // The Tauri implementation of the relay interface: commands through invoke, events through one Channel (P1.6 A2, A3).
 import { Channel, invoke } from "@tauri-apps/api/core";
-import type { AllowedMethod, DaemonStatus, EventBatch, Relay } from "./types";
+import type {
+  AllowedMethod,
+  DaemonStatus,
+  EventBatch,
+  HoldClose,
+  Relay,
+} from "./types";
 
 export function tauriRelay(): Relay {
   return {
@@ -28,5 +34,7 @@ export function tauriRelay(): Relay {
       invoke<undefined>("notify_waiting", { pendingAskId }).then(
         () => undefined,
       ),
+    holdClose: (hold: HoldClose) =>
+      invoke<undefined>("hold_close", { hold }).then(() => undefined),
   };
 }

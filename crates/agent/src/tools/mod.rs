@@ -17,6 +17,7 @@ pub mod outside_line;
 pub mod outside_tools;
 pub mod paths;
 pub mod propose;
+pub mod propose_plan;
 pub mod read_file;
 pub mod run_shell;
 pub mod search;
@@ -49,6 +50,8 @@ pub const WRITE_FILE: &str = "write_file";
 pub const RUN_SHELL: &str = "run_shell";
 /// `finish_task`'s name (P2.5 F1).
 pub const FINISH_TASK: &str = "finish_task";
+/// `propose_plan`'s name, declared in every chat and accepted only in Plan (b7 PL1).
+pub const PROPOSE_PLAN: &str = "propose_plan";
 /// `propose_project_config`'s name, offered only in an onboarding run (O7 T1).
 pub const PROPOSE_PROJECT_CONFIG: &str = "propose_project_config";
 /// `memory_open`'s name, offered only in a task whose start record says so (M3 TD1).
@@ -190,6 +193,7 @@ static SPECS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
         spec::<write::WriteFileArgs>(WRITE_FILE),
         spec::<run_shell::RunShellArgs>(RUN_SHELL),
         spec::<finish_task::FinishTaskArgs>(FINISH_TASK),
+        spec::<propose_plan::ProposePlanArgs>(PROPOSE_PLAN),
     ]
     .into_iter()
     .flatten()
@@ -282,7 +286,7 @@ pub fn schema(name: &str) -> Option<&'static Value> {
 pub fn validate(name: &str, args: &Map<String, Value>) -> Result<(), String> {
     let Some(spec) = SPECS.iter().find(|s| s.name == name) else {
         return Err(format!(
-            "unknown tool \"{}\": the tools are {READ_FILE}, {LIST}, {SEARCH}, {EDIT_FILE}, {WRITE_FILE}, {RUN_SHELL} and {FINISH_TASK}",
+            "unknown tool \"{}\": the tools are {READ_FILE}, {LIST}, {SEARCH}, {EDIT_FILE}, {WRITE_FILE}, {RUN_SHELL}, {FINISH_TASK} and {PROPOSE_PLAN}",
             text::one_line(name, 80)
         ));
     };
@@ -299,7 +303,7 @@ pub fn validate_with_memory(name: &str, args: &Map<String, Value>) -> Result<(),
         .find(|s| s.name == name)
     else {
         return Err(format!(
-            "unknown tool \"{}\": the tools are {READ_FILE}, {LIST}, {SEARCH}, {EDIT_FILE}, {WRITE_FILE}, {RUN_SHELL}, {FINISH_TASK}, {MEMORY_OPEN} and {MEMORY_APPLIED}",
+            "unknown tool \"{}\": the tools are {READ_FILE}, {LIST}, {SEARCH}, {EDIT_FILE}, {WRITE_FILE}, {RUN_SHELL}, {FINISH_TASK}, {PROPOSE_PLAN}, {MEMORY_OPEN} and {MEMORY_APPLIED}",
             text::one_line(name, 80)
         ));
     };

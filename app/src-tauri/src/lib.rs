@@ -1,11 +1,13 @@
 //! The svapna desktop app: a thin relay to the daemon (P1.6 A1 to A9) and the window it serves.
 
+pub mod hold;
 pub mod relay;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use hold::{CloseHold, HoldClose};
 use relay::{
     BoxFuture, Clock, Connector, Dialogs, EventSink, Notifier, Opener, QuitOutcome, Relay,
     RelayError, RelayParts, WaitingNotice,
@@ -17,12 +19,13 @@ use tauri::ipc::Channel;
 use tauri::menu::{Menu, MenuItem, Submenu};
 use tauri::webview::NewWindowResponse;
 use tauri::{
-    AppHandle, DragDropEvent, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+    AppHandle, DragDropEvent, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    WindowEvent,
 };
 use tauri_plugin_notification::NotificationExt;
 
 /// The window commands, the only ones the window may call (A2, A4); `build.rs` declares the same list.
-pub const COMMANDS: [&str; 11] = [
+pub const COMMANDS: [&str; 12] = [
     "daemon_request",
     "set_key",
     "daemon_status",
@@ -34,6 +37,7 @@ pub const COMMANDS: [&str; 11] = [
     "pick_folder",
     "open_url",
     "notify_waiting",
+    "hold_close",
 ];
 
 const MAIN_WINDOW: &str = "main";
@@ -294,6 +298,19 @@ fn notify_waiting(notice: State<'_, Arc<WaitingNotice>>, pending_ask_id: String)
     notice.notify(&pending_ask_id);
 }
 
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri passes command arguments by value"
+)]
+fn hold_close(closing: State<'_, Arc<CloseHold>>, window: WebviewWindow, hold: HoldClose) {
+    if closing.set(hold)
+        && let Err(error) = window.close()
+    {
+        tracing::warn!(%error, "the window could not be closed");
+    }
+}
+
 #[cfg(feature = "test-seam")]
 #[tauri::command]
 #[expect(
@@ -392,10 +409,15 @@ fn build_window(app: &tauri::App, relay: &Arc<Relay>) -> tauri::Result<()> {
         })
         .build()?;
     let drop_relay = Arc::clone(relay);
-    window.on_window_event(move |event| {
-        if let WindowEvent::DragDrop(event) = event {
-            on_drag(event, &drop_relay);
+    let closing = Arc::new(CloseHold::default());
+    app.manage(Arc::clone(&closing));
+    window.on_window_event(move |event| match event {
+        WindowEvent::DragDrop(event) => on_drag(event, &drop_relay),
+        WindowEvent::CloseRequested { api, .. } if closing.holds() => {
+            api.prevent_close();
+            drop_relay.close_held();
         }
+        _ => {}
     });
     // C24: Quit daemon is enabled only while connected.
     let poll_relay = Arc::clone(relay);
@@ -432,6 +454,7 @@ pub fn run() {
             pick_folder,
             open_url,
             notify_waiting,
+            hold_close,
             #[cfg(feature = "test-seam")]
             test_drop_connection,
         ])

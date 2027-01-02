@@ -29,9 +29,18 @@ fn t53_the_git_calls() {
         let spy = w.lab.spy(&json!({}));
         let env = w.lab.env_with_git(Some(spy.exe.clone()));
         let commits = (Some(base.as_str()), head.as_str());
-        let diff = review_diff(&env, &w.lab.store, &w.chat, commits, path, false, false)
-            .expect("a read")
-            .expect("a listed path");
+        let diff = review_diff(
+            &env,
+            &w.lab.store,
+            &w.chat,
+            commits,
+            path,
+            false,
+            false,
+            &|_| None,
+        )
+        .expect("a read")
+        .expect("a listed path");
         assert_eq!(diff.text.is_some(), shown, "{path}");
         let mut calls = spy.calls();
         calls.retain(|c| args_of(c).last() != Some(&"--version"));
@@ -89,6 +98,7 @@ fn t53_from_nothing() {
         "README.md",
         false,
         false,
+        &|_| None,
     )
     .expect("a read")
     .expect("a listed path");

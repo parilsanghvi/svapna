@@ -1615,6 +1615,19 @@ test("U4-74 a stop reached twice or never", async () => {
   }
 });
 
+test("a group of lines that the arrow keys go through is one stop", async () => {
+  const r = await judged(
+    [
+      ["moved-none", 'tab-order: div.moved "OakElmAsh" has 0 stops, not one'],
+      ["moved-two", 'tab-order: div.moved "OakElmAsh" has 2 stops, not one'],
+    ],
+    ["moved-one"],
+  );
+  for (const name of ["moved-none", "moved-two"]) {
+    only(r, name, "tab-order");
+  }
+});
+
 test("U4-97 a scrolling box that Tab jumps over", async () => {
   const r = await judged([
     ["scroll-box-skipped", 'tab-order: button "Far down" came, pre '],

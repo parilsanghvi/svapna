@@ -105,7 +105,7 @@ fn z7_new_124_every_operation() {
     inner_only("commit_task");
     let commit = made.commit.as_deref();
     let ends = (start, commit.expect("a commit"));
-    let diff = workspace::review_diff(&env, store, &chat, ends, "a.txt", false, true);
+    let diff = workspace::review_diff(&env, store, &chat, ends, "a.txt", false, true, &|_| None);
     assert!(diff.expect("a diff").is_some());
     inner_only("review_diff");
     h::put(&clone, "a.txt", "to drop\n");

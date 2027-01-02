@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use svapna_policy::validate_repo_glob;
 use svapna_protocol::{
-    ConfigProblem, ConfigProblemKind, DEFAULT_FOLDER, DEFAULT_GATE_RETRIES,
+    ChatMode, ConfigProblem, ConfigProblemKind, DEFAULT_FOLDER, DEFAULT_GATE_RETRIES,
     DEFAULT_TIMEOUT_MINUTES, MAX_CHECK_NAME_CHARS, MAX_CHECKS, MAX_COMMAND_CHARS,
     MAX_CRITERIA_CHARS, MAX_FOLDER_CHARS, MAX_GATE_RETRIES, MAX_GLOB_CHARS, MAX_GLOBS,
     MAX_INSTALL_CHARS, MAX_TIMEOUT_MINUTES, MIN_TIMEOUT_MINUTES, ProjectCheck, ProjectConfig,
@@ -259,6 +259,13 @@ fn unknown_keys(doc: &Table) -> Vec<String> {
     keys
 }
 
+/// Plan is no project's mode yet, so its word is as unknown as any other (b7 MD5).
+fn default_mode_at(doc: &Table) -> Read<ChatMode> {
+    let mode = choice_at(doc, "defaultMode")?;
+    require(mode != ChatMode::Plan, "defaultMode")?;
+    Ok(mode)
+}
+
 /// Reads every value in C3's order, so the first problem is P4's.
 fn config_at(doc: &Table) -> Read<ProjectConfig> {
     let mut names = HashSet::new();
@@ -271,7 +278,7 @@ fn config_at(doc: &Table) -> Read<ProjectConfig> {
         critical_paths: globs_at(doc, "criticalPaths")?,
         copy_ignored: globs_at(doc, "copyIgnored")?,
         install: install_at(doc)?,
-        default_mode: choice_at(doc, "defaultMode")?,
+        default_mode: default_mode_at(doc)?,
         gate_retries: gate_retries_at(doc)?,
         escalation: choice_at(doc, "escalation")?,
         review_minimum: choice_at(doc, "reviewMinimum")?,

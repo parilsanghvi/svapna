@@ -683,6 +683,7 @@ impl ChatHistory {
             Some("harnessNote") => {
                 self.push_user_text(text("text").unwrap_or_default());
             }
+            Some("planAccepted") => self.push_user_text(crate::plan::ACCEPTED_NOTE.to_owned()),
             Some("layer1Reask") => {
                 self.declines.asked_again();
                 let error = text("error").unwrap_or_default();
