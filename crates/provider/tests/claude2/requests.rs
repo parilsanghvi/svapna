@@ -14,7 +14,7 @@ use crate::cl::{
     self, COUNT, FABLE, HAIKU, MESSAGES, NOTES_BETA, OPUS, SONNET, UNLISTED, answer, counted, read,
     says, thinking,
 };
-use crate::p13::Capture;
+use crate::p13::{Capture, pass};
 use crate::rig::{
     Chat, R, Shape, asked, call_ids, failed, model, of, ok, reasoning, request, result, shape,
     shaped, simple, tools, user, with_notes, words,
@@ -174,16 +174,19 @@ async fn t04_a_long_request_to_haiku_goes_out_like_any_other() {
 async fn t05_no_decision_is_asked_of_claude() {
     let r = R::new([]);
     for name in [SONNET, UNLISTED] {
-        let decide = r.provider.decide(DecideRequest {
-            model: name.to_owned(),
-            input: "git push".to_owned(),
-            questions: vec![DecideQuestion {
-                id: "publishing".to_owned(),
-                text: "Does it publish?".to_owned(),
-            }],
-            retry: RetryPolicy::Judge,
-            deadline: Duration::from_secs(5),
-        });
+        let decide = r.provider.decide(
+            DecideRequest {
+                model: name.to_owned(),
+                input: "git push".to_owned(),
+                questions: vec![DecideQuestion {
+                    id: "publishing".to_owned(),
+                    text: "Does it publish?".to_owned(),
+                }],
+                retry: RetryPolicy::Judge,
+                deadline: Duration::from_secs(5),
+            },
+            pass(),
+        );
         let refused = decide.future.await;
         assert!(
             matches!(refused, Err(ProviderError::InvalidRequest { .. })),

@@ -131,21 +131,20 @@ const scaleOf = (n: number): Scale =>
       ? { by: 1000, unit: "k" }
       : { by: 1_000_000, unit: "M" };
 
-function cut(n: number, digits: number, round: (n: number) => number) {
+function cut(n: number, digits: number) {
   const { by, unit } = scaleOf(n);
   const step = 10 ** digits;
-  const value = round((n * step) / by) / step;
+  const value = Math.floor((n * step) / by) / step;
   return { value: value * by, text: `${String(value)}${unit}` };
 }
 
-// P4: what is used is rounded down, and both get the digits it takes to show which of them is higher.
+// P4: both are rounded down, and the limit gets the digits it takes to show which of them is higher, two at least if it needs them.
 export function usedOf(used: number, limit: number): string {
   for (let digits = 1; digits < MOST_DIGITS; digits += 1) {
-    const [u, l] = [
-      cut(used, digits, Math.floor),
-      cut(limit, digits, Math.round),
-    ];
-    if (used < limit ? u.value < l.value : u.value >= l.value) {
+    const u = cut(used, used < limit ? 1 : digits);
+    const l = cut(limit, digits);
+    const isPlain = digits > 1 || l.value === limit;
+    if (isPlain && (used >= limit || u.value < l.value)) {
       return `${u.text} of ${l.text}`;
     }
   }

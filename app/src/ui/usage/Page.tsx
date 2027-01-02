@@ -56,6 +56,7 @@ function LimitField({
       label={USAGE_PAGE.units[unit]}
       value={text}
       placeholder={isDamaged ? USAGE_PAGE.unreadable : USAGE_PAGE.noLimit}
+      isNumber
       focusKey={`${provider}.${unit}`}
       below={
         usedNow === undefined ? undefined : USAGE_PAGE.used(usedNow, saved)
@@ -145,7 +146,9 @@ function Provider({
           {config === "ok" ? (
             <div className="usage-limits">
               {UNITS.map((unit) => (
-                <LimitField key={unit} store={store} provider={p} unit={unit} />
+                <div key={unit}>
+                  <LimitField store={store} provider={p} unit={unit} />
+                </div>
               ))}
             </div>
           ) : (
@@ -302,16 +305,30 @@ export function UsagePage({ store }: { store: AppStore }) {
   const el = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
-  const { focus, result } = page;
+  const went = useRef<{ n: number; to: HTMLElement } | null>(null);
+  const { focus, result, isFresh } = page;
   const isRead = result !== null;
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
   }, []);
   useEffect(() => {
-    const at = toFocus(el.current, store.getSnapshot().usagePage);
-    at?.focus({ preventScroll: true });
-    at?.scrollIntoView({ block: "center" });
-  }, [store, focus?.n, isRead]);
+    const now = store.getSnapshot().usagePage;
+    const at = toFocus(el.current, now);
+    const before = went.current;
+    const active = document.activeElement;
+    if (
+      at === null ||
+      now.focus === null ||
+      (before?.n === now.focus.n &&
+        active !== before.to &&
+        active !== document.body)
+    ) {
+      return;
+    }
+    went.current = { n: now.focus.n, to: at };
+    at.focus({ preventScroll: true });
+    at.scrollIntoView({ block: "center" });
+  }, [store, focus?.n, isRead, isFresh]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (

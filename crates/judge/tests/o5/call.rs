@@ -9,16 +9,17 @@ use svapna_judge::completion::{
 use svapna_judge::{
     CompletionCallResult, CompletionCause, CompletionDiff, CompletionTask, CompletionVerdict,
     ConfigWarning, DEFAULT_JUDGE_STRONG, Judge, JudgeAction, JudgeConfig, JudgeInput, JudgeRole,
-    QuotaState, render_completion,
+    render_completion,
 };
 use svapna_policy::{Change, ChangeStatus};
 use svapna_provider::fake_provider::{FakeProvider, FakeStep};
 use svapna_provider::{
-    AuthCause, FakeExchange, Provider, ProviderError, RetryPolicy, TooLargeLimit,
+    AuthCause, FakeExchange, Provider, ProviderError, ProviderId, RetryPolicy, TooLargeLimit,
 };
+use svapna_store::{LimitUnit, NoRoom, Unreadable};
 
 use crate::support::{
-    Ch, DEFAULT_MODEL, Fq, Rows, after, caps, chat, chunk, ci1, clock, close, cnr, other, parts,
+    Ch, DEFAULT_MODEL, Rows, after, caps, chat, chunk, ci1, clock, close, cnr, other, parts,
     patch_file, rate_minute, reask_note, respond, s, secs, sized, sse, sse_text, task, text_part,
     thought, tool_call, typed, versioned,
 };
@@ -560,8 +561,7 @@ async fn t27_cancel_drops_the_call() {
     let (task, diff) = ci1();
     let h = Ch::new();
     h.push([FakeStep::delay(secs(30.0), chat("DONE"))]);
-    let quota = Fq::default();
-    let cut = tokio::time::timeout(secs(10.0), h.judge.judge(&task, &diff, &h.meter, &quota)).await;
+    let cut = tokio::time::timeout(secs(10.0), h.judge.judge(&task, &diff, &h.meter)).await;
     assert!(cut.is_err(), "the judgement was cut off");
     let rows = h.rows();
     assert_eq!(rows.len(), 1);
@@ -572,7 +572,7 @@ async fn t27_cancel_drops_the_call() {
 
     let h = Ch::new();
     h.push([chat("done"), FakeStep::delay(secs(30.0), chat("DONE"))]);
-    let cut = tokio::time::timeout(secs(10.0), h.judge.judge(&task, &diff, &h.meter, &quota)).await;
+    let cut = tokio::time::timeout(secs(10.0), h.judge.judge(&task, &diff, &h.meter)).await;
     assert!(cut.is_err());
     let rows = h.rows();
     assert_eq!(rows.len(), 2);
@@ -580,7 +580,7 @@ async fn t27_cancel_drops_the_call() {
     assert!(!rows[1].tokens_complete);
 
     let h = Ch::over_ft(vec![rate_minute(None), sse_text("DONE")]);
-    let cut = tokio::time::timeout(secs(30.0), h.judge.judge(&task, &diff, &h.meter, &quota)).await;
+    let cut = tokio::time::timeout(secs(30.0), h.judge.judge(&task, &diff, &h.meter)).await;
     assert!(cut.is_err());
     assert_eq!(h.send_times().len(), 1, "no second request");
     let rows = h.rows();
@@ -725,13 +725,21 @@ async fn t30_cant_fit_early_and_on_the_reask() {
     }
 }
 
+const USED_UP: NoRoom = NoRoom::Reached {
+    unit: LimitUnit::Calls,
+    limit: 5,
+    used: 5,
+};
+
+const UNREADABLE: NoRoom = NoRoom::Unreadable(Unreadable::Meter);
+
 #[tokio::test(start_paused = true)]
-async fn t31_svapnas_own_quota() {
+async fn t31_the_users_own_daily_limit() {
     let (task, diff) = ci1();
     let h = Ch::new();
-    let q = Fq::with(&[QuotaState::UsedUp]);
-    let o = h.run_q(&task, &diff, &q).await;
-    assert_eq!(o.verdict, cnr(CompletionCause::QuotaExhausted));
+    h.rows.answer(&[Err(USED_UP)]);
+    let o = h.run(&task, &diff).await;
+    assert_eq!(o.verdict, cnr(CompletionCause::DailyLimit));
     assert_eq!(h.requests().len(), 0);
     assert_eq!(h.rows().len(), 0);
     assert!(o.calls.is_empty(), "{:?}", o.calls);
@@ -739,52 +747,51 @@ async fn t31_svapnas_own_quota() {
 
     let h = Ch::new();
     h.push([chat("done")]);
-    let q = Fq::with(&[QuotaState::Open, QuotaState::UsedUp]);
-    let o = h.run_q(&task, &diff, &q).await;
+    h.rows.answer(&[Ok(()), Err(USED_UP)]);
+    let o = h.run(&task, &diff).await;
     h.done();
-    assert_eq!(o.verdict, cnr(CompletionCause::QuotaExhausted));
+    assert_eq!(o.verdict, cnr(CompletionCause::DailyLimit));
     assert_eq!(h.requests().len(), 1);
     assert_eq!(h.rows().len(), 1);
     assert_eq!(o.calls.len(), 1);
 
     let h = Ch::new();
-    let q = Fq::with(&[QuotaState::Unreadable]);
-    let o = h.run_q(&task, &diff, &q).await;
-    assert_eq!(o.verdict, cnr(CompletionCause::Transient));
+    h.rows.answer(&[Err(UNREADABLE)]);
+    let o = h.run(&task, &diff).await;
+    assert_eq!(o.verdict, cnr(CompletionCause::LimitUnreadable));
     assert_eq!(h.requests().len(), 0);
     assert_eq!(h.rows().len(), 0);
 
     let h = Ch::new();
     h.push([chat("done")]);
-    let q = Fq::with(&[QuotaState::Open, QuotaState::Unreadable]);
-    let o = h.run_q(&task, &diff, &q).await;
+    h.rows.answer(&[Ok(()), Err(UNREADABLE)]);
+    let o = h.run(&task, &diff).await;
     h.done();
-    assert_eq!(o.verdict, cnr(CompletionCause::Transient));
+    assert_eq!(o.verdict, cnr(CompletionCause::LimitUnreadable));
     assert_eq!(h.rows().len(), 1);
     assert_eq!(o.calls.len(), 1);
 
+    let each = (ProviderId::Gemini, JudgeRole::CompletionJudge);
     let h = Ch::new();
     h.push([chat("done"), chat("DONE")]);
-    let q = Fq::default();
-    let o = h.run_q(&task, &diff, &q).await;
+    let o = h.run(&task, &diff).await;
     h.done();
     assert_eq!(o.verdict, CompletionVerdict::Done);
-    assert_eq!(q.checks(), 2, "one check per call, the re-ask included");
     assert_eq!(
-        q.providers(),
-        ["gemini", "gemini"],
-        "each names the call's provider"
+        h.rows.asked(),
+        [each, each],
+        "one check per call, the re-ask included, and each names the call's provider"
     );
-    let q = Fq::with(&[QuotaState::Open, QuotaState::UsedUp]);
     let h = Ch::new();
     h.push([chat("done")]);
-    h.run_q(&task, &diff, &q).await;
-    assert_eq!(q.providers(), ["gemini", "gemini"]);
-    assert_eq!(q.left(), 0);
+    h.rows.answer(&[Ok(()), Err(USED_UP)]);
+    h.run(&task, &diff).await;
+    assert_eq!(h.rows.asked(), [each, each]);
+    assert_eq!(h.rows.answers_left(), 0);
 
     let h = Ch::with(Some("my-model"), &[]);
-    let q = Fq::with(&[QuotaState::UsedUp]);
-    let o = h.run_q(&task, &diff, &q).await;
+    h.rows.answer(&[Err(USED_UP)]);
+    let o = h.run(&task, &diff).await;
     assert_eq!(o.model, "my-model");
     assert_eq!(o.model_version, None);
 }
@@ -813,8 +820,8 @@ async fn t60_outcome_shape() {
         ChangeStatus::Modified,
         "@@ -1 +1 @@\n+x\n",
     )]);
-    let q = Fq::with(&[QuotaState::UsedUp]);
-    let o = h.run_q(&task("c"), &diff, &q).await;
+    h.rows.answer(&[Err(USED_UP)]);
+    let o = h.run(&task("c"), &diff).await;
     assert_eq!(o.model, DEFAULT_MODEL);
     assert_eq!(o.model_version, None);
 }

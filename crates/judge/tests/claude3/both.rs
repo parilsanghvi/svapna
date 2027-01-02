@@ -11,6 +11,7 @@ use svapna_provider::{
     Call, CallRequest, ClaudeParts, ClaudeProvider, Counted, Decide, DecideRequest, KeyEntry,
     KeyStore as _, MemoryKeyStore, ModelCapabilities, Provider, ProviderId, Secrets, provider_of,
 };
+use svapna_store::{Looked, Pass};
 
 use crate::a2::{CHAT, Half, Rows, TASK, clock};
 use crate::cl::{Cl, Reply, SONNET, Seen, says};
@@ -36,16 +37,16 @@ impl Provider for Both {
         self.of(model).capabilities(model)
     }
 
-    fn call(&self, request: CallRequest) -> Call {
-        self.of(&request.model).call(request)
+    fn call(&self, request: CallRequest, pass: Pass) -> Call {
+        self.of(&request.model).call(request, pass)
     }
 
-    fn decide(&self, request: DecideRequest) -> Decide {
-        self.of(&request.model).decide(request)
+    fn decide(&self, request: DecideRequest, pass: Pass) -> Decide {
+        self.of(&request.model).decide(request, pass)
     }
 
-    fn count(&self, request: CallRequest) -> Counted {
-        self.of(&request.model).count(request)
+    fn count(&self, request: CallRequest, looked: &Looked) -> Counted {
+        self.of(&request.model).count(request, looked)
     }
 
     fn estimate(&self, request: &CallRequest) -> u64 {
@@ -72,7 +73,7 @@ pub struct B {
     pub gemini: Arc<FakeProvider>,
     pub meter: MeterHandle,
     pub warnings: Vec<ConfigWarning>,
-    rows: Arc<Rows>,
+    pub rows: Arc<Rows>,
 }
 
 impl B {

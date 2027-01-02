@@ -545,6 +545,8 @@ describe("CE4 Resume", () => {
     userStopped: null,
     commitFailed: null,
     onboardingLimit: null,
+    dailyLimit: null,
+    limitUnreadable: null,
   };
   test.each(Object.entries(LABEL) as [StopReason, string | null][])(
     "T-POL3-17 %s: %s",

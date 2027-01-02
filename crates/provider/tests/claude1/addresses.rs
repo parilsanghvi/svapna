@@ -16,7 +16,7 @@ use svapna_provider::{
 };
 
 use crate::a2::{self, Dh, light_request};
-use crate::p13::{H, canary_key, last, percent_all, respond, simple, steps};
+use crate::p13::{H, canary_key, last, looked, percent_all, respond, simple, steps};
 
 fn plain(path: &str) -> HttpRequest {
     HttpRequest {
@@ -50,7 +50,7 @@ async fn t05_a_redirect_is_the_end_of_the_request() {
             assert!(!shown.contains("other.test") && !shown.contains("anthropic"));
 
             let h = H::new(vec![moved(), respond("synthetic-count-tokens-ok")]);
-            let counted = h.provider.count(simple()).await;
+            let counted = h.provider.count(simple(), &looked()).await;
             assert_eq!(counted, Ok(h.provider.estimate(&simple())), "{to}");
             assert_eq!(h.requests().len(), 1, "{status} {to}: a count");
 
@@ -134,7 +134,10 @@ async fn t06_a_strange_model_name_sends_nothing() {
             "{path:?}: {events:?}"
         );
         assert_eq!(usage.attempts, 0, "{path:?}");
-        assert!(h.provider.count(request).await.is_err(), "{path:?}");
+        assert!(
+            h.provider.count(request, &looked()).await.is_err(),
+            "{path:?}"
+        );
         assert!(h.requests().is_empty(), "{path:?}");
     }
 }
@@ -217,7 +220,10 @@ async fn t23_no_request_to_gemini_gained_a_header() {
         respond("synthetic-count-tokens-ok"),
     ]);
     h.run_simple().await;
-    h.provider.count(simple()).await.expect("a count");
+    h.provider
+        .count(simple(), &looked())
+        .await
+        .expect("a count");
     let d = Dh::new(vec![a2::respond("decide-recorded-a0")]);
     let (decided, _, _) = d.decide(light_request(RetryPolicy::Judge, 5)).await;
     assert!(decided.is_ok());

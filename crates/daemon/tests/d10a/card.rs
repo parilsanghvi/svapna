@@ -229,8 +229,17 @@ async fn everything(mut dd: Dd, row: &str, why: &str) -> Dd {
     dd.to("23 12:00").await;
     assert_eq!(dd.now().await, why, "{row}");
     let chat = dd.chat().await;
-    dd.send(&chat, say("ok")).await;
+    if why == "limitUnreadable" {
+        let id = dd.a.say(&chat, "go").await;
+        let answer = dd.a.answer(id).await;
+        assert!(answer.get("result").is_some(), "{answer}");
+    } else {
+        dd.send(&chat, say("ok")).await;
+    }
     until("the task's end", || dd.running() == 0).await;
+    if why == "limitUnreadable" {
+        assert_eq!(dd.tf.tt.model_requests().len(), 0, "{row}: the chat's own");
+    }
     let mut dd = dd.restart(&next_start()).await;
     dd.to("24 12:00").await;
     assert_eq!(dd.now().await, why, "{row}, after a restart");
@@ -257,7 +266,7 @@ async fn t10_no_path_without_the_cards_yes() {
             config(&format!("enabled = 1\n{agreed}")),
             "notAnswered",
         ),
-        ("d2", damaged, "notAnswered"),
+        ("d2", damaged, "limitUnreadable"),
         ("f2", config(YES), "off"),
         ("g", config("enabled = true\n"), "notAnswered"),
         (

@@ -9,8 +9,8 @@ use svapna_provider::{
 };
 
 use super::support::{
-    H, MODEL, body_json, chunk, close, error_body, event, last, raw, respond, simple, sse, steps,
-    variant,
+    H, MODEL, body_json, chunk, close, error_body, event, last, looked, raw, respond, simple, sse,
+    steps, variant,
 };
 
 /// A dream's request.
@@ -264,7 +264,7 @@ async fn d6_t29_the_count() {
     let told = |tokens: u64| raw(200, &[&json!({ "totalTokens": tokens }).to_string()]);
     let count = async |script: Vec<FakeExchange>| {
         let h = H::with_tpm(script, &[(MODEL, 1_000_000)]);
-        let got = h.provider.count(dream(Tier::Flex)).await;
+        let got = h.provider.count(dream(Tier::Flex), &looked()).await;
         assert_eq!(
             (h.stream_requests().len(), h.count_requests().len()),
             (0, 1)
@@ -324,7 +324,10 @@ async fn d6_t29_no_key_no_count() {
     let missing = ProviderError::AuthFailed {
         cause: AuthCause::KeyMissing,
     };
-    assert_eq!(h.provider.count(dream(Tier::Flex)).await, Err(missing));
+    assert_eq!(
+        h.provider.count(dream(Tier::Flex), &looked()).await,
+        Err(missing)
+    );
     assert_eq!(h.requests().len(), 0);
 }
 

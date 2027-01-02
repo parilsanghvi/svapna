@@ -17,7 +17,7 @@ use svapna_provider::{
 
 use crate::support::{
     CLASS_IDS, Jh, LIGHT, LIGHT_IDS, Rng, STRONG, after, caps, chat, clock, close, config, d0,
-    gemini, ji1, light_final, rate_minute, respond, secs, shell, sse_text, unsure,
+    gemini, ji1, light_final, pass, rate_minute, respond, secs, shell, sse_text, unsure,
 };
 
 fn allow_s(class: &str) -> Verdict {
@@ -99,18 +99,30 @@ async fn t21_fake_provider() {
         FakeStep::err(ProviderError::Transient),
         FakeStep::delay(Duration::from_secs(3), chat("ASK publishing")),
     ]);
-    let decided = fake.decide(decide_request()).future.await;
+    let decided = fake.decide(decide_request(), pass()).future.await;
     assert_eq!(decided.expect("decide").answers.len(), 11);
-    let events = fake.call(chat_request(STRONG)).events.collect().await;
+    let events = fake
+        .call(chat_request(STRONG), pass())
+        .events
+        .collect()
+        .await;
     assert!(events.iter().any(
         |e| matches!(e, Event::TextDelta { text, .. } if text == "ALLOW ordinaryDevelopment")
     ));
-    let events = fake.call(chat_request(STRONG)).events.collect().await;
+    let events = fake
+        .call(chat_request(STRONG), pass())
+        .events
+        .collect()
+        .await;
     assert!(matches!(
         events.last(),
         Some(Event::Error(ProviderError::Transient))
     ));
-    let events = fake.call(chat_request(STRONG)).events.collect().await;
+    let events = fake
+        .call(chat_request(STRONG), pass())
+        .events
+        .collect()
+        .await;
     assert!(
         events
             .iter()
@@ -121,8 +133,12 @@ async fn t21_fake_provider() {
 
     let real = FakeTransport::with_script([sse_text("x"), respond("decide-recorded-a0")]);
     let provider = gemini(Arc::new(real.clone()));
-    let _ = provider.call(chat_request(STRONG)).events.collect().await;
-    let _ = provider.decide(decide_request()).future.await;
+    let _ = provider
+        .call(chat_request(STRONG), pass())
+        .events
+        .collect()
+        .await;
+    let _ = provider.decide(decide_request(), pass()).future.await;
     let sent = real.requests();
     let recorded = fake.requests();
     let FakeRequest::Call { body, .. } = &recorded[1] else {
@@ -138,7 +154,7 @@ async fn t21_fake_provider() {
     };
     assert_eq!(body, &sent[1].body);
 
-    let fifth = catch_unwind(AssertUnwindSafe(|| fake.call(chat_request(STRONG))));
+    let fifth = catch_unwind(AssertUnwindSafe(|| fake.call(chat_request(STRONG), pass())));
     let message = panic_text(&fifth.expect_err("an unscripted call panics"));
     assert!(message.contains("unscripted call #5"), "{message}");
     let left = FakeProvider::new(clock());

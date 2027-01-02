@@ -680,10 +680,11 @@ async fn t116_timeouts() {
     assert_eq!((u.complete, u.attempts), (false, 1));
     assert_eq!(last(&events), &Event::Error(ProviderError::Transient));
     let h = gap_provider(vec![(0, first.into_bytes()), (119, end.into_bytes())]);
-    let events = svapna_provider::Provider::call(&h, super::support::simple())
-        .events
-        .collect()
-        .await;
+    let events =
+        svapna_provider::Provider::call(&h, super::support::simple(), super::support::pass())
+            .events
+            .collect()
+            .await;
     super::support::check_grammar(&events);
     assert_eq!(text_of(&events), "ab");
     assert!(

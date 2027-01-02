@@ -15,8 +15,8 @@ use svapna_provider::{
 };
 
 use crate::p13::{
-    Capture, H, canary_key, chunk, entry, event, json_escape_all, last, leak, percent_all, raw,
-    respond, simple, sse, steps, text_of,
+    Capture, H, canary_key, chunk, entry, event, json_escape_all, last, leak, pass, percent_all,
+    raw, respond, simple, sse, steps, text_of,
 };
 
 /// What a second provider's key looks like, made up for these cases.
@@ -189,7 +189,7 @@ fn retrying() -> Vec<FakeExchange> {
 #[tokio::test(start_paused = true)]
 async fn t27_a_waiting_retry_goes_out_with_the_new_key() {
     let h = H::new(retrying());
-    let mut call = h.provider.call(simple());
+    let mut call = h.provider.call(simple(), pass());
     let first = call.events.next().await;
     assert!(matches!(first, Some(Event::Retrying { .. })), "{first:?}");
     let second = canary_key();
@@ -205,7 +205,7 @@ async fn t27_a_waiting_retry_goes_out_with_the_new_key() {
 #[tokio::test(start_paused = true)]
 async fn t27_a_waiting_retry_sends_nothing_once_the_key_is_gone() {
     let h = H::new(retrying());
-    let mut call = h.provider.call(simple());
+    let mut call = h.provider.call(simple(), pass());
     assert!(matches!(
         call.events.next().await,
         Some(Event::Retrying { .. })
@@ -277,7 +277,7 @@ fn two_halves() -> FakeExchange {
 async fn t27_a_replaced_key_stays_hidden_and_is_never_sent_again() {
     let h = H::new(vec![two_halves()]);
     let mut keys = vec![h.key.clone()];
-    let mut streaming = slow(&h).call(simple());
+    let mut streaming = slow(&h).call(simple(), pass());
     let begun = streaming.events.next().await;
     assert!(matches!(begun, Some(Event::TextDelta { .. })), "{begun:?}");
     for step in ["a second key", "none", "a third key"] {
@@ -333,7 +333,7 @@ async fn t27_the_other_providers_client_is_not_touched() {
         model: "claude-opus-5-6".to_owned(),
         ..simple()
     };
-    let events = providers.call(request).events.collect().await;
+    let events = providers.call(request, pass()).events.collect().await;
     assert!(
         matches!(last(&events), Event::Finished { .. }),
         "{events:?}"

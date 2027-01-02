@@ -8,7 +8,7 @@ use svapna_provider::{DecideRequest, FakeExchange, Provider as _, ProviderError,
 
 use crate::support::{
     Dh, LIGHT, LIGHT_IDS, OLD_LIGHT, OLD_STRONG, STRONG, after, body_value, edited, fixture,
-    light_request, questions, rate_minute, raw, respond,
+    light_request, pass, questions, rate_minute, raw, respond,
 };
 
 const RECORDED: &str = "decide-recorded-a0";
@@ -23,7 +23,9 @@ fn invalid(message: &str) -> ProviderError {
 #[tokio::test(start_paused = true)]
 async fn t03_dropping_the_future_aborts() {
     let h = Dh::new(vec![after(3.0, respond(RECORDED)), respond(RECORDED)]);
-    let decide = h.provider.decide(light_request(RetryPolicy::Judge, 60));
+    let decide = h
+        .provider
+        .decide(light_request(RetryPolicy::Judge, 60), pass());
     let ended = tokio::time::timeout(Duration::from_secs(1), decide.future).await;
     assert!(ended.is_err(), "the call ended before the drop");
     assert!(
@@ -42,7 +44,9 @@ async fn t03_dropping_the_future_aborts() {
     assert_eq!(usage.cached_input_tokens, None);
 
     let h = Dh::new(vec![respond(RECORDED)]);
-    let decide = h.provider.decide(light_request(RetryPolicy::Judge, 60));
+    let decide = h
+        .provider
+        .decide(light_request(RetryPolicy::Judge, 60), pass());
     let result = decide.future.await;
     assert!(result.is_ok(), "{result:?}");
     let usage = decide.usage.get();

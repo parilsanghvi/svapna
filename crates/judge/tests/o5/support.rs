@@ -7,9 +7,8 @@ use serde_json::{Value, json};
 use svapna_judge::completion::COMPLETION_REASK_NOTE;
 use svapna_judge::{
     CheckLayer, CheckResult, CompletionCallResult, CompletionCheck, CompletionDiff, CompletionFile,
-    CompletionJudge, CompletionOutcome, CompletionQuota, CompletionSpan, CompletionTask,
-    CompletionVerdict, ConfigWarning, FileContent, JudgeRole, Meter, MeterHandle, MeterRow,
-    QuotaState, SpanOrigin,
+    CompletionJudge, CompletionOutcome, CompletionSpan, CompletionTask, CompletionVerdict,
+    ConfigWarning, FileContent, JudgeRole, Meter, MeterHandle, MeterRow, SpanOrigin,
 };
 use svapna_policy::ChangeStatus;
 use svapna_provider::clock::BoxFuture;
@@ -17,9 +16,10 @@ use svapna_provider::fake_provider::{FakeChat, FakeProvider, FakeRequest, FakeSt
 use svapna_provider::{
     BodyStep, CallRequest, Clock, FakeExchange, FakeResponse, FakeTransport, Fixture,
     GeminiOptions, GeminiParts, GeminiProvider, HttpRequest, HttpResponse, Jitter, KeyEntry,
-    KeyStore as _, MemoryKeyStore, ModelCapabilities, Part, Provider, TokioClock, Transport,
-    TransportError, Usage,
+    KeyStore as _, MemoryKeyStore, ModelCapabilities, Part, Provider, ProviderId, TokioClock,
+    Transport, TransportError, Usage,
 };
+use svapna_store::{NoRoom, Pass, Place, unchecked_place_for_tests};
 
 pub const TASK: &str = "task-o5";
 pub const CHAT: &str = "chat-o5";
@@ -36,11 +36,29 @@ pub fn read(path: &Path) -> String {
 }
 
 #[derive(Default)]
-pub struct Rows(Mutex<Vec<MeterRow>>);
+pub struct Rows {
+    written: Mutex<Vec<MeterRow>>,
+    answers: Mutex<VecDeque<Result<(), NoRoom>>>,
+    asked: Mutex<Vec<(ProviderId, JudgeRole)>>,
+}
 
 impl Meter for Rows {
-    fn record(&self, row: MeterRow) {
-        self.0
+    fn place(
+        &self,
+        provider: ProviderId,
+        role: JudgeRole,
+    ) -> BoxFuture<'_, Result<(Place, Pass), NoRoom>> {
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.push((provider, role));
+        let mut answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
+        let answer = answers.pop_front().unwrap_or(Ok(()));
+        Box::pin(std::future::ready(
+            answer.map(|()| unchecked_place_for_tests()),
+        ))
+    }
+
+    fn record(&self, row: MeterRow, _: Place) {
+        self.written
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(row);
@@ -49,59 +67,26 @@ impl Meter for Rows {
 
 impl Rows {
     pub fn all(&self) -> Vec<MeterRow> {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-    }
-}
-
-#[derive(Default)]
-pub struct Fq {
-    script: Mutex<VecDeque<QuotaState>>,
-    checks: Mutex<Vec<String>>,
-}
-
-impl Fq {
-    pub fn with(states: &[QuotaState]) -> Self {
-        Self {
-            script: Mutex::new(states.iter().copied().collect()),
-            checks: Mutex::new(Vec::new()),
-        }
-    }
-
-    pub fn checks(&self) -> usize {
-        self.providers().len()
-    }
-
-    pub fn providers(&self) -> Vec<String> {
-        self.checks
+        self.written
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
 
-    pub fn left(&self) -> usize {
-        self.script
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .len()
+    /// What the next asks for a place are answered with; every later one finds room.
+    pub fn answer(&self, answers: &[Result<(), NoRoom>]) {
+        let mut script = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
+        script.extend(answers);
     }
-}
 
-impl CompletionQuota for Fq {
-    fn check(&self, provider: &str) -> BoxFuture<'_, QuotaState> {
-        self.checks
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(provider.to_owned());
-        let state = self
-            .script
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .pop_front()
-            .unwrap_or(QuotaState::Open);
-        Box::pin(async move { state })
+    pub fn asked(&self) -> Vec<(ProviderId, JudgeRole)> {
+        let asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.clone()
+    }
+
+    pub fn answers_left(&self) -> usize {
+        let script = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
+        script.len()
     }
 }
 
@@ -294,18 +279,9 @@ impl Ch {
     }
 
     pub async fn run(&self, task: &CompletionTask, diff: &CompletionDiff) -> CompletionOutcome {
-        self.run_q(task, diff, &Fq::default()).await
-    }
-
-    pub async fn run_q(
-        &self,
-        task: &CompletionTask,
-        diff: &CompletionDiff,
-        quota: &Fq,
-    ) -> CompletionOutcome {
         let bodies_before = self.raw_bodies().len();
         let rows_before = self.rows().len();
-        let outcome = self.judge.judge(task, diff, &self.meter, quota).await;
+        let outcome = self.judge.judge(task, diff, &self.meter).await;
         let bodies = self.raw_bodies();
         let rows = self.rows();
         shared(&outcome, &bodies[bodies_before..], &rows[rows_before..]);

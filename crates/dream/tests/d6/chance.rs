@@ -90,6 +90,7 @@ fn any(draw: &mut Draw) -> (Facts, Tries) {
         note_waits: draw.one_in(3),
         stopped: false,
         finish: false,
+        daily: None,
     };
     (facts, tries)
 }
@@ -200,6 +201,7 @@ fn p1_p4_a_run_goes_on_only_when_the_spec_says_so() {
                     Pause::Off => f.on != Some(true),
                     Pause::Provider => !f.provider_agreed,
                     Pause::Purge => f.purge,
+                    Pause::DailyLimit => f.daily.is_some(),
                 };
                 assert!(holds, "{round}, {way:?}: {why:?} isn't so: {f:?}");
             }

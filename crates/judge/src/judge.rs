@@ -615,8 +615,11 @@ mod tests {
 mod flow {
     use std::sync::Mutex;
 
+    use svapna_provider::ProviderId;
     use svapna_provider::TokioClock;
+    use svapna_provider::clock::BoxFuture;
     use svapna_provider::fake_provider::{FakeProvider, FakeRequest, FakeStep};
+    use svapna_store::{NoRoom, Pass, Place, unchecked_place_for_tests};
 
     use super::*;
     use crate::input::{JudgeAction, UserMessage};
@@ -626,7 +629,15 @@ mod flow {
     struct Rows(Mutex<Vec<MeterRow>>);
 
     impl Meter for Rows {
-        fn record(&self, row: MeterRow) {
+        fn place(
+            &self,
+            _: ProviderId,
+            _: JudgeRole,
+        ) -> BoxFuture<'_, Result<(Place, Pass), NoRoom>> {
+            Box::pin(std::future::ready(Ok(unchecked_place_for_tests())))
+        }
+
+        fn record(&self, row: MeterRow, _: Place) {
             self.0
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)

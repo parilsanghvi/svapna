@@ -21,7 +21,7 @@ use svapna_provider::{
     Call, CallRequest, Decide, DecideRequest, GeminiOptions, GeminiParts, GeminiProvider, Jitter,
     KeyEntry, KeyStore as _, MemoryKeyStore, ModelCapabilities, Provider, TokioClock,
 };
-use svapna_store::{ChatId, ContextBudgets, ProjectId, Store};
+use svapna_store::{ChatId, ContextBudgets, Looked, Pass, ProjectId, Store};
 use tokio::sync::oneshot;
 
 use crate::fix;
@@ -113,14 +113,14 @@ impl Provider for Sized {
         caps.context_tokens = self.1.or(caps.context_tokens);
         caps
     }
-    fn call(&self, request: CallRequest) -> Call {
-        self.0.call(request)
+    fn call(&self, request: CallRequest, pass: Pass) -> Call {
+        self.0.call(request, pass)
     }
-    fn decide(&self, request: DecideRequest) -> Decide {
-        self.0.decide(request)
+    fn decide(&self, request: DecideRequest, pass: Pass) -> Decide {
+        self.0.decide(request, pass)
     }
-    fn count(&self, request: CallRequest) -> svapna_provider::Counted {
-        self.0.count(request)
+    fn count(&self, request: CallRequest, looked: &Looked) -> svapna_provider::Counted {
+        self.0.count(request, looked)
     }
     fn estimate(&self, request: &CallRequest) -> u64 {
         self.0.estimate(request)

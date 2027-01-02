@@ -3,7 +3,9 @@
 use serde_json::{Value, json};
 use svapna_provider::{BodyStep, Event, FakeExchange, GeminiOptions, Provider as _};
 
-use super::support::{H, MODEL, chunk, event, last, respond, simple, sse, steps, usage_event};
+use super::support::{
+    H, MODEL, chunk, event, last, pass, respond, simple, sse, steps, usage_event,
+};
 
 /// T-P1.3-70: dropping mid-response lets go of the transport at once (A11, I1, V8).
 #[tokio::test(start_paused = true)]
@@ -23,7 +25,7 @@ async fn t70_drop_mid_response() {
             BodyStep::Stall,
         ],
     )]);
-    let call = h.provider.call(simple());
+    let call = h.provider.call(simple(), pass());
     let mut events = call.events;
     let mut deltas = 0;
     while deltas < 2 {
@@ -62,7 +64,7 @@ async fn t71_drop_during_backoff() {
         }),
         respond("synthetic-text-answer"),
     ]);
-    let call = h.provider.call(simple());
+    let call = h.provider.call(simple(), pass());
     let mut events = call.events;
     loop {
         if let Some(Event::Retrying { .. }) = events.next().await {
@@ -81,7 +83,7 @@ async fn t71_drop_during_backoff() {
 #[tokio::test(start_paused = true)]
 async fn t72_drop_waiting() {
     let h = H::new(vec![FakeExchange::Stall]);
-    let call = h.provider.call(simple());
+    let call = h.provider.call(simple(), pass());
     let mut events = call.events;
     let poll = tokio::time::timeout(std::time::Duration::from_secs(10), events.next()).await;
     assert!(poll.is_err(), "an event before any response: {poll:?}");
@@ -91,7 +93,7 @@ async fn t72_drop_waiting() {
     assert_eq!(call.usage.get().attempts, 1);
 
     let h = H::with_tpm(vec![FakeExchange::Stall], &[(MODEL, 1)]);
-    let call = h.provider.call(simple());
+    let call = h.provider.call(simple(), pass());
     let mut events = call.events;
     let _ = tokio::time::timeout(std::time::Duration::from_secs(10), events.next()).await;
     assert_eq!(h.count_requests().len(), 1);
@@ -106,14 +108,14 @@ async fn t72_drop_waiting() {
 #[tokio::test(start_paused = true)]
 async fn t73_usage_handle() {
     let h = H::new(vec![respond("synthetic-text-answer")]);
-    let call = h.provider.call(simple());
+    let call = h.provider.call(simple(), pass());
     let handle = call.usage.clone();
     let events = call.events.collect().await;
     let u = usage_event(&events).expect("usage");
     assert_eq!(handle.get(), u);
     assert_eq!(handle.get(), u);
     let h = H::new(vec![respond("synthetic-text-answer")]);
-    let call = h.provider.call(simple());
+    let call = h.provider.call(simple(), pass());
     drop(call.events);
     let u = call.usage.get();
     assert_eq!(u32::try_from(h.requests().len()).expect("n"), u.attempts);

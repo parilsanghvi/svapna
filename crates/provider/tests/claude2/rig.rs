@@ -13,7 +13,7 @@ use svapna_provider::{
 };
 
 use crate::cl::{Cl, OPUS, Reply, seal};
-use crate::p13::ScriptJitter;
+use crate::p13::{ScriptJitter, looked, pass};
 
 /// A key of Claude's shape, made at run time so that no source holds one.
 pub fn claude_key() -> String {
@@ -70,7 +70,7 @@ impl R {
 
     /// Runs one call to its end.
     pub async fn run(&self, request: CallRequest) -> (Vec<Event>, Usage) {
-        let call = self.provider.call(request);
+        let call = self.provider.call(request, pass());
         let events = call.events.collect().await;
         grammar(&events);
         self.check();
@@ -82,7 +82,7 @@ impl R {
     }
 
     pub async fn count(&self, request: CallRequest) -> Result<u64, ProviderError> {
-        let counted = self.provider.count(request).await;
+        let counted = self.provider.count(request, &looked()).await;
         self.check();
         counted
     }

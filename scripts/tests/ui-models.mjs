@@ -28,9 +28,9 @@ const VIEWS = [
 export function scenesOf(code) {
   const from = code.indexOf("const SCENES");
   const to = code.indexOf("\n};", from);
-  return [...code.slice(from, to).matchAll(/^ {2}"([a-z]-[a-z-]+)": \{/gm)].map(
-    ([, name]) => name,
-  );
+  return [...code.slice(from, to).matchAll(/^ {2}"([a-z]-[a-z-]+)": \{/gm)]
+    .map(([, name]) => name)
+    .filter((name) => !name.startsWith("h-page"));
 }
 
 // Runs in the page: what is out of view, scrolls sideways, or can't be reached.
@@ -110,7 +110,9 @@ function look({ scene, isSmall }) {
       }
     }
   }
-  const usage = [...document.querySelectorAll(".usage > span")];
+  const usage = [
+    ...document.querySelectorAll(".usage > span:not(.usage-word)"),
+  ];
   if (usage.length > 0) {
     const line = box(usage[0].parentElement);
     const shown = usage.filter((el) => box(el).top < line.bottom - 1);
@@ -132,10 +134,10 @@ function look({ scene, isSmall }) {
 }
 
 // Runs in the page: each text's colour and the first solid colour behind it; what is off is left out, as WCAG does.
-function inks() {
+export function inks(
+  places = ".model-menu, dialog[open], .dream-card, .row, .composer-bar, .composer-error, .status-line",
+) {
   const found = new Map();
-  const places =
-    ".model-menu, dialog[open], .dream-card, .row, .composer-bar, .composer-error, .status-line";
   for (const place of document.querySelectorAll(places)) {
     const walk = document.createTreeWalker(place, NodeFilter.SHOW_TEXT);
     while (walk.nextNode()) {

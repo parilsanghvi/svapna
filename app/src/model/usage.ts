@@ -52,6 +52,8 @@ export interface UsageState {
   isSaved: boolean;
   saveError: string | null;
   focus: UsageFocus | null;
+  // Read since the page was opened, so the focus can go to its place for good (R3).
+  isFresh: boolean;
 }
 
 export const NO_USAGE: UsageState = {
@@ -63,6 +65,7 @@ export const NO_USAGE: UsageState = {
   isSaved: false,
   saveError: null,
   focus: null,
+  isFresh: false,
 };
 
 const SPACES = ", \u00a0\u202f";
@@ -217,12 +220,9 @@ export function sinceCopy(
     return null;
   }
   const monday = atNoon(day);
-  const year = monday.getFullYear();
   monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
   const name = monday.toLocaleDateString(undefined, { weekday: "long" });
-  return USAGE_PAGE.since(
-    `${name}, ${dateCopy(monday, monday.getFullYear() !== year)}`,
-  );
+  return USAGE_PAGE.since(`${name}, ${dateCopy(monday, false)}`);
 }
 
 // R3: what the newest totals say of a provider; one they don't list has neither calls nor a limit.
@@ -283,6 +283,7 @@ export class UsagePages {
       isSaved: false,
       saveError: null,
       focus: at === null ? null : { ...at, n: this.focuses },
+      isFresh: false,
     });
     void this.read();
   }
@@ -304,7 +305,13 @@ export class UsagePages {
     }
     try {
       const result = await this.host.req<UsageGetResult>("usage.get", {});
-      this.host.set({ result, error: null });
+      const now = this.host.usage();
+      this.host.set({
+        result,
+        error: null,
+        isFresh: now.isFresh || !this.isStale,
+        saveError: isUnsaved({ ...now, result }) ? now.saveError : null,
+      });
       if (result.providers.some((p) => p.periods === undefined)) {
         this.readLater();
       }

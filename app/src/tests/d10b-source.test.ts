@@ -12,6 +12,7 @@ const suites = read(
   import.meta.glob(
     [
       "./d10b-*.{ts,tsx}",
+      "./b6-dreams.test.tsx",
       "./claude5-dreams.test.tsx",
       "./claude8-cost.test.tsx",
     ],

@@ -238,6 +238,32 @@ async fn t30_the_call_fails() {
     }
 }
 
+/// T-USE-15: with no room left for the plan, nothing is asked or noted for it, and the card comes without one.
+#[tokio::test]
+async fn use15_no_room_for_the_plan() {
+    let g = G::new("use15");
+    let mut c = g.d.client().await;
+    let chat = g.chat(&mut c).await;
+    g.set(&mut c, &chat, &allowing(0, failing())).await;
+    let limit = json!({ "provider": "gemini", "unit": "calls", "value": 2 });
+    let saved = c
+        .call("usage.setLimits", json!({ "changes": [limit] }))
+        .await;
+    assert_eq!(saved["result"], json!({}), "{saved}");
+    let ev = g.task(&mut c, &chat, []).await;
+    assert_eq!(g.d.tt.requests().len(), 2, "no request for the plan");
+    assert_eq!(plan_of(&g, &chat), "unavailable");
+    assert_eq!(end_state(&ev)["state"], "waiting");
+    assert!(end_state(&ev).get("reason").is_none());
+    for kind in ["error", "harnessNote"] {
+        assert_eq!(recs(&g.d, &chat.id, kind), Vec::<Value>::new(), "{kind}");
+    }
+    g.audit(&chat, &ev);
+    g.d.wait_idle(&chat.id).await;
+    let answered = g.answer_card(&mut c, &chat, "markDone").await;
+    assert_eq!(answered["result"], json!({}), "{answered}");
+}
+
 /// T-O3-30 f, 60 e (E5, R7, P1.5 S2): a Stop during the plan call ends the run `userStopped` with no card, also after a restart, and the next message goes on.
 #[tokio::test]
 async fn t30_a_stop_during_the_plan() {

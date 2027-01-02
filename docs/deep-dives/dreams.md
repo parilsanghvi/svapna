@@ -46,7 +46,7 @@ An **active day** is a local calendar day with at least one closed task in the p
 | 8. Commit | code | Record the result, move `live`, apply the other stores (§9) |
 | 9. Note | code | Write the morning note from templates |
 
-The zero-token steps run even with no budget left. If the budget runs out in 2, 4 or 5, the run finishes the rest with what it has. A promotion whose model check has no budget waits. When a set quota is over 90% used, the zero-token steps run on time and the model steps run after the provider's reset, as a second pass of the same dream; nothing is charged twice, because every change is keyed. A run pauses between calls when the user becomes active or a task runs.
+The zero-token steps run even with no budget left. If the budget runs out in 2, 4 or 5, the run finishes the rest with what it has. A promotion whose model check has no budget waits. When a set quota has no room left for the dream, the whole dream waits once for midnight on the PC, when the count starts over ([b6](../specs/b6-usage-and-limits.md)); nothing is charged twice, because every change is keyed. A run pauses between calls when the user becomes active or a task runs.
 
 **Order within the budget:** Stage A and grouping first, up to two thirds. The kept third goes to debates for the user's explicit instructions, then Layer 7 checks, then candidates by source count and age.
 
@@ -260,7 +260,7 @@ Watching two numbers roughly doubles the wrong blame. The gap: dreams promote mo
 ### Running and cost
 
 **Q13. When a dream runs.**
-- (a) The first 10 idle minutes after 22:00 local, once a day. A missed one runs at the next 10 idle minutes. On battery it waits for power. With a quota that is over 90% used, it waits for the provider's reset. A running dream keeps the PC awake on mains power until it finishes, and never wakes a sleeping one.
+- (a) The first 10 idle minutes after 22:00 local, once a day. A missed one runs at the next 10 idle minutes. On battery it waits for power. With a quota that has no room left for it, it waits for midnight on the PC. A running dream keeps the PC awake on mains power until it finishes, and never wakes a sleeping one.
 - (b) A clock time in settings.
 - (c) Any 10 idle minutes, day or night.
 - **Recommendation: (a).** 10 minutes, so it starts before a PC with a short sleep timer goes to sleep. `/dream now` skips the hour and idle rules but keeps the budget and cap.

@@ -11,7 +11,7 @@ use crate::cl::{
     OPUS, Reply, Step, answer, block, call, ending, error_event, events, line, overloaded, ping,
     read, redacted, says, start, stop, stream, text, thinking, usage, whole_blocks, wire,
 };
-use crate::p13::{close, last, retries, text_of};
+use crate::p13::{close, last, pass, retries, text_of};
 use crate::rig::{Chat, R, notes, reasoning, simple, stored, until_quiet, user, with_notes, words};
 
 const TRANSIENT: Event = Event::Error(ProviderError::Transient);
@@ -185,7 +185,7 @@ async fn t28_a_stream_cut_at_every_event() {
             let mut chat = Chat::new();
             chat.say("Go.");
             let events = if how == "is dropped" {
-                let mut call = r.provider.call(chat.request.clone());
+                let mut call = r.provider.call(chat.request.clone(), pass());
                 let events = until_quiet(&mut call).await;
                 let usage = call.usage.clone();
                 drop(call);
@@ -437,7 +437,7 @@ async fn t43_a_stop_ends_the_request() {
         ("in a call", said.len() - 5),
     ] {
         let r = R::new([stream(&said[..upto]).then([Step::Stall])]);
-        let mut call = r.provider.call(simple());
+        let mut call = r.provider.call(simple(), pass());
         until_quiet(&mut call).await;
         assert_eq!(r.cl.open(), 1, "{what}");
         let usage = call.usage.clone();
@@ -453,7 +453,7 @@ async fn t43_a_stop_ends_the_request() {
 #[tokio::test(start_paused = true)]
 async fn t43_a_stop_while_a_retry_waits() {
     let r = R::new([overloaded()]);
-    let mut call = r.provider.call(simple());
+    let mut call = r.provider.call(simple(), pass());
     let first = call.events.next().await;
     assert!(matches!(first, Some(Event::Retrying { .. })), "{first:?}");
     let usage = call.usage.clone();

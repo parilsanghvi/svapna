@@ -14,7 +14,7 @@ use svapna_provider::{
 use tokio::task::JoinSet;
 
 use crate::a2::{self, Half, light_request};
-use crate::p13::{H, canary_key, chunk, entry, last, request, simple, sse, user};
+use crate::p13::{H, canary_key, chunk, entry, last, looked, pass, request, simple, sse, user};
 
 const CLAUDE: &str = "claude-opus-5-6";
 const GEMINI: &str = "gemini-helium";
@@ -79,7 +79,7 @@ async fn t02_a_claude_name_without_a_client_finds_no_model() {
     let h = H::new(vec![]);
     let providers = Providers::new(h.provider.clone());
     for model in [CLAUDE, "claude-", "claude-a/b"] {
-        let call = providers.call(asking(model));
+        let call = providers.call(asking(model), pass());
         let events = call.events.collect().await;
         assert_eq!(
             events,
@@ -87,11 +87,11 @@ async fn t02_a_claude_name_without_a_client_finds_no_model() {
             "{model}"
         );
         assert_eq!(call.usage.get().attempts, 0, "{model}: nothing to pay for");
-        let counted = providers.count(asking(model)).await;
+        let counted = providers.count(asking(model), &looked()).await;
         assert_eq!(counted, Err(ProviderError::ModelNotFound), "{model}");
         let mut question = light_request(RetryPolicy::None, 5);
         model.clone_into(&mut question.model);
-        let decide = providers.decide(question);
+        let decide = providers.decide(question, pass());
         assert_eq!(
             decide.future.await,
             Err(ProviderError::ModelNotFound),
@@ -194,10 +194,14 @@ async fn t03_each_request_goes_to_its_own_models_client() {
             let base = if is_claude { 500_000 } else { 1_000 };
             let want = base + number;
             if is_count {
-                assert_eq!(providers.count(asked).await, Ok(want), "{number}");
+                assert_eq!(
+                    providers.count(asked, &looked()).await,
+                    Ok(want),
+                    "{number}"
+                );
                 return;
             }
-            let call = providers.call(asked);
+            let call = providers.call(asked, pass());
             let events = call.events.collect().await;
             assert!(matches!(last(&events), Event::Finished { .. }), "{number}");
             assert_eq!(call.usage.get().input_tokens, Some(want), "{number}");
@@ -232,13 +236,13 @@ async fn t03_a_decision_on_a_claude_name_never_asks_gemini() {
         Providers::new(gemini.provider.clone()).with_claude(Arc::new(claude.provider.clone()));
     let mut question = light_request(RetryPolicy::None, 5);
     CLAUDE.clone_into(&mut question.model);
-    let refused = providers.decide(question).future.await;
+    let refused = providers.decide(question, pass()).future.await;
     assert!(
         matches!(refused, Err(ProviderError::InvalidRequest { .. })),
         "its client can't decide: {refused:?}"
     );
     assert!(gemini.requests().is_empty() && claude.requests().is_empty());
-    let decided = providers.decide(light_request(RetryPolicy::None, 5));
+    let decided = providers.decide(light_request(RetryPolicy::None, 5), pass());
     assert!(decided.future.await.is_ok());
     assert_eq!((gemini.requests().len(), claude.requests().len()), (1, 0));
 }
@@ -251,7 +255,7 @@ async fn t03_a_dropped_stream_ends_its_own_request_only() {
     );
     let providers =
         Providers::new(gemini.provider.clone()).with_claude(Arc::new(claude.provider.clone()));
-    let mut calls = [GEMINI, CLAUDE].map(|model| providers.call(asking(model)));
+    let mut calls = [GEMINI, CLAUDE].map(|model| providers.call(asking(model), pass()));
     for call in &mut calls {
         let nothing = tokio::time::timeout(Duration::from_secs(1), call.events.next()).await;
         assert!(nothing.is_err(), "{nothing:?}");

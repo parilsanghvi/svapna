@@ -6,6 +6,7 @@ use svapna_daemon_lib::provider::{
 };
 
 use svapna_provider::KeyEntry;
+use svapna_store::unchecked_place_for_tests;
 
 use super::support::{D, canary_key, code, expected_entry, fixture};
 
@@ -36,7 +37,12 @@ fn simple() -> CallRequest {
 }
 
 async fn run(d: &D) -> Vec<Event> {
-    d.daemon.provider().call(simple()).events.collect().await
+    d.daemon
+        .provider()
+        .call(simple(), unchecked_place_for_tests().1)
+        .events
+        .collect()
+        .await
 }
 
 /// T-P1.3-58, 59 and 02: setKey stores the trimmed key; the next call sends it in the header only (A9, K1, K2, V18).

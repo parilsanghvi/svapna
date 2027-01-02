@@ -13,12 +13,23 @@ use svapna_provider::{
     KeyStore as _, MemoryKeyStore, Message, Part, Provider as _, RecordedRequest, RetryReason,
     Role, TokioClock, Transport, TransportError, Usage,
 };
+use svapna_store::{Looked, Pass, unchecked_place_for_tests};
 
 /// The default wake model.
 pub const MODEL: &str = "gemini-helium";
 
 /// The API path prefix every request uses (gemini-v1-store GV1); `/v1beta/models/` if GK1 fails.
 pub const PFX: &str = "/v1/models/";
+
+/// A pass that no check gave.
+pub fn pass() -> Pass {
+    unchecked_place_for_tests().1
+}
+
+/// A look that no check gave.
+pub fn looked() -> Looked {
+    pass().looked()
+}
 
 /// The fixtures folder.
 pub fn fixtures_dir() -> PathBuf {
@@ -311,7 +322,7 @@ impl H {
 
     /// Runs one call to the end; returns its EG-checked events and the final usage.
     pub async fn run(&self, request: CallRequest) -> (Vec<Event>, Usage) {
-        let call = self.provider.call(request);
+        let call = self.provider.call(request, pass());
         let events = call.events.collect().await;
         check_grammar(&events);
         (events, call.usage.get())

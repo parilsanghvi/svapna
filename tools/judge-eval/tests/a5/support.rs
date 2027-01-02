@@ -23,6 +23,7 @@ use svapna_provider::{
     Call, CallRequest, Clock, Decide, DecideAnswer, DecideRequest, ModelCapabilities, Provider,
     TokioClock, Usage,
 };
+use svapna_store::{Looked, Pass};
 
 pub const LIGHT: &str = "gemini-decision-2";
 pub const STRONG: &str = "gemini-helium";
@@ -484,18 +485,18 @@ impl Provider for Oracle {
         self.fake.capabilities(model)
     }
 
-    fn call(&self, request: CallRequest) -> Call {
+    fn call(&self, request: CallRequest, pass: Pass) -> Call {
         self.script(&serde_json::to_string(&request.messages).unwrap());
-        self.fake.call(request)
+        self.fake.call(request, pass)
     }
 
-    fn decide(&self, request: DecideRequest) -> Decide {
+    fn decide(&self, request: DecideRequest, pass: Pass) -> Decide {
         self.script(&request.input);
-        self.fake.decide(request)
+        self.fake.decide(request, pass)
     }
 
-    fn count(&self, request: CallRequest) -> svapna_provider::Counted {
-        self.fake.count(request)
+    fn count(&self, request: CallRequest, looked: &Looked) -> svapna_provider::Counted {
+        self.fake.count(request, looked)
     }
 
     fn estimate(&self, request: &CallRequest) -> u64 {

@@ -179,6 +179,11 @@ input[type="checkbox"] {
   overflow-wrap: anywhere;
 }
 
+.field textarea.is-number {
+  width: 12rem;
+  max-width: 100%;
+}
+
 .field input[type="number"] {
   width: calc(var(--space-6) * 4);
 }
@@ -894,6 +899,7 @@ input[type="checkbox"] {
 }
 
 .flush:focus-visible,
+.statusbar .usage:focus-visible,
 .flush-end:focus-visible,
 .memory-switch > :focus-visible {
   outline-offset: 1px;
@@ -1904,6 +1910,7 @@ input[type="checkbox"] {
   overflow: hidden;
   color: inherit;
   line-height: inherit;
+  text-align: start;
 }
 
 .usage-word {
@@ -1913,8 +1920,23 @@ input[type="checkbox"] {
 
 .usage > span {
   max-width: 100%;
+  height: 1lh;
   overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+}
+
+/* NL5: a piece that doesn't fit goes whole, so no number is ever cut. */
+.usage > span:not(.usage-word)::before {
+  content: "\200b";
+}
+
+.usage > span > span {
+  white-space: nowrap;
+}
+
+/* Beside the button's word, which the line never breaks after. */
+.usage > .usage-word + span {
+  max-width: calc(100% - 5em);
 }
 
 .status-line > .version {
@@ -5595,20 +5617,19 @@ dialog.card h3 {
   font-size: inherit;
 }
 
+.usage-page .usage-limit > p {
+  margin-top: 0;
+}
+
 .usage-limits {
   display: flex;
   flex-wrap: wrap;
   gap: 0 var(--space-6);
 }
 
-.usage-limits > .field {
+.usage-limits > div {
   flex: 1 1 20rem;
   min-width: 0;
-}
-
-.usage-limits textarea {
-  width: 12rem;
-  max-width: 100%;
 }
 
 .usage-limits .clear {

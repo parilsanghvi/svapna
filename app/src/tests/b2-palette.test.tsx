@@ -317,13 +317,14 @@ describe("T-B2-04 the empty box: the last chats first (PA2)", () => {
 });
 
 describe("T-B2-05 which actions are there (PA2)", () => {
-  const FEW = ["New chat", "Memory", KEYS, SIDEBAR, "Open the log"];
+  const FEW = ["New chat", "Memory", "Usage", KEYS, SIDEBAR, "Open the log"];
   const own = (...own1: string[]): string[] => [
     "New chat",
     HERE,
     ...own1,
     OWN,
     "Memory",
+    "Usage",
     KEYS,
     SIDEBAR,
     "Open the log",
@@ -344,6 +345,7 @@ describe("T-B2-05 which actions are there (PA2)", () => {
       "New chat",
       "Memory",
       "Dreams",
+      "Usage",
       KEYS,
       SIDEBAR,
       "Open the log",

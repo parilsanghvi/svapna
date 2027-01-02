@@ -8,6 +8,7 @@ use crate::cl::{
     Seen, Step, answer, bare, blocks, call, events, read, redacted, says, seal, stream, text,
     thinking,
 };
+use crate::p13::pass;
 use crate::rig::{Chat, R, call_ids, failed, grammar, ok, result, shape, until_quiet, user};
 
 /// The bytes without cache marks, up to the end of the last message's last block, and the rest.
@@ -74,7 +75,7 @@ async fn t06_a_tasks_requests_only_grow() {
     chat.step(&r, "").await;
     chat.turn(&r).await;
     chat.add(user("[svapna harness note] The answer had no text. Go on."));
-    let mut stopped = r.provider.call(chat.request.clone());
+    let mut stopped = r.provider.call(chat.request.clone(), pass());
     let heard = until_quiet(&mut stopped).await;
     drop(stopped);
     chat.keep(&heard);
@@ -263,7 +264,12 @@ async fn t16_the_stand_in_refuses_what_claude_refuses() {
         chat.say("Go.");
         chat.step(&r, "A").await;
         change(&mut chat);
-        let events = r.provider.call(chat.request.clone()).events.collect().await;
+        let events = r
+            .provider
+            .call(chat.request.clone(), pass())
+            .events
+            .collect()
+            .await;
         let error = svapna_provider::ProviderError::ReasoningRejected { message: Some(1) };
         assert_eq!(events.last(), Some(&Event::Error(error)));
         assert_eq!(r.cl.refused().len(), 1);

@@ -2728,12 +2728,23 @@ export class AppStore {
     return canHelp ? view.stopId : null;
   }
 
+  // b6 R3: the chat's newest stop, when a limit made it and a way on stands there.
+  limitStop(chatId: string): string | null {
+    const view = this.state.views[chatId];
+    const row = view?.rows.find(({ id }) => id === view.stopId);
+    return row?.kind === "stop" &&
+      row.limit !== null &&
+      this.picks.waysOf(chatId) !== null
+      ? row.id
+      : null;
+  }
+
   // pol1 TB3 to TB5: one press, one chat.resume; a chat that already runs or was closed is no error.
   async tryAgain(chatId: string, stopId: string): Promise<void> {
     if (
       this.state.connection !== "connected" ||
       this.state.tryingAgain[chatId] === stopId ||
-      this.stopToTry(chatId) !== stopId
+      (this.stopToTry(chatId) ?? this.limitStop(chatId)) !== stopId
     ) {
       return;
     }

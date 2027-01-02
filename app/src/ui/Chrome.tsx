@@ -1,5 +1,6 @@
 // The sidebar of chats grouped by project and the status line with its notices (P1.6 S1, S2, S11, S12, C28; sidebar T1 to T5).
 import {
+  Fragment,
   memo,
   useCallback,
   useEffect,
@@ -922,14 +923,21 @@ export function StatusLine({
             kind="ghost"
             className="usage"
             aria-label={USAGE_PAGE.today(calls)}
-            title={narrow || calls.length === 1 ? undefined : calls.join("\n")}
+            title={narrow ? undefined : calls.join("\n")}
             onClick={() => {
               store.openUsage();
             }}
           >
             <span className="usage-word">{USAGE_PAGE.title}</span>
             {calls.map((text) => (
-              <span key={text}>{text}</span>
+              <span key={text}>
+                {text.split(" \u00b7 ").map((piece, i) => (
+                  <Fragment key={piece}>
+                    {i > 0 && " "}
+                    <span>{i > 0 ? `\u00b7 ${piece}` : piece}</span>
+                  </Fragment>
+                ))}
+              </span>
             ))}
           </Button>
         )}

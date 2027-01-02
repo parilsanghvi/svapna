@@ -66,8 +66,9 @@ describe("T-C5-33 API keys in the palette (K2, PA2, PA3, PA7)", () => {
     await openPalette();
     const actions = group("Actions");
     const at = actions.indexOf(KEYS);
-    expect(actions.slice(at - 1, at + 2)).toEqual([
+    expect(actions.slice(at - 2, at + 2)).toEqual([
       "Dreams",
+      "Usage",
       KEYS,
       "Show or hide the sidebar",
     ]);

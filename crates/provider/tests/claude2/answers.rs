@@ -7,7 +7,7 @@ use crate::cl::{
     OPUS, Reply, Step, answer, block, call, ending, events, line, ping, read, redacted, says,
     start, stop, stream, text, thinking, usage, wire,
 };
-use crate::p13::{Capture, last, text_of, tool_calls};
+use crate::p13::{Capture, last, pass, text_of, tool_calls};
 use crate::rig::{Chat, R, call_ids, notes, simple, stored, until_quiet, user, with_notes};
 
 const CUT_NOTE: &str = "This part of the response was interrupted before it finished.";
@@ -159,7 +159,7 @@ async fn t23_the_stream_cut_into_any_pieces() {
     let mut first = None;
     for (n, way) in ways.into_iter().enumerate() {
         r.cl.push(wire(&said, way));
-        let call = r.provider.call(simple());
+        let call = r.provider.call(simple(), pass());
         let events = plain(&call.events.collect().await);
         let want = first.get_or_insert_with(|| events.clone());
         assert_eq!(&events, want, "way {n}");
@@ -387,7 +387,7 @@ async fn t26_when_a_note_goes_out() {
     for (upto, count) in [(whole, 1), (whole - 1, 0), (4, 0)] {
         for step in [Step::Stall, Step::Fail] {
             let r = R::new([stream(&said[..upto]).then([step.clone()])]);
-            let mut call = r.provider.call(with_notes());
+            let mut call = r.provider.call(with_notes(), pass());
             let heard = until_quiet(&mut call).await;
             assert_eq!(notes(&heard).len(), count, "{upto} {step:?}");
             assert_eq!(text_of(&heard), "", "{upto} {step:?}");

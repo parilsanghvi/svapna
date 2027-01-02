@@ -46,6 +46,7 @@ export function TextField({
   label,
   hideLabel = false,
   oneLine = true,
+  isNumber = false,
   rows = 5,
   value,
   error,
@@ -67,6 +68,7 @@ export function TextField({
   label: string;
   hideLabel?: boolean;
   oneLine?: boolean;
+  isNumber?: boolean;
   rows?: number;
   value: string;
   error: ReactNode;
@@ -110,7 +112,9 @@ export function TextField({
       <textarea
         ref={boxRef}
         id={id}
-        className={oneLine ? "one-line" : undefined}
+        className={
+          isNumber ? "one-line is-number" : oneLine ? "one-line" : undefined
+        }
         rows={oneLine ? 1 : rows}
         value={value}
         spellCheck={!oneLine}
