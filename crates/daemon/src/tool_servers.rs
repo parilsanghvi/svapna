@@ -174,9 +174,9 @@ pub fn connections(
 }
 
 /// `toolServers.refresh`: a failed reading is an answer; only what isn't the server's fault is refused.
-async fn refresh(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, ChatError> {
-    let p: ToolServersRefreshParams = params_as(params)?;
-    let (at, id) = (Arc::clone(shared), p.project_id);
+pub async fn refresh(shared: Arc<Shared>, params: Option<Value>) -> Result<Value, ChatError> {
+    let p: ToolServersRefreshParams = params_as(params.as_ref())?;
+    let (at, id) = (Arc::clone(&shared), p.project_id);
     let project = blocking(move || known_project(&at, &id)).await??;
     match shared
         .tool_connections
@@ -189,7 +189,7 @@ async fn refresh(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, 
         Err(Fault::NeedsOwnCopy) => return Err(ChatError::Reason(Reason::NotAService)),
         _ => {}
     }
-    let (at, id) = (Arc::clone(shared), p.server_id);
+    let (at, id) = (shared, p.server_id);
     let connection = blocking(move || at.tool_connections.connection(&project, &id)).await?;
     serde_json::to_value(ToolServersRefreshResult { connection }).map_err(|_| ChatError::Internal)
 }
@@ -233,7 +233,7 @@ pub fn greeting(book: &ToolServerBook, store: &Store) -> Option<ToolServersStatu
     Some(status)
 }
 
-/// Answers a `toolServers.*` method; `None` for any other.
+/// Answers a `toolServers.*` method but [`refresh`]; `None` for any other.
 pub async fn answer(
     shared: &Arc<Shared>,
     name: &str,
@@ -304,7 +304,6 @@ pub async fn answer(
             })
             .await
         }
-        method::TOOL_SERVERS_REFRESH => refresh(shared, params).await,
         method::TOOL_SERVERS_TOOLS => {
             run(shared, params, |shared, p: ToolServersToolsParams| {
                 tools(shared, &p)
@@ -313,10 +312,7 @@ pub async fn answer(
         }
         _ => return None,
     };
-    let changes = !matches!(
-        name,
-        method::TOOL_SERVERS_LIST | method::TOOL_SERVERS_REFRESH | method::TOOL_SERVERS_TOOLS
-    );
+    let changes = !matches!(name, method::TOOL_SERVERS_LIST | method::TOOL_SERVERS_TOOLS);
     if changes && outcome.is_ok() {
         let connections = Arc::clone(&shared.tool_connections);
         tokio::spawn(async move { connections.list_changed().await });

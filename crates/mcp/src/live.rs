@@ -495,6 +495,23 @@ impl ToolConnections {
         project: &ProjectId,
         server_id: &str,
     ) -> Result<(), Fault> {
+        let mut last = String::new();
+        loop {
+            let (fingerprint, read) = self.refresh_once(project, server_id).await?;
+            // An entry that was changed meanwhile is read as it is now; one that is off or gone fails above.
+            if read != Err(Fault::OffOrGone) || fingerprint == last {
+                return read;
+            }
+            last = fingerprint;
+        }
+    }
+
+    /// One reading, with the fingerprint of the entry it was for.
+    async fn refresh_once(
+        self: &Arc<Self>,
+        project: &ProjectId,
+        server_id: &str,
+    ) -> Result<(String, Result<(), Fault>), Fault> {
         let entry = match self.entry(project, server_id).await {
             Ok(entry) => entry,
             Err(fault) => {
@@ -523,7 +540,7 @@ impl ToolConnections {
         {
             readings.remove(&key);
         }
-        read
+        Ok((key.1, read))
     }
 
     async fn read_for_page(
@@ -628,11 +645,17 @@ impl ToolConnections {
             if good {
                 *held = Some(Arc::clone(&open));
                 let _using = Using::new(&open);
-                if open.link.list_is_old() {
+                let read = if open.link.list_is_old() {
                     slot.unless_ended(self.read_again(entry, who.project, &open))
-                        .await??;
+                        .await?
+                } else {
+                    Ok(())
+                };
+                // Reading a list on a new connection repeats no call, so this use goes on there (S6).
+                if !open.link.is_forgotten() {
+                    return read.map(|()| open);
                 }
-                return Ok(open);
+                *held = None;
             }
             let why = if open.fingerprint == entry.fingerprint {
                 Why::Unused
@@ -674,7 +697,7 @@ impl ToolConnections {
                 may_download: false,
             }));
         let is_same = read.as_ref().is_ok_and(|list| *list == before);
-        if open.saves && !is_same {
+        if open.saves && !is_same && !open.link.is_forgotten() {
             let read = read.as_ref().map(|list| (**list).clone());
             self.save(list_of(entry, project), &entry.name, project, read)
                 .await;

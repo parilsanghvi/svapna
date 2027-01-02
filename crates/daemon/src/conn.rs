@@ -590,6 +590,13 @@ impl Connection {
                     .spawn(async move { (id, method::DREAM_NOW, run.await) });
                 return;
             }
+            // A service may take its whole time to answer, and Stop must work meanwhile.
+            method::TOOL_SERVERS_REFRESH => {
+                let run = crate::tool_servers::refresh(Arc::clone(&self.shared), params.cloned());
+                self.waiting
+                    .spawn(async move { (id, method::TOOL_SERVERS_REFRESH, run.await) });
+                return;
+            }
             _ if let Some(name) = crate::pending::method_of(method) => {
                 let run = crate::pending::run(Arc::clone(&self.shared), name, params.cloned());
                 self.waiting.spawn(async move { (id, name, run.await) });
