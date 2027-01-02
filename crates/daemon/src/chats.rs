@@ -30,17 +30,18 @@ use svapna_protocol::{
     ChatDeleteParams, ChatDeleteResult, ChatDeletedParams, ChatEvent, ChatGetResult, ChatInfo,
     ChatKind, ChatListResult, ChatMode, ChatQueueChangedParams, ChatQueueResult, ChatRenameParams,
     ChatRenameResult, ChatResumeResult, ChatSendResult, ChatSetModeParams, ChatSetModeResult,
-    ChatSetModelParams, ChatSetModelResult, ChatStateChangedParams, ChatSubscribeResult,
-    ChatToolResultResult, ChatUnqueueResult, ChatUnsubscribeResult, ChatWaitsFor, GateAnswerParams,
-    GateAnswerResult, GateCardAnswer, GateResult, InvalidParamsData, InvalidParamsReason,
-    JsonRpcVersion, Notification, PermissionAnswerParams, PlanAcceptParams, PlanAcceptResult,
-    ProviderId, QueueNotice, QueuedMessage, ResumeCause, ReviewAnswer, ReviewAnswerParams,
-    ReviewDiffParams, ReviewDiffResult, RulesAcknowledgeParams, RulesAcknowledgeResult,
-    RulesRemoveParams, RulesRemoveResult, RulesStatusParams, ShellName, StopReason,
-    StoredChatEvent, SubscriptionEndedParams, SubscriptionEndedReason, TaskActionResult,
-    TaskBringBackParams, TaskBringBackResult, TaskClosedAs, TaskClosedBy, TaskRunState,
-    UserMessageSpan, method,
+    ChatSetModelParams, ChatSetModelResult, ChatSetThinkingLevelParams, ChatSetThinkingLevelResult,
+    ChatStateChangedParams, ChatSubscribeResult, ChatToolResultResult, ChatUnqueueResult,
+    ChatUnsubscribeResult, ChatWaitsFor, GateAnswerParams, GateAnswerResult, GateCardAnswer,
+    GateResult, InvalidParamsData, InvalidParamsReason, JsonRpcVersion, Notification,
+    PermissionAnswerParams, PlanAcceptParams, PlanAcceptResult, ProviderId, QueueNotice,
+    QueuedMessage, ResumeCause, ReviewAnswer, ReviewAnswerParams, ReviewDiffParams,
+    ReviewDiffResult, RulesAcknowledgeParams, RulesAcknowledgeResult, RulesRemoveParams,
+    RulesRemoveResult, RulesStatusParams, ShellName, StopReason, StoredChatEvent,
+    SubscriptionEndedParams, SubscriptionEndedReason, TaskActionResult, TaskBringBackParams,
+    TaskBringBackResult, TaskClosedAs, TaskClosedBy, TaskRunState, UserMessageSpan, method,
 };
+use svapna_provider::levels::{has_level, level_of, thinking_of};
 use svapna_provider::{OFFERED_MODELS, provider_of};
 use svapna_store::{
     Appended, ChatId, ChatMeta, ChatQueue, ChatState, ProjectId, Purge, QUEUE_ID_FIELD, QueueEntry,
@@ -144,6 +145,10 @@ struct ChatRt {
     model: Option<String>,
     /// `model` as it changes, for a run between two requests (Claude C4 S2, S3).
     model_tx: Option<watch::Sender<Option<String>>>,
+    /// The thinking level of its last `thinkingLevelChanged` record (TH4).
+    thinking: Option<String>,
+    /// `thinking` as it changes, for a run between two requests (TH6).
+    thinking_tx: Option<watch::Sender<Option<String>>>,
     /// The first model it was given since the daemon started, for want of a key before (Claude C3 M1).
     first_model: Option<String>,
     /// The task and place from which on Claude takes its own reasoning, once it refused some (Claude C3 R4).
@@ -1146,6 +1151,31 @@ impl ChatHub {
             .subscribe()
     }
 
+    /// The thinking level the user picked for the chat (TH4).
+    pub fn thinking(&self, chat: &ChatId) -> Option<String> {
+        let state = self.lock();
+        state.chats.get(chat).and_then(|rt| rt.thinking.clone())
+    }
+
+    fn set_thinking(&self, chat: &ChatId, level: Option<String>) {
+        let mut state = self.lock();
+        let rt = state.chats.entry(chat.clone()).or_default();
+        rt.thinking = level;
+        if let Some(tx) = &rt.thinking_tx {
+            tx.send_replace(rt.thinking.clone());
+        }
+    }
+
+    /// As [`Self::model_watch`], for the thinking level (TH6).
+    fn thinking_watch(&self, chat: &ChatId) -> watch::Receiver<Option<String>> {
+        let mut state = self.lock();
+        let rt = state.chats.entry(chat.clone()).or_default();
+        let level = &rt.thinking;
+        rt.thinking_tx
+            .get_or_insert_with(|| watch::Sender::new(level.clone()))
+            .subscribe()
+    }
+
     /// The chat's mode as it changes (A3 M9).
     fn mode_watch(&self, chat: &ChatId) -> watch::Receiver<ChatMode> {
         let mut state = self.lock();
@@ -2009,6 +2039,10 @@ impl EventSink for RunSink {
         Some(self.hub.model_watch(chat_id))
     }
 
+    fn thinking_watch(&self, chat_id: &ChatId) -> Option<watch::Receiver<Option<String>>> {
+        Some(self.hub.thinking_watch(chat_id))
+    }
+
     fn reasoning_from(&self, chat_id: &ChatId, task_id: &str) -> Option<usize> {
         let state = self.hub.lock();
         let (task, from) = state.chats.get(chat_id)?.reasoning_from.as_ref()?;
@@ -2376,6 +2410,7 @@ pub fn chat_info(meta: &ChatMeta, hub: &ChatHub, models: &ModelBook) -> ChatInfo
         provider: model.as_deref().map(provider_of),
         model,
         start_model: models.unlisted_start(meta),
+        thinking_pick: hub.thinking(&meta.chat_id),
         waits_for: hub.waits_for(&meta.chat_id),
     }
 }
@@ -2456,8 +2491,13 @@ pub async fn list(shared: &Arc<Shared>) -> Result<Value, ChatError> {
     })
     .await?
     .map_err(ChatError::Store)?;
+    let used = chats
+        .iter()
+        .flat_map(|chat| [chat.model.as_deref(), chat.start_model.as_deref()]);
+    let thinking = thinking_of(used.flatten());
     serde_json::to_value(ChatListResult {
         chats,
+        thinking: Some(thinking),
         auto_availability: Some(shared.auto.availability()),
         shell,
         models: Some(models),
@@ -2541,6 +2581,7 @@ fn run_settings(config: &svapna_store::Config, model: Option<String>) -> RunSett
         model,
         layer1_retries: config.layer1_retries(),
         budgets: config.context_budgets(),
+        history_tokens: config.history_tokens().clone(),
     }
 }
 
@@ -3536,6 +3577,9 @@ fn store_send_held(
             settings.prompt_version,
             settings.model.as_deref(),
         );
+        let model = settings.model.as_deref();
+        let level = model.and_then(|model| level_of(model, hub.thinking(chat).as_deref()));
+        record.insert(records::THINKING_FIELD.to_owned(), json!(level));
         record.extend(sending.config_fields.clone());
         // O2: the open record holds the start commit when the clone is ready now.
         if let Some(ready) = &ready {
@@ -4096,6 +4140,7 @@ struct Repaired {
     queue: Option<(ChatQueue, bool)>,
     mode: ChatMode,
     model: Option<String>,
+    thinking: Option<String>,
     review_card: Option<(String, ChatMode)>,
     gate_card: Option<String>,
     rest: Rest,
@@ -4187,6 +4232,7 @@ fn repair_at_start(
             ..rest
         },
         model: tail.model,
+        thinking: tail.thinking,
     })
 }
 
@@ -4235,6 +4281,7 @@ pub fn repair_all(
             Ok(repaired) => {
                 hub.set_mode(&chat, repaired.mode);
                 hub.set_model(&chat, repaired.model);
+                hub.set_thinking(&chat, repaired.thinking);
                 hub.set_pending_review(&chat, repaired.review_card);
                 hub.set_pending_gate(&chat, repaired.gate_card);
                 hub.set_rest(&chat, repaired.rest);
@@ -5835,6 +5882,42 @@ fn store_model(
     Ok(ChatSetModelResult {
         new_chats_keep_theirs: kept.map(|_| true),
     })
+}
+
+/// `chat.setThinkingLevel` (TH5, b5 TL2): a `thinkingLevelChanged` record, which the chat's next request follows.
+pub async fn set_thinking_level(
+    shared: &Arc<Shared>,
+    params: Option<&Value>,
+) -> Result<Value, ChatError> {
+    let p: ChatSetThinkingLevelParams = params_as(params)?;
+    let id = ChatId::parse(&p.chat_id).map_err(|_| ChatError::InvalidParams)?;
+    known(shared, &id).await?;
+    let task_shared = Arc::clone(shared);
+    blocking(move || store_level(&task_shared, &id, &p.level)).await??;
+    serde_json::to_value(ChatSetThinkingLevelResult {}).map_err(|_| ChatError::Internal)
+}
+
+/// Blocking.
+fn store_level(shared: &Shared, chat: &ChatId, level: &str) -> Result<(), ChatError> {
+    let (store, hub) = (&shared.store, &shared.chats);
+    let meta = store.chat_meta(chat)?;
+    let model = shared.models.of_chat(&meta, hub);
+    let model = model.filter(|_| meta.kind != ChatKind::Onboarding);
+    let model = model.filter(|model| has_level(model, level));
+    let model = model.ok_or(ChatError::Reason(InvalidParamsReason::UnsupportedLevel))?;
+    let pick = (level_of(&model, None) != Some(level)).then(|| level.to_owned());
+    let lock = hub.write_lock(chat);
+    let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    if hub.thinking(chat) == pick {
+        return Ok(());
+    }
+    let event = ChatEvent::ThinkingLevelChanged {
+        level: pick.clone(),
+    };
+    let stored = store.append_message_quiet(chat, &records::record_body(&event, Map::new()))?;
+    hub.set_thinking(chat, pick);
+    hub.publish_event(chat, &stored, &event);
+    Ok(())
 }
 
 /// The mode's wire name, for the diagnostics log.

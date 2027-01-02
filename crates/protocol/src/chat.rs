@@ -14,7 +14,7 @@ use crate::gate::{
     GateCardAnswer, GateChange, GateFailed, GateLayer, GateLayerKind, GateOutput, GatePlan,
     GateResult, PromptGateCheck, TaskGate,
 };
-use crate::models::JobModels;
+use crate::models::{JobModels, ModelThinking};
 use crate::permission::{ChatMode, PermissionAnswer, PermissionReason};
 use crate::project_config::{ProjectConfigProposal, ReviewLevel};
 use crate::provider::{AuthStop, DeclineStop, ProviderId};
@@ -169,6 +169,9 @@ pub struct ChatInfo {
     /// The model the chat started on, when the menu doesn't have it (Claude C5 W2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_model: Option<String>,
+    /// The thinking level the user picked; absent while each model thinks at its own default (b5 TL7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking_pick: Option<String>,
     /// What it waits for besides a card (pol3 CE5); absent for nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits_for: Option<ChatWaitsFor>,
@@ -201,6 +204,9 @@ pub struct ChatListResult {
     /// The model each job uses now (Claude C4 J5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub models: Option<JobModels>,
+    /// The thinking levels of every model a chat here uses or may use (b5 TL7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<Vec<ModelThinking>>,
 }
 
 /// Params of `chat.get` (M3).
@@ -974,6 +980,11 @@ pub enum ChatEvent {
         /// The one before; absent when the chat had none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         before: Option<String>,
+    },
+    /// The user picked how hard the chat's model thinks; no request tells of it (TH5, b5 TL2).
+    ThinkingLevelChanged {
+        /// The level, by the provider's name for it; null when the chat follows each model's default again.
+        level: Option<String>,
     },
     /// Auto asks the user about each command that svapna's rules don't settle, for as long as the check's model stays; once per chat and model of the chat (Claude C3 J5, J6).
     AutoCheckOff {

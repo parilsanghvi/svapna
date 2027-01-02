@@ -86,7 +86,12 @@ async fn t03_the_agent_cant_switch() {
     let chat = crate::a3::chat_in(&t, &mut c, &w, "ask").await;
     let frame = |id: usize, method: &str, params: Value| json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
     let model = json!({ "chatId": chat.id, "model": SONNET });
-    let mut frames = vec![hello_frame(), frame(2, "chat.setModel", model)];
+    let level = json!({ "chatId": chat.id, "level": "low" });
+    let mut frames = vec![
+        hello_frame(),
+        frame(2, "chat.setModel", model),
+        frame(3, "chat.setThinkingLevel", level),
+    ];
     for job in ["autoChecks", "endCheck", "dreams"] {
         let params = json!({ "job": job, "model": SONNET });
         frames.push(frame(frames.len() + 1, "models.set", params));

@@ -114,6 +114,7 @@ export function isTextDelta(e: ChatEvent): boolean {
     case "chatMoved":
     case "remembered":
     case "modelChanged":
+    case "thinkingLevelChanged":
     case "autoCheckOff":
     case "agentNote":
     case "planProposed":

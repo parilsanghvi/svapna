@@ -13,6 +13,8 @@ pub const MODEL_COPY_FIELD: &str = "modelCopy";
 pub const FINISH_KIND_FIELD: &str = "finishKind";
 /// The stored-only field of a `messageStarted` record: the model that was called (Claude C3 M4).
 pub const MODEL_FIELD: &str = "model";
+/// The field of a `modelCall` log record and a task's open record: the thinking level sent, null for a model without any (TH11, TH12).
+pub const THINKING_FIELD: &str = "thinkingLevel";
 /// The `finishReason` of a message whose model declined to answer (Claude C3 D2).
 pub const DECLINED: &str = "declined";
 /// The `finishReason` of a message dropped for another model before anything of it came (Claude C4 S3).

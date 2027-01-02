@@ -12,6 +12,7 @@ pub mod fixture;
 pub mod gemini;
 mod json;
 pub mod keychain;
+pub mod levels;
 pub mod providers;
 pub mod retry;
 pub mod scrub;

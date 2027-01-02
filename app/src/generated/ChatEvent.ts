@@ -374,7 +374,11 @@ model: string,
 /**
  * The one before; absent when the chat had none.
  */
-before?: string | null, } | { "type": "autoCheckOff", 
+before?: string | null, } | { "type": "thinkingLevelChanged", 
+/**
+ * The level, by the provider's name for it; null when the chat follows each model's default again.
+ */
+level: string | null, } | { "type": "autoCheckOff", 
 /**
  * Why: `notReady` or `notMeasured`.
  */
