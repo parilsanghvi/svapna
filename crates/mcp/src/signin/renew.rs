@@ -37,6 +37,8 @@ pub struct SignIn {
     around: Around,
     limit: Duration,
     now: Mutex<Now>,
+    /// Held from the choice of what to write to the end of the write, so an older one never comes last.
+    writing: Mutex<()>,
     going: Mutex<Option<Going>>,
     /// Whether the entry no longer names it.
     is_over: AtomicBool,
@@ -70,6 +72,7 @@ impl SignIn {
             around,
             limit,
             now: Mutex::default(),
+            writing: Mutex::default(),
             going: Mutex::default(),
             is_over: AtomicBool::new(false),
         })
@@ -104,6 +107,7 @@ impl SignIn {
 
     /// Brings memory and key store together at the start of a use; it blocks (K4, K7).
     pub fn load(&self) -> Result<(), Fault> {
+        let writing = lock(&self.writing);
         let unwritten = {
             let now = lock(&self.now);
             now.kept.clone().filter(|_| now.is_unwritten)
@@ -112,8 +116,10 @@ impl SignIn {
             self.write(&kept);
             return Ok(());
         }
+        drop(writing);
         let read = self.book.read_sign_in(&self.server_id, &self.places);
         let read = read.map_err(|_| Fault::KeyUnavailable)?;
+        let read = read.filter(|kept| kept.is_for(self.address.expose()));
         if let Some(kept) = &read {
             self.book.saw_secrets(&self.server_id, kept.secrets());
         }
@@ -151,6 +157,12 @@ impl SignIn {
                 is_unwritten,
             };
         }
+    }
+
+    /// Writes what came after the sign-in in memory.
+    fn write_next(&self, kept: Kept) {
+        let _writing = lock(&self.writing);
+        self.write(&self.next(kept));
     }
 
     /// The next sign-in after `old`: its number goes up only from one that is written, so the two places keep taking turns.
@@ -210,8 +222,8 @@ impl SignIn {
         if !kept.can_renew() {
             if kept.tokens.is_some() {
                 let me = Arc::clone(self);
-                let ended = self.next(kept.ended(false));
-                let _ = tokio::task::spawn_blocking(move || me.write(&ended)).await;
+                let ended = kept.ended(false);
+                let _ = tokio::task::spawn_blocking(move || me.write_next(ended)).await;
             }
             return Err(Fault::SignInAgain);
         }
@@ -273,10 +285,10 @@ impl SignIn {
                 .filter(|kept| kept.text().is_some());
             (renewed.ok_or(Fault::SignInNotReached)?, Ok(()))
         };
-        let (me, new) = (Arc::clone(self), self.next(new));
+        let me = Arc::clone(self);
         // Seen before it is used, so that every text of the server is blanked out.
         self.book.saw_secrets(&self.server_id, new.secrets());
-        let _ = tokio::task::spawn_blocking(move || me.write(&new)).await;
+        let _ = tokio::task::spawn_blocking(move || me.write_next(new)).await;
         outcome
     }
 

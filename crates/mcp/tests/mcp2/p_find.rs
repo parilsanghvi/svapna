@@ -1,4 +1,4 @@
-//! From the press to the link, and what is refused on the way: T-MCP6-7 to 9, 12 and 55 to 57.
+//! From the press to the link, and what is refused on the way: T-MCP6-7 to 9, 12, 55 to 57, 61 and 63.
 
 use std::time::Duration;
 
@@ -518,6 +518,64 @@ async fn s09_two_sign_in_servers() {
     .await;
 }
 
+/// T-MCP6-61: of 20 named sign-in servers the first good one is used; of more than 20 nobody is asked; and finding ends after 20 documents.
+#[tokio::test]
+async fn s61_many_sign_in_servers() {
+    let p = P::new("s61");
+    let p = &p;
+    let rows = [("first of 20", 20), ("first of 21", 21), ("last of 20", 20)];
+    join_all(rows.map(|(name, count)| async move {
+        let site = Site::new();
+        let gone = (1..count).map(|n| site.fs.url_of(&format!("/gone{n}")));
+        let mut servers: Vec<String> = gone.collect();
+        let at = if name == "last of 20" { count - 1 } else { 0 };
+        servers.insert(at, site.fa.base());
+        site.describes(|details| details["authorization_servers"] = json!(servers));
+        let id = p.add_site(name, &site);
+        let link = p.press(&id).await;
+        p.con.cancel_sign_in(&id).await;
+        let seen = site.fs.seen();
+        let asked = seen.iter().filter(|one| one.path.contains("gone")).count();
+        if name == "first of 20" {
+            assert!(link.is_some(), "{:?}", p.fault(&id));
+            return;
+        }
+        assert_eq!(
+            (link, p.why(&id)),
+            (None, Some(Why::SignInFailed)),
+            "{name}"
+        );
+        assert!(site.fa.door.seen().is_empty(), "{name}");
+        let most = if count > 20 { 0 } else { 19 };
+        assert!(asked <= most, "{name}: {asked} documents");
+    }))
+    .await;
+}
+
+/// T-MCP6-61: nearly 1 MB of rights in the service's details, or a 401 whose header is full of them, holds nobody up; the link would be too long.
+#[tokio::test]
+async fn s61_many_rights_before_the_link() {
+    let p = P::new("s61b");
+    for name in ["In the details", "In the header"] {
+        let site = Site::new();
+        if name == "In the details" {
+            let rights = many_rights(20, 43_000);
+            site.describes(|details| details["scopes_supported"] = json!(rights));
+            let address = site.fs.url_of(&site.details_path());
+            site.challenges(&[&format!("Bearer resource_metadata=\"{address}\"")]);
+        } else {
+            site.asks_for(&many_rights(5, 50_000).join(" "));
+        }
+        let id = p.add_site(name, &site);
+        let took = best_of_three(async || {
+            assert_eq!(p.press(&id).await, None, "{name}");
+        })
+        .await;
+        assert_eq!(p.why(&id), Some(Why::SignInFailed), "{name}");
+        assert!(took < SOON, "{name}: {took:?}");
+    }
+}
+
 /// T-MCP6-9: finding has a limit of its own for all of it, and the one that didn't answer is named.
 #[tokio::test]
 async fn s09_finding_takes_too_long() {
@@ -845,6 +903,60 @@ async fn s57_a_parent_without_the_secret() {
     let p = P::new("s57b");
     let link = secret_press(&p, "A parent", true, Some("/team")).await;
     assert!(link.is_none());
+}
+
+/// T-MCP6-63: a `resource` in the sign-in server's own description doesn't hide that the link would name the ticked path.
+#[tokio::test]
+async fn s63_a_name_in_the_other_description() {
+    let p = P::new("s63");
+    let site = Site::at(&format!("/team/{IN_PATH}/mcp"));
+    site.fa.says("resource", json!(site.fs.url_of("/")));
+    let mut server = service("Wiki", &site.url(), None);
+    hide(&mut server, true, None);
+    let id = p.add(&server);
+    assert_eq!(p.press(&id).await, None);
+    assert_eq!(p.why(&id), Some(Why::NoSignIn));
+    for seen in site.fa.door.seen() {
+        let all = format!("{} {}", seen.head, seen.raw);
+        assert!(!all.contains(IN_PATH), "{all}");
+    }
+    let view = serde_json::to_string(&p.sign_in(&id)).expect("JSON");
+    assert!(!view.contains(IN_PATH), "{view}");
+}
+
+/// T-MCP6-63: where the service names a parent and no sign-in server, the older way uses that name in the link, at the exchange and at each renewal, to the letter.
+#[tokio::test]
+async fn s63_one_name_all_the_way() {
+    let p = P::new("s63b");
+    for parent in ["/a", "", "/"] {
+        let site = Site::at("/a/mcp");
+        older(&site, AS_PATH, |details, _| {
+            details["authorization_response_iss_parameter_supported"] = json!(true);
+        });
+        let named = site.fs.url_of(parent);
+        site.page(
+            &site.details_path(),
+            document(&json!({ "resource": named })),
+        );
+        let id = p.add_site(&format!("Row {}", parent.len()), &site);
+        let link = p.link(&id).await;
+        assert_eq!(link_field(&link, "resource"), named);
+        let issuer = encoded(&site.fs.url_of(""));
+        let _ = visit(&format!("{}&iss={issuer}", site.fa.allow(&link))).await;
+        p.is_signed(&id).await;
+        for _ in 0..2 {
+            p.clock.on(3_590);
+            assert_eq!(text(p.call("ch1", &id).await), "issue 1", "{parent}");
+        }
+        let mut sent = site.fa.seen(Door::Exchange);
+        sent.extend(site.fa.seen(Door::Renewal));
+        assert_eq!(sent.len(), 3, "{parent}");
+        for seen in sent {
+            let form = fields_of(&seen.raw);
+            assert_eq!(field(&form, "resource"), Some(named.as_str()));
+        }
+        site.fa.assert_strict();
+    }
 }
 
 /// The fault of a press where FA's sign-in page has this address, or the link and its host.

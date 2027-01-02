@@ -1,5 +1,6 @@
 //! What is kept of a sign-in (V2.6 MCP6 K3) and what an answer with a token must be (S9); where it is kept is the list's matter.
 
+use std::collections::HashSet;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -230,12 +231,13 @@ pub struct Answer {
 
 /// The rights in a text that names them one after another; what can't be a right is left out.
 pub fn rights_in(text: &str) -> Vec<String> {
+    let mut once = HashSet::new();
     let mut rights: Vec<String> = Vec::new();
     for right in text.split_ascii_whitespace() {
         let is_right = right
             .bytes()
             .all(|b| b.is_ascii_graphic() && b != b'"' && b != b'\\');
-        if is_right && !rights.iter().any(|one| one == right) {
+        if is_right && once.insert(right) {
             rights.push(right.to_owned());
         }
     }

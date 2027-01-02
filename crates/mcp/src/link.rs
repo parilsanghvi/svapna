@@ -26,17 +26,12 @@ use serde_json::{Map, Value};
 use svapna_protocol::Secret;
 use tokio::sync::watch;
 
-use crate::book::Seen;
 use crate::fault::{CallFailure, Fault, server_words, without_escapes};
+use crate::hides::Hides;
 use crate::live::MAX_MESSAGE_BYTES;
 use crate::program::{Admitted, Pipes, Program};
 use crate::service::{ServiceClient, fault_in, is_nameless};
 use crate::tools::{Pages, ToolList};
-
-/// The values shorter than this aren't blanked out: they are words like `true` (point 34).
-const MIN_HIDDEN_CHARS: usize = 8;
-/// What stands where a kept value was.
-const HIDDEN: &str = "[hidden by svapna]";
 
 /// One part of a result.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,99 +154,6 @@ fn new_or_old() -> ClientLifecycleMode {
 fn only_knows_old(e: &ClientInitializeError) -> bool {
     matches!(e, ClientInitializeError::NoCompatibleProtocolVersion { server_supported, .. }
         if server_supported.iter().any(|v| v.has_initialize() && ProtocolVersion::KNOWN_VERSIONS.contains(v)))
-}
-
-/// Blanks out the values svapna keeps for a server, wherever its words repeat them.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct Hides {
-    /// Known from the start, the longest first.
-    fixed: Arc<Vec<Secret>>,
-    /// Those of its sign-in, which change while it is used (V2.6 MCP6 U9).
-    seen: Option<Seen>,
-}
-
-fn is_long(value: &Secret) -> bool {
-    value.expose().chars().count() >= MIN_HIDDEN_CHARS
-}
-
-impl Hides {
-    pub(crate) fn new(values: impl IntoIterator<Item = Secret>) -> Self {
-        let mut values: Vec<Secret> = values.into_iter().filter(is_long).collect();
-        values.sort_by_key(|v| std::cmp::Reverse(v.expose().len()));
-        Self {
-            fixed: Arc::new(values),
-            seen: None,
-        }
-    }
-
-    pub(crate) fn and_seen(self, seen: Seen) -> Self {
-        Self {
-            seen: Some(seen),
-            ..self
-        }
-    }
-
-    pub(crate) fn blank(&self, text: &str) -> String {
-        let blanked = |text: String, value: &Secret| text.replace(value.expose(), HIDDEN);
-        let text = match &self.seen {
-            None => text.to_owned(),
-            Some(seen) => {
-                let seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
-                let mut seen: Vec<Secret> = seen.iter().filter(|v| is_long(v)).cloned().collect();
-                seen.sort_by_key(|v| std::cmp::Reverse(v.expose().len()));
-                seen.iter().fold(text.to_owned(), blanked)
-            }
-        };
-        self.fixed.iter().fold(text, blanked)
-    }
-
-    fn blank_all(&self, value: &mut Value) {
-        match value {
-            Value::String(text) => *text = self.blank(text),
-            Value::Array(items) => items.iter_mut().for_each(|item| self.blank_all(item)),
-            Value::Object(map) => {
-                *map = std::mem::take(map)
-                    .into_iter()
-                    .map(|(key, mut item)| {
-                        self.blank_all(&mut item);
-                        (self.blank(&key), item)
-                    })
-                    .collect();
-            }
-            _ => {}
-        }
-    }
-
-    /// Text without kept values and control characters; blanked out twice, so an escape inside a value doesn't hide it.
-    pub(crate) fn clean(&self, text: &str) -> String {
-        self.blank(&without_escapes(&self.blank(text)))
-    }
-
-    /// The server's raw words in a fault made fit to show.
-    fn fault(&self, fault: Fault) -> Fault {
-        let end = |text: &str| server_words(&self.clean(text), true);
-        let start = |text: &str| server_words(&self.clean(text), false);
-        match fault {
-            Fault::StartFailed { code, text } => Fault::StartFailed {
-                code,
-                text: end(&text),
-            },
-            Fault::EndedByItself { code, text } => Fault::EndedByItself {
-                code,
-                text: end(&text),
-            },
-            Fault::ServerSaid { text } => Fault::ServerSaid { text: start(&text) },
-            Fault::MovedTo { address } => Fault::MovedTo {
-                address: start(&address),
-            },
-            fault => fault,
-        }
-    }
-}
-
-/// Blanks out `hidden` in every text of a value, names included.
-pub fn blank_out(hidden: &[Secret], value: &mut Value) {
-    Hides::new(hidden.iter().cloned()).blank_all(value);
 }
 
 /// Why a connection was ended from svapna's side.

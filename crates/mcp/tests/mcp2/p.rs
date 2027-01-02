@@ -5,7 +5,7 @@ use std::io::{Error, ErrorKind};
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
 use svapna_mcp::{
@@ -32,6 +32,28 @@ use crate::sweep::sweep;
 
 /// The most UTF-16 units of one part of a kept value.
 const PART: usize = 1_200;
+
+/// Room for a long list on a slow and busy PC; comparing each of its entries with all before it takes many times as long.
+pub const SOON: Duration = Duration::from_secs(3);
+
+/// The shortest of up to three runs; the first one that ends [`SOON`] is enough.
+pub async fn best_of_three(run: impl AsyncFn()) -> Duration {
+    let mut shortest = Duration::MAX;
+    for _ in 0..3 {
+        let began = Instant::now();
+        run().await;
+        shortest = shortest.min(began.elapsed());
+        if shortest < SOON {
+            break;
+        }
+    }
+    shortest
+}
+
+/// So many rights of `width` letters, all different.
+pub fn many_rights(width: usize, count: usize) -> Vec<String> {
+    (0..count).map(|n| format!("{n:0width$x}")).collect()
+}
 
 /// CLOCK, which stands still until the test moves it.
 #[derive(Clone)]

@@ -1,14 +1,17 @@
-//! A sign-in in use: the token on each request, renewals, a 401, a 403, and what is blanked out. T-MCP6-24 to 27 and 29 to 33.
+//! A sign-in in use: the token on each request, renewals, a 401, a 403, and what is blanked out. T-MCP6-24 to 27, 29 to 33, 61, 62 and 65.
 
 use std::fmt::Debug;
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::future::join_all;
 use serde_json::{Value, json};
-use svapna_mcp::{CallFailure, Fault, Limits, ToolResult};
-use svapna_protocol::{NewToolServer, ToolServerFaultKind as Kind, ToolServerSignInState as State};
+use svapna_mcp::{CallFailure, Fault, Limits, ToolResult, blank_out};
+use svapna_protocol::{
+    NewToolServer, Secret, ToolServerFaultKind as Kind, ToolServerSignInFaultKind as Why,
+    ToolServerSignInState as State,
+};
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Metadata, Subscriber};
@@ -973,4 +976,154 @@ async fn s29_no_answer_in_time() {
     let called = failed(p.call("ch1", &id).await);
     assert_eq!(called, (Kind::SignInNotReached, false));
     never.set();
+}
+
+/// T-MCP6-61: an answer with nearly 1 MB of rights at the exchange, and a 403 whose header is full of them, hold nobody up.
+#[tokio::test]
+async fn s61_many_rights_after_the_link() {
+    let p = P::new("s61c");
+    let site = Site::new();
+    let rights = many_rights(20, 43_000).join(" ");
+    site.fa.gives(move |answer| answer["scope"] = json!(rights));
+    let id = p.add_site("In the answer", &site);
+    let took = best_of_three(async || {
+        let link = p.link(&id).await;
+        let _ = visit(&site.fa.allow(&link)).await;
+        p.is_over(&id).await;
+    })
+    .await;
+    assert_eq!(p.why(&id), Some(Why::SignInFailed), "over the limit");
+    assert!(took < SOON, "an answer: {took:?}");
+
+    let (site, id) = p.signed("In the header").await;
+    let rights = many_rights(5, 50_000).join(" ");
+    let challenge = format!("Bearer error=\"insufficient_scope\", scope=\"{rights}\"");
+    site.on("tools/call", move |_| {
+        let header = [("www-authenticate", challenge.as_str())];
+        page(403, &header, "text/plain", "")
+    });
+    let took = best_of_three(async || {
+        let called = failed(p.call("ch1", &id).await);
+        assert_eq!(called, (Kind::NeedsMoreRights, false));
+    })
+    .await;
+    assert!(took < SOON, "a 403: {took:?}");
+    let more = p.sign_in(&id).and_then(|s| s.needs_more);
+    let chars: usize = more.expect("rights").iter().map(String::len).sum();
+    assert!((1..=2_000).contains(&chars), "{chars}");
+}
+
+const MASK: &str = "[hidden by svapna]";
+
+fn blanked(values: &[&str], mut value: Value) -> Value {
+    let hidden = values.iter().map(|one| Secret::new((*one).to_owned()));
+    blank_out(&hidden.collect::<Vec<Secret>>(), &mut value);
+    value
+}
+
+/// T-MCP6-62: of values inside one another the longest is hidden whole, two side by side both are, and so is the name of a field; 7 characters are no secret.
+#[test]
+fn s62_what_is_hidden() {
+    let small = "TESTONLY-small";
+    let [around, behind] = [
+        "TESTONLY-around-TESTONLY-small-end",
+        "TESTONLY-small-and-more",
+    ];
+    let rows = [
+        (
+            [small, around],
+            format!("a {around} b {small}"),
+            format!("a {MASK} b {MASK}"),
+        ),
+        (
+            [small, behind],
+            format!("a {behind} b {small}"),
+            format!("a {MASK} b {MASK}"),
+        ),
+        (
+            [around, behind],
+            format!("{around}{behind}"),
+            format!("{MASK}{MASK}"),
+        ),
+        (
+            ["seven77", "eight888"],
+            "seven77 eight888".to_owned(),
+            format!("seven77 {MASK}"),
+        ),
+    ];
+    for ([first, second], text, want) in rows {
+        for values in [[first, second], [second, first]] {
+            assert_eq!(blanked(&values, json!(text)), want, "{values:?}");
+        }
+    }
+    let deep = json!({ "list": [{ small: [small, 5, { "x": around }] }] });
+    let want = json!({ "list": [{ MASK: [MASK, 5, { "x": MASK }] }] });
+    assert_eq!(blanked(&[small, around], deep), want);
+}
+
+/// The shortest of three times in which so many secrets are looked for in 50,000 short strings.
+fn time_for(secrets: usize) -> Duration {
+    let hidden: Vec<Secret> = (1..=secrets).map(|n| Secret::new(at(n))).collect();
+    let short = json!(vec!["a short line of text"; 50_000]);
+    let runs = (0..3).map(|_| {
+        let mut value = short.clone();
+        let began = Instant::now();
+        blank_out(&hidden, &mut value);
+        began.elapsed()
+    });
+    runs.min().expect("three runs")
+}
+
+/// T-MCP6-62: a hundred secrets take about as long as one, and not a hundred times as long.
+#[test]
+fn s62_one_pass_for_all() {
+    let (single, hundred) = (time_for(1), time_for(100));
+    assert!(hundred < single * 10, "{single:?} and {hundred:?}");
+}
+
+/// T-MCP6-65, 62: with 60 renewals on one connection the newest tokens and the app's secret are hidden in each answer, also after a 401 and in a long one, and still count.
+#[tokio::test]
+async fn s65_after_many_renewals() {
+    let p = P::new("s65");
+    let site = Site::new();
+    site.fa.gives_secret("client_secret_post", CSECRET, 0);
+    let id = p.add_site("Wiki", &site);
+    p.sign(&site, &id).await;
+    assert_eq!(p.look("ch1", &id).await, Ok(2));
+    site.on("tools/call", |seen| {
+        let access = seen.header("authorization").unwrap_or_default();
+        let renewal = access.replacen("-AT", "-RT", 1);
+        let text = format!("{access} {renewal} {CSECRET}");
+        let count = if seen.input()["number"] == 1 {
+            1
+        } else {
+            5_000
+        };
+        let result = json!({
+            "content": [{ "type": "text", "text": text }],
+            "structuredContent": { "lines": vec!["a short line"; count], "all": text },
+        });
+        answer(seen, result)
+    });
+    let hides_all = async |number: u64| {
+        let told = all_of(&p.call_with("ch1", &id, number).await);
+        assert!(told.contains(MASK), "{told}");
+        assert!(!told.contains("TESTONLY"), "{told}");
+    };
+    for _ in 0..59 {
+        p.clock.on(3_590);
+        hides_all(1).await;
+    }
+    site.fa.spoils();
+    hides_all(1).await;
+    assert_eq!(site.fa.count(Door::Renewal), 60);
+    let took = best_of_three(async || hides_all(2).await).await;
+    assert!(took < SOON, "{took:?}");
+    let all = p.book.secrets().expect("the secrets");
+    for secret in [at(61), rt(61), CSECRET.to_owned()] {
+        assert!(
+            all.iter().any(|(_, one)| one.expose() == secret),
+            "{secret}"
+        );
+    }
 }

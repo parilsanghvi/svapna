@@ -21,6 +21,7 @@ use svapna_store::{
 use crate::build::{self, NewValue, Origin};
 use crate::check::{self, Refused};
 use crate::file::{self, EMPTY_LIST, MAX_LIST_BYTES, MAX_SERVERS};
+use crate::hides::Seen;
 use crate::kept::{KeptId, KeptValues, NoValue};
 use crate::parts;
 use crate::record::{Record, Unfinished};
@@ -100,12 +101,6 @@ pub(crate) enum KeepFault {
     /// The key store didn't take it.
     NotStored,
 }
-
-/// The secrets of one server's sign-ins since svapna started, the newest last.
-pub(crate) type Seen = Arc<Mutex<Vec<Secret>>>;
-
-/// The most of them that are remembered.
-const MAX_SEEN: usize = 100;
 
 /// A server as it is used: its values are read, and only for it (K7).
 #[derive(Debug, Clone)]
@@ -835,7 +830,7 @@ impl ToolServerBook {
     /// The secrets of a server's sign-in, the newest and those used since svapna started (V2.6 MCP6 U9).
     fn sign_in_secrets(&self, server: &Server) -> Vec<Secret> {
         let seen = self.seen(&server.id);
-        let is_first = lock(&seen).is_empty();
+        let is_first = lock(&seen).all().is_empty();
         if let Some(places) = server.sign_in().filter(|_| is_first) {
             for place in places.both() {
                 if let Ok(Some(kept)) = self.kept_sign_in(server, place) {
@@ -843,7 +838,7 @@ impl ToolServerBook {
                 }
             }
         }
-        lock(&seen).clone()
+        lock(&seen).all().to_vec()
     }
 
     /// The list of a server's secrets, which grows with each renewal.
@@ -854,15 +849,7 @@ impl ToolServerBook {
 
     /// Notes secrets of a sign-in, before anything can repeat them.
     pub(crate) fn saw_secrets(&self, server_id: &str, secrets: Vec<Secret>) {
-        let seen = self.seen(server_id);
-        let mut seen = lock(&seen);
-        for secret in secrets {
-            if !seen.contains(&secret) {
-                seen.push(secret);
-            }
-        }
-        let over = seen.len().saturating_sub(MAX_SEEN);
-        seen.drain(..over);
+        lock(&self.seen(server_id)).note(secrets);
     }
 
     /// What one place holds of a sign-in; `None` when it is empty or broken.
@@ -895,6 +882,9 @@ impl ToolServerBook {
         let mut places_read = Vec::with_capacity(2);
         for place in places.both() {
             let kept = self.kept_sign_in(server, place)?;
+            if let Some(kept) = &kept {
+                self.saw_secrets(server_id, kept.secrets());
+            }
             let has_any = kept.is_some() || self.keys.has_any(&kept_id(server, place))?;
             let kept = kept.filter(|kept| {
                 address.as_deref().is_some_and(|a| kept.is_for(a))
@@ -1035,6 +1025,13 @@ impl ToolServerBook {
         server.sign_in().cloned()
     }
 
+    /// Whether an entry is still as it was read.
+    pub(crate) fn is_now(&self, server_id: &str, fingerprint: &str) -> bool {
+        let mut inner = lock(&self.inner);
+        self.refresh(&mut inner, false);
+        Self::find(&inner, server_id).is_ok_and(|server| inner.fingerprint(&server) == fingerprint)
+    }
+
     /// What the sign-ins need to know of each accepted server; `None` while the list can't be read.
     pub(crate) fn entries(&self) -> Option<HashMap<String, Entry>> {
         let mut inner = lock(&self.inner);
@@ -1149,13 +1146,13 @@ impl ToolServerBook {
         let mut inner = lock(&self.inner);
         self.refresh(&mut inner, false);
         inner.record.as_ref()?;
-        self.see_those(&mut inner, |_| true).ok()?;
+        self.see_those(&mut inner, |_, _, _| true).ok()?;
         let mut all = inner.seen.clone();
         // The tokens of a sign-in are kept apart, since each renewal brings new ones.
         for seen in lock(&self.seen).values() {
             let long = |secret: &&Secret| secret.expose().chars().count() >= parts::MIN_CHARS;
             let named = |secret: &Secret| (parts::name(Place::SignIn).to_owned(), secret.clone());
-            all.extend(lock(seen).iter().filter(long).map(named));
+            all.extend(lock(seen).all().iter().filter(long).map(named));
         }
         Some(all)
     }
@@ -1164,14 +1161,14 @@ impl ToolServerBook {
     fn see_those(
         &self,
         inner: &mut Inner,
-        is_one: impl Fn(&KeptId) -> bool,
+        is_one: impl Fn(&Server, &KeptId, Place<'_>) -> bool,
     ) -> Result<(), NoValue> {
         let servers = inner.accepted_servers().to_vec();
         let mut outcome = Ok(());
         for server in &servers {
             for (value, place) in server.kept() {
                 let id = kept_id(server, value);
-                if !is_one(&id) {
+                if !is_one(server, &id, place) {
                     continue;
                 }
                 match self.keys.read(&id, &server.purpose(place)) {
@@ -1331,7 +1328,10 @@ impl ToolServerBook {
             .map_or(change.accepted, |l| l.text.clone());
         let now = kept_ids(&after);
         // A value that this change drops stays secret.
-        let _ = self.see_those(inner, |id| !now.contains(id));
+        let _ = self.see_those(inner, |server, id, place| {
+            // A sign-in goes with its address too, at the next read (K5).
+            !now.contains(id) || (place == Place::SignIn && !after.contains(server))
+        });
         let dropped = kept_ids(inner.accepted_servers())
             .difference(&now)
             .cloned()

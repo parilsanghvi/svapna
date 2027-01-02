@@ -24,6 +24,7 @@ pub(crate) use keep::{Kept, Places};
 pub(crate) use renew::SignIn;
 
 use crate::book::{ReadyServer, ReadySetup, ToolServerBook};
+use crate::fault::Fault;
 
 /// The most characters of rights that a 403 may leave behind (S5).
 const MAX_MORE_CHARS: usize = 2_000;
@@ -68,6 +69,8 @@ enum LastUse {
 /// The attempt that is going on.
 #[derive(Debug)]
 struct Running {
+    /// The entry it was begun for.
+    fingerprint: String,
     /// Turns true to stop it.
     stop: Arc<watch::Sender<bool>>,
     /// Turns true when nothing of it is left.
@@ -117,9 +120,10 @@ impl Desk {
             News::Again => LastUse::Again,
             News::Lacks(rights) => {
                 let before = self.lacks.len();
+                let mut sum: usize = self.lacks.iter().map(String::len).sum();
                 for right in rights {
-                    let sum: usize = self.lacks.iter().map(String::len).sum();
-                    if !self.lacks.contains(&right) && sum + right.len() <= MAX_MORE_CHARS {
+                    if sum + right.len() <= MAX_MORE_CHARS && !self.lacks.contains(&right) {
+                        sum += right.len();
                         self.lacks.push(right);
                     }
                 }
@@ -194,11 +198,28 @@ impl SignIns {
         if let Some(old) = in_use.get(&entry.server_id)
             && !old.is_for(places, address)
         {
+            // An entry that was read before a change doesn't push out the one in use now.
+            if !self.book.is_now(&entry.server_id, &entry.fingerprint) {
+                return Some(new());
+            }
             old.end();
             in_use.remove(&entry.server_id);
         }
         let sign_in = in_use.entry(entry.server_id.clone()).or_insert_with(new);
         Some(Arc::clone(sign_in))
+    }
+
+    /// The sign-in that [`Self::of`] gave for this entry.
+    /// # Errors
+    /// The entry was changed since.
+    pub(crate) fn in_use(&self, entry: &ReadyServer) -> Result<Option<Arc<SignIn>>, Fault> {
+        let (Some(places), ReadySetup::Service { address, .. }) = (&entry.sign_in, &entry.setup)
+        else {
+            return Ok(None);
+        };
+        let in_use = lock(&self.in_use).get(&entry.server_id).cloned();
+        let fits = in_use.filter(|sign_in| sign_in.is_for(places, address));
+        fits.map(Some).ok_or(Fault::OffOrGone)
     }
 
     /// Ends the use of a sign-in that no entry names any more.
@@ -239,7 +260,10 @@ impl SignIns {
                 desk.stop();
                 return desk.running.is_some();
             };
-            let is_other = desk.fingerprint != entry.fingerprint;
+            // A window's question may have turned the desk to the new entry already.
+            let running = desk.running.as_ref();
+            let is_of = running.map_or(&desk.fingerprint, |running| &running.fingerprint);
+            let is_other = *is_of != entry.fingerprint;
             let was_running = desk.running.is_some();
             if is_other || !entry.is_on {
                 let is_stopped = desk.stop();

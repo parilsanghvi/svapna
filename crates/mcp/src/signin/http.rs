@@ -12,6 +12,7 @@ use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use rmcp::transport::auth::{
     OAuthAddressPolicy, OAuthHttpClient, OAuthHttpClientFuture, OAuthHttpRequest,
 };
+use serde_json::Value;
 use url::{Host, Url};
 
 use super::fault::Danger;
@@ -19,6 +20,8 @@ use crate::check::is_this_pc;
 
 /// The largest answer (A4).
 const MAX_ANSWER_BYTES: usize = 1024 * 1024;
+/// The most documents of one sign-in, and the most sign-in servers one may name; the library compares each name with every other.
+const MAX_DOCUMENTS: usize = 20;
 /// How many redirects a `GET` follows (A3).
 const MAX_MOVES: usize = 3;
 
@@ -276,6 +279,11 @@ impl Http {
         !later.is_empty() && later.iter().all(|status| *status == 404)
     }
 
+    fn has_enough(&self) -> bool {
+        let statuses = self.statuses.lock().unwrap_or_else(PoisonError::into_inner);
+        statuses.len() >= MAX_DOCUMENTS
+    }
+
     /// Sends one request by the rules of part 4.
     pub async fn send(&self, request: Request<Vec<u8>>) -> Result<Response<Vec<u8>>, NoAnswer> {
         let host = request.uri().host().unwrap_or_default().to_owned();
@@ -284,9 +292,17 @@ impl Http {
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Some(host.clone());
         let is_get = request.method() == Method::GET;
-        let answer = tokio::time::timeout(self.limit, self.follow(request))
-            .await
-            .unwrap_or(Err(NoAnswer::NotReached));
+        let answer = if is_get && self.has_enough() {
+            Err(NoAnswer::Unusable)
+        } else {
+            tokio::time::timeout(self.limit, self.follow(request))
+                .await
+                .unwrap_or(Err(NoAnswer::NotReached))
+        };
+        let answer = answer.and_then(|answer| {
+            let is_fine = !is_get || !names_too_many(answer.body());
+            is_fine.then_some(answer).ok_or(NoAnswer::Unusable)
+        });
         let outcome = match &answer {
             Ok(answer) => Ok((answer.status().as_u16(), answer.body().clone())),
             Err(e) => Err(*e),
@@ -355,6 +371,14 @@ impl Http {
             }
         })
     }
+}
+
+/// Whether a service's details name more sign-in servers than svapna would ask.
+fn names_too_many(document: &[u8]) -> bool {
+    let fields: Option<Value> = serde_json::from_slice(document).ok();
+    let servers = fields.as_ref().and_then(|f| f.get("authorization_servers"));
+    let servers = servers.and_then(Value::as_array);
+    servers.is_some_and(|servers| servers.len() > MAX_DOCUMENTS)
 }
 
 /// The whole answer, unless it is over the limit.

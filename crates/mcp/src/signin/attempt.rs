@@ -1,5 +1,6 @@
 //! One attempt to sign in (V2.6 MCP6 S1 to S11), from the press to the kept sign-in, and signing out.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use svapna_protocol::{NewToolServer, Secret, ToolServerSignIn, ToolServerSignInState as State};
@@ -14,7 +15,8 @@ use super::wait::{Port, What};
 use super::{Challenge, LastUse, News, Running, SignIn, SignInEntry, Tell, lock};
 use crate::book::{ReadySetup, ToolServerError};
 use crate::fault::{Fault, server_words};
-use crate::link::{Hides, Link, Why};
+use crate::hides::Hides;
+use crate::link::{Link, Why};
 use crate::live::ToolConnections;
 use crate::service::ServiceClient;
 
@@ -87,6 +89,7 @@ impl ToolConnections {
                 }
                 desk.fault = None;
                 desk.running = Some(Running {
+                    fingerprint: fingerprint.clone(),
                     stop: Arc::clone(&stop),
                     done: done.clone(),
                     is_writing: false,
@@ -530,13 +533,9 @@ fn rights_to_ask(
         rights.push(OFFLINE.to_owned());
         added = true;
     }
-    let mut once: Vec<String> = Vec::with_capacity(rights.len());
-    for right in rights {
-        if !once.contains(&right) {
-            once.push(right);
-        }
-    }
-    (once, added)
+    let mut once = HashSet::new();
+    rights.retain(|right| once.insert(right.clone()));
+    (rights, added)
 }
 
 fn host_of(address: &Secret) -> String {

@@ -12,6 +12,8 @@ doctest = false
 test-support = []
 
 [dependencies]
+# Looks for every kept value in one pass (MCP2 part 10); the agent uses it already.
+aho-corasick = "1.1.5"
 # A client's id and secret in a header (V2.6 MCP6 U4); the library brings this version already.
 base64 = { version = "0.23.1", default-features = false, features = ["alloc"] }
 # Waits for several programs to end at once, and the library's stream type (V2.6 MCP2).

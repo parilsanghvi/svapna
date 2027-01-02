@@ -1,6 +1,7 @@
-//! What is kept of a sign-in, where, and what a crash or a refusing key store leaves, and which of it is secret: T-MCP6-1 to 6 and 58.
+//! What is kept of a sign-in, where, and what a crash or a refusing key store leaves, and which of it is secret: T-MCP6-1 to 6, 58, 66 and 68.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use futures_util::future::join_all;
 use serde_json::json;
@@ -13,6 +14,7 @@ use svapna_provider::KeyStoreError;
 
 use crate::env::entered;
 use crate::fa::*;
+use crate::fs::Flag;
 use crate::h::{failed, text};
 use crate::h1::{
     KEY, entry_of, hide, pa, program_lines, service, service_lines, service_with, uid, value,
@@ -646,4 +648,79 @@ async fn s58_secret_after_it_is_gone() {
         assert_eq!(counted(&p), Some(of_tokens(1)), "{way}, used: {is_used}");
     }))
     .await;
+}
+
+/// T-MCP6-66: the old tokens count too once the server has another address, changed outside and accepted, also when nobody used the sign-in in this run.
+#[tokio::test]
+async fn s66_secret_after_another_address() {
+    let rows = ["another path", "another host"].map(|way| [(way, true), (way, false)]);
+    join_all(rows.concat().into_iter().map(|(way, is_used)| async move {
+        let mut p = P::new("s66");
+        let (site, id) = signed_as_an_app(&p).await;
+        let other = Site::new();
+        if !is_used {
+            p.restart();
+        }
+        let address = if way == "another path" {
+            site.fs.url_of("/v2")
+        } else {
+            other.url()
+        };
+        p.put(&p.list().replace(&site.url(), &address));
+        p.accept().await;
+        assert_eq!(p.look("ch1", &id).await, Err(Fault::NeedsSignIn));
+        assert_eq!(p.both(&id), [None, None], "{way}");
+        assert_eq!(counted(&p), Some(of_tokens(1)), "{way}, used: {is_used}");
+    }))
+    .await;
+}
+
+/// T-MCP6-68: while a renewed sign-in that the key store had refused is written again, a further renewal ends; the newest one is kept, in one place, and used after a new start.
+#[tokio::test]
+async fn s68_written_again_beside_a_renewal() {
+    let mut p = P::new("s68");
+    let (site, id) = p.signed("Wiki").await;
+    assert_eq!(p.look("ch1", &id).await, Ok(2));
+    p.ks.fail_from(Op::Write, 1, KeyStoreError::Failed);
+    p.clock.on(3_601);
+    assert!(p.call("ch1", &id).await.is_ok(), "used from memory");
+    p.clock.on(3_601);
+    let hold = site.fa.holds(Door::Renewal);
+    let acting = async {
+        p.wait("FA has the second renewal", || {
+            site.fa.count(Door::Renewal) == 2
+        })
+        .await;
+        p.ks.heal();
+        let (con, project, view) = (Arc::clone(&p.con), p.project.clone(), p.view(&id));
+        let (reached, go) = (Flag::default(), Flag::default());
+        let (here, onward) = (reached.clone(), go.clone());
+        p.ks.run_at(Op::Write, 1, move || {
+            here.set();
+            let began = Instant::now();
+            while !onward.is_set() && began.elapsed() < GUARD {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+        let looking = tokio::task::spawn_blocking(move || con.sign_in_view(&project, &view));
+        p.wait("the older one is being written", || reached.is_set())
+            .await;
+        hold.set();
+        tokio::time::sleep(Duration::from_millis(40)).await;
+        go.set();
+        looking.await.expect("the view")
+    };
+    let (called, view) = tokio::join!(p.call("ch1", &id), acting);
+    assert_eq!(text(called), "issue 1");
+    assert!(view.is_some());
+    assert_eq!(last_token(&site), bearer(3));
+    let tokens = p.kept(&id)["tokens"].clone();
+    assert_eq!(
+        (&tokens["access"], &tokens["renewal"]),
+        (&json!(at(3)), &json!(rt(3)))
+    );
+    p.restart();
+    assert!(p.call("ch1", &id).await.is_ok());
+    assert_eq!(last_token(&site), bearer(3));
+    assert_eq!(site.fa.count(Door::Renewal), 2);
 }

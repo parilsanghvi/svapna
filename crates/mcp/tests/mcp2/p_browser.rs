@@ -1,4 +1,4 @@
-//! The port that waits for the browser, its answer, the exchange and everything that stops an attempt: T-MCP6-10, 11, 13 to 16 and 18.
+//! The port that waits for the browser, its answer, the exchange and everything that stops an attempt: T-MCP6-10, 11, 13 to 16, 18 and 67.
 
 use std::net::TcpListener;
 use std::time::Duration;
@@ -631,6 +631,33 @@ async fn s18_changed_outside() {
         assert!(!p.list().contains("signIn"), "{name}");
         assert_eq!(p.ks.names(), Vec::<String>::new(), "{name}");
         assert!(site.tokens().iter().all(String::is_empty), "{name}");
+    }))
+    .await;
+}
+
+/// T-MCP6-67: a change from outside or in the app stops the attempt also when a window asked for the list before svapna looks at what the change means.
+#[tokio::test]
+async fn s67_a_window_was_first() {
+    join_all(["outside", "in the app"].map(|name| async move {
+        let p = P::new("s67");
+        let site = Site::new();
+        let id = p.add_site("Wiki", &site);
+        let link = p.link(&id).await;
+        if name == "outside" {
+            p.put(&p.list().replace("\"Wiki\"", "\"Mine\""));
+            let hash = p.book.list(&p.project).status.hash;
+            let accepted = p.book.accept_change(&hash.expect("a hash"));
+            accepted.expect("accepted");
+        } else {
+            let (base, server) = (p.view(&id).hash, service("Mine", &site.url(), None));
+            p.con.edit(&id, &base, &server).expect("edited");
+        }
+        assert!(p.sign_in(&id).is_some(), "{name}: a window asks");
+        p.con.recheck().await;
+        p.is_over(&id).await;
+        assert_eq!(p.why(&id), Some(Why::SignInChanged), "{name}");
+        assert!(is_free(port_of(&link)), "{name}");
+        p.assert_nothing_kept(&id, name);
     }))
     .await;
 }

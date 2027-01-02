@@ -1,4 +1,4 @@
-//! Signing out, what else ends a sign-in, and what happens to a renewal that is going on meanwhile: T-MCP6-28, 34, 35 and 59.
+//! Signing out, what else ends a sign-in, and what happens to a renewal that is going on meanwhile: T-MCP6-28, 34, 35, 59 and 64.
 
 use std::time::Duration;
 
@@ -501,6 +501,51 @@ async fn s28_from_the_second_place() {
 #[tokio::test]
 async fn s28_the_key_store_refuses() {
     join_all(ACTS.map(|act| race(act, true, true))).await;
+}
+
+/// T-MCP6-64: a use of the old sign-in that ends after a new one is finished, in a 401 or a refused renewal, leaves the new one good for other chats.
+#[tokio::test]
+async fn s64_an_old_use_after_a_new_sign_in() {
+    join_all(["a 401", "a refused renewal"].map(|name| async move {
+        let p = P::new("s64");
+        let (site, id) = p.signed("Wiki").await;
+        assert_eq!(p.look("ch1", &id).await, Ok(2));
+        let hold = Flag::default();
+        let own = hold.clone();
+        if name == "a 401" {
+            let (old, answers) = (format!("Bearer {}", at(1)), site.answers());
+            site.on("tools/call", move |seen| {
+                if seen.header("authorization") == Some(old.as_str()) {
+                    held(&own, text_page(401, ""))
+                } else {
+                    answers(seen)
+                }
+            });
+        } else {
+            let refused = refusal(400, "invalid_grant", "");
+            site.fa
+                .instead(Door::Renewal, move |_| held(&own, refused.clone()));
+            p.clock.on(3_601);
+        }
+        let acting = async {
+            p.wait("the old use waits", || {
+                site.fs.sent() + site.fa.count(Door::Renewal) == 1
+            })
+            .await;
+            p.sign(&site, &id).await;
+            hold.set();
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        };
+        let (called, ()) = tokio::join!(p.call("ch1", &id), acting);
+        assert!(called.is_err(), "{name}");
+        assert_eq!(p.state(&id), Some(State::Done), "{name}");
+        assert_eq!(p.kept(&id)["tokens"]["access"], at(2), "{name}");
+        assert_eq!(text(p.call("ch2", &id).await), "issue 1", "{name}");
+        let last = format!("Bearer {}", at(2));
+        assert_eq!(site.tokens().last(), Some(&last), "{name}");
+        assert_eq!(p.state(&id), Some(State::Done), "{name}");
+    }))
+    .await;
 }
 
 /// T-MCP6-35: a sign-in whose places another server's entry names is no sign-in there, and the other one's stays whole.

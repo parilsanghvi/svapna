@@ -197,3 +197,10 @@ Neon's 12 findings on the first draft are worked in, but for two: another rule f
 
 31. The cleaning of memories knows the secrets of every sign-in as well: both tokens and the app's secret, and those replaced or signed out in this run. Of each server the newest 100 are remembered, about two days of steady use; what drops out has run out or been used up.
 32. An answer that breaks off halfway is `signInFailed`, like any other that can't be used; `signInServerNotReached` is for silence (section 8).
+
+**After the security review of the final code (2 Jan).** An independent reviewer found nothing serious, three medium and six small faults; all nine are repaired. What a user or a service can notice, open to the owner's veto:
+
+33. A service that names more than 20 sign-in servers, or a finding that needs more than 20 documents, is `signInFailed`. Otherwise one long list could hold up the whole daemon.
+34. What the library really sends as `resource` counts, for S2b and for the renewals (U4): svapna reads it from the finished link.
+35. Kept values are looked for in one pass, so an answer's length alone says how long that takes. Of two that overlap, the one that begins first is blanked out, and of those the longest. If the search can't be built, the whole text is hidden.
+36. A use that began before a change of the entry fails as "turned off or was removed", and never ends the newer sign-in.

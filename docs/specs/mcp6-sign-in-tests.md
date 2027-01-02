@@ -107,7 +107,11 @@ The tags, rules, helpers and placeholders are those of [mcp1-server-list-and-key
 - Expect also: with the renewed one only in memory, sign out, or delete the server. A later use sends no token.
 - Plant: after a failed write the next use takes the used-up renewal token from KS.
 
-**T-MCP6-58 What memories may not hold of a sign-in** (c): `secrets()` names the access token, the renewal token and the app's secret "svapna key", and nothing else of the kept value: of a sign-in of an earlier run that nobody used in this one, the old tokens too after a renewal, and all of them after a sign-out or a delete, in the app or outside, used in this run or not; `None` while KS can't be read. Plant: only a use notes them.
+**T-MCP6-58 What memories may not hold of a sign-in** (c): `secrets()` names the access token, the renewal token and the app's secret "svapna key", and nothing else of the kept value: of a sign-in of an earlier run that nobody used in this one, the old tokens too after a renewal, and all of them after a sign-out or a delete, in the app or outside, used in this run or not; `None` while KS can't be read. The same after an outside change of the address, to another path or host, that is accepted (T-MCP6-66). Plant: only a use notes them.
+
+**T-MCP6-65 Which secrets of a server stay remembered** (c): after 60 renewals, each with a new renewal token, a result that repeats them has MASK for the newest tokens and the app's secret, and `secrets()` names all three; AT1 may be gone. Plant: the oldest go first, whatever is still in use.
+
+**T-MCP6-68 Writing a refused renewal again** (c): KS refuses a renewed sign-in, then works; the next use writes it: the newest renewal token is in KS, in exactly one place, and a new start uses it. A further renewal that ends while the older one is being written: the newest wins. Plant: both take the same number, so the one written last counts.
 
 ## Part 2: signing in (section 3)
 
@@ -274,6 +278,12 @@ The tags, rules, helpers and placeholders are those of [mcp1-server-list-and-key
 - Expect also: an old sign-in works all the time, up to the change of S10. FA never hears that it ended.
 - Plant: Cancel during the exchange only hides the state, and the sign-in appears later.
 
+**T-MCP6-61 Long lists** (c): FS's details name 20 sign-in servers, FA first: a link; 21: `signInFailed`, and nobody of them is asked. 20 with FA last, which needs more than 20 documents: `signInFailed`, and no more than 20 are asked for. Nearly 1 MB of different rights in FS's details and in an answer with tokens, and as many as a header takes in a 401 and a 403: each done in under 3 seconds, far less than the square of their number needs, so the one thread is never held longer. Plant: each right is compared with all before it.
+
+**T-MCP6-63 The `resource` the link really names** (c): the path is ticked, FS's details name the whole address, and FA's own description has a `resource` with the bare host: `noSignIn`, the path at nobody and in no link. FS's details name a parent and no sign-in server, and the older way applies: link, exchange and two renewals name the same `resource`, to the letter. Plant: what is checked isn't what is sent.
+
+**T-MCP6-67 An outside change that a window saw first** (c): LIST is changed while the browser is away and accepted, or the server is edited in the app, and a window asks for the list before the daemon's check: the attempt ends with `signInChanged`, its port is free and nothing is kept. Plant: looking at the page turns the desk to the new entry, so the check finds nothing to stop.
+
 ## Part 3: addresses (section 4)
 
 **T-MCP6-19 Which addresses svapna connects to**
@@ -415,6 +425,10 @@ The tags, rules, helpers and placeholders are those of [mcp1-server-list-and-key
 - Do: a whole way: registration with CSECRET, exchange, use, renewal, use, 401, a second sign-in, sign-out. FS repeats the token it got, the one before it, and CSECRET in a result, an error, a tool's name and its description, once across the place where a text is cut, and once with an escape code inside. FA repeats CODE, VERIFIER, CSECRET, RT1 and the whole request in every error it can give, at registration, in the browser's answer, at the exchange and at a renewal. The log stands at its finest level for every library, through the same setting that the daemon reads.
 - Expect: MASK in place of each, AT1 too while AT2 is in use, and no half of one at a cut. The log holds none of them, no `Authorization` line, no STATE and no link; it does hold svapna's own line that a sign-in began and ended, with the server's id. What isn't secret (the issuer, the rights, the client's id) isn't blanked out of a result.
 - Plant: one each: `rmcp` is let through at the finest level; only the newest token is blanked out.
+
+**T-MCP6-62 Blanking out in one pass** (c): a result of many thousand short strings with 100 remembered secrets is done in far less than one pass for each secret needs. Of values inside one another the longest is hidden whole; two side by side are both hidden; the name of a field too; a token that came with a renewal during the connection at once; a value of 7 characters stays. Plant: the shorter value is blanked out first and leaves the rest of the longer one.
+
+**T-MCP6-64 An old use after a new sign-in** (c): a use of the old sign-in waits for FS or FA while a new sign-in is finished, and then ends in a 401 or `invalid_grant`: the new one stays `done`, and other chats use it. Plant: the old use says `again` for the server, whichever sign-in it had.
 
 ## Part 5: signing out (section 6)
 
@@ -688,23 +702,23 @@ This part can be automated without the rest of the file. What it needs:
 | K2 | 2 |
 | K3 | 1, 17, 23 |
 | K4 | 1, 3, 4, 5 |
-| K5 | 5, 35, 59 |
-| K6, K7 | 28; 6, 28 |
+| K5 | 5, 35, 59, 66 |
+| K6, K7 | 28; 6, 28, 68 |
 | S1 | 37 |
 | S2 | 7, 8, 9, 21, 56 |
-| S2a, S2b | 55; 57 |
+| S2a, S2b | 55, 63; 57, 63 |
 | S3 | 7, 11 |
 | S4, S5 | 10, 31 |
 | S6 | 12, 38, 47, 54 |
-| S7, S7a | 13; 18 |
+| S7, S7a | 13; 18, 67 |
 | S8 | 14, 15 |
 | S9 | 16, 17 |
 | S10, S11 | 3, 6, 18, 28; 7 |
 | A1, A2 | 12, 19, 20, 23; 19 |
-| A3, A4, A5 | 20; 17, 21, 22; 7, 23 |
+| A3, A4, A5 | 20; 17, 21, 22, 61; 7, 23 |
 | U1, U2, U3 | 24; 25; 26 |
 | U4, U5, U6 | 27; 4, 29; 30 |
-| U7, U8, U9 | 31; 29, 32; 33, 42, 58 |
+| U7, U8, U9 | 31; 29, 32, 64; 33, 42, 58, 62, 65 |
 | O1, O2 | 34; 28, 34 |
 | O3, O4 | 35, 28 |
 | Section 7 | 36 to 40, 43, 45 to 52, 60 |

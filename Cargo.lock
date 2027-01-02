@@ -4303,6 +4303,7 @@ dependencies = [
 name = "svapna-mcp"
 version = "0.1.0"
 dependencies = [
+ "aho-corasick",
  "base64 0.23.1",
  "futures-util",
  "http",

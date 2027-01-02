@@ -18,7 +18,8 @@ use tokio::time::Instant;
 
 use crate::book::{ReadyServer, ReadySetup, ToolServerBook};
 use crate::fault::{CallFailure, Fault};
-use crate::link::{Hides, Link, ToolResult, Why};
+use crate::hides::Hides;
+use crate::link::{Link, ToolResult, Why};
 use crate::lists::{ListOf, SavedList, SavedLists};
 use crate::program::{Admitted, Command, ProgramPlace, StartFiles};
 use crate::service::ServiceClient;
@@ -726,7 +727,8 @@ impl ToolConnections {
         let hides = Hides::new(entry.hidden.iter().chain(hidden).cloned());
         let hides = hides.and_seen(self.book.seen(&entry.server_id));
         // Places that hold nothing whole count as no sign-in.
-        let sign_in = self.sign_ins.of(entry).filter(|one| one.kept().is_some());
+        let sign_in = self.sign_ins.in_use(entry)?;
+        let sign_in = sign_in.filter(|one| one.kept().is_some());
         let renewing = sign_in.clone();
         let known = self
             .lists

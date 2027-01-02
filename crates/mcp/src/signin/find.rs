@@ -33,7 +33,10 @@ pub struct Found {
     pub issuer: String,
     /// The host of the sign-in page.
     pub host: String,
+    /// What the library sends, once there is a link.
     pub resource: String,
+    /// Whether the user ticked the path as secret.
+    hides_path: bool,
     /// The rights the service's own details name.
     pub rights: Vec<String>,
     pub offers_offline: bool,
@@ -72,8 +75,9 @@ fn details_in(document: &[u8]) -> Option<Details> {
 }
 
 impl Http {
+    /// The service's own, which come before those of any sign-in server.
     fn details(&self) -> Option<Details> {
-        self.documents().iter().rev().find_map(|d| details_in(d))
+        self.documents().iter().find_map(|d| details_in(d))
     }
 
     /// What a request without an answer means for the sign-in.
@@ -208,7 +212,7 @@ pub async fn find(
     if hides_path && named.path() != "/" {
         return Err(SignInFault::NoSignIn);
     }
-    checked(http, manager, metadata, resource, rights)
+    checked(http, manager, metadata, (resource, hides_path), rights)
 }
 
 /// A slash after a bare host makes no difference; anything else does (S2, S9).
@@ -227,7 +231,7 @@ fn checked(
     http: &Arc<Http>,
     mut manager: AuthorizationManager,
     metadata: AuthorizationMetadata,
-    resource: String,
+    (resource, hides_path): (String, bool),
     rights: Vec<String>,
 ) -> Result<Found, SignInFault> {
     let refused = |text: &str| http.check(text).map_err(SignInFault::Unsafe);
@@ -274,6 +278,7 @@ fn checked(
         issuer,
         host: page.host_str().unwrap_or_default().to_owned(),
         resource,
+        hides_path,
         rights,
         offers_offline,
         names_issuer,
@@ -393,10 +398,19 @@ impl Found {
         if link.chars().count() > MAX_LINK_CHARS {
             return Err(self.failed(None));
         }
-        // The sign-in page's own address may have a field of that name; svapna's comes last.
-        let state = url.query_pairs().filter(|(name, _)| name == "state").last();
-        let state = state.map(|(_, state)| state.into_owned());
-        let state = state.ok_or_else(|| self.failed(None))?;
+        // The sign-in page's own address may have fields of these names; svapna's come last.
+        let last = |field: &str| {
+            let values = url.query_pairs().filter(|(name, _)| name == field);
+            let value = values.last().map(|(_, value)| value.into_owned());
+            value.ok_or_else(|| self.failed(None))
+        };
+        let (state, resource) = (last("state")?, last("resource")?);
+        // What the library sends counts, also for the renewals (S2b, U4).
+        let names_root = Url::parse(&resource).is_ok_and(|named| named.path() == "/");
+        if self.hides_path && !names_root {
+            return Err(SignInFault::NoSignIn);
+        }
+        self.resource = resource;
         let noted = states.load(&state).await.ok().flatten();
         let noted = noted.ok_or_else(|| self.failed(None))?;
         Ok(Ready {
