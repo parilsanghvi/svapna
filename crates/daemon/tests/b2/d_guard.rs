@@ -200,7 +200,7 @@ async fn t79_t80_t81_nothing_told_logged_or_asked() {
 /// T-B2-79 (R1): one more protocol version for all four methods, and the relay's list has them.
 #[test]
 fn t79_bookkeeping() {
-    assert_eq!(svapna_protocol::PROTOCOL_VERSION, 26);
+    assert_eq!(svapna_protocol::PROTOCOL_VERSION, 27);
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let relay = std::fs::read_to_string(root.join("app/src-tauri/src/relay.rs")).expect("relay");
     let list = relay

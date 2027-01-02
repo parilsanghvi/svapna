@@ -38,8 +38,8 @@ describe("T-C5-29 nothing more than agreed (UN1)", () => {
     ]);
   });
 
-  test("no thinking level, no other way to sign in, and no Fable", () => {
-    expect(where(/\bthinking (level|budget)|reasoning effort/i)).toEqual([]);
+  test("no thinking budget, no other way to sign in, and no Fable", () => {
+    expect(where(/\bthinking budget|reasoning effort/i)).toEqual([]);
     expect(
       where(/\b(sign|log) ?in with\b|\boauth\b|subscription plan/i),
     ).toEqual([]);

@@ -1281,7 +1281,7 @@ export class AppStore {
         degraded,
         shell: list.shell ?? null,
       });
-      this.picks.onList(list.chats, list.models);
+      this.picks.onList(list.chats, list.models, list.thinking);
       const { composerErrors, unsent, openChatId } = this.state;
       for (const id of Object.keys({ ...composerErrors, ...unsent })) {
         if (sidebar[id] === undefined && id !== openChatId) {
@@ -1544,6 +1544,9 @@ export class AppStore {
     }
     if (p.event.type === "modelChanged") {
       this.picks.onModel(p.chatId, p.event.model, p.seq);
+    }
+    if (p.event.type === "thinkingLevelChanged") {
+      this.picks.onLevel(p.chatId, p.event.level, p.seq);
     }
     this.checkHeld(p.chatId);
     this.checkSetupCard();
@@ -2061,6 +2064,11 @@ export class AppStore {
               (id !== "mode:auto" || this.autoOffered()),
           )
         : []),
+      ...(openChatId !== null &&
+      isChat &&
+      this.picks.thinkingAt(openChatId) !== null
+        ? (["thinking"] as const)
+        : []),
       ...(isChat ? (["settings"] as const) : []),
       "memory",
       ...(this.state.dreams.on ? (["dreams"] as const) : []),
@@ -2112,6 +2120,12 @@ export class AppStore {
         }
         break;
       }
+      case "thinking":
+        if (chatId !== null) {
+          this.openChat(chatId);
+          this.picks.openMenu(chatId, "thinking");
+        }
+        break;
       case "memory":
         this.openMemory({ kind: "user" });
         break;

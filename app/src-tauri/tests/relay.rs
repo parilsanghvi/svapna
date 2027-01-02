@@ -1947,6 +1947,10 @@ async fn t_p26_49_61_l1_methods() {
             json!({ "chatId": chat, "model": "nobody-1" }),
         ),
         (
+            "chat.setThinkingLevel",
+            json!({ "chatId": chat, "level": "nobody-1" }),
+        ),
+        (
             "models.set",
             json!({ "job": "endCheck", "model": "nobody-1" }),
         ),
@@ -2165,8 +2169,8 @@ fn t_p26_50_lists_agree() {
     assert_eq!(rust_only, [""; 0], "only the relay lets these through");
     assert_eq!(
         window.len(),
-        108,
-        "P2.6 L1's 21, P2.8 A2's task.bringBack, the catch-up's chat.moveBranch, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, O6 P8's review.answer and review.diff, O7 P6's onboarding.start, O9 RW4's rules.list and rules.add, M4 WT5's 28 memory methods, V2.5 D10b's 26 for the dream screens, V2.6 MCP1's seven and MCP5's two for the tool servers, pol6 RN6's chat.rename, B2 CB1's four, and Claude C3 and C4's provider.removeKey, chat.setModel and models.set, b4's two, and b7's plan.accept"
+        109,
+        "P2.6 L1's 21, P2.8 A2's task.bringBack, the catch-up's chat.moveBranch, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, O6 P8's review.answer and review.diff, O7 P6's onboarding.start, O9 RW4's rules.list and rules.add, M4 WT5's 28 memory methods, V2.5 D10b's 26 for the dream screens, V2.6 MCP1's seven and MCP5's two for the tool servers, pol6 RN6's chat.rename, B2 CB1's four, and Claude C3 and C4's provider.removeKey, chat.setModel and models.set, b4's two, b7's plan.accept, and b5's chat.setThinkingLevel"
     );
     for m in [
         "permission.answer",
@@ -2181,6 +2185,7 @@ fn t_p26_50_lists_agree() {
         "chat.stopSearch",
         "chat.files",
         "chat.setModel",
+        "chat.setThinkingLevel",
         "models.set",
         "provider.removeKey",
         "chat.moveBranch",

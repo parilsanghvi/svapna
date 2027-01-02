@@ -146,6 +146,8 @@ pub struct Tail {
     pub mode: ChatMode,
     /// The model of its last `modelChanged` record (Claude C3 M3).
     pub model: Option<String>,
+    /// The thinking level of its last `thinkingLevelChanged` record (TH4).
+    pub thinking: Option<String>,
     /// As `model`, when the last run ended (Claude C4 S5).
     ended_on: Option<String>,
     /// Whether the chat was told, on this model, that Auto's check is off (Claude C3 J5).
@@ -606,6 +608,10 @@ impl Tail {
             "modelChanged" => {
                 self.model = text("model").or(self.model.take());
                 self.is_check_off_told = false;
+                return;
+            }
+            "thinkingLevelChanged" => {
+                self.thinking = text("level");
                 return;
             }
             "autoCheckOff" => self.is_check_off_told = true,

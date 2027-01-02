@@ -2294,6 +2294,7 @@ describe("L4, N1, N5", () => {
         "toolServers.tools",
         "toolServers.refresh",
         "chat.setModel",
+        "chat.setThinkingLevel",
         "models.set",
         "provider.removeKey",
       ].sort(),

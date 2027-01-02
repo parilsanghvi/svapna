@@ -22,6 +22,7 @@ use svapna_protocol::{
     ResumeCause, RetryingReason, Secret, StopReason, TaskActionResult, TaskClosedAs, TaskClosedBy,
     TaskRunState, ToolResultOutcome,
 };
+use svapna_provider::levels::level_of;
 use svapna_provider::{
     AttemptErrorKind, AttemptFailure, CacheUse, CallOptions, CallRequest, Clock, Event, FinishKind,
     Provider, ProviderError, RetryReason, ToolOutcome, Usage, provider_of,
@@ -100,6 +101,12 @@ pub trait EventSink: Send + Sync {
 
     /// The model the user changed the chat to, as it changes; `None` in it while the chat has the model it was created on (Claude C4 S2).
     fn model_watch(&self, chat_id: &ChatId) -> Option<watch::Receiver<Option<String>>> {
+        let _ = chat_id;
+        None
+    }
+
+    /// The thinking level the user picked for the chat, as it changes; `None` in it while there is no pick (TH6).
+    fn thinking_watch(&self, chat_id: &ChatId) -> Option<watch::Receiver<Option<String>>> {
         let _ = chat_id;
         None
     }
@@ -354,6 +361,19 @@ pub struct RunSettings {
     pub layer1_retries: u32,
     /// `context.budget_tokens.*`.
     pub budgets: ContextBudgets,
+    /// The history's budget for a model that has its own (b5 BM2).
+    pub history_tokens: BTreeMap<String, u64>,
+}
+
+impl RunSettings {
+    /// The budgets of a request to `model` (b5 BM5).
+    fn budgets_of(&self, model: &str) -> ContextBudgets {
+        let own = self.history_tokens.get(model).copied();
+        ContextBudgets {
+            history: own.unwrap_or(self.budgets.history),
+            ..self.budgets
+        }
+    }
 }
 
 /// Which loop a run takes.
@@ -1136,6 +1156,8 @@ struct Loop {
     model: String,
     /// The model the user changed the chat to, as it changes (Claude C4 S2).
     picked: Option<watch::Receiver<Option<String>>>,
+    /// As `picked`, for the thinking level (TH6).
+    picked_level: Option<watch::Receiver<Option<String>>>,
     cancel: Arc<CancelToken>,
     resume: Option<ResumeCause>,
     tool_hook: Option<ToolHook>,
@@ -1169,6 +1191,15 @@ impl Loop {
 
     fn picked_model(&self) -> Option<String> {
         self.picked.as_ref().and_then(|rx| rx.borrow().clone())
+    }
+
+    /// The thinking level of the next request (TH6, b5 TL1).
+    fn level(&self) -> Option<String> {
+        let pick = self.picked_level.as_ref().map_or_else(
+            || self.rec.history.tail().thinking.clone(),
+            |rx| rx.borrow().clone(),
+        );
+        level_of(&self.model, pick.as_deref()).map(str::to_owned)
     }
 
     /// Whether the user changed the chat's model since the last [`Self::take_model`].
@@ -1259,7 +1290,8 @@ impl Loop {
             }
             let started_at = self.rec.now_rfc3339();
             let mut turn = self.model_call(request.clone(), message_id.take()).await?;
-            self.account(&turn, started_at).await;
+            let level = request.thinking_level.as_deref();
+            self.account(&turn, started_at, level).await;
             let is_refused = self.drops_refused(&turn, &mut request);
             if self.is_moved() && turn.failed_early() {
                 turn.ending = Ending::Moved;
@@ -1531,7 +1563,7 @@ impl Loop {
     }
 
     /// The meter row, the `modelCall` log record and the diagnostics line of one call (L5, L6, H3).
-    async fn account(&self, turn: &Turn, started_at: String) {
+    async fn account(&self, turn: &Turn, started_at: String, level: Option<&str>) {
         let usage = &turn.usage;
         let ended_with = match &turn.ending {
             Ending::Finished(reason, _) => reason.clone(),
@@ -1566,6 +1598,7 @@ impl Loop {
                 "messageId": turn.message_id,
                 "model": self.model,
                 "modelVersion": usage.model_version,
+                "thinkingLevel": level,
                 "attempts": usage.attempts,
                 "usage": {
                     "inputTokens": usage.input_tokens,
@@ -1647,7 +1680,7 @@ impl Loop {
             tools: declarations.to_vec(),
             retry: svapna_provider::RetryPolicy::Standard,
             deadline: None,
-            thinking_level: None,
+            thinking_level: self.level(),
             no_tool_calls: false,
             options: self.options(),
         }
@@ -2380,8 +2413,9 @@ impl Loop {
         // b7 PL3: the messages that go in instead of the wait for a plan.
         let mut instead = None;
         let prompt = self.system_prompt.clone();
-        let budgets = self.settings.budgets;
+        let settings = self.settings.clone();
         let over = |request: &CallRequest| {
+            let budgets = settings.budgets_of(&request.model);
             check_budgets(&prompt, &slots, request, &budgets, None).is_err()
         };
         loop {
@@ -2609,7 +2643,6 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
     };
     let (task_start, previous_start, start_memory) =
         starts_of(Arc::clone(&store), chat_id.clone(), task_id.clone()).await;
-    let picked = sink.model_watch(&chat_id);
     let rec = Recorder {
         store: Arc::clone(&store),
         sink,
@@ -2629,9 +2662,10 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
             .map(|tools| Arc::clone(&tools.connections)),
     };
     let mut agent = Loop {
+        picked: rec.sink.model_watch(&chat_id),
+        picked_level: rec.sink.thinking_watch(&chat_id),
         rec,
         model: settings.model.clone().unwrap_or_default(),
-        picked,
         cancel,
         resume,
         tool_hook,
@@ -2653,7 +2687,9 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
     };
     let outcome = match mode {
         RunMode::Chat => Box::pin(agent.run()).await,
-        RunMode::Onboarding { prompt_version } => agent.run_onboarding(prompt_version).await,
+        RunMode::Onboarding { prompt_version } => {
+            Box::pin(agent.run_onboarding(prompt_version)).await
+        }
     }
     .unwrap_or(RunOutcome::Failed);
     // A store failure leaves the run cut off for the next repair (P1.5 R2, H38); `stopped` until then.

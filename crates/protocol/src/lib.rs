@@ -99,8 +99,8 @@ pub use memory::{
     MemoryWrittenMany, MemoryWrittenOne,
 };
 pub use models::{
-    ChatSetModelParams, ChatSetModelResult, JobModel, JobModels, ModelJob, ModelsSetParams,
-    ModelsSetResult,
+    ChatSetModelParams, ChatSetModelResult, ChatSetThinkingLevelParams, ChatSetThinkingLevelResult,
+    JobModel, JobModels, ModelJob, ModelThinking, ModelsSetParams, ModelsSetResult,
 };
 pub use nights::{
     ChatDeletePreviewParams, ChatDeletePreviewResult, ChatGoes, ChatMemory, ChatStays, ChatWaiting,
@@ -181,7 +181,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// The protocol version, raised on any incompatible wire change: 26 since a chat can be in Plan mode (b7).
-pub const PROTOCOL_VERSION: u32 = 26;
+pub const PROTOCOL_VERSION: u32 = 27;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -270,6 +270,8 @@ pub mod method {
     pub const CHAT_SET_MODE: &str = "chat.setMode";
     /// Changes a chat's model from its next request on (Claude C4 S1).
     pub const CHAT_SET_MODEL: &str = "chat.setModel";
+    /// Changes how hard a chat's model thinks, from its next request on (TH5).
+    pub const CHAT_SET_THINKING_LEVEL: &str = "chat.setThinkingLevel";
     /// Changes the model of a job of svapna (Claude C4 J1).
     pub const MODELS_SET: &str = "models.set";
     /// The notification of the model each job uses now (Claude C4 J5).

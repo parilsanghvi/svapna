@@ -717,6 +717,7 @@ describe("Protocol and must-nots", () => {
         "chat.find",
         "chat.moveBranch",
         "chat.setModel",
+        "chat.setThinkingLevel",
         "chat.rename",
         "chat.search",
         "chat.stopSearch",

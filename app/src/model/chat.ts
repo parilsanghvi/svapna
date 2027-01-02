@@ -1112,6 +1112,7 @@ function applyBody(
       });
     case "messageStarted":
     case "cancelRequested":
+    case "thinkingLevelChanged":
       return v;
     case "reviewCard":
       return push(

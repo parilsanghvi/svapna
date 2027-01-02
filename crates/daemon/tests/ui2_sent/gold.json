@@ -11,12 +11,17 @@
           "role": "user"
         }
       ],
+      "generationConfig": {
+        "thinkingConfig": {
+          "thinkingLevel": "high"
+        }
+      },
       "store": false
     },
     "path": "/v1/models/gemini-helium:streamGenerateContent?alt=sse",
     "system": "32fd86e16aca48dfc151a5df0fc4b95d0afeb144cc246bd86a110e7a04babc03",
     "tools": "5191c0a32fcf21e71821b6e72c0604f005105a97ce61875d145e9ae9e5d7e73a",
-    "whole": "263caca5b02d964d61f1d376963df2518f12576301dea7a124856a657ae96952"
+    "whole": "bee4fa4370b34252cf5d9225628d16715917132f3bf64c1cfb1937efb227cf6f"
   },
   {
     "body": {
@@ -88,12 +93,17 @@
           "role": "user"
         }
       ],
+      "generationConfig": {
+        "thinkingConfig": {
+          "thinkingLevel": "high"
+        }
+      },
       "store": false
     },
     "path": "/v1/models/gemini-helium:streamGenerateContent?alt=sse",
     "system": "32fd86e16aca48dfc151a5df0fc4b95d0afeb144cc246bd86a110e7a04babc03",
     "tools": "5191c0a32fcf21e71821b6e72c0604f005105a97ce61875d145e9ae9e5d7e73a",
-    "whole": "e1f1e888daeaf06be448df608070169ab96094495c54360c6b0023dbaa24413a"
+    "whole": "553a938dab197bf19ff774aebebe8c7a1c0bfb7d29fadaaa21111b4f3b5c08df"
   },
   {
     "body": {
@@ -210,12 +220,17 @@
           "role": "user"
         }
       ],
+      "generationConfig": {
+        "thinkingConfig": {
+          "thinkingLevel": "high"
+        }
+      },
       "store": false
     },
     "path": "/v1/models/gemini-helium:streamGenerateContent?alt=sse",
     "system": "32fd86e16aca48dfc151a5df0fc4b95d0afeb144cc246bd86a110e7a04babc03",
     "tools": "5191c0a32fcf21e71821b6e72c0604f005105a97ce61875d145e9ae9e5d7e73a",
-    "whole": "40179b579d8126454ed033fa6dcae5613602fdd05598363a5eff9b625f8a5d6f"
+    "whole": "bec78ad72721057d6599ff4ec56465f656f83840ef83989d9e372814c588364e"
   },
   {
     "body": {
@@ -358,12 +373,17 @@
           "role": "user"
         }
       ],
+      "generationConfig": {
+        "thinkingConfig": {
+          "thinkingLevel": "high"
+        }
+      },
       "store": false
     },
     "path": "/v1/models/gemini-helium:streamGenerateContent?alt=sse",
     "system": "32fd86e16aca48dfc151a5df0fc4b95d0afeb144cc246bd86a110e7a04babc03",
     "tools": "5191c0a32fcf21e71821b6e72c0604f005105a97ce61875d145e9ae9e5d7e73a",
-    "whole": "3aae9666033514da25bd50e96b0d629b2b503c5429b61cfc5fd8e8fd60c8db76"
+    "whole": "3aac272de4933b24feebfbfe8d7e85fc427d94ea82832207ec04fa2facf310a5"
   },
   {
     "body": {
@@ -532,12 +552,17 @@
           "role": "user"
         }
       ],
+      "generationConfig": {
+        "thinkingConfig": {
+          "thinkingLevel": "high"
+        }
+      },
       "store": false
     },
     "path": "/v1/models/gemini-helium:streamGenerateContent?alt=sse",
     "system": "32fd86e16aca48dfc151a5df0fc4b95d0afeb144cc246bd86a110e7a04babc03",
     "tools": "5191c0a32fcf21e71821b6e72c0604f005105a97ce61875d145e9ae9e5d7e73a",
-    "whole": "de058d9b008ef191be55190cbe1cc7afdceedacb12888356fe6aa37ea9f316f5"
+    "whole": "56071a48fe476d46df480554388cf5054498e292235e60cac0711e1a467513d0"
   },
   {
     "body": {
@@ -734,12 +759,17 @@
           "role": "user"
         }
       ],
+      "generationConfig": {
+        "thinkingConfig": {
+          "thinkingLevel": "high"
+        }
+      },
       "store": false
     },
     "path": "/v1/models/gemini-helium:streamGenerateContent?alt=sse",
     "system": "32fd86e16aca48dfc151a5df0fc4b95d0afeb144cc246bd86a110e7a04babc03",
     "tools": "5191c0a32fcf21e71821b6e72c0604f005105a97ce61875d145e9ae9e5d7e73a",
-    "whole": "2befa768bc602a5702621283ddfa69bf1c85bb9b7b0e534b147f427fcef4b9f9"
+    "whole": "d5332a599e8733cc1f2f95ef7492619f1a66aaa8cac62eb133a6fca2544ab2f3"
   },
   {
     "body": {
@@ -970,6 +1000,11 @@
           "role": "user"
         }
       ],
+      "generationConfig": {
+        "thinkingConfig": {
+          "thinkingLevel": "high"
+        }
+      },
       "store": false,
       "toolConfig": {
         "functionCallingConfig": {
@@ -980,7 +1015,7 @@
     "path": "/v1/models/gemini-helium:streamGenerateContent?alt=sse",
     "system": "32fd86e16aca48dfc151a5df0fc4b95d0afeb144cc246bd86a110e7a04babc03",
     "tools": "5191c0a32fcf21e71821b6e72c0604f005105a97ce61875d145e9ae9e5d7e73a",
-    "whole": "ad9952dc6b0fe6b56cafb497a762f3623a6175cadbb207aa6d1befebf79f6229"
+    "whole": "dbc88991aa4ec5b89927a4dea94fc51218e85de7abc505f4a1c36e3a63868cee"
   },
   {
     "body": {
@@ -1227,12 +1262,17 @@
           "role": "user"
         }
       ],
+      "generationConfig": {
+        "thinkingConfig": {
+          "thinkingLevel": "high"
+        }
+      },
       "store": false
     },
     "path": "/v1/models/gemini-helium:streamGenerateContent?alt=sse",
     "system": "32fd86e16aca48dfc151a5df0fc4b95d0afeb144cc246bd86a110e7a04babc03",
     "tools": "5191c0a32fcf21e71821b6e72c0604f005105a97ce61875d145e9ae9e5d7e73a",
-    "whole": "f8e2a74670b0fab081499db27d3efda6c0f38229d66c508e09f8635f0907f09f"
+    "whole": "7231716d401c90483e5fdeee3aa45ab9d3b9aa7e6fe0d046568bc14d88ff1de9"
   },
   {
     "body": {
@@ -1545,12 +1585,17 @@
           "role": "user"
         }
       ],
+      "generationConfig": {
+        "thinkingConfig": {
+          "thinkingLevel": "high"
+        }
+      },
       "store": false
     },
     "path": "/v1/models/gemini-helium:streamGenerateContent?alt=sse",
     "system": "32fd86e16aca48dfc151a5df0fc4b95d0afeb144cc246bd86a110e7a04babc03",
     "tools": "5191c0a32fcf21e71821b6e72c0604f005105a97ce61875d145e9ae9e5d7e73a",
-    "whole": "8008ac638f15df2be5b1bfd46eedc755a7adb92b9f6eb25792d6e76b37f97523"
+    "whole": "fc4b79116cc92a40406eced1c0ac3aa77f04d0d151905985ed499a42481ace76"
   },
   {
     "body": {
@@ -1564,12 +1609,17 @@
           "role": "user"
         }
       ],
+      "generationConfig": {
+        "thinkingConfig": {
+          "thinkingLevel": "high"
+        }
+      },
       "store": false
     },
     "path": "/v1/models/gemini-helium:streamGenerateContent?alt=sse",
     "system": "a8a05d711efe6c51c28e6f7f3c44226f0c691917627a0649319760eaec5ce74b",
     "tools": "7906bd8e19ebdd14bfaefa996410da556b7cb6ea6f192a48bda8b4fde6ddd8f5",
-    "whole": "ada518386cb33f3f47b35ba2b06bf502466bc52a2995a012fdf2fa7fe484ab7c"
+    "whole": "f2d52f2594feeeb6abf7d055edfdd51ce8f9f3c7ef25326e53a3bf71962e5abf"
   },
   {
     "body": {
@@ -1609,12 +1659,17 @@
           "role": "user"
         }
       ],
+      "generationConfig": {
+        "thinkingConfig": {
+          "thinkingLevel": "high"
+        }
+      },
       "store": false
     },
     "path": "/v1/models/gemini-helium:streamGenerateContent?alt=sse",
     "system": "a8a05d711efe6c51c28e6f7f3c44226f0c691917627a0649319760eaec5ce74b",
     "tools": "7906bd8e19ebdd14bfaefa996410da556b7cb6ea6f192a48bda8b4fde6ddd8f5",
-    "whole": "bc6fcfb76085b4231cdf6b684cfa6888c4d8fa24e83199b89c1815bb98e98f5e"
+    "whole": "674eca6775108eb8cc82b7b14d0f064be210735adc1f70d792246929f652242c"
   },
   {
     "body": {

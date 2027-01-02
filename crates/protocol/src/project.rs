@@ -225,6 +225,8 @@ pub enum InvalidParamsReason {
     NotAClaudeKey,
     /// `chat.setModel`, `models.set`: neither offered here nor the model the chat was created on (Claude C4 S1, J1).
     UnknownModel,
+    /// `chat.setThinkingLevel`: the chat's model doesn't have this level (TH5).
+    UnsupportedLevel,
     /// `models.set`: no such job (Claude C4 J1).
     UnknownJob,
     /// `models.set`: this svapna doesn't let the model's provider do the job yet (Claude C4 J1).

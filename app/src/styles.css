@@ -1771,6 +1771,21 @@ input[type="checkbox"] {
   white-space: nowrap;
 }
 
+.composer .model {
+  display: flex;
+  max-width: 100%;
+}
+
+.model-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.model-level {
+  flex: none;
+  white-space: pre;
+}
+
 .composer-text {
   field-sizing: content;
   box-sizing: content-box;

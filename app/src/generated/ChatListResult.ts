@@ -2,6 +2,7 @@
 import type { AutoAvailability } from "./AutoAvailability";
 import type { ChatInfo } from "./ChatInfo";
 import type { JobModels } from "./JobModels";
+import type { ModelThinking } from "./ModelThinking";
 import type { ShellName } from "./ShellName";
 
 /**
@@ -23,4 +24,8 @@ shell?: ShellName | null,
 /**
  * The model each job uses now (Claude C4 J5).
  */
-models?: JobModels | null, };
+models?: JobModels | null, 
+/**
+ * The thinking levels of every model a chat here uses or may use (b5 TL7).
+ */
+thinking?: Array<ModelThinking> | null, };

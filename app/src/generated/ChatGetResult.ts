@@ -113,6 +113,10 @@ provider: ProviderId | null,
  */
 startModel?: string | null, 
 /**
+ * The thinking level the user picked; absent while each model thinks at its own default (b5 TL7).
+ */
+thinkingPick?: string | null, 
+/**
  * What it waits for besides a card (pol3 CE5); absent for nothing.
  */
 waitsFor?: ChatWaitsFor | null, };
