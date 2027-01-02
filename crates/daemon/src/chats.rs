@@ -4426,7 +4426,9 @@ pub fn repair_all(
                 hub.set_pending_gate(&chat, repaired.gate_card);
                 hub.set_rest(&chat, repaired.rest);
                 if with_pictures.contains(&chat) || !repaired.pictures.is_empty() {
+                    // A queue that was set aside may still name pictures.
                     let queue = repaired.queue.as_ref().map(|(queue, _)| queue);
+                    let queue = queue.filter(|_| !store.has_queue_aside(&chat));
                     hub.pictures.install(store, &chat, repaired.pictures, queue);
                 }
                 if let Some((q, unreadable)) = repaired.queue {

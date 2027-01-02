@@ -15,6 +15,9 @@ use crate::jsonl::SCHEMA_VERSION;
 use crate::layout::{chat_dir, queue_path};
 use crate::store::Store;
 
+/// How the names of queue files that were set aside begin.
+const ASIDE: &str = "queue.json.damaged-";
+
 /// One queue entry, its spans exactly as composed (Q2).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -113,9 +116,22 @@ impl Store {
             .now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis());
-        let aside = file.with_file_name(format!("queue.json.damaged-{millis}"));
+        let aside = file.with_file_name(format!("{ASIDE}{millis}"));
         retry(Op::RenameOrDelete, || std::fs::rename(&file, &aside))
             .map_err(|e| e.into_store(&file))?;
         Ok(aside)
+    }
+
+    /// Whether a queue file of the chat was set aside; yes when that can't be told.
+    #[must_use]
+    pub fn has_queue_aside(&self, id: &ChatId) -> bool {
+        let Some(Ok(entries)) = queue_path(self.root(), id).parent().map(std::fs::read_dir) else {
+            return true;
+        };
+        entries.into_iter().any(|entry| {
+            entry.map_or(true, |entry| {
+                entry.file_name().to_string_lossy().starts_with(ASIDE)
+            })
+        })
     }
 }

@@ -1,6 +1,8 @@
 //! Walks through a file's parts without unpacking anything, and keeps only those that make the picture (b8 PC IN4).
 
-use crate::{MAX_SCANS, Pixels, Refusal, check_size, shrink::CHANNELS};
+use crate::{
+    MAX_PIXELS, MAX_SCAN_PIXELS, MAX_SCANS, Pixels, Refusal, check_size, shrink::CHANNELS,
+};
 
 pub const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n'];
 pub const JPEG_START: [u8; 3] = [0xFF, 0xD8, 0xFF];
@@ -85,7 +87,7 @@ pub fn of_jpeg(file: &[u8]) -> Result<JpegParts, Refusal> {
     let mut reader = Reader { rest: file };
     let mut kept = reader.take(2)?.to_vec();
     let mut turn = None;
-    let mut has_frame = false;
+    let mut frame = None;
     let mut scans = 0;
     loop {
         let [start] = reader.array()?;
@@ -112,16 +114,16 @@ pub fn of_jpeg(file: &[u8]) -> Result<JpegParts, Refusal> {
             .ok_or(Refusal::Unreadable)?;
         let body = reader.take(len)?;
         let is_kept = match marker {
-            0xC0..=0xC2 if !has_frame => {
-                has_frame = true;
-                check_jpeg_header(body, marker == 0xC2)?;
+            0xC0..=0xC2 if frame.is_none() => {
+                frame = Some(read_frame(body, marker == 0xC2)?);
                 true
             }
-            0xDA if has_frame => {
+            0xDA => {
                 scans += 1;
-                if scans > MAX_SCANS {
-                    return Err(Refusal::Unreadable);
-                }
+                frame
+                    .as_ref()
+                    .ok_or(Refusal::Unreadable)?
+                    .check_scan(scans, body)?;
                 true
             }
             0xC4 | 0xDB | 0xDD => true,
@@ -151,7 +153,30 @@ fn scan_length(data: &[u8]) -> usize {
         .unwrap_or(data.len())
 }
 
-fn check_jpeg_header(body: &[u8], is_progressive: bool) -> Result<(), Refusal> {
+/// What a JPEG's header says about its size.
+struct Frame {
+    pixels: u64,
+    colours: u8,
+    is_progressive: bool,
+}
+
+impl Frame {
+    /// Refuses a scan that makes the picture take too much time or memory.
+    fn check_scan(&self, scans: u32, body: &[u8]) -> Result<(), Refusal> {
+        if scans > MAX_SCANS {
+            return Err(Refusal::Unreadable);
+        }
+        // Colours that come one after the other are all held until the last one.
+        let is_split = body.first().is_some_and(|colours| *colours < self.colours);
+        let is_heavy = is_split && !self.is_progressive && self.pixels > MAX_PIXELS / 3;
+        if is_heavy || u64::from(scans) * self.pixels > MAX_SCAN_PIXELS {
+            return Err(Refusal::TooManyPixels);
+        }
+        Ok(())
+    }
+}
+
+fn read_frame(body: &[u8], is_progressive: bool) -> Result<Frame, Refusal> {
     let mut reader = Reader { rest: body };
     let [depth] = reader.array()?;
     let height = u16::from_be_bytes(reader.array()?);
@@ -164,7 +189,12 @@ fn check_jpeg_header(body: &[u8], is_progressive: bool) -> Result<(), Refusal> {
         u32::from(width),
         u32::from(height),
         is_progressive || colours == 4,
-    )
+    )?;
+    Ok(Frame {
+        pixels: u64::from(width) * u64::from(height),
+        colours,
+        is_progressive,
+    })
 }
 
 /// How a JPEG says it has to be turned, by the number its camera wrote (1 to 8).

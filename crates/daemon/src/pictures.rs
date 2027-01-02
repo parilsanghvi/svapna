@@ -213,7 +213,7 @@ impl Pictures {
             .map(|(picture, _)| picture.id.clone())
             .collect();
         named.extend(queued.into_iter().map(|picture| picture.id));
-        // An unreadable queue may name any picture.
+        // A queue that couldn't be read may name any picture.
         let left = queue.map(|_| store.sweep_pictures(chat, &named));
         let held = of_chat.book.sent().filter(|(picture, is_deleted)| {
             let is_left = |left: &Vec<String>| left.contains(&picture.id);
@@ -283,7 +283,7 @@ impl Pictures {
     }
 
     /// Cleans one picture, one at a time and on a thread of its own (IN7).
-    async fn clean(&self, data: String, is_again: bool) -> Result<(Clean, String), ChatError> {
+    async fn clean(&self, data: String) -> Result<(Clean, String), ChatError> {
         let seams = self.seams.get();
         let limit = seams.and_then(|seams| seams.limit).unwrap_or(LIMIT);
         let mut turn = self.turn.lock().await;
@@ -293,20 +293,20 @@ impl Pictures {
             return Err(refused(InvalidParamsReason::PicturesOff));
         }
         *turn = None;
-        let bytes = blocking(move || STANDARD.decode(data)).await?;
-        let bytes = bytes.map_err(|_| ChatError::InvalidParams)?;
-        if is_again {
-            let sha256 = picture_hash(&bytes);
-            let known = self.known().get(&sha256).copied();
-            if let Some((kind, width, height)) = known {
-                let clean = Clean {
-                    format: format_of(kind),
-                    width,
-                    height,
-                    bytes,
-                };
-                return Ok((clean, sha256));
-            }
+        let decoded = blocking(move || {
+            let bytes = STANDARD.decode(data)?;
+            Ok::<_, base64::DecodeError>((picture_hash(&bytes), bytes))
+        });
+        let (sha256, bytes) = decoded.await?.map_err(|_| ChatError::InvalidParams)?;
+        let known = self.known().get(&sha256).copied();
+        if let Some((kind, width, height)) = known {
+            let clean = Clean {
+                format: format_of(kind),
+                width,
+                height,
+                bytes,
+            };
+            return Ok((clean, sha256));
         }
         let (done, answer) = oneshot::channel();
         let clean = seams.and_then(|seams| seams.clean.clone());
@@ -396,7 +396,7 @@ async fn add(
 ) -> Result<ChatAddPictureResult, ChatError> {
     let chat = chat_of(&shared, &params.chat_id).await?;
     let pictures = &shared.chats.pictures;
-    let (clean, sha256) = pictures.clean(params.data, params.again).await?;
+    let (clean, sha256) = pictures.clean(params.data).await?;
     let picture = ChatPicture {
         id: new_picture_id().map_err(|_| ChatError::Internal)?,
         number: 0,

@@ -15,6 +15,8 @@ pub const MAX_SIDE: u32 = 8_192;
 pub const MAX_PIXELS: u64 = 34_000_000;
 /// The most scans of a JPEG (IN4).
 pub const MAX_SCANS: u32 = 100;
+/// The most scans times pixels of a JPEG (IN4).
+pub const MAX_SCAN_PIXELS: u64 = 400_000_000;
 /// The most bytes of a cleaned picture (IN6).
 pub const MAX_CLEAN_BYTES: usize = 2 * 1024 * 1024;
 /// The longer side of a cleaned picture at most (IN6).
