@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -9,11 +10,12 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use svapna_daemon_lib::PictureSeams;
+use tokio::sync::Semaphore;
 
 use crate::cl::{self, SONNET};
 use crate::h::{BOTH, HELIUM, How, T, until};
 use crate::make::{Dice, Kind, Png, photo};
-use crate::support::{Client, F0, reason};
+use crate::support::{Client, F0, Reply, Step, call_signed, gate, reason, turn};
 
 pub const READERS: &[&str] = &[SONNET, HELIUM];
 pub const SECOND: Duration = Duration::from_secs(1);
@@ -337,4 +339,12 @@ pub fn whole(pictures: &[Value], text: &str) -> Vec<String> {
         .chain(pictures)
         .chain([text.to_owned()])
         .collect()
+}
+
+/// A turn of Gemini's that reads a file, and the gate it waits at.
+pub fn held_read(call: &str) -> (Reply, Arc<Semaphore>) {
+    let gate = gate();
+    let file = json!({ "path": "README.md" });
+    let reply = turn(&[call_signed("read_file", &file, "GMSIG-1", call)], "STOP");
+    (reply.with_step(0, Step::Gate(Arc::clone(&gate))), gate)
 }

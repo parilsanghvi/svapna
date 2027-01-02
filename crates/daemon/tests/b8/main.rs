@@ -35,6 +35,9 @@ mod h;
 )]
 #[path = "../p2_4/h.rs"]
 mod h24;
+#[expect(dead_code, reason = "the C3 target uses the rest")]
+#[path = "../claude3/looks.rs"]
+mod looks;
 #[expect(dead_code, reason = "the cleaner's tests use the rest")]
 #[path = "../../../pictures/tests/b8/make.rs"]
 mod make;
@@ -53,3 +56,6 @@ mod sweep;
 mod a_take;
 mod b_disk;
 mod c_queue;
+mod d_delete;
+mod e_model;
+mod f_checks;

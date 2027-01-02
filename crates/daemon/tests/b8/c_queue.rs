@@ -358,17 +358,17 @@ async fn t31_twenty_in_one_task() {
         .filter(|a| a.get("result").is_some())
         .collect();
     assert_eq!(taken.len(), 1, "{mine} {theirs}");
-    let lost = [&mine, &theirs]
+    let turned_away = [&mine, &theirs]
         .into_iter()
         .find(|a| a.get("error").is_some());
-    refused(lost.expect("the other one"), "picturesFull");
-    let (mut winner, last) = if mine.get("result").is_some() {
+    refused(turned_away.expect("the other one"), "picturesFull");
+    let (mut winner, taken) = if mine.get("result").is_some() {
         (a, mine)
     } else {
         (other, theirs)
     };
-    let last = last["result"]["picture"].clone();
-    queue(&mut winner, &chat, "the twentieth", &[id(&last)]).await;
+    let twentieth = taken["result"]["picture"].clone();
+    queue(&mut winner, &chat, "the twentieth", &[id(&twentieth)]).await;
     refused(
         &raw_add(&mut b.c, &chat, &files(1)[0], false).await,
         "picturesFull",

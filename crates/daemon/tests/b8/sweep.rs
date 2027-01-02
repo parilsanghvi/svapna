@@ -123,6 +123,16 @@ fn deleted(records: &[Value]) -> HashSet<String> {
         .collect()
 }
 
+/// The hashes of the pictures the user deleted, which earlier requests may hold.
+fn once_sent(records: &[Value]) -> Vec<String> {
+    let gone = deleted(records);
+    let of = |record: &Value| record["pictures"].as_array().cloned().unwrap_or_default();
+    let all = records.iter().flat_map(of);
+    all.filter(|picture| gone.contains(&id(picture)))
+        .map(|picture| picture["sha256"].as_str().expect("its hash").to_owned())
+        .collect()
+}
+
 impl B {
     /// Every picture a record or the queue names is there with its hash, but for `lost`, and nothing else is.
     pub fn is_whole(&self, chat: &str, lost: &[String]) {
@@ -167,7 +177,10 @@ impl B {
         let files = all_files(self.still_home());
         let pictures = files.iter().filter(|(path, _)| is_picture(path));
         let pictures: Vec<Vec<u8>> = pictures.map(|(_, bytes)| bytes.clone()).collect();
-        let hashes: HashSet<String> = pictures.iter().map(|bytes| sha(bytes)).collect();
+        let mut hashes: HashSet<String> = pictures.iter().map(|bytes| sha(bytes)).collect();
+        for chat in chats {
+            hashes.extend(once_sent(&self.messages(chat)));
+        }
         let text = pictures.iter().map(|bytes| encoded(bytes).into_bytes());
         let in_text = Pieces::new(text.collect(), 16, 48);
         let in_bytes = Pieces::new(pictures, 8, 32);
