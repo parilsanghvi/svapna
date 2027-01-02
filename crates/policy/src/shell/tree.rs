@@ -99,7 +99,12 @@ pub(crate) enum Target {
     Word(String),
     Fd,
     Substitution(Script),
-    Body { text: String, end: String },
+    Body {
+        text: String,
+        end: String,
+        /// Whether bash expands the text: its end word has no quotes.
+        expands: bool,
+    },
 }
 
 /// One redirect.
@@ -203,6 +208,7 @@ fn from_redirect(r: &ast::IoRedirect) -> Redirect {
             target: Target::Body {
                 text: doc.doc.value.clone(),
                 end: doc.here_end.value.clone(),
+                expands: doc.requires_expansion,
             },
         },
         ast::IoRedirect::HereString(_, w) => Redirect {

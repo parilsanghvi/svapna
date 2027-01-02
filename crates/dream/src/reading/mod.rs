@@ -30,6 +30,7 @@ pub use commands::{Advice, reads_as_rule, signs_outside, stands_in, ticked};
 pub(crate) use excerpt::mark;
 pub use excerpt::{Excerpt, Piece};
 pub(crate) use lines::in_word;
+pub(crate) use night::Redact as Hide;
 pub use night::{Night, Read};
 pub use part::{PART_TOKENS, reach};
 pub use prompt::{
@@ -37,4 +38,4 @@ pub use prompt::{
     THINKING,
 };
 pub use render::{Form, Input, Known, Memories, OtherProject, Reading, Redact};
-pub(crate) use render::{is_facts_line, put};
+pub(crate) use render::{is_facts_line, put, redacted};

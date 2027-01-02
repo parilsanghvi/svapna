@@ -39,6 +39,7 @@ mod failing;
 mod frame;
 mod golden;
 mod groups;
+mod hidden;
 mod keys;
 mod lies;
 mod news;
