@@ -144,7 +144,7 @@ async fn t59_an_asker_that_gives_up() {
     release.set();
     assert_eq!(one.outcome().await, Ok(()));
     assert_eq!(two.outcome().await, Ok(()));
-    assert_eq!(readings(&fs), (2, 2), "the one given up, and one for both");
+    assert_eq!(readings(&fs), (1, 1), "the one that was begun goes on");
     assert_eq!(w.con.refresh(&pa(), &id).await, Ok(()));
-    assert_eq!(readings(&fs), (3, 3), "a later one reads again");
+    assert_eq!(readings(&fs), (2, 2), "a later one reads again");
 }

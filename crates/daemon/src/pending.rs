@@ -8,6 +8,7 @@ use serde_json::Value;
 use svapna_dream::{
     Added, DreamError, DreamState, Hidden, ListError, PendingList, Reason, Records, Refusal, Said,
 };
+use svapna_mcp::ToolServerBook;
 use svapna_memory::{NodeId, RedactionValues};
 use svapna_protocol::{
     ChatKind, InvalidParamsData, InvalidParamsReason, PendingAddResult, PendingAdded,
@@ -25,7 +26,7 @@ use crate::chats::{
 };
 use crate::conn::Shared;
 use crate::memory::MemoryHub;
-use crate::workspaces::provider_keys;
+use crate::workspaces::{provider_keys, with_servers};
 
 /// The open list; memory stays open for as long as anyone holds one.
 struct Open {
@@ -50,16 +51,12 @@ impl PendingHub {
         memory: &MemoryHub,
         chats: &Arc<ChatHub>,
         provider: &Providers,
+        servers: &Arc<ToolServerBook>,
     ) -> Self {
         let open = memory.dreams(store).map(|(dreams, held)| {
             let dreams = Arc::new(dreams);
-            let keys = provider_keys(provider);
-            let secrets = move || {
-                let held = keys()?;
-                Some(RedactionValues::new(svapna_agent::shell::redaction_values(
-                    &held,
-                )))
-            };
+            let (keys, servers) = (provider_keys(provider), Arc::clone(servers));
+            let secrets = move || with_servers(&keys, &servers).map(RedactionValues::new);
             let hub = Arc::clone(chats);
             let changed = move |project: &ProjectId| broadcast_changed(&hub, project);
             Arc::new(Open {

@@ -25,7 +25,9 @@ mod h;
 mod h6;
 
 mod info;
+mod opened;
 mod queue;
 mod seeds;
 mod sidebar;
 mod try_again;
+mod unstored;

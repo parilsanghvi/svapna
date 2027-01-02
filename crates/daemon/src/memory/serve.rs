@@ -644,6 +644,17 @@ fn get_status(
     Ok(wire_status(&status, &call.shared.store))
 }
 
+/// The method of memory or of dreams of this name, for those that run on a thread of their own.
+fn method_of(name: &str) -> Option<&'static Method> {
+    let mut all = METHODS.iter().chain(&crate::dreams::METHODS);
+    all.find(|(known, ..)| *known == name)
+}
+
+/// Whether `name` is such a method: the windows ask these by themselves, so they don't show that somebody wants a chat.
+pub fn is_method(name: &str) -> bool {
+    method_of(name).is_some()
+}
+
 /// Starts `name` when it is a method of memory or of dreams, and says whether it is one; the answer is queued on `outbox` (SV2). `memory.cancelCheck` runs here, on the connection's own loop (CC5).
 pub fn start(
     shared: &Arc<Shared>,
@@ -653,8 +664,7 @@ pub fn start(
     name: &str,
     params: Option<&Value>,
 ) -> bool {
-    let mut all = METHODS.iter().chain(&crate::dreams::METHODS);
-    let found = all.find(|(known, ..)| *known == name);
+    let found = method_of(name);
     let name = match found {
         Some((name, ..)) => *name,
         None if name == method::MEMORY_CANCEL_CHECK => method::MEMORY_CANCEL_CHECK,

@@ -1,6 +1,7 @@
 //! A name against the delete of its chat (RN6, RN7): T-POL3-76 and 77.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use svapna_daemon_lib::test_support::DeleteStep;
@@ -30,9 +31,12 @@ async fn race(g: &G, c: &mut Client, step: DeleteStep, unused: bool) -> Race {
     let params = json!({ "chatId": chat, "ifUnused": unused });
     let late = async {
         held.reached().await;
-        let r = rename(&mut other, &chat, "Mine").await;
-        held.let_go();
-        r
+        // The name waits for the delete, so its answer comes only once that is let go.
+        let release = async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            held.let_go();
+        };
+        tokio::join!(rename(&mut other, &chat, "Mine"), release).0
     };
     let (left, named) = tokio::join!(c.call("chat.delete", params), late);
     Race {
@@ -90,8 +94,7 @@ async fn t76_against_a_plain_delete() {
         let meta = g.d.chat_dir(&r.chat).join("meta.json");
         assert!(!meta.exists(), "{at}: the name brought it back");
         let why = reason(&r.named);
-        let refused = matches!(why, Some("unknownChat" | "chatBusy"));
-        assert!(refused, "{at}: {}", r.named);
+        assert_eq!(why, Some("unknownChat"), "{at}: {}", r.named);
     }
 }
 

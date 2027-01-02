@@ -362,6 +362,26 @@ pub fn canary_key() -> String {
     format!("{}{}{}", "AI", "za", &n[n.len() - 35..])
 }
 
+/// The longest a `chat.subscribe` is held.
+const OPENING: Duration = Duration::from_secs(120);
+
+/// A `chat.subscribe` held by [`D::hold_opening`].
+pub struct Opening {
+    is_reached: tokio::sync::oneshot::Receiver<()>,
+    go: std::sync::mpsc::Sender<()>,
+}
+
+impl Opening {
+    /// Waits until it is held, lets `change` happen, then lets it go on.
+    pub async fn during(self, change: impl Future<Output = ()>) {
+        let reached = tokio::time::timeout(OPENING, self.is_reached).await;
+        reached.expect("a chat.subscribe").expect("the hook");
+        let done = tokio::time::timeout(OPENING / 2, change).await;
+        done.expect("the change while it is held");
+        self.go.send(()).expect("it is still held");
+    }
+}
+
 /// A test daemon with its parts.
 pub struct D {
     pub daemon: TestDaemon,
@@ -551,6 +571,21 @@ impl D {
             .filter(|p| p.extension().is_some_and(|e| e == "jsonl"))
             .flat_map(|p| jsonl(p))
             .collect()
+    }
+
+    /// Holds the next `chat.subscribe` of this daemon once the chat's state is noted for it and before any of it is sent; works once for each daemon.
+    pub fn hold_opening(&self) -> Opening {
+        let (reached, is_reached) = tokio::sync::oneshot::channel();
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let next = Mutex::new(Some((reached, wait)));
+        self.daemon.on_chat_opening(Arc::new(move |_| {
+            let next = next.lock().unwrap_or_else(PoisonError::into_inner).take();
+            if let Some((reached, wait)) = next {
+                let _ = reached.send(());
+                let _ = wait.recv_timeout(OPENING);
+            }
+        }));
+        Opening { is_reached, go }
     }
 
     /// Creates a chat on `folder` and returns its id.
@@ -913,7 +948,15 @@ const STORED_ONLY: &[(&str, &[&str])] = &[
     ("messageEnded", &["finishKind"]),
     (
         "toolResult",
-        &["modelCopy", "action", "gate", "gateFailure", "memory", "at"],
+        &[
+            "modelCopy",
+            "action",
+            "gate",
+            "gateFailure",
+            "memory",
+            "at",
+            "stoppedByUser",
+        ],
     ),
     (
         "gateStarted",

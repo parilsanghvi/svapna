@@ -475,7 +475,8 @@ fn make_shared(
         services.memory.clone(),
     );
     let models = models::ModelBook::open(&store, &config, &services.provider, services.models);
-    let pending = pending::PendingHub::open(&store, &memory, &chats, &services.provider);
+    let pending =
+        pending::PendingHub::open(&store, &memory, &chats, &services.provider, &tool_servers);
     let dreams = dreams::Dreams::new(
         &config,
         &models,

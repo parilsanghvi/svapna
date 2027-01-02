@@ -11,6 +11,7 @@ pub mod kept_result;
 mod link;
 mod lists;
 mod live;
+mod parts;
 mod program;
 mod record;
 mod server;

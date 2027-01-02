@@ -5,7 +5,6 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use svapna_agent::auto::scripts::{VIEW_BYTES, VIEW_LINES, diff_entries};
-use svapna_agent::shell::redaction_values;
 use svapna_memory::{
     Change, CommitId, LiveRef, MemoryError, MemoryPath, MemoryRepo, NodeFile, NotNow, PathKind,
     Record, RedactionValues, RefResults, StateName, Tombstone, Tree, TreeView as _,
@@ -207,8 +206,7 @@ pub(super) fn change(
 
 /// What no title may hold; `None` when it can't be listed, and then no title is sent (SL).
 pub fn secret_values(call: &Call) -> Option<RedactionValues> {
-    let held = crate::workspaces::held_keys(&call.shared)()?;
-    Some(RedactionValues::new(redaction_values(&held)))
+    crate::workspaces::memory_secrets(&call.shared).map(RedactionValues::new)
 }
 
 /// The file's title in `live`, or in the last accepted commit when `live` gives none; a root has none (OC1, WT2).

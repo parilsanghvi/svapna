@@ -342,7 +342,13 @@ impl<'a> Run<'a> {
                 let id = ProjectId::parse(id).ok().map(Scope::Project);
                 id.is_some_and(|scope| self.names.scopes.contains_key(&scope))
             };
-            content::check_secrets(&mut self.found, path, &record, &self.secrets, known);
+            let secrets = content::secrets_of(path, &record, &self.secrets, known);
+            // The file's old text is read only once something is found.
+            if !secrets.is_empty() && !self.is_relinked(path, &record)? {
+                for secret in secrets {
+                    self.found.add(secret);
+                }
+            }
         }
         match record {
             Record::Node(node) => {
@@ -356,6 +362,25 @@ impl<'a> Run<'a> {
             }
         }
         Ok(true)
+    }
+
+    /// Whether only the links of a file are new, so that it takes up no text it didn't have (SE2).
+    fn is_relinked(&self, path: &'a MemoryPath, record: &Record) -> Result<bool, CantRead<'a>> {
+        let base = self.base.map(|base| base.tree);
+        let base = base.filter(|tree| tree.files().contains_key(path));
+        let (Some(base), Record::Node(node)) = (base, record) else {
+            return Ok(false);
+        };
+        let before = base.record(path).map_err(|_| CantRead(path))?;
+        let Some(Record::Node(before)) = before else {
+            return Ok(false);
+        };
+        let relinked = NodeFile {
+            links: node.links.clone(),
+            updated: node.updated.clone(),
+            ..before
+        };
+        Ok(relinked == *node)
     }
 
     /// The refs the base has under this id; `None` when no ref of this file can be new (CR5).

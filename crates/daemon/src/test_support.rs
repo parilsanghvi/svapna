@@ -514,6 +514,11 @@ impl TestDaemon {
         self.shared.chats.set_delete_hook(hook);
     }
 
+    /// Calls `hook` on the blocking pool in the middle of each `chat.subscribe`, once the chat's state is noted and before any of it is sent; only the first hook set counts.
+    pub fn on_chat_opening(&self, hook: Arc<dyn Fn(&ChatId) + Send + Sync>) {
+        self.shared.chats.set_opening_hook(hook);
+    }
+
     /// Calls `hook` at each step of `chat.find`, `chat.search` and `chat.files`, on the thread that reads (b2); only the first hook set counts.
     pub fn on_finding_step(&self, hook: crate::FindingHook) {
         self.shared.finding.set_hook(hook);

@@ -503,7 +503,7 @@ pub(crate) fn put(out: &mut String, text: &str) {
 type Stretch = (Range<usize>, Option<Range<usize>>);
 
 /// The text with a marker for each value, and where the rest of it comes from (IN8).
-fn redacted(text: &str, redact: Redact<'_>) -> (String, Vec<Stretch>) {
+pub(crate) fn redacted(text: &str, redact: Redact<'_>) -> (String, Vec<Stretch>) {
     let mut shown = String::with_capacity(text.len());
     let mut map = Vec::new();
     let mut at = 0;
