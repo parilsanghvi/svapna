@@ -13,13 +13,14 @@ use svapna_policy::{
 use crate::fixtures::{AO, ctx_a, fs_a, parse_rule, uid};
 use crate::support::{Fs, GIT_ROOT, TEMP, contract_problems, new_id};
 
-/// Which file-system facts a setup uses: FS-A, FS-A-NOPY or FS-A-FOLD.
+/// Which file-system facts a setup uses: FS-A, FS-A-NOPY, FS-A-FOLD, or FS-A with files for its run and `+` name cases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fsv {
     A,
     NoPy,
     Fold,
     Run,
+    Plus,
 }
 
 /// FS-A and its variants, built fresh for every evaluation (DT).
@@ -38,6 +39,9 @@ pub fn build_fs(f: Fsv) -> Fs {
             .file(r"C:\other\time")
             .remote(r"C:\w\c1\@r")
             .err(r"C:\w\c1\@e"),
+        Fsv::Plus => ["+x.sh", "build+x.sh", "+x.py", "+x.js", "+x.pl"]
+            .iter()
+            .fold(fs_a(true), |fs, f| fs.file(&format!(r"C:\w\c1\{f}"))),
     }
 }
 

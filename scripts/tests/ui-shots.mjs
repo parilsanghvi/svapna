@@ -8321,7 +8321,7 @@ const SHOTS = [
       h: 900,
       scheme,
       check: fieldEdges,
-      arg: { fields: [".card input"], others: [[".card", "Top"]] },
+      arg: { fields: [".card .key-input"], others: [[".card", "Top"]] },
     },
     {
       name: `99-controls-form-${scheme}`,
