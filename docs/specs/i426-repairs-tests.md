@@ -202,6 +202,7 @@ Test agent, 1 Jan 2027. Source: the five issues and the task's description of wh
 - Steps: a task runs in A; a new chat B is opened and left empty; on one connection, without waiting: `chat.subscribe` for A, then the unused delete of B, held at `folder`. A's task finishes meanwhile.
 - Expected: A's stored rows, its summary and its "Finished" all come before B's delete is released.
 - Rests on: UI-2 UC2, UC3; the steps of issue 426.
+- Changed after the first run on Windows: the summary is the one of the `finish_task` call, which `taskFinished` doesn't carry. Also a window that left A before the end and comes back after it, with the last `seq` it had (issue 421).
 
 **T-426-03 A message racing the delete** [D]
 - Rows, for a delete by hand and an unused one, on one connection and on two, for `chat.send` and `chat.queue`: a. sent before the delete. b. sent at each HOLDDEL step. c. sent after its answer. Rows a and b also while B's copy is being made.
@@ -227,6 +228,7 @@ Test agent, 1 Jan 2027. Source: the five issues and the task's description of wh
 - Rows: the window's connection drops at each HOLDDEL step, then connects again.
 - Expected: the delete is finished all the same, or, at `claim`, hasn't touched anything. Another window gets `chat.deleted` once. The reconnected window's list is without B, and B's folder and its entry in `pending-delete.json` are gone. Nothing stays claimed: where B is still there, it opens and takes a message.
 - Rests on: UI-2 UC2 (the rest isn't sent again), UC4; P2.2 Y9.
+- Changed after the first run on Windows: at `folder` the windows have been told already, so the one that connects then only has a list without B.
 
 **T-426-07 The daemon ends in the middle** [D]
 - Rows: killed, and Quit from the window, at each HOLDDEL step.

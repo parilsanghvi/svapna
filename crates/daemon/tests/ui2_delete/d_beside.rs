@@ -125,7 +125,33 @@ async fn t426_01_the_window_works() {
     }
 }
 
-/// T-426-02: back from a new, empty chat to one at work, the window gets what is stored and the end of the task before the new one is gone.
+/// The summary that a window shows for the finished task: the one of the `finish_task` call that went well.
+fn told_summary(events: &[Value]) -> Option<Value> {
+    let calls = of(events, "toolCall").into_iter();
+    let call = calls.last().filter(|e| e["name"] == "finish_task")?;
+    let results = of(events, "toolResult");
+    let went_well = |e: &Value| e["callId"] == call["callId"] && e["outcome"] == "ok";
+    results
+        .iter()
+        .any(went_well)
+        .then(|| call["args"]["summary"].clone())
+}
+
+/// Waits until this window has the end of the chat's task, and checks that it has all of it.
+async fn has_the_end(c: &C, chat: &str) {
+    until(60, "the end of the task", || {
+        let last = of(&c.events(chat), "taskState").pop();
+        last.is_some_and(|e| e["state"] == "finished")
+    })
+    .await;
+    let events = c.events(chat);
+    assert_eq!(told_summary(&events), Some(json!("all done")), "{events:?}");
+    for kind in ["userMessage", "taskFinished"] {
+        assert_eq!(of(&events, kind).len(), 1, "{kind}: {events:?}");
+    }
+}
+
+/// T-426-02: back from a new, empty chat to one at work, the window gets what is stored and the end of the task before the new one is gone; so does one that comes back only after that end.
 #[tokio::test]
 async fn t426_02_back_to_a_task() {
     let l = L::new("t426b");
@@ -136,6 +162,18 @@ async fn t426_02_back_to_a_task() {
     l.d.tt.push(crate::h::held(done, &wait));
     went_well(&send(&mut setup, &busy, "go").await);
     requested(&l, 1).await;
+    let mut away = C::new(l.d.home()).await;
+    let first = away
+        .call("chat.subscribe", about("chat.subscribe", &busy))
+        .await;
+    went_well(&first);
+    let last = &first["result"]["lastSeq"];
+    until(60, "what is stored so far", || {
+        let mut lines = away.got().into_iter();
+        lines.any(|n| n["method"] == "chat.event" && n["params"]["seq"] == *last)
+    })
+    .await;
+    went_well(&away.on("chat.unsubscribe", &busy).await);
 
     let mut c = C::new(l.d.home()).await;
     let made = c
@@ -150,13 +188,11 @@ async fn t426_02_back_to_a_task() {
     held.reached().await;
     went_well(&c.answer(back).await);
     open(&wait);
-    until(60, "the end of the task", || {
-        let events = c.events(&busy);
-        !of(&events, "userMessage").is_empty() && !of(&events, "taskFinished").is_empty()
-    })
-    .await;
-    let end = of(&c.events(&busy), "taskFinished").pop().expect("an end");
-    assert!(end.to_string().contains("all done"), "{end}");
+    has_the_end(&c, &busy).await;
+    assert_eq!(told_summary(&away.events(&busy)), None, "it was away");
+    let params = json!({ "chatId": busy, "afterSeq": last });
+    went_well(&away.call("chat.subscribe", params).await);
+    has_the_end(&away, &busy).await;
     assert_eq!(c.has(delete), None, "it is still held");
     held.let_go();
     assert_eq!(c.answer(delete).await["result"]["deleted"], true);
@@ -295,7 +331,14 @@ async fn t426_04_it_stays_after_all() {
     assert_eq!(times_gone(&c, &chat), 0);
 }
 
-/// T-426-06: the delete is finished although its window is gone, and the others are told once.
+/// Whether this window's list has the chat.
+async fn lists(c: &mut C, chat: &str) -> bool {
+    let list = c.call("chat.list", json!({})).await;
+    let chats = list["result"]["chats"].as_array().expect("chats");
+    chats.iter().any(|one| one["chatId"] == chat)
+}
+
+/// T-426-06: the delete is finished although its window is gone, and the others are told once; a window that connects after they were told has a list without the chat and is told nothing.
 #[tokio::test]
 async fn t426_06_the_window_drops() {
     for unused in KINDS {
@@ -311,17 +354,23 @@ async fn t426_06_the_window_drops() {
             held.reached().await;
             drop(c);
             let mut c = C::new(l.d.home()).await;
-            went_well(&c.call("chat.list", json!({})).await);
+            let is_late = step == DeleteStep::FolderGone;
+            let is_gone = is_late || step == DeleteStep::RecordGone;
+            assert_eq!(lists(&mut c, &chat).await, !is_gone, "{at}");
+            let times = if is_late { [0, 1] } else { [1, 1] };
             held.let_go();
-            for window in [&c, &other] {
-                until(60, "chat.deleted", || times_gone(window, &chat) > 0).await;
-                assert_eq!(times_gone(window, &chat), 1, "{at}");
+            for (window, times) in [&c, &other].into_iter().zip(times) {
+                let what = format!("{at}: chat.deleted");
+                until(60, &what, || times_gone(window, &chat) >= times).await;
             }
             until(60, "the copy", || {
                 !clone.exists() && pending(&l.d).is_empty()
             })
             .await;
             nothing_left(&l, &mut setup, &chat, Some(&clone), &at).await;
+            assert!(!lists(&mut c, &chat).await, "{at}");
+            let told = [&c, &other].map(|window| times_gone(window, &chat));
+            assert_eq!(told, times, "{at}");
         }
     }
 }
