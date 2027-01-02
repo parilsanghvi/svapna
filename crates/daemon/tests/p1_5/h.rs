@@ -432,6 +432,7 @@ pub fn c3(a: &Value, b: &Value, label: &str) {
             json!(false),
             "{label}: GS1: no store false in {which}"
         );
+        assert!(r.get("cacheControl").is_none(), "{label}: T-CW-05: {which}");
     }
     let (ma, mb) = (obj(a), obj(b));
     let keys: HashSet<&String> = ma.keys().chain(mb.keys()).collect();

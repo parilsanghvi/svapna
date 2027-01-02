@@ -1351,6 +1351,7 @@ pub fn c3_plus(a: &Value, b: &Value, label: &str) {
     };
     assert_eq!(strip(a), strip(b), "{label}: C3 fields");
     assert_eq!(a["store"], json!(false), "{label}: GS1: no store false");
+    assert!(a.get("cacheControl").is_none(), "{label}: T-CW-05");
     let ca = a["contents"].as_array().cloned().unwrap_or_default();
     let cb = b["contents"].as_array().cloned().unwrap_or_default();
     assert!(ca.len() <= cb.len(), "{label}: C3: the history shrank");

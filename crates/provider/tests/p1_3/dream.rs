@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use svapna_provider::{
-    AttemptErrorKind, AuthCause, BodyStep, CallOptions, CallRequest, Event, FakeExchange,
+    AttemptErrorKind, AuthCause, BodyStep, CacheUse, CallOptions, CallRequest, Event, FakeExchange,
     Provider as _, ProviderError, RetryPolicy, Tier, TooLargeLimit, ToolDeclaration,
 };
 
@@ -49,10 +49,18 @@ async fn sent(request: CallRequest) -> String {
     String::from_utf8(h.requests()[0].body.clone()).expect("text")
 }
 
-/// T-D6-38: a chat's and a judge's bodies are the bytes they were before the tier and the output limit existed, and `store` (GS1).
+/// T-D6-38 and T-CW-06: a chat's and a judge's bodies are the bytes they were before the tier and the output limit existed, and `store` (GS1); all but the chat's switch cache writes off (GV CW1, CW2).
 #[tokio::test(start_paused = true)]
 async fn d6_t38_other_callers_send_the_same_bytes() {
+    let used = |cache| CallOptions {
+        cache,
+        ..CallOptions::default()
+    };
     let chat = CallRequest {
+        options: used(CacheUse::Conversation {
+            previous_task: 0,
+            current_task: 0,
+        }),
         tools: vec![ToolDeclaration {
             name: "read".to_owned(),
             description: "Reads.".to_owned(),
@@ -65,26 +73,28 @@ async fn d6_t38_other_callers_send_the_same_bytes() {
         retry: RetryPolicy::Judge,
         deadline: Some(Duration::from_secs(60)),
         thinking_level: Some("medium".to_owned()),
+        options: used(CacheUse::FixedInstructions),
         ..simple()
     };
-    let start = r#"{"contents":[{"parts":[{"text":"Say hello."}],"role":"user"}],"#;
+    let off = r#""cacheControl":{"mode":"OFF"},"#;
+    let start = r#""contents":[{"parts":[{"text":"Say hello."}],"role":"user"}],"#;
     let system = r#""store":false,"systemInstruction":{"parts":[{"text":"You are svapna."}]}"#;
     let level = |level| {
         format!(r#""generationConfig":{{"thinkingConfig":{{"thinkingLevel":"{level}"}}}},"#)
     };
     let tools = r#","tools":[{"functionDeclarations":[{"description":"Reads.","name":"read","parametersJsonSchema":{"type":"object"}}]}]"#;
-    assert_eq!(sent(simple()).await, format!("{start}{system}}}"));
+    assert_eq!(sent(simple()).await, format!("{{{off}{start}{system}}}"));
     assert_eq!(
         sent(chat).await,
-        format!("{start}{}{system}{tools}}}", level("high"))
+        format!("{{{start}{}{system}{tools}}}", level("high"))
     );
     assert_eq!(
         sent(judge).await,
-        format!("{start}{}{system}}}", level("medium"))
+        format!("{{{off}{start}{}{system}}}", level("medium"))
     );
 }
 
-/// T-D6-38: a dream's body has both fields in their places, and the standard tier isn't named.
+/// T-D6-38 and T-CW-09: a dream's body has both fields in their places, the standard tier isn't named, and neither tier writes to the cache (GV CW1).
 #[tokio::test(start_paused = true)]
 async fn d6_t38_a_dreams_body() {
     for (tier, named) in [(Tier::Flex, 1), (Tier::Standard, 0)] {
@@ -92,6 +102,7 @@ async fn d6_t38_a_dreams_body() {
         let body: Value = serde_json::from_str(&text).expect("json");
         assert_eq!(text.matches("serviceTier").count(), named, "{text}");
         assert_eq!(body["serviceTier"] == json!("flex"), named == 1, "{text}");
+        assert_eq!(body["cacheControl"], json!({ "mode": "OFF" }), "{text}");
         let config =
             json!({ "maxOutputTokens": 8_000, "thinkingConfig": { "thinkingLevel": "medium" } });
         assert_eq!(body["generationConfig"], config);
@@ -274,7 +285,7 @@ async fn d6_t29_the_count() {
     };
     let (got, body) = count(vec![told(3_000)]).await;
     assert_eq!(got, Ok(3_000));
-    for never in ["serviceTier", "generationConfig"] {
+    for never in ["serviceTier", "generationConfig", "cacheControl"] {
         assert!(!body.contains(never), "{body}");
     }
     let estimate = sent(dream(Tier::Flex)).await.len().div_ceil(3) as u64;

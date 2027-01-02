@@ -151,7 +151,7 @@ async fn t31_d_huge_numbers() {
     };
     for (what, tokens, lines) in [
         ("a huge count", u64::MAX, vec![]),
-        ("a count that wraps to 0", 1 << 62, vec![]),
+        ("a count that wraps to almost 0", u64::MAX / IN + 1, vec![]),
         ("a huge most on the list", TOKENS, big(None)),
         ("a huge cost on the list", TOKENS, big(Some(u64::MAX))),
     ] {
@@ -231,7 +231,10 @@ async fn t31_e_no_count_no_send() {
     let rig = Rig::new("t31e-ok");
     rig.fake.tt.push(answer("ok", &usage(1, 0, 1, 0)));
     let tools = json!([{ "functionDeclarations": [{ "name": "list" }] }]);
-    let extra = json!({ "tools": tools, "generationConfig": { "thinkingConfig": { "thinkingLevel": "high" } } });
+    let extra = json!({
+        "tools": tools, "generationConfig": { "thinkingConfig": { "thinkingLevel": "high" } },
+        "cacheControl": { "mode": "OFF" },
+    });
     let _ = drain(rig.send(chat(CHAT, &extra)).await.expect("sent")).await;
     let all = rig.fake.tt.requests();
     let [count, sent] = all.as_slice() else {
@@ -240,10 +243,10 @@ async fn t31_e_no_count_no_send() {
     assert_eq!(count.path, format!("/v1/models/{CHAT}:countTokens"));
     assert_eq!((count.key.as_str(), sent.key.as_str()), (CANARY, CANARY));
     let mut whole = sent.body.clone();
-    whole
-        .as_object_mut()
-        .expect("body")
-        .remove("generationConfig");
+    let fields = whole.as_object_mut().expect("body");
+    for never in ["generationConfig", "cacheControl"] {
+        assert!(fields.remove(never).is_some(), "{never} wasn't sent");
+    }
     whole["model"] = format!("models/{CHAT}").into();
     assert_eq!(count.body, json!({ "generateContentRequest": whole }));
 }
@@ -381,7 +384,7 @@ async fn t34_a_stopped_run() {
             assert!(rig.chat().await.is_some());
         }
     }
-    assert_eq!(rig.costs(), vec![json!(50_250_000); 4]);
+    assert_eq!(rig.costs(), vec![json!(50_625_000); 4]);
     let (lines, saved) = (rig.lines(), rig.saved_text());
     assert!(saved.is_some());
     for task in ["explain-3", "explain-4", "change"] {
