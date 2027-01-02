@@ -674,10 +674,9 @@ fn with_names(names: &[String]) -> Vec<(&'static str, NewToolServer)> {
 fn t14_names_that_say_so() {
     let capital = |end: &str| format!("{}{}", &end[..1], end[1..].to_lowercase());
     let of_all = |name: &dyn Fn(&str) -> String| ENDINGS.map(name).to_vec();
-    let plural = |end: &str| {
-        let more = if end.ends_with('S') { "" } else { "S" };
-        format!("DB_{end}{more}")
-    };
+    let singular = ENDINGS.iter().filter(|end| !end.ends_with('S'));
+    let plurals: Vec<String> = singular.map(|end| format!("DB_{end}S")).collect();
+    let small_plurals = plurals.iter().map(|name| name.to_lowercase()).collect();
     let others = [
         "API_KEYS",
         "API_KEY2",
@@ -695,8 +694,8 @@ fn t14_names_that_say_so() {
         of_all(&|end| format!("DB_{end}")),
         of_all(&|end| format!("db-{}", end.to_lowercase())),
         of_all(&|end| format!("db{}", capital(end))),
-        of_all(&plural),
-        of_all(&|end| plural(end).to_lowercase()),
+        plurals,
+        small_plurals,
         of_all(&|end| format!("DB_{end}2")),
         others.map(str::to_owned).to_vec(),
     ] {
