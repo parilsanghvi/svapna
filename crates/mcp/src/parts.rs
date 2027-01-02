@@ -71,15 +71,16 @@ pub(crate) fn of(kept: &Secret, place: Place<'_>, name: &str) -> Vec<Secret> {
         Place::Key | Place::Header(_) => parts.extend(of_header(text, known)),
         Place::Rest => parts.extend(text.split(['/', '?', '&', '#']).map(|p| value_of(p, known))),
         Place::Argument => {
-            let (before, _) = text.split_once(':').unwrap_or((text, ""));
-            let outer = before.split_once('=').map_or(name, |(name, _)| name);
+            let (before, password) = text.split_once(':').unwrap_or((text, ""));
+            let outer = before.rsplit('=').nth(1).unwrap_or(name);
+            if says_secret(outer) && !password.starts_with([' ', '/', '\\']) {
+                parts.push((true, password.to_owned()));
+            }
             if let Some((name, rest)) = text.split_once('=') {
                 parts.extend(pieces(name, rest));
             }
             if let Some((name, header)) = header_in(text) {
-                let may_be_user = !header.starts_with(' ');
-                let known = Known::Outer(says_secret(name) || may_be_user && says_secret(outer));
-                let header = header.trim();
+                let known = Known::Outer(says_secret(name));
                 parts.push((known.is_sure(None), header.to_owned()));
                 parts.extend(of_header(header, known));
             }
@@ -144,7 +145,7 @@ fn header_in(argument: &str) -> Option<(&str, &str)> {
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
-    (is_name && !value.starts_with(['/', '\\'])).then_some((name, value))
+    (is_name && !value.starts_with(['/', '\\'])).then(|| (name, value.trim()))
 }
 
 /// What follows the first word of a header, and each word, without a first word that only says what kind it is.
