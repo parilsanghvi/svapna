@@ -71,13 +71,15 @@ pub(crate) fn of(kept: &Secret, place: Place<'_>, name: &str) -> Vec<Secret> {
         Place::Key | Place::Header(_) => parts.extend(of_header(text, known)),
         Place::Rest => parts.extend(text.split(['/', '?', '&', '#']).map(|p| value_of(p, known))),
         Place::Argument => {
+            let (before, _) = text.split_once(':').unwrap_or((text, ""));
+            let outer = before.split_once('=').map_or(name, |(name, _)| name);
             if let Some((name, rest)) = text.split_once('=') {
-                parts.push((says_secret(name), rest.to_owned()));
-                let pairs = text.split('=').zip(rest.split('='));
-                parts.extend(pairs.map(|(name, part)| (ends_secret(name), part.to_owned())));
+                parts.extend(pieces(name, rest));
             }
             if let Some((name, header)) = header_in(text) {
-                let known = Known::Outer(says_secret(name));
+                let may_be_user = !header.starts_with(' ');
+                let known = Known::Outer(says_secret(name) || may_be_user && says_secret(outer));
+                let header = header.trim();
                 parts.push((known.is_sure(None), header.to_owned()));
                 parts.extend(of_header(header, known));
             }
@@ -88,6 +90,22 @@ pub(crate) fn of(kept: &Secret, place: Place<'_>, name: &str) -> Vec<Secret> {
     };
     let parts = parts.into_iter().filter(counts);
     parts.map(|(_, part)| Secret::new(part)).collect()
+}
+
+/// What follows each `=` of an argument, whole and up to the next one, by the name before it; the name of a variable that an option hands on isn't one.
+fn pieces(name: &str, rest: &str) -> Vec<Piece> {
+    let mut parts = Vec::new();
+    let (mut name, mut rest) = (name, rest);
+    while let Some((part, after)) = rest.split_once('=') {
+        let is_sure = ends_secret(name);
+        parts.push((is_sure, rest.to_owned()));
+        if is_sure || after.trim_matches('=').is_empty() {
+            parts.push((is_sure, part.to_owned()));
+        }
+        (name, rest) = (part, after);
+    }
+    parts.push((ends_secret(name), rest.to_owned()));
+    parts
 }
 
 /// Whether it is one word of small letters, also with a slash around it.
@@ -126,7 +144,7 @@ fn header_in(argument: &str) -> Option<(&str, &str)> {
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
-    (is_name && !value.starts_with(['/', '\\'])).then(|| (name, value.trim()))
+    (is_name && !value.starts_with(['/', '\\'])).then_some((name, value))
 }
 
 /// What follows the first word of a header, and each word, without a first word that only says what kind it is.
