@@ -173,7 +173,7 @@ export function rowAt(
           break;
         }
       } else if (
-        ["user", "text"].includes(shown.row.kind) ||
+        ["user", "text", "planCard"].includes(shown.row.kind) ||
         seqOf(shown.row.id) === seq
       ) {
         found = shown.key;

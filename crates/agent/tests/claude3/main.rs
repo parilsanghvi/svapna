@@ -17,6 +17,7 @@ mod gm;
 #[path = "../../../provider/tests/claude2/schema.rs"]
 mod schema;
 
+#[expect(dead_code, reason = "the B5 target uses the rest of the rig")]
 mod rig;
 mod turns;
 

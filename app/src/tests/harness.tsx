@@ -12,6 +12,7 @@ import type { ChatInfo } from "../generated/ChatInfo";
 import type { ChatState } from "../generated/ChatState";
 import type { HelloResult } from "../generated/HelloResult";
 import type { JobModels } from "../generated/JobModels";
+import type { ModelThinking } from "../generated/ModelThinking";
 import type { ProjectConfigGetResult } from "../generated/ProjectConfigGetResult";
 import type { QueuedMessage } from "../generated/QueuedMessage";
 import type { UserMessageSpan } from "../generated/UserMessageSpan";
@@ -22,6 +23,7 @@ import type {
   ConnectionItem,
   DaemonStatus,
   EventBatch,
+  HoldClose,
   Relay,
   RelayError,
 } from "../relay/types";
@@ -160,6 +162,8 @@ export class FakeRelay implements Relay {
   shell: string | undefined = undefined;
   // Claude C4 J5: chat.list's models, whose keys then answer provider.hasKey; undefined leaves both as an older daemon has them.
   models: JobModels | undefined = undefined;
+  // B5 TL7: chat.list's levels; undefined leaves the key out.
+  thinking: ModelThinking[] | undefined = undefined;
   private readonly answers = new Map<string, Answer>();
   private readonly holds = new Map<string, Deferred<unknown>[]>();
   private onBatch: ((b: EventBatch) => void) | null = null;
@@ -228,6 +232,7 @@ export class FakeRelay implements Relay {
             : { autoAvailability: this.availability }),
           ...(this.shell === undefined ? {} : { shell: this.shell }),
           ...(this.models === undefined ? {} : { models: this.models }),
+          ...(this.thinking === undefined ? {} : { thinking: this.thinking }),
         };
       case "provider.hasKey":
         return {
@@ -339,6 +344,11 @@ export class FakeRelay implements Relay {
     return Promise.resolve();
   }
 
+  holdClose(hold: HoldClose): Promise<void> {
+    this.calls.push({ cmd: "hold_close", params: { hold } });
+    return Promise.resolve();
+  }
+
   notifyWaiting(pendingAskId: string): Promise<void> {
     this.calls.push({ cmd: "notify_waiting", params: { pendingAskId } });
     return Promise.resolve();
@@ -387,6 +397,7 @@ export const KNOWN_COMMANDS = [
   "pick_folder",
   "open_url",
   "notify_waiting",
+  "hold_close",
 ];
 
 // Lets pending promise chains run (relay answers, store awaits) inside act.

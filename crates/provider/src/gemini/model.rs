@@ -42,12 +42,12 @@ const DECIDE_ONLY: ModelCapabilities = ModelCapabilities {
     default_thinking_level: None,
 };
 
-/// The capability table (I6); Helium's documented context is left out until O5 K9's ceiling is settled (`docs/versions.md`).
+/// The capability table (I6); Helium's size is the documented one (`docs/versions.md`).
 const TABLE: &[(&str, ModelCapabilities)] = &[
     (
         DEFAULT_WAKE_MODEL,
         ModelCapabilities {
-            context_tokens: None,
+            context_tokens: Some(1_048_576),
             tools: true,
             images: false,
             input_tpm: None,

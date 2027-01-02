@@ -3,6 +3,7 @@ import type { ChatInfo } from "../generated/ChatInfo";
 import type { ChatSetModelResult } from "../generated/ChatSetModelResult";
 import type { JobModels } from "../generated/JobModels";
 import type { ModelJob } from "../generated/ModelJob";
+import type { ModelThinking } from "../generated/ModelThinking";
 import type { ProviderHasKeyResult } from "../generated/ProviderHasKeyResult";
 import type { ProviderId } from "../generated/ProviderId";
 import { type AllowedMethod, reasonOf } from "../relay/types";
@@ -19,11 +20,20 @@ import {
   providerOf,
   waysOn,
 } from "./models";
+import { THINKING_COPY, levelInUse, thinkingOf } from "./thinking";
 
 // A pick that waits for a key, or for svapna's word after the connection dropped.
 export type Pick =
   | { kind: "chat"; chatId: string; model: string }
-  | { kind: "job"; job: ModelJob; model: string | null };
+  | { kind: "job"; job: ModelJob; model: string | null }
+  // null for the model's default, which takes the pick back (B5 TL2).
+  | { kind: "level"; chatId: string; level: string | null };
+
+// A level needs no key of its own.
+export type KeyPick = Exclude<Pick, { kind: "level" }>;
+
+// The lists behind the menu's own one.
+export type MenuPage = ModelJob | "thinking";
 
 export type KeyError =
   "wrongProvider" | "notAClaudeKey" | "notAnApiKey" | "notStored";
@@ -34,7 +44,7 @@ export interface KeyCard {
   isOpen: boolean;
   isReplacing: boolean;
   from: "start" | "stop" | "pick" | "keys";
-  pick: Pick | null;
+  pick: KeyPick | null;
   step: "ask" | "saved";
   isBusy: boolean;
   error: KeyError | null;
@@ -55,7 +65,11 @@ export interface ModelsState {
   pendingJobs: Readonly<Partial<Record<ModelJob, { to: string | null }>>>;
   // By the chat whose message box says that the connection dropped.
   unsure: Readonly<Record<string, readonly Pick[]>>;
-  menu: { chatId: string; job: ModelJob | null } | null;
+  menu: { chatId: string; page: MenuPage | null } | null;
+  thinking: readonly ModelThinking[];
+  // The level picked for each chat, null for none.
+  levels: Readonly<Record<string, { level: string | null; seq: number }>>;
+  pendingLevels: Readonly<Record<string, string>>;
   card: KeyCard | null;
   keyList: KeyList | null;
   storedAt: Readonly<Partial<Record<ProviderId, number>>>;
@@ -70,6 +84,9 @@ export const NO_MODELS: ModelsState = {
   pendingJobs: {},
   unsure: {},
   menu: null,
+  thinking: [],
+  levels: {},
+  pendingLevels: {},
   card: null,
   keyList: null,
   storedAt: {},
@@ -105,7 +122,10 @@ const REFUSED: Partial<Record<string, KeyError>> = {
 const ALL_JOBS = ["autoChecks", "endCheck", "dreams"] as const;
 
 const placeOf = (pick: Pick): string =>
-  pick.kind === "chat" ? `chat:${pick.chatId}` : `job:${pick.job}`;
+  pick.kind === "job" ? `job:${pick.job}` : `${pick.kind}:${pick.chatId}`;
+
+const valueOf = (pick: Pick): string | null =>
+  pick.kind === "level" ? pick.level : pick.model;
 
 function without<T>(rec: Readonly<Record<string, T>>, key: string) {
   return Object.fromEntries(Object.entries(rec).filter(([k]) => k !== key));
@@ -154,6 +174,25 @@ export class ModelPicks {
     return this.m.chats[chatId]?.model ?? this.host.info(chatId)?.model ?? null;
   }
 
+  // B5 TL1, TL4: the levels of the chat's model with the one in use; null for a model without any.
+  thinkingAt(
+    chatId: string,
+  ): { of: ModelThinking; level: string; isUsual: boolean } | null {
+    const of = thinkingOf(this.m.thinking, this.modelOf(chatId));
+    if (of === null || this.host.info(chatId)?.kind === "onboarding") {
+      return null;
+    }
+    const level = levelInUse(of, this.levelPicked(chatId));
+    return { of, level, isUsual: level === of.defaultLevel };
+  }
+
+  private levelPicked(chatId: string): string | null {
+    const known = this.m.levels[chatId];
+    return known === undefined
+      ? (this.host.info(chatId)?.thinkingPick ?? null)
+      : known.level;
+  }
+
   keys(): readonly ProviderId[] {
     return this.m.jobs?.keys ?? (this.host.hasKey() === true ? ["gemini"] : []);
   }
@@ -162,7 +201,15 @@ export class ModelPicks {
     return this.m.jobs !== null && !this.keys().includes(providerOf(model));
   }
 
-  onList(chats: readonly ChatInfo[], jobs: JobModels | null | undefined): void {
+  onList(
+    chats: readonly ChatInfo[],
+    jobs: JobModels | null | undefined,
+    thinking: readonly ModelThinking[] | null | undefined,
+  ): void {
+    for (const { chatId, thinkingPick, lastSeq } of chats) {
+      this.onLevel(chatId, thinkingPick ?? null, lastSeq);
+    }
+    this.host.set({ thinking: thinking ?? [] });
     const known = { ...this.m.chats };
     let pending = this.m.pending;
     for (const { chatId, model, lastSeq } of chats) {
@@ -228,9 +275,26 @@ export class ModelPicks {
     this.confirm();
   }
 
-  onChatGone(chatId: string): void {
-    const { chats, pending, unsure, menu } = this.m;
+  onLevel(chatId: string, level: string | null, seq: number): void {
+    const known = this.m.levels[chatId];
+    if (known !== undefined && known.seq > seq) {
+      return;
+    }
+    this.seen({ kind: "level", chatId, level });
     this.host.set({
+      levels: { ...this.m.levels, [chatId]: { level, seq } },
+      ...(known?.level === level
+        ? {}
+        : { pendingLevels: without(this.m.pendingLevels, chatId) }),
+    });
+    this.confirm();
+  }
+
+  onChatGone(chatId: string): void {
+    const { chats, pending, unsure, menu, levels, pendingLevels } = this.m;
+    this.host.set({
+      levels: without(levels, chatId),
+      pendingLevels: without(pendingLevels, chatId),
       chats: without(chats, chatId),
       pending: without(pending, chatId),
       unsure: without(unsure, chatId),
@@ -251,9 +315,14 @@ export class ModelPicks {
   }
 
   private isMade(pick: Pick): boolean {
-    return pick.kind === "chat"
-      ? this.modelOf(pick.chatId) === pick.model
-      : this.m.jobs?.[pick.job].picked === pick.model;
+    switch (pick.kind) {
+      case "chat":
+        return this.modelOf(pick.chatId) === pick.model;
+      case "level":
+        return this.levelPicked(pick.chatId) === pick.level;
+      case "job":
+        return this.m.jobs?.[pick.job].picked === pick.model;
+    }
   }
 
   // The line above the message box goes, with what it was about.
@@ -263,7 +332,8 @@ export class ModelPicks {
   }
 
   private seen(pick: Pick): void {
-    if (this.sent.get(placeOf(pick))?.pick.model === pick.model) {
+    const waits = this.sent.get(placeOf(pick));
+    if (waits !== undefined && valueOf(waits.pick) === valueOf(pick)) {
       this.sent.delete(placeOf(pick));
     }
   }
@@ -275,10 +345,13 @@ export class ModelPicks {
   }
 
   onConnected(): void {
-    const { chats } = this.m;
+    const { chats, levels } = this.m;
     this.host.set({
       chats: Object.fromEntries(
         Object.entries(chats).map(([id, c]) => [id, { ...c, seq: -1 }]),
+      ),
+      levels: Object.fromEntries(
+        Object.entries(levels).map(([id, l]) => [id, { ...l, seq: -1 }]),
       ),
     });
     void this.checkKeys();
@@ -290,6 +363,7 @@ export class ModelPicks {
       menu: null,
       pending: {},
       pendingJobs: {},
+      pendingLevels: {},
       card: card === null ? null : { ...card, isBusy: false },
       keyList: keyList === null ? null : { ...keyList, isBusy: false },
     });
@@ -308,13 +382,16 @@ export class ModelPicks {
     this.host.set({
       unsure: { ...this.m.unsure, [chatId]: [...others, pick] },
     });
-    this.host.fail(chatId, MODEL_COPY.dropped);
+    this.host.fail(
+      chatId,
+      pick.kind === "level" ? THINKING_COPY.dropped : MODEL_COPY.dropped,
+    );
   }
 
   // --- The menu ---
 
-  openMenu(chatId: string, job: ModelJob | null = null): void {
-    this.host.set({ menu: { chatId, job } });
+  openMenu(chatId: string, page: MenuPage | null = null): void {
+    this.host.set({ menu: { chatId, page } });
   }
 
   closeMenu(): void {
@@ -322,9 +399,51 @@ export class ModelPicks {
   }
 
   async pick(pick: Pick): Promise<void> {
-    await (pick.kind === "chat"
-      ? this.setModel(pick.chatId, pick.model)
-      : this.setJob(pick.job, pick.model));
+    switch (pick.kind) {
+      case "chat":
+        await this.setModel(pick.chatId, pick.model);
+        break;
+      case "job":
+        await this.setJob(pick.job, pick.model);
+        break;
+      case "level":
+        break;
+    }
+  }
+
+  // B5 TL2: pending until svapna confirms it, as a model's pick.
+  async setLevel(chatId: string, level: string): Promise<void> {
+    const at = this.thinkingAt(chatId);
+    const wanted = level === at?.of.defaultLevel ? null : level;
+    if (
+      !this.isConnected() ||
+      at === null ||
+      this.m.pendingLevels[chatId] !== undefined ||
+      wanted === this.levelPicked(chatId)
+    ) {
+      return;
+    }
+    this.forget(chatId);
+    const pick: Pick = { kind: "level", chatId, level: wanted };
+    this.sent.set(placeOf(pick), { pick, at: chatId });
+    this.host.set({
+      pendingLevels: { ...this.m.pendingLevels, [chatId]: level },
+    });
+    try {
+      await this.host.req("chat.setThinkingLevel", { chatId, level });
+      this.answered(pick);
+    } catch (e) {
+      const isWaiting = this.answered(pick);
+      const { pendingLevels } = this.m;
+      if (pendingLevels[chatId] === level) {
+        this.host.set({ pendingLevels: without(pendingLevels, chatId) });
+      }
+      if (relayTag(e) !== "disconnected") {
+        this.host.fail(chatId, THINKING_COPY.failed);
+      } else if (isWaiting) {
+        this.isLost(chatId, pick);
+      }
+    }
   }
 
   // W5, W6: without a key the card comes first; else the pick shows as pending until svapna confirms it.
@@ -517,7 +636,7 @@ export class ModelPicks {
     }
   }
 
-  private askKey(pick: Pick): void {
+  private askKey(pick: KeyPick): void {
     const provider = providerOf(pick.model ?? "");
     this.host.set({ card: newCard(provider, "pick", { pick }) });
   }

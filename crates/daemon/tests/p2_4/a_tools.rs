@@ -40,7 +40,7 @@ fn prefix_rule(reqs: &[Req], what: &str) {
     }
 }
 
-/// T-P2.4-01: the same seven tools (six, plus P2.5's `finish_task`) and schemas in every request of every chat, read-only chats included; C3's prefix rule holds across prompts, answers, a mode change and an init offer (T1, P1.5 C3, Q1).
+/// T-P2.4-01: the same eight tools (six, plus P2.5's `finish_task` and b7's `propose_plan`) and schemas in every request of every chat, read-only chats included; C3's prefix rule holds across prompts, answers, a mode change and an init offer (T1, P1.5 C3, Q1).
 #[tokio::test]
 async fn t01_tool_set_fixed() {
     let w = World::new("t01");
@@ -105,9 +105,10 @@ async fn t01_tool_set_fixed() {
             "edit_file",
             "write_file",
             "run_shell",
-            "finish_task"
+            "finish_task",
+            "propose_plan"
         ],
-        "Q1: six tools until P2.5, then P2.5 F1's finish_task"
+        "Q1: six tools until P2.5, then P2.5 F1's finish_task and b7 PL1's propose_plan"
     );
 }
 

@@ -528,6 +528,7 @@ impl W {
                 model: Some(opts.model.clone()),
                 layer1_retries: opts.retries,
                 budgets: opts.budgets,
+                history_tokens: std::collections::BTreeMap::new(),
             },
             history: self.history_of(&chat),
             cancel: Arc::clone(&cancel),

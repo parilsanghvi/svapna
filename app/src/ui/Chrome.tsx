@@ -505,7 +505,9 @@ export function Sidebar({
   const finished = useAppState(store, (s) => s.finished);
   const unsent = useAppState(store, (s) => s.unsent);
   const open = useAppState(store, (s) =>
-    s.mainView.kind === "chat" ? s.openChatId : null,
+    s.mainView.kind === "chat" || s.mainView.kind === "changes"
+      ? s.openChatId
+      : null,
   );
   const settings = useAppState(
     store,

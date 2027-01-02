@@ -227,6 +227,7 @@ impl R {
                 model: Some(MODEL.to_owned()),
                 layer1_retries: 2,
                 budgets: ContextBudgets::default(),
+                history_tokens: std::collections::BTreeMap::new(),
             },
             history: ChatHistory::from_records(&messages),
             cancel: Arc::new(CancelToken::new()),

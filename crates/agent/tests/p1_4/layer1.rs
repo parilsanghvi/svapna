@@ -5,7 +5,7 @@ use svapna_agent::tools::{declarations, schema, validate};
 
 use crate::support::obj;
 
-/// T-P1.4-31: strict object schemas with R1's bounds, the same ones layer 1 checks; P2.4 T1 adds the three coding tools and P2.5 F1 `finish_task`.
+/// T-P1.4-31: strict object schemas with R1's bounds, the same ones layer 1 checks; P2.4 T1 adds the three coding tools and P2.5 F1 `finish_task`, b7 PL1 `propose_plan`.
 #[test]
 fn t31_declarations() {
     let decls = declarations();
@@ -19,7 +19,8 @@ fn t31_declarations() {
             "edit_file",
             "write_file",
             "run_shell",
-            "finish_task"
+            "finish_task",
+            "propose_plan"
         ]
     );
     for d in &decls {

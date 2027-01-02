@@ -140,7 +140,7 @@ export function QueuedList({
   );
 }
 
-const MODES: ChatMode[] = ["ask", "acceptEdits", "auto"];
+const MODES: ChatMode[] = ["plan", "ask", "acceptEdits", "auto"];
 
 // M1, A4 I1 to I3, UI-1 MO4: the chat's mode, always visible; a click opens its menu, and it changes only when modeChanged arrives (Q1); degraded Auto names its cause.
 function ModeIndicator({ store, chatId }: { store: AppStore; chatId: string }) {

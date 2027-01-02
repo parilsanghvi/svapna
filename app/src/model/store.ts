@@ -49,6 +49,7 @@ import type { ProjectConfigSetResult } from "../generated/ProjectConfigSetResult
 import type { ProjectConfigStatusParams } from "../generated/ProjectConfigStatusParams";
 import type { ProjectWarningParams } from "../generated/ProjectWarningParams";
 import type { ReviewAnswer } from "../generated/ReviewAnswer";
+import type { TaskChangesResult } from "../generated/TaskChangesResult";
 import type { ReviewDiffResult } from "../generated/ReviewDiffResult";
 import type { RulesAddResult } from "../generated/RulesAddResult";
 import type { RulesListResult } from "../generated/RulesListResult";
@@ -82,7 +83,7 @@ import {
   pendingReview,
   waitingGate,
 } from "./chat";
-import { displayRows } from "./fold";
+import { displayRows, summaryOf } from "./fold";
 import {
   type Part,
   backOnBranchParts,
@@ -102,6 +103,7 @@ import {
   RULES_LIST_COPY,
   bringBackErrorCopy,
   gateErrorCopy,
+  planErrorCopy,
   onboardingErrorCopy,
   relayTag,
   requestErrorCopy,
@@ -139,7 +141,9 @@ import { ModelPicks, type ModelsState, NO_MODELS } from "./modelPicks";
 import { NO_SERVERS, ServersBook, type ServersState } from "./servers";
 import { DreamPages, type PagesHost } from "./dreamPages";
 import { type Target, learningPage } from "./dreamNote";
+import type { AnswerFiles } from "./fileNames";
 import { NotedThings } from "./noted";
+import { NOTES_COPY, hasMovedOn } from "./notes";
 import {
   type ActionId,
   modeOfAction,
@@ -148,6 +152,16 @@ import {
   refusedSearch,
   slashCommandOf,
 } from "./palette";
+import {
+  CHANGES_AT_ONCE,
+  CHANGES_COPY,
+  type ChangesOf,
+  type ChangesState,
+  cardFiles,
+  changesErrorCopy,
+  momentOf,
+  overCopy,
+} from "./changes";
 import {
   SEARCH_COPY,
   type SearchState,
@@ -174,6 +188,7 @@ import {
   inspects,
   isWaiting,
   leftToOpen,
+  omittedOverall,
   partsToOpen,
   reviewParts,
 } from "./review";
@@ -194,6 +209,12 @@ export interface AnswerState {
 // O9 G5: an answer to a gate card this window sent, kept until the event folds the card.
 export interface GateAnswerState {
   choice: GateCardAnswer | null;
+  error: string | null;
+}
+
+// b7 PL5: an acceptance this window sent, kept until its event folds the card.
+export interface PlanAnswerState {
+  isSent: boolean;
   error: string | null;
 }
 
@@ -253,7 +274,8 @@ export type MainView =
   | { kind: "onboardingForm"; projectId: string }
   | { kind: "memory"; scope: MemoryScope; page: MemoryPage }
   | { kind: "dreams"; page: DreamPage }
-  | { kind: "search" };
+  | { kind: "search" }
+  | { kind: "changes" };
 
 // V2.5 D10b DD: what rests on the chat, and what of it the user ticked.
 export interface DeleteAsk {
@@ -329,6 +351,8 @@ export interface AutoNoticeState {
   ackOnly: boolean;
   skips: boolean;
   setsDefault: boolean;
+  // The plan whose mode after Accept it is about (b7 CD1).
+  planId: string | null;
   busy: boolean;
   error: string | null;
   token: number;
@@ -395,6 +419,9 @@ export interface AppState {
   outsideResults: Record<string, OutsideResult>;
   answers: Record<string, AnswerState>;
   gateAnswers: Record<string, GateAnswerState>;
+  planAnswers: Record<string, PlanAnswerState>;
+  // The mode chosen beside Accept, by plan (b7 CD1).
+  planModes: Record<string, ChatMode>;
   reviewAnswers: Record<string, ReviewAnswerState>;
   reviewOpened: Record<string, ReadonlySet<string>>;
   reviewUnfolded: Record<string, ReadonlySet<string>>;
@@ -423,6 +450,8 @@ export interface AppState {
     into: string | null;
   } | null;
   search: SearchState | null;
+  // b4 CV: what the changes page shows; null while it is closed.
+  changes: ChangesState | null;
   discardConfirm: string | null;
   deleteConfirm: string | null;
   deleteAsk: DeleteAsk;
@@ -492,6 +521,8 @@ const initial: AppState = {
   outsideResults: {},
   answers: {},
   gateAnswers: {},
+  planAnswers: {},
+  planModes: {},
   reviewAnswers: {},
   reviewOpened: {},
   reviewUnfolded: {},
@@ -513,6 +544,7 @@ const initial: AppState = {
   rowWanted: {},
   finding: null,
   search: null,
+  changes: null,
   discardConfirm: null,
   deleteConfirm: null,
   deleteAsk: NEW_ASK,
@@ -606,6 +638,14 @@ const NOTHING_TO_SEE =
 
 const NONE: ReadonlySet<string> = new Set();
 const NO_DIFFS: DiffStates = new Map();
+
+function allHidden(
+  diffs: Record<string, DiffStates>,
+): Record<string, DiffStates> {
+  return Object.fromEntries(
+    Object.entries(diffs).map(([cardId, of]) => [cardId, hideSecrets(of)]),
+  );
+}
 const DIFFS_AT_ONCE = 4;
 const NO_CAUSES: readonly string[] = [];
 const DROPPED = { code: -32000, message: "", data: { relay: "disconnected" } };
@@ -650,6 +690,7 @@ export class AppStore {
   // UI-2 UC7: unused chats left with typed text, still subscribed; each stops listening to its draft.
   private readonly held = new Map<string, () => void>();
   private searches = 0;
+  private changesOpened = 0;
   private readonly sending = new Set<string>();
   private clearing = false;
   private failures = 0;
@@ -753,6 +794,7 @@ export class AppStore {
   // An open form with unsaved input; it asks before anything takes its place (V2.6 MCP5).
   private hold: ((go: () => unknown) => void) | null = null;
   private isLeaving = false;
+  private askClose: ((go: () => void) => void) | null = null;
 
   constructor(
     readonly relay: Relay,
@@ -813,6 +855,18 @@ export class AppStore {
         patch.openChatId !== this.state.openChatId)
     ) {
       patch = { finding: null, ...patch };
+    }
+    // b4 CV9: the text of hidden files goes with the page.
+    if (
+      patch.mainView !== undefined &&
+      patch.mainView.kind !== "changes" &&
+      this.state.mainView.kind === "changes"
+    ) {
+      patch = {
+        reviewDiffs: allHidden(this.state.reviewDiffs),
+        ...patch,
+        changes: null,
+      };
     }
     patch = this.leftSearch(patch);
     this.state = { ...this.state, ...patch };
@@ -985,6 +1039,8 @@ export class AppStore {
       this.openWaitingAsk(item.pendingAskId);
     } else if (item.kind === "folderDrag") {
       this.set({ folderDrag: item.over && this.takesDrop() });
+    } else if (item.kind === "closeHeld") {
+      this.closeAsked();
     } else if (item.kind === "folderDropped") {
       this.folderDropped(item.path, item.slow);
     } else {
@@ -1228,7 +1284,7 @@ export class AppStore {
         degraded,
         shell: list.shell ?? null,
       });
-      this.picks.onList(list.chats, list.models);
+      this.picks.onList(list.chats, list.models, list.thinking);
       const { composerErrors, unsent, openChatId } = this.state;
       for (const id of Object.keys({ ...composerErrors, ...unsent })) {
         if (sidebar[id] === undefined && id !== openChatId) {
@@ -1486,11 +1542,14 @@ export class AppStore {
       this.movePressed = null;
       this.goToRow(p.chatId, `s${String(p.seq)}`);
     }
-    if (p.event.type === "modeChanged") {
+    if (p.event.type === "modeChanged" || p.event.type === "planAccepted") {
       this.noteMode(p.chatId, p.event.mode, p.seq);
     }
     if (p.event.type === "modelChanged") {
       this.picks.onModel(p.chatId, p.event.model, p.seq);
+    }
+    if (p.event.type === "thinkingLevelChanged") {
+      this.picks.onLevel(p.chatId, p.event.level, p.seq);
     }
     this.checkHeld(p.chatId);
     this.checkSetupCard();
@@ -2000,11 +2059,18 @@ export class AppStore {
       ...(this.waitingChats().length === 0 ? [] : (["waiting"] as const)),
       ...tasks,
       ...(canSwitch
-        ? (["mode:ask", "mode:acceptEdits", "mode:auto"] as const).filter(
+        ? (
+            ["mode:plan", "mode:ask", "mode:acceptEdits", "mode:auto"] as const
+          ).filter(
             (id) =>
               modeOfAction(id) !== mode &&
               (id !== "mode:auto" || this.autoOffered()),
           )
+        : []),
+      ...(openChatId !== null &&
+      isChat &&
+      this.picks.thinkingAt(openChatId) !== null
+        ? (["thinking"] as const)
         : []),
       ...(isChat ? (["settings"] as const) : []),
       "memory",
@@ -2057,6 +2123,12 @@ export class AppStore {
         }
         break;
       }
+      case "thinking":
+        if (chatId !== null) {
+          this.openChat(chatId);
+          this.picks.openMenu(chatId, "thinking");
+        }
+        break;
       case "memory":
         this.openMemory({ kind: "user" });
         break;
@@ -2894,6 +2966,49 @@ export class AppStore {
     }
   }
 
+  private setPlanMode(planId: string, mode: ChatMode): void {
+    this.set({ planModes: { ...this.state.planModes, [planId]: mode } });
+  }
+
+  // b7 CD1: the mode after Accept; Auto's notice comes first.
+  choosePlanMode(chatId: string, planId: string, mode: ChatMode): void {
+    if (mode !== "auto") {
+      this.setPlanMode(planId, mode);
+    } else if (this.autoOffered() && this.state.autoNotice === null) {
+      if (this.noticeAcknowledged(chatId)) {
+        this.setPlanMode(planId, mode);
+      } else {
+        this.openNotice(chatId, true, false, planId);
+      }
+    }
+  }
+
+  private setPlanAnswer(planId: string, a: PlanAnswerState): void {
+    this.set({ planAnswers: { ...this.state.planAnswers, [planId]: a } });
+  }
+
+  // b7 PL5, CD3: from the button itself; true once the daemon took it.
+  async acceptPlan(
+    chatId: string,
+    planId: string,
+    mode: ChatMode,
+  ): Promise<boolean> {
+    if (
+      this.state.connection !== "connected" ||
+      this.state.planAnswers[planId]?.isSent === true
+    ) {
+      return false;
+    }
+    this.setPlanAnswer(planId, { isSent: true, error: null });
+    try {
+      await this.req("plan.accept", { chatId, planId, mode });
+      return true;
+    } catch (e) {
+      this.setPlanAnswer(planId, { isSent: false, error: planErrorCopy(e) });
+      return false;
+    }
+  }
+
   private setGateAnswer(cardId: string, a: GateAnswerState): void {
     this.set({ gateAnswers: { ...this.state.gateAnswers, [cardId]: a } });
   }
@@ -2998,13 +3113,14 @@ export class AppStore {
     ) {
       return;
     }
+    const hidden = known?.state === "hidden" ? known : null;
     const failed = (text: string): DiffState =>
-      reveal ? { state: "hidden", error: text } : { state: "error", text };
+      hidden === null ? { state: "error", text } : { ...hidden, error: text };
     if (this.state.connection !== "connected") {
       this.setReviewDiff(cardId, path, failed(REVIEW_COPY.loadFailed));
       return;
     }
-    const loading: DiffState = { state: "loading", reveal };
+    const loading: DiffState = { state: "loading", reveal: hidden };
     this.setReviewDiff(cardId, path, loading);
     let next: DiffState;
     let dropped = false;
@@ -3042,14 +3158,7 @@ export class AppStore {
   }
 
   private hideReviewSecrets(): void {
-    this.set({
-      reviewDiffs: Object.fromEntries(
-        Object.entries(this.state.reviewDiffs).map(([cardId, diffs]) => [
-          cardId,
-          hideSecrets(diffs),
-        ]),
-      ),
-    });
+    this.set({ reviewDiffs: allHidden(this.state.reviewDiffs) });
   }
 
   private forgetReview(cardId: string): void {
@@ -3521,7 +3630,12 @@ export class AppStore {
     }
   }
 
-  private openNotice(chatId: string, ackOnly: boolean, skips: boolean): void {
+  private openNotice(
+    chatId: string,
+    ackOnly: boolean,
+    skips: boolean,
+    planId: string | null = null,
+  ): void {
     const projectId = this.state.sidebar[chatId]?.info.projectId;
     if (projectId === undefined) {
       return;
@@ -3534,6 +3648,7 @@ export class AppStore {
         ackOnly,
         skips,
         setsDefault: false,
+        planId,
         busy: false,
         error: null,
         token: this.noticeToken,
@@ -3557,6 +3672,7 @@ export class AppStore {
         ackOnly: true,
         skips: false,
         setsDefault,
+        planId: null,
         busy: false,
         error: null,
         token: this.noticeToken,
@@ -3618,6 +3734,9 @@ export class AppStore {
     }
     if (!n.ackOnly && n.chatId !== null) {
       await this.setMode(n.chatId, "auto");
+    }
+    if (n.planId !== null) {
+      this.setPlanMode(n.planId, "auto");
     }
     if (current() !== null) {
       this.set({ autoNotice: null });
@@ -3987,6 +4106,315 @@ export class AppStore {
     }
   }
 
+  // CV6, CV7: from a file's link, or from a gate card without one; false when there is nothing to show.
+  openChanges(
+    chatId: string,
+    of: ChangesOf,
+    first: string | null,
+    place: ChatPlace | null,
+  ): boolean {
+    const view = this.state.views[chatId];
+    if (
+      this.state.openChatId !== chatId ||
+      view === undefined ||
+      overCopy(view, of) !== null
+    ) {
+      return false;
+    }
+    this.hideReviewSecrets();
+    this.changesOpened += 1;
+    const card = of.kind === "card" ? pendingReview(view) : null;
+    const files = card === null ? [] : cardFiles(card);
+    const summary =
+      card !== null && card.tasks.length > 1
+        ? CHANGES_COPY.tasks(card.tasks.length)
+        : of.kind === "finished"
+          ? summaryOf(view.rows, of.taskId)
+          : (card?.tasks[0]?.summary ?? null);
+    const at = files.findIndex((file) => file.path === first);
+    this.set({
+      mainView: { kind: "changes" },
+      changes: {
+        key: this.changesOpened,
+        chatId,
+        of,
+        place,
+        first,
+        summary,
+        files,
+        total: files.length,
+        atLeast:
+          card === null ? 0 : omittedOverall(card.sections, files.length),
+        phase: card === null ? "reading" : "done",
+        error: null,
+        more: "idle",
+        shown:
+          Math.max(1, Math.ceil((at + 1) / CHANGES_AT_ONCE)) * CHANGES_AT_ONCE,
+        open: new Set(first === null ? [] : [first]),
+        start: momentOf(view),
+        diffs: NO_DIFFS,
+      },
+    });
+    if (card === null) {
+      void this.loadChanges();
+    } else if (first !== null) {
+      void this.loadChange(first, false);
+    }
+    return true;
+  }
+
+  // FN1: from a file's name in an answer.
+  openNamed = (files: AnswerFiles, path: string, key: string): void => {
+    const { taskId, row } = files;
+    const chatId = this.state.openChatId;
+    if (chatId !== null) {
+      this.openChanges(chatId, { kind: "finished", taskId }, path, {
+        chatId,
+        row,
+        key,
+      });
+    }
+  };
+
+  private setChanges(key: number, patch: Partial<ChangesState>): boolean {
+    const { changes } = this.state;
+    if (changes?.key !== key) {
+      return false;
+    }
+    this.set({ changes: { ...changes, ...patch } });
+    return true;
+  }
+
+  // CV3: the next files, and on until the one it was opened for is among them.
+  private async loadChanges(): Promise<void> {
+    const { changes } = this.state;
+    if (changes === null || changes.of.kind === "card") {
+      return;
+    }
+    const { key, chatId, of, first, files } = changes;
+    const isStart = changes.phase === "reading";
+    let error = CHANGES_COPY.offline;
+    if (this.state.connection === "connected") {
+      try {
+        const r = await this.req<TaskChangesResult>("task.changes", {
+          chatId,
+          taskId: of.taskId,
+          from: files.length,
+        });
+        const now = [...files, ...r.files];
+        const goesOn = r.files.length > 0 && now.length < r.total;
+        const isThere = now.some((file) => file.path === first);
+        const isLooking = first !== null && !isThere && goesOn;
+        if (
+          !this.setChanges(key, {
+            files: now,
+            total: r.total,
+            phase: "done",
+            more: isLooking ? "reading" : "idle",
+          })
+        ) {
+          return;
+        }
+        if (isLooking) {
+          await this.loadChanges();
+        } else if (isStart || isThere) {
+          this.loadFirst(key);
+        }
+        return;
+      } catch (e) {
+        error = changesErrorCopy(reasonOf(e), CHANGES_COPY.listFailed);
+      }
+    }
+    if (!isStart) {
+      this.setChanges(key, { more: "failed" });
+      return;
+    }
+    const end = this.state.views[chatId]?.rows.find(
+      (r) => r.kind === "taskEnd" && r.taskId === of.taskId,
+    );
+    const kept = end?.kind === "taskEnd" ? end : null;
+    this.setChanges(key, {
+      phase: "failed",
+      error,
+      files: kept?.files ?? [],
+      total: kept?.filesChanged ?? 0,
+    });
+    this.loadFirst(key);
+  }
+
+  private loadFirst(key: number): void {
+    const { changes } = this.state;
+    const { first = null, files = [] } = changes ?? {};
+    if (
+      changes?.key === key &&
+      first !== null &&
+      files.some((file) => file.path === first) &&
+      !changes.diffs.has(first)
+    ) {
+      void this.loadChange(first, false);
+    }
+  }
+
+  moreChanges(): void {
+    const { changes } = this.state;
+    if (changes === null || changes.more === "reading") {
+      return;
+    }
+    if (changes.of.kind === "card") {
+      this.setChanges(changes.key, { shown: changes.shown + CHANGES_AT_ONCE });
+      return;
+    }
+    this.setChanges(changes.key, { more: "reading" });
+    void this.loadChanges();
+  }
+
+  // CV5: a diff is asked for when its fold opens, a failed one again.
+  toggleChange(path: string): void {
+    const { changes } = this.state;
+    if (changes === null) {
+      return;
+    }
+    const open = toggled(changes.open, path);
+    this.setChanges(changes.key, { open });
+    if (open.has(path)) {
+      void this.loadChange(path, false);
+    }
+  }
+
+  async loadChange(path: string, reveal: boolean): Promise<void> {
+    const { changes } = this.state;
+    if (
+      changes === null ||
+      overCopy(this.state.views[changes.chatId], changes.of) !== null
+    ) {
+      return;
+    }
+    const { key, chatId, of } = changes;
+    if (of.kind === "card") {
+      await this.loadReviewDiff(chatId, of.cardId, path, reveal);
+      return;
+    }
+    const known = changes.diffs.get(path);
+    const hidden = known?.state === "hidden" ? known : null;
+    if (reveal ? hidden === null : (known?.state ?? "error") !== "error") {
+      return;
+    }
+    const failed = (text: string): DiffState =>
+      hidden === null ? { state: "error", text } : { ...hidden, error: text };
+    const put = (diff: DiffState) => {
+      const diffs = new Map(this.state.changes?.diffs);
+      this.setChanges(key, { diffs: diffs.set(path, diff) });
+    };
+    if (this.state.connection !== "connected") {
+      put(failed(REVIEW_COPY.loadFailed));
+      return;
+    }
+    put({ state: "loading", reveal: hidden });
+    try {
+      const r = await this.req<ReviewDiffResult>("task.diff", {
+        chatId,
+        taskId: of.taskId,
+        path,
+        ...(reveal ? { reveal } : {}),
+      });
+      put(diffStateOf(r, reveal) ?? failed(REVIEW_COPY.loadFailed));
+    } catch (e) {
+      put(failed(changesErrorCopy(reasonOf(e), REVIEW_COPY.loadFailed)));
+    }
+  }
+
+  // NT4: the window asks before it closes while `ask` is set; `go` is what closes it after all.
+  holdClosing(ask: ((go: () => void) => void) | null): void {
+    this.askClose = ask;
+    void this.relay
+      .holdClose(ask === null ? "free" : "hold")
+      .catch(() => undefined);
+  }
+
+  private closeAsked(): void {
+    const close = () => {
+      void this.relay.holdClose("close").catch(() => undefined);
+    };
+    if (this.askClose === null) {
+      close();
+    } else {
+      this.askClose(close);
+    }
+  }
+
+  // NT1: a note can be written without a connection too.
+  takesNotes(): boolean {
+    const { changes, views } = this.state;
+    return (
+      changes !== null &&
+      !hasMovedOn(
+        views[changes.chatId],
+        this.chatState(changes.chatId),
+        changes,
+      )
+    );
+  }
+
+  // NT2: why Send is off.
+  notesOff(): string | null {
+    return !this.takesNotes()
+      ? NOTES_COPY.movedOn
+      : this.state.connection === "connected"
+        ? null
+        : NOTES_COPY.offline;
+  }
+
+  // NT2, NT3: the notes as one pasted message; why it couldn't go out, or null once it has.
+  async sendNotes(text: string): Promise<string | null> {
+    const { chatId } = this.state.changes ?? {};
+    const off = this.notesOff();
+    if (chatId === undefined || off !== null) {
+      return off ?? NOTES_COPY.notSent;
+    }
+    if (this.state.leaving[chatId] === true || this.sending.has(chatId)) {
+      return NOTES_COPY.notSent;
+    }
+    const runs = this.runsOf(chatId);
+    this.sending.add(chatId);
+    try {
+      await this.req("chat.send", {
+        chatId,
+        message: [{ text, origin: "pasted" }],
+      });
+    } catch (e) {
+      if (!this.hasArrived(chatId, e, runs)) {
+        return reasonOf(e) === "chatBusy"
+          ? NOTES_COPY.movedOn
+          : requestErrorCopy(e);
+      }
+    } finally {
+      this.sending.delete(chatId);
+      this.checkHeld(chatId);
+    }
+    return null;
+  }
+
+  // CV7; NT8: at the chat's newest message once notes were sent.
+  leaveChanges(toNewest = false): void {
+    if (
+      this.isHeldBack(() => {
+        this.leaveChanges(toNewest);
+      })
+    ) {
+      return;
+    }
+    const { changes } = this.state;
+    if (changes !== null) {
+      this.leaveMemory({
+        kind: "chat",
+        place: toNewest ? null : changes.place,
+      });
+    }
+    if (toNewest) {
+      this.focusMessageBox();
+    }
+  }
+
   // AT5: null when they can't be told.
   async filesOf(
     chatId: string,
@@ -4349,6 +4777,12 @@ export class AppStore {
       }
       case "search":
         return this.state.search?.origin ?? { kind: "start" };
+      case "changes": {
+        const { chatId, of, place: from } = this.state.changes ?? {};
+        return chatId === undefined || of === undefined
+          ? { kind: "chat", place: null }
+          : { kind: "changes", chatId, of, place: from ?? null };
+      }
       case "settings":
         return {
           kind: "settings",
@@ -4436,6 +4870,10 @@ export class AppStore {
       this.memory.restore(origin.left);
     } else if (origin.kind === "servers") {
       this.showServers(origin.projectId, origin.origin);
+    } else if (origin.kind === "changes") {
+      if (!this.openChanges(origin.chatId, origin.of, null, origin.place)) {
+        this.leaveMemory({ kind: "chat", place: origin.place });
+      }
     } else if (origin.kind === "settings") {
       const { projectId } = origin;
       this.set({
@@ -4658,6 +5096,7 @@ export class AppStore {
         return onboardingForm === null ? "chat" : "form";
       case "chat":
       case "search":
+      case "changes":
         return "chat";
     }
   }

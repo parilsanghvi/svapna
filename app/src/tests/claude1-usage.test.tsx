@@ -58,4 +58,16 @@ describe("the status line's usage (N13, NN2)", () => {
     expect(without).toContain("Connected");
     expect(await say([gemini])).toBe(alone);
   });
+
+  test("one call is not called calls", async () => {
+    const s = await setup((fr) => {
+      fr.chats = [chatInfo("c1", "idle", 0)];
+    });
+    await openChat(s, "c1");
+    const providers = [totals("gemini", 1), totals("claude", 1)];
+    await push(s, [note("usage.totals", { day: "2026-12-31", providers })]);
+    const line = document.querySelector(".statusbar")?.textContent ?? "";
+    expect(line).toContain("Gemini 1 call ·");
+    expect(line).toContain("Claude 1 call ·");
+  });
 });

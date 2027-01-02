@@ -11,7 +11,7 @@ use svapna_protocol::Secret;
 use svapna_provider::clock::BoxFuture;
 use svapna_store::rfc3339_utc;
 
-use crate::args::{self, Wish};
+use crate::args::{self, Most, Wish};
 use crate::judge::{self, Judge, Two};
 use crate::matching::{
     Caught, LED, Learned, Matched, Night, Place, Same, Unknown, caught, matched, unknown,
@@ -161,7 +161,10 @@ async fn go(args: &[String], world: &World, lines: &mut Lines) -> Result<End, En
             running.replay(&recording, lines).await
         }
         Wish::Live { most } => {
-            let most = Limit::Tokens(most);
+            let most = match most {
+                Most::Tokens(most) => Limit::Tokens(most),
+                Most::Cents(most) => Limit::Cents(most, world.price),
+            };
             let key = cost(world, most, lines)?;
             scan::folder(&world.golden.join("set")).map_err(End::NotRun)?;
             let running = Running::new(world, set, Way::Live(most), Some(key), pairs);

@@ -1,17 +1,31 @@
 // What a review card shows and what is left to open on it, and what chat shows the "waiting on you" pill (O9 V).
 import type { ChatInfo } from "../generated/ChatInfo";
 import type { GateChange } from "../generated/GateChange";
+import type { HiddenWhy } from "../generated/HiddenWhy";
 import type { ReviewDiffResult } from "../generated/ReviewDiffResult";
 import type { ReviewSection } from "../generated/ReviewSection";
 import type { ReviewCardRow } from "./chat";
 
 export const WHOLE_CHANGE = "diff";
 
+// `shown`: its text was looked at once, so it counts also when it is hidden again (b4 CV8).
+export interface HiddenDiff {
+  state: "hidden";
+  why: HiddenWhy;
+  shown: boolean;
+  error: string | null;
+}
+
 export type DiffState =
-  | { state: "loading"; reveal: boolean }
-  | { state: "text"; text: string; cut: boolean; secret: boolean }
-  | { state: "binary"; secret: boolean }
-  | { state: "hidden"; error: string | null }
+  | { state: "loading"; reveal: HiddenDiff | null }
+  | {
+      state: "text";
+      text: string;
+      cut: boolean;
+      why: HiddenWhy | null;
+    }
+  | { state: "binary"; why: HiddenWhy | null }
+  | HiddenDiff
   | { state: "error"; text: string };
 
 export type DiffStates = ReadonlyMap<string, DiffState>;
@@ -30,7 +44,10 @@ export function inspects(row: ReviewCardRow): boolean {
 }
 
 // O6 K2: at least this many paths are in no section's list; the sections overlap, so their counts never add up.
-function omittedOverall(sections: ReviewSection[], listed: number): number {
+export function omittedOverall(
+  sections: ReviewSection[],
+  listed: number,
+): number {
   const total = Math.max(0, ...sections.map((s) => s.paths.length + s.omitted));
   return Math.max(0, total - listed);
 }
@@ -63,11 +80,17 @@ export function isOnlySection(parts: readonly ReviewPart[]): boolean {
   return parts.filter((p) => p.id !== WHOLE_CHANGE).length === 1;
 }
 
-// O9 V5: what a file shows counts as looked at, a hidden secret's line included; a loading or failed diff doesn't.
+// O9 V5: what a file shows counts as looked at, the line of a file with a secret's name included; a loading or failed diff doesn't, nor does a file hidden for another reason before "Show" (b4 CV8).
 function hasArrived(diff: DiffState | undefined): boolean {
-  return (
-    diff !== undefined && diff.state !== "loading" && diff.state !== "error"
-  );
+  switch (diff?.state) {
+    case "text":
+    case "binary":
+      return true;
+    case "hidden":
+      return diff.shown || diff.why === "secretName";
+    default:
+      return false;
+  }
 }
 
 // O9 V5: opened, and the diff of every file it lists has arrived.
@@ -119,35 +142,42 @@ export function notListed(row: ReviewCardRow): number {
   return Math.max(0, ...partsToOpen(row).map((p) => p.omitted));
 }
 
-// O6 K4: `secret` is read first, since a hidden file's `binary` and `cut` say nothing; null for an answer with nothing to show.
+// O6 K4: whether it is hidden is read first, since a hidden file's `binary` and `cut` say nothing; null for an answer with nothing to show.
 export function diffStateOf(
   r: Partial<ReviewDiffResult>,
   reveal: boolean,
 ): DiffState | null {
-  const secret = r.secret === true;
-  if (secret && !reveal) {
-    return { state: "hidden", error: null };
+  const why = r.hidden ?? (r.secret === true ? "secretName" : null);
+  if (why !== null && !reveal) {
+    return { state: "hidden", why, shown: false, error: null };
   }
   if (r.binary === true) {
-    return { state: "binary", secret };
+    return { state: "binary", why };
   }
   return typeof r.text === "string" && r.text !== ""
-    ? { state: "text", text: r.text, cut: r.cut === true, secret }
+    ? { state: "text", text: r.text, cut: r.cut === true, why }
     : null;
 }
 
-// O9 V4: a file with a secret's name goes back to its hidden line once the card is out of view.
+// O9 V4, b4 CV9: a hidden file goes back to its line once it is out of view.
+function hiddenAgain(diff: DiffState): DiffState {
+  switch (diff.state) {
+    case "hidden":
+      return { ...diff, error: null };
+    case "loading":
+      return diff.reveal === null ? diff : { ...diff.reveal, error: null };
+    case "text":
+    case "binary":
+      return diff.why === null
+        ? diff
+        : { state: "hidden", why: diff.why, shown: true, error: null };
+    case "error":
+      return diff;
+  }
+}
+
 export function hideSecrets(diffs: DiffStates): DiffStates {
-  return new Map(
-    [...diffs].map(([path, d]): [string, DiffState] => [
-      path,
-      d.state === "hidden" ||
-      (d.state === "loading" && d.reveal) ||
-      ((d.state === "text" || d.state === "binary") && d.secret)
-        ? { state: "hidden", error: null }
-        : d,
-    ]),
-  );
+  return new Map([...diffs].map(([path, diff]) => [path, hiddenAgain(diff)]));
 }
 
 export interface DiffLine {
@@ -156,6 +186,12 @@ export interface DiffLine {
 }
 
 const HIDDEN_HEADER = /^(?:diff --git |index |--- |\+\+\+ )/;
+
+// The lines of a header without the four of path and blob, which stay when nothing else is left.
+export function shownHeader(lines: string[]): string[] {
+  const kept = lines.filter((line) => !HIDDEN_HEADER.test(line));
+  return kept.length > 0 ? kept : lines;
+}
 
 // O6 K4, UI-1 RV2: a file's header runs to its first hunk; its four path and blob lines go unless nothing else is left, so a hunk's line never does.
 export function diffLines(text: string): DiffLine[] {

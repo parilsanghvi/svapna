@@ -37,7 +37,7 @@ fn t06_finish_task_declaration() {
     );
 }
 
-/// T-PV-13 (PN1): the same tools in the same order as BASE.
+/// T-PV-13 (PN1): the same tools in the same order as BASE, and b7 PL1's `propose_plan` after them.
 #[test]
 fn t13_no_new_tool() {
     let names: Vec<String> = declarations().into_iter().map(|d| d.name).collect();
@@ -50,7 +50,8 @@ fn t13_no_new_tool() {
             "edit_file",
             "write_file",
             "run_shell",
-            "finish_task"
+            "finish_task",
+            "propose_plan"
         ]
     );
 }

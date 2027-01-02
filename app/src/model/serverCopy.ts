@@ -385,6 +385,8 @@ export const SERVER_COPY = {
   // Why a card asks, or has only two answers.
   "why.auto":
     "In Auto, svapna asks before every call to an MCP tool, also for a tool you allowed.",
+  "why.plan":
+    "In Plan, svapna asks before every call to an MCP tool, also for a tool you allowed.",
   "why.readOnly":
     "In a read-only chat, svapna asks before every call to an MCP tool, also for a tool you allowed.",
   "why.always": "A rule of yours makes svapna ask each time.",

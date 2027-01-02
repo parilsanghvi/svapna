@@ -3,6 +3,8 @@
 mod files;
 mod text;
 
+pub use files::place_of;
+
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::ops::ControlFlow;
@@ -61,6 +63,7 @@ impl fmt::Debug for FindingHub {
 
 impl FindingHub {
     /// Only the first hook set counts.
+    #[cfg(feature = "test-support")]
     pub fn set_hook(&self, hook: FindingHook) {
         let _ = self.hook.set(hook);
     }
@@ -127,7 +130,7 @@ fn begin(slot: &mut Option<Arc<Reading>>, outbox: &Arc<Outbox>) -> Arc<Reading> 
 }
 
 /// An answer being worked out beside the connection's loop.
-type Running = Pin<Box<dyn Future<Output = Result<Value, ChatError>> + Send>>;
+pub type Running = Pin<Box<dyn Future<Output = Result<Value, ChatError>> + Send>>;
 
 /// Starts one of the methods here; `None` for any other.
 pub fn start(
@@ -170,7 +173,7 @@ pub fn start(
     Some((name, running))
 }
 
-fn answered<T: Serialize>(
+pub fn answered<T: Serialize>(
     run: impl Future<Output = Result<T, ChatError>> + Send + 'static,
 ) -> Running {
     Box::pin(async {
@@ -445,14 +448,14 @@ struct FinishArgs {
     summary: Value,
 }
 
-/// The searched text of a record: a user's message, an answer or a finish summary (SE2).
+/// The searched text of a record: a user's message, an answer, a plan or a finish summary (SE2).
 fn message_text(kind: &str, line: &[u8]) -> Option<String> {
     match kind {
         USER_MESSAGE_TYPE => {
             let record: UserRecord = serde_json::from_slice(line).ok()?;
             Some(record.spans.into_iter().map(|span| span.text).collect())
         }
-        "partEnd" => serde_json::from_slice::<PartRecord>(line).ok()?.text,
+        "partEnd" | "planProposed" => serde_json::from_slice::<PartRecord>(line).ok()?.text,
         "toolCall" => {
             let record: FinishRecord = serde_json::from_slice(line).ok()?;
             let summary = record.args.summary.as_str().map(str::to_owned);

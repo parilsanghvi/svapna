@@ -402,6 +402,27 @@ input[type="checkbox"] {
   padding: 0;
 }
 
+.fold.wide {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0 var(--space-2);
+  align-items: baseline;
+  width: 100%;
+  padding: var(--space-2) 0;
+  text-align: left;
+}
+
+.fold.wide > svg {
+  align-self: start;
+  margin-top: 0.2lh;
+}
+
+@container main (width < 30rem) {
+  .fold.wide {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+}
+
 .row.tool.error .fold,
 .row.tool.notRun .fold {
   color: var(--danger);
@@ -1750,6 +1771,21 @@ input[type="checkbox"] {
   white-space: nowrap;
 }
 
+.composer .model {
+  display: flex;
+  max-width: 100%;
+}
+
+.model-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.model-level {
+  flex: none;
+  white-space: pre;
+}
+
 .composer-text {
   field-sizing: content;
   box-sizing: content-box;
@@ -1993,6 +2029,10 @@ input[type="checkbox"] {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.plan-text {
+  margin-block: var(--space-2);
 }
 
 .says-label {
@@ -2499,6 +2539,20 @@ hr.task-start {
   bottom: calc(anchor(top) + var(--space-1));
   width: 24rem;
   max-width: calc(100vw - var(--sidebar-width) - 4 * var(--space-4));
+}
+
+.plan-anchor {
+  anchor-name: --plan-mode;
+}
+
+.plan-menu {
+  --wide: min(24rem, 100vw - 4 * var(--space-4));
+
+  position-anchor: --plan-mode;
+  top: var(--space-2);
+  align-self: end;
+  max-height: stretch;
+  left: min(anchor(left), 100vw - var(--wide) - 2 * var(--space-4));
 }
 
 .no-sidebar .mode-menu {
@@ -4481,6 +4535,194 @@ dialog.card h3 {
 .search-page mark {
   color: var(--on-find);
   background: var(--find);
+}
+
+/* b4: what a task changed. */
+.file-name {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  font-size: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.file-name:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+
+.file-link {
+  min-height: 0;
+  padding: 0;
+  font-size: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--border-field);
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+
+.review-section .file-link {
+  margin-left: var(--space-2);
+}
+
+.changes-files {
+  margin: var(--space-3) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.changes-files > li {
+  border-top: 1px solid var(--border);
+}
+
+.change-head {
+  container-type: scroll-state;
+  background: var(--bg);
+}
+
+.change-head.open {
+  position: sticky;
+  top: calc(-1 * var(--space-2));
+  z-index: 1;
+}
+
+.change-head code {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+@container scroll-state(stuck: top) {
+  .change-head code {
+    display: flex;
+    white-space: nowrap;
+  }
+
+  .change-head code > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .change-head code > span:last-child {
+    flex: none;
+    max-width: 100%;
+  }
+}
+
+.change-says {
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.change-lines {
+  margin-bottom: var(--space-3);
+  padding: var(--space-1) 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  background: var(--panel);
+  border-radius: var(--radius-md);
+}
+
+.change-line {
+  display: grid;
+  grid-template-columns: 6ch 2ch minmax(0, 1fr);
+  padding: 0 var(--space-2);
+  white-space: pre-wrap;
+}
+
+.change-line.apart {
+  display: block;
+  padding-left: calc(8ch + var(--space-2));
+  color: var(--muted);
+}
+
+.change-n {
+  padding-right: 1ch;
+  text-align: right;
+  color: var(--muted);
+  user-select: none;
+}
+
+.change-text {
+  overflow-wrap: anywhere;
+}
+
+.change-line.add {
+  color: var(--added);
+}
+
+.change-line.del {
+  color: var(--danger);
+}
+
+.change-line[data-at],
+.change-lines .note * {
+  scroll-margin: 6rem 0 var(--space-3);
+}
+
+.change-line.can-note {
+  cursor: pointer;
+}
+
+.change-line.can-note:hover,
+.change-line.noted {
+  background: var(--selected);
+}
+
+.change-line.noted {
+  box-shadow: inset 3px 0 0 var(--text);
+}
+
+.change-lines .note {
+  padding: var(--space-2) var(--space-2) var(--space-2)
+    calc(8ch + var(--space-2));
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+}
+
+.change-lines .note p {
+  margin: 0 0 var(--space-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.change-lines .note .actions {
+  align-items: center;
+  margin-top: 0;
+}
+
+.note-says {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.notes-bar .note-says {
+  flex: 1 1 18rem;
+}
+
+.notes-bar .apart {
+  margin-right: var(--space-3);
+}
+
+.change-note,
+.change-over {
+  margin: var(--space-2) 0 var(--space-3);
+  color: var(--muted);
+}
+
+.change-wrong {
+  margin: 0 0 var(--space-3);
+  color: var(--danger);
+}
+
+@container main (width < 30rem) {
+  .change-says {
+    grid-column: 2;
+  }
+
+  .notes-bar .note-says {
+    flex-basis: 100%;
+  }
 }
 
 /* B2 AT1: the files after an @, above the message box and in a place of their own. */

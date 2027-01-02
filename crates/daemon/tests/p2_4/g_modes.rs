@@ -73,7 +73,7 @@ async fn t76_mode_stored() {
     );
 }
 
-/// T-P2.4-77: `chat.setMode` refuses an unknown chat, a malformed id and any mode but `ask` and `acceptEdits`, storing nothing; it works on idle, running, stopped and waiting chats (M2, P2.1 T4).
+/// T-P2.4-77: `chat.setMode` refuses an unknown chat, a malformed id and a word that is no mode, storing nothing; it works on idle, running, stopped and waiting chats (M2, P2.1 T4).
 #[tokio::test]
 async fn t77_set_mode_refusals() {
     let w = World::new("t77");
@@ -99,7 +99,7 @@ async fn t77_set_mode_refusals() {
         (Some(-32602), Some("noticeNotAcknowledged")),
         "A3 M7: auto is a mode now, refused until the notice is acknowledged"
     );
-    for mode in [json!("plan"), json!("Ask"), json!(""), Value::Null] {
+    for mode in [json!("Plan"), json!("Ask"), json!(""), Value::Null] {
         let r = c
             .call("chat.setMode", json!({ "chatId": chat, "mode": mode }))
             .await;

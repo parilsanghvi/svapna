@@ -68,7 +68,12 @@ async function mc(
   await push(s, [ev(chatId, seq, { type: "modeChanged", mode })]);
 }
 
-const SHOWN = { ask: "Ask", acceptEdits: "Accept edits", auto: "Auto" };
+const SHOWN: Record<ChatMode, string> = {
+  ask: "Ask",
+  acceptEdits: "Accept edits",
+  auto: "Auto",
+  plan: "Plan",
+};
 
 // The daemon's list from now on: `chatId` as `patch` says, every other chat as it was.
 function listed(s: Setup, chatId: string, patch: Partial<ChatInfo>): void {
@@ -351,7 +356,7 @@ describe("M: reaching Auto", () => {
       }
       for (const label of ["Accept edits", "Ask"] as const) {
         await click(ind());
-        expect(modeItems()).toHaveLength(2);
+        expect(modeItems()).toHaveLength(3);
         await pickMode(label);
         seq += 1;
         await mc(s, "c4", seq, lastMode(s) as ChatMode);
@@ -1056,6 +1061,7 @@ describe("I: the mode indicator", () => {
       ask: "Ask",
       acceptEdits: "Accept edits",
       auto: "Auto",
+      plan: "Plan",
     });
     await win({ chats: [a4Info("c3")] });
     expect(ind().textContent).toBe("Auto");

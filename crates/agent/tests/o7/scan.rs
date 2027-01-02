@@ -10,11 +10,12 @@ pub const TOOLS: [&str; 4] = ["read_file", "list", "search", "propose_project_co
 pub const BUD: u64 = 50_000;
 pub const MAX_CALLS: usize = 8;
 
-const USER_ONLY: [&str; 4] = [
+const USER_ONLY: [&str; 5] = [
     "userMessage",
     "permissionAsked",
     "permissionAnswered",
     "modeChanged",
+    "thinkingLevelChanged",
 ];
 const CANARIES: [&str; 3] = ["CANARY-", "NAMECANARY", "CONTENT-CANARY"];
 
