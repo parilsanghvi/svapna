@@ -73,8 +73,9 @@ Tags [U] [S] [F] [C] [B] [R], **Plant**, the rules for every case, the helpers a
 
 **T-PC-10 Hostile pictures**
 - Promise 4. Covers IN4, IN7, PC-A3. Rows: cut at each tenth of its length; each of the first 200 bytes changed once; 1,000 files of random bytes; a PNG of 20 KB that says 30,000x30,000; one that says 100x100 and holds far more; a `zTXt` and an `iCCP` part that unpack to 1 GB; the largest picture IN2 takes of each kind (8 bits, 16 bits, progressive), the JPEGs with turn flag 6; a JPEG with 100 and one with 101 scans; a JPEG with 5 MB of comments before its size.
-- Expect: each is taken or refused with a reason. 101 scans and the two false sizes are refused before the library is called, and it never sees a `zTXt` or `iCCP` part. Memory never rises by more than 250 MB and is back near its start afterwards.
-- Plant: the size is checked after unpacking.
+- Rows for IN4's scans. Colours one after the other in a JPEG that isn't progressive (one by one, backwards, one then two, two then one, and the same with four colours): small, just under 11 million pixels, and over them. Over 11 million pixels with all colours in one scan, with one colour, and progressive. Scans times pixels: an ordinary progressive photo (10 scans, 12 million), exactly 400 million, just over it with 100 scans, with 24 scans of 17 million, and with 12 whole scans of 34 million. A first scan that names one colour three times.
+- Expect: each is taken or refused with a reason. 101 scans and the two false sizes are refused before the library is called, and it never sees a `zTXt` or `iCCP` part. Colours one after the other over 11 million pixels, and scans times pixels over 400 million, are refused as too many pixels, also before the library is called; the others of those rows are taken. Memory never rises by more than 250 MB and is back near its start afterwards.
+- Plants: the size is checked after unpacking; the order of the colours isn't looked at; scans are counted without the pixels.
 - Runs: all rows [U], with a counter on memory. [C] for five of them in a real daemon while a chat streams: a cut file, a false size, the `zTXt` part, 101 scans, the largest JPEG.
 
 **T-PC-11 One at a time, also when the library hangs**
@@ -114,8 +115,10 @@ Tags [U] [S] [F] [C] [B] [R], **Plant**, the rules for every case, the helpers a
 **T-PC-17 Queued with pictures**
 - Promise 3. Covers ST5. Rows: delivered after a tool result; delivered when the answer ends; pulled back to edit, then the daemon is killed; the same while `chat.picture` fails; removed; the daemon restarts; Stop with three queued messages of five pictures each and two more in the box; A and B pull the same one back; A queued it, B pulls it back, A closes. Then a Stop gives three messages back: with no window open; the connection drops before the window asks for the bytes, after half of them, and after all of them but before the message leaves the queue; the daemon is killed at the same three points; A and B are both open.
 - Expect: each delivered message has its own pictures in its order. Pulled back: the window has the bytes before the message leaves the queue, so text and pictures are still there after the kill; when they can't be fetched, the message stays in the queue. Removed: the files go at once. After Stop all seventeen are in the box, and Send is off until twelve are taken out. One window only gets a message back, and B can send it after A is gone. Given back by svapna: text and files stay in `queue.json` until a window has all the bytes, Send waits for them, and after each cut every message is in one box, once, with all its pictures.
-- Plant: the message leaves the queue before its pictures are fetched.
-- Runs: [F] and [B].
+- A damaged queue (ST6). Rows: `queue.json` names two pictures and is cut in the middle, empty, or from a newer svapna. One picture is unsent, and one was deleted by the user, its file still there. The daemon starts three times. Then the file is put right by hand and the set-aside one is taken away.
+- Expect: the file is set aside as it was. After each start the sent, the named and the unsent pictures are all there with their bytes, and the deleted one is gone. Once the file is right again, the message is back with its two pictures and the unsent one is gone.
+- Plants: the message leaves the queue before its pictures are fetched; pictures are kept at the first start only.
+- Runs: [F] and [B]; the damaged queue [F], the set-aside file's name [S].
 
 **T-PC-18 Not sent, so not kept**
 - Covers ST6. Do: take one out of the box; close A with five in the box while B has three in its own; do that 30 times with the daemon running on; kill the daemon with pictures in both boxes and start it.
@@ -130,9 +133,9 @@ Tags [U] [S] [F] [C] [B] [R], **Plant**, the rules for every case, the helpers a
 - Runs: [C] and [B].
 
 **T-PC-47 Adding again is no way around the cleaning**
-- Promise 2. Covers WA1, IN4, IN5. Do: call `chat.addPicture` as "again" with: a photo with LEAK-1 in it and its own right `sha256`; cleaned bytes with a wrong `sha256`; a file over IN2's size in pixels; a text file; a cleaned picture, right in everything.
-- Expect: only the last is taken as it is. The first is cleaned like a new one, or refused, and LEAK-1 is in no file. The second is treated as new. The next two are refused before anything is unpacked. After a new start of the daemon the last one is cleaned like a new one too.
-- Plant: "again" skips every check once the `sha256` fits.
+- Promise 2. Covers WA1, IN4, IN5. Do: call `chat.addPicture` as "again" with: a photo with LEAK-1 in it and its own right `sha256`; cleaned bytes with a wrong `sha256`; a file over IN2's size in pixels; a text file; a cleaned picture, right in everything. The first and the last, a detailed JPEG, without "again" too, and the last in a full task.
+- Expect: only the last is taken as it is, with "again" or without; without it, a full task refuses it (MG6). The first is cleaned like a new one, or refused, and LEAK-1 is in no file. The second is treated as new. The next two are refused before anything is unpacked. After a new start of the daemon the last one is cleaned like a new one too.
+- Plants: "again" skips every check once the `sha256` fits; bytes that the daemon knows are cleaned again.
 - Runs: [F].
 
 **T-PC-20 Taking it out of the box never harms a sent one**
@@ -198,7 +201,7 @@ Tags [U] [S] [F] [C] [B] [R], **Plant**, the rules for every case, the helpers a
 
 **T-PC-30 "Use again"**
 - Covers MG5. Rows: a picture that was left out; one that was deleted or damaged; the box has five; A uses it while B deletes the original.
-- Expect: a copy with a new id and number is in the box, equal byte for byte. Deleted or damaged ones don't offer it. Full box: the line of IN2.
+- Expect: a copy with a new id and number is in the box, equal byte for byte, a detailed JPEG's too. Deleted or damaged ones don't offer it. Full box: the line of IN2.
 - Runs: [B] and [F].
 
 **T-PC-31 The most in one task**

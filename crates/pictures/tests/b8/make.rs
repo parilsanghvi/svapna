@@ -488,6 +488,58 @@ pub fn jpeg((width, height): (u32, u32), kind: Kind, pixel: impl Fn(u32, u32) ->
     all
 }
 
+/// The same file with another size in its header.
+pub fn claims(file: &[u8], (width, height): (u32, u32)) -> Vec<u8> {
+    let is_frame = |at: &[u8]| matches!(at, [0xFF, 0xC0 | 0xC2]);
+    let at = file.windows(2).position(is_frame).expect("a frame") + 5;
+    let side = |value: u32| u16::try_from(value).expect("a side").to_be_bytes();
+    let sides = [side(height), side(width)].concat();
+    [&file[..at], &sides, &file[at + 4..]].concat()
+}
+
+/// A JPEG of this kind whose scans hold these colours each (0 is the first one): a whole baseline one, or a progressive one with its means alone.
+pub fn in_scans(
+    size: (u32, u32),
+    (kind, is_progressive): (Kind, bool),
+    scans: &[&[u8]],
+    pixel: impl Fn(u32, u32) -> Rgba,
+) -> Vec<u8> {
+    let mut all = claims(&jpeg((8, 8), kind, |_, _| RED), size);
+    let scan = all.windows(2).position(|at| at == [0xFF, 0xDA]);
+    all.truncate(scan.expect("a scan"));
+    if is_progressive {
+        let frame = all.windows(2).position(|at| at == [0xFF, 0xC0]);
+        all[frame.expect("a frame") + 1] = 0xC2;
+    }
+    let (width, height) = size;
+    for colours in scans {
+        let count = u8::try_from(colours.len()).expect("at most four");
+        let parts: Vec<u8> = colours.iter().flat_map(|part| [part + 1, 0]).collect();
+        let last = if is_progressive { 0 } else { 63 };
+        let head = [&[count][..], &parts, &[0, last, 0]].concat();
+        all.extend(segment(0xDA, &head));
+        let mut bits = High::default();
+        let mut before = vec![0; colours.len()];
+        for y in (0..height).step_by(8) {
+            for x in (0..width).step_by(8) {
+                let at = pixel((x + 4).min(width - 1), (y + 4).min(height - 1));
+                let whole = colour_parts(at, kind);
+                for (part, before) in colours.iter().zip(&mut before) {
+                    let mean = whole[usize::from(*part)] - 128;
+                    bits.mean(mean - *before);
+                    *before = mean;
+                    if !is_progressive {
+                        bits.put(0, 1);
+                    }
+                }
+            }
+        }
+        all.extend(bits.end());
+    }
+    all.extend([0xFF, 0xD9]);
+    all
+}
+
 /// Puts segments behind the JPEG's start.
 pub fn with_segments(file: &[u8], segments: &[(u8, Vec<u8>)]) -> Vec<u8> {
     let extra = segments.iter().map(|(marker, body)| segment(*marker, body));

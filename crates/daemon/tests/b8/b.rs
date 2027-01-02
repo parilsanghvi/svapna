@@ -14,7 +14,7 @@ use tokio::sync::Semaphore;
 
 use crate::cl::{self, SONNET};
 use crate::h::{BOTH, HELIUM, How, T, until};
-use crate::make::{Dice, Kind, Png, photo};
+use crate::make::{Dice, Kind, Png, jpeg, photo};
 use crate::support::{Client, F0, Reply, Step, call_signed, gate, reason, turn};
 
 pub const READERS: &[&str] = &[SONNET, HELIUM];
@@ -49,6 +49,16 @@ pub fn png(seed: u64) -> Vec<u8> {
 /// A JPEG of 64x48 with this word in all its hidden places, turned by this flag.
 pub fn jpg(turn: u16, word: &str) -> Vec<u8> {
     photo((64, 48), turn, Kind::Plain, word)
+}
+
+/// A JPEG so full of detail that every further cleaning changes it.
+pub fn detailed_jpg(seed: u64) -> Vec<u8> {
+    let noise = Dice::new(seed).bytes(64 * 48 * 3);
+    let at = |x: u32, y: u32| {
+        let at = crate::make::index((y * 64 + x) * 3);
+        [noise[at], noise[at + 1], noise[at + 2], 255]
+    };
+    jpeg((64, 48), Kind::Halved, at)
 }
 
 pub fn encoded(bytes: &[u8]) -> String {

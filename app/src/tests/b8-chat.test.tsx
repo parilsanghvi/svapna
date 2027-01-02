@@ -277,7 +277,7 @@ describe("T-PC-30 use again (MG5)", () => {
     const b = await open8({
       before: (d) => {
         const w = d.world("c1");
-        const { picture } = d.add(w, btoa("jpg:photo"), false);
+        const { picture } = d.add(w, btoa("jpg:photo"));
         w.drafts.clear();
         d.say("c1", spans(["look", "typed"]), [picture]);
       },

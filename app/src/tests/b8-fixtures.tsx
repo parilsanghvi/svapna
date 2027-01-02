@@ -87,7 +87,7 @@ const shaOf = (data: string): string =>
 
 const refusal = (reason: string) => rpcError(-32602, reason);
 
-// What the real daemon does with pictures, as its own tests have it: PNG bytes stay the same when they are cleaned again, a JPEG's don't.
+// What the real daemon does with pictures, as its own tests have it: what it cleaned itself stays the same, and so does every PNG; any other JPEG changes.
 export class PictureDaemon {
   isUp = true;
   // Whether a subscribe's answer is taken in before the queue and the events that follow it.
@@ -135,9 +135,7 @@ export class PictureDaemon {
         return answer(this.world(p.chatId as string), p);
       });
     };
-    on("chat.addPicture", (w, p) =>
-      this.add(w, p.data as string, p.again === true),
-    );
+    on("chat.addPicture", (w, p) => this.add(w, p.data as string));
     on("chat.dropPicture", (w, p) => {
       const id = p.pictureId as string;
       if (!w.drafts.delete(id)) {
@@ -280,13 +278,13 @@ export class PictureDaemon {
     });
   }
 
-  add(w: World, data: string, isAgain: boolean): ChatAddPictureResult {
+  add(w: World, data: string): ChatAddPictureResult {
     const text = atob(data);
     const kind = text.slice(0, 4);
     if (kind !== "png:" && kind !== "jpg:") {
       throw refusal("notAPicture");
     }
-    const isKnown = isAgain && this.cleaned.has(shaOf(data));
+    const isKnown = this.cleaned.has(shaOf(data));
     const own = isKnown || kind === "png:" ? data : btoa(`${text}~`);
     this.cleaned.add(shaOf(own));
     w.lastNumber += 1;
@@ -326,7 +324,7 @@ export class PictureDaemon {
     const w = this.world(chatId);
     const pictures = Array.from({ length: count }, () => {
       const name = `png:old${String(this.made)}`;
-      const { picture } = this.add(w, btoa(name), false);
+      const { picture } = this.add(w, btoa(name));
       w.drafts.delete(picture.id);
       return picture;
     });
@@ -361,7 +359,7 @@ export async function open8(
     fr.pictureModels = o.readers ?? READERS;
     fr.addsDropped = (_, index, chatId) =>
       Promise.resolve().then(() =>
-        d.add(d.world(chatId), btoa(`png:dropped${String(index)}`), false),
+        d.add(d.world(chatId), btoa(`png:dropped${String(index)}`)),
       );
     d.attach(fr);
     o.configure?.(fr);

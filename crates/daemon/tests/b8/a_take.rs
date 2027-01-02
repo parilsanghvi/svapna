@@ -343,12 +343,13 @@ async fn t45_nothing_changes_without_one() {
     b.sweep(&[&chat], &[], &[]).await;
 }
 
-/// T-PC-47 (WA1, IN4, IN5): only bytes that this daemon cleaned itself are taken as they are; "again" is no way around the cleaning.
+/// T-PC-47 (WA1, IN4, IN5): only bytes that this daemon cleaned itself are taken as they are, with "again" or without, until it starts anew; "again" is no way around the cleaning.
 #[tokio::test]
 async fn t47_again_is_no_way_around() {
     listen();
     let word = "LEAKAGAINWORD";
-    let mut b = B::start("b8t47", &on(SONNET)).await;
+    let how = on(SONNET);
+    let mut b = B::start("b8t47", &how).await;
     let chat = b.chat().await;
     let photo = jpg(1, word);
     let taken = raw_add(&mut b.c, &chat, &photo, true).await;
@@ -368,15 +369,40 @@ async fn t47_again_is_no_way_around() {
     let again = raw_add(&mut b.c, &chat, &stored, true).await["result"]["picture"].clone();
     let about_it = |p: &Value| ["type", "width", "height", "bytes", "sha256"].map(|f| p[f].clone());
     assert_eq!(about_it(&again), about_it(&cleaned), "taken as it is");
+    let full = add(&mut b.c, &chat, &detailed_jpg(1)).await;
+    let full_bytes = std::fs::read(b.file(&chat, &full)).expect("its file");
+    for is_again in [false, true] {
+        let same = raw_add(&mut b.c, &chat, &full_bytes, is_again).await;
+        let same = same["result"]["picture"].clone();
+        assert_eq!(about_it(&same), about_it(&full), "again: {is_again}");
+        assert_eq!(
+            std::fs::read(b.file(&chat, &same)).expect("its file"),
+            full_bytes
+        );
+    }
     let segment = [(0xE1, [b"Exif\0\0".as_slice(), word.as_bytes()].concat())];
-    let spoiled = with_segments(&stored, &segment);
-    let spoiled = raw_add(&mut b.c, &chat, &spoiled, true).await["result"]["picture"].clone();
-    let bytes = std::fs::read(b.file(&chat, &spoiled)).expect("its file");
-    assert!(!bytes.windows(word.len()).any(|at| at == word.as_bytes()));
+    let file = with_segments(&stored, &segment);
+    let mut spoiled = json!(null);
+    for is_again in [false, true] {
+        let taken = raw_add(&mut b.c, &chat, &file, is_again).await;
+        spoiled = taken["result"]["picture"].clone();
+        let bytes = std::fs::read(b.file(&chat, &spoiled)).expect("its file");
+        assert!(!bytes.windows(word.len()).any(|at| at == word.as_bytes()));
+    }
     assert!(!lines().contains(word));
 
     b.push([says("Three.")]);
     b.sends(&chat, "look", &ids(&[cleaned, again, spoiled]))
         .await;
+    let mut b = b.restart(&how).await;
+    for is_again in [false, true] {
+        let anew = raw_add(&mut b.c, &chat, &full_bytes, is_again).await;
+        let anew = anew["result"]["picture"].clone();
+        assert_ne!(
+            anew["sha256"], full["sha256"],
+            "after a start, again: {is_again}"
+        );
+        done(&about(&mut b.c, "chat.dropPicture", &chat, &id(&anew)).await);
+    }
     b.sweep(&[&chat], &[word], &[]).await;
 }

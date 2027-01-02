@@ -137,6 +137,24 @@ fn t17_the_queue_file() {
     assert_eq!(found, Some(queue));
 }
 
+/// T-PC-17 (ST6): a queue file that was set aside is known by its name, in its own chat alone, until it is gone.
+#[test]
+fn t17_set_aside() {
+    let mut home = Home::new("t17a");
+    let (chat, other) = (new_chat(&mut home), new_chat(&mut home));
+    let has = |home: &Home| [&chat, &other].map(|chat| home.store.has_queue_aside(chat));
+    let dir = folder(&home, &chat).with_file_name("queue.json");
+    write(&dir, "{");
+    write(&dir.with_file_name("queue.json.old"), "{");
+    assert_eq!(has(&home), [false, false]);
+    assert!(home.store.read_queue(&chat).is_err());
+    let aside = home.store.set_queue_aside(&chat).expect("set aside");
+    assert!(!dir.exists());
+    assert_eq!(has(&home), [true, false]);
+    std::fs::remove_file(aside).expect("gone");
+    assert_eq!(has(&home), [false, false]);
+}
+
 /// T-PC-25 (ST1, WA1): an id that isn't one of svapna's names no file, neither to write nor to read nor to delete.
 #[test]
 fn t25_ids_that_are_paths() {

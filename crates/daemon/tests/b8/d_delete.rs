@@ -183,21 +183,21 @@ async fn t22_the_next_start_finishes_it() {
     b.sweep(&[&chat], &[], &[]).await;
 }
 
-/// T-PC-30, 22 (MG5, ST8): what is used again is a copy with its own id and number and the same bytes, and stays when the original is deleted, also while the other window is adding it.
+/// T-PC-30, 22 (MG5, WA1, ST8): what is used again is a copy with its own id and number and the same bytes, a detailed JPEG's too, and stays when the original is deleted, also while the other window is adding it.
 #[tokio::test]
 async fn t30_used_again() {
     listen();
     let mut b = B::start("b8t30", &on(SONNET)).await;
     let chat = b.chat().await;
     b.push([says("Seen."), says("Again.")]);
-    let first = b.says(&chat, "look", &[jpg(1, "x")]).await.remove(0);
+    let first = b.says(&chat, "look", &[detailed_jpg(1)]).await.remove(0);
     let read = about(&mut b.c, "chat.picture", &chat, &id(&first)).await;
     assert_eq!(read["result"]["type"], "image/jpeg");
     let bytes = decoded(&read["result"]["data"]);
     let mut other = b.client().await;
     let original = id(&first);
     let (copy, deleted) = tokio::join!(
-        raw_add(&mut b.c, &chat, &bytes, true),
+        raw_add(&mut b.c, &chat, &bytes, false),
         about(&mut other, "chat.deletePicture", &chat, &original)
     );
     done(&deleted);
@@ -206,6 +206,10 @@ async fn t30_used_again() {
     assert_eq!((&first["number"], &copy["number"]), (&json!(1), &json!(2)));
     assert_ne!(copy["id"], first["id"]);
     b.holds(&chat, std::slice::from_ref(&copy)).await;
+    assert_eq!(
+        std::fs::read(b.file(&chat, &copy)).expect("its file"),
+        bytes
+    );
     b.sends(&chat, "once more", &[id(&copy)]).await;
     let sent = b.to_claude();
     assert_eq!(sent[sent.len() - 3..], whole(&[copy], "once more"));

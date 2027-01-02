@@ -54,7 +54,7 @@ async function queued(counts: number[], list: "pending" | "returned") {
       for (const [i, count] of counts.entries()) {
         const pictures = Array.from({ length: count }, (_, n) => {
           const data = btoa(`png:q${String(i)}-${String(n)}`);
-          return d.add(w, data, false).picture;
+          return d.add(w, data).picture;
         });
         w.drafts.clear();
         w[list].push({
@@ -192,7 +192,7 @@ describe("T-PC-17 queued with pictures (ST5)", () => {
     for (const n of [0, 1, 2]) {
       const pictures = Array.from({ length: 5 }, (_, i) => {
         const data = btoa(`png:${String(n)}${String(i)}`);
-        return b.d.add(w, data, false).picture;
+        return b.d.add(w, data).picture;
       });
       w.returned.push({
         queueId: `r${String(n)}`,
@@ -240,7 +240,7 @@ describe("T-PC-17 queued with pictures (ST5)", () => {
       b.d.isAnswerFirst = isFirst;
       const w = b.d.world("c1");
       const pictures = ["a", "b"].map(
-        (n) => b.d.add(w, btoa(`png:${n}`), false).picture,
+        (n) => b.d.add(w, btoa(`png:${n}`)).picture,
       );
       w.drafts.clear();
       let seen = 0;
@@ -287,7 +287,7 @@ describe("T-PC-19 the connection or the daemon goes (ST6, WA1)", () => {
       before: (d) => {
         d.has("c1", 1);
         const w = d.world("c1");
-        const { picture } = d.add(w, btoa("png:queued"), false);
+        const { picture } = d.add(w, btoa("png:queued"));
         w.drafts.clear();
         w.returned.push({
           queueId: "q",
@@ -353,7 +353,7 @@ describe("T-PC-19 the connection or the daemon goes (ST6, WA1)", () => {
     await clicked(sendButton());
     expect(went(b.s.fr)).toEqual([]);
     const data = btoa("png:queued");
-    held.resolve(b.d.add(b.d.world("c1"), data, true));
+    held.resolve(b.d.add(b.d.world("c1"), data));
     await calm();
     await calm();
     expect(went(b.s.fr)).toEqual([]);
@@ -495,7 +495,7 @@ describe("T-PC-33 a model that can't read pictures (MG8)", () => {
       readers: [SONNET],
       before: (d) => {
         const w = d.world("c1");
-        const { picture } = d.add(w, btoa("png:q"), false);
+        const { picture } = d.add(w, btoa("png:q"));
         w.drafts.clear();
         w.returned.push(
           {

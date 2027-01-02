@@ -5,10 +5,10 @@ use std::time::{Duration, Instant};
 
 use svapna_pictures::{Refusal, clean};
 
-use crate::look::{is_clean, refused, without};
+use crate::look::{is_clean, refused, seen, taken, upright, without};
 use crate::make::{
-    Dice, Kind, Png, RED, SIGNATURE, chunk, crc, index, jpeg, photo, quarters, with_segments,
-    zlib_bomb,
+    Dice, Kind, Png, RED, SIGNATURE, chunk, claims, crc, in_scans, index, jpeg, photo, quarters,
+    with_segments, zlib_bomb,
 };
 use crate::memory::{of_changes, of_file, unpacks_nothing};
 
@@ -276,8 +276,33 @@ fn t10_the_largest() {
         ),
         (
             "scans",
-            photo(on_edge, 6, Kind::Progressive(100), WORD),
+            photo(on_edge, 6, Kind::Progressive(23), WORD),
             on_edge,
+        ),
+        (
+            "progressive-cmyk",
+            in_scans(half, (Kind::Cmyk, true), &[&[0, 1, 2, 3]], pixel(half)),
+            half,
+        ),
+        (
+            "split",
+            in_scans(
+                SPLIT,
+                (Kind::Plain, false),
+                &[&[0], &[1], &[2]],
+                pixel(SPLIT),
+            ),
+            SPLIT,
+        ),
+        (
+            "split-cmyk",
+            in_scans(
+                SPLIT,
+                (Kind::Cmyk, false),
+                &[&[0], &[1], &[2], &[3]],
+                pixel(SPLIT),
+            ),
+            SPLIT,
         ),
     ];
     for (name, file, (width, height)) in rows {
@@ -297,6 +322,82 @@ fn t10_the_largest() {
         assert!(cost.peak < MOST_MB, "{name}: {} MB", cost.peak);
         assert!(cost.left < 40.0, "{name}: {} MB left", cost.left);
         assert!(took < LIMIT, "{name}: {took:?}");
+    }
+}
+
+/// The largest picture that may hold its colours one after the other, just under 11 million pixels.
+const SPLIT: (u32, u32) = (3_790, 2_900);
+
+/// T-PC-10 (IN4, PC-A3): one that holds its colours one after the other is taken with them under 11 million pixels, and over it refused before anything is unpacked, whichever colours come first; whole or progressive ones aren't.
+#[test]
+fn t10_colours_one_after_the_other() {
+    let (small, over) = ((48, 32), (4_000, 2_900));
+    let orders: [(&str, Kind, &[&[u8]]); 6] = [
+        ("one by one", Kind::Plain, &[&[0], &[1], &[2]]),
+        ("backwards", Kind::Plain, &[&[2], &[1], &[0]]),
+        ("one, then two", Kind::Plain, &[&[0], &[1, 2]]),
+        ("two, then one", Kind::Plain, &[&[0, 1], &[2]]),
+        ("four", Kind::Cmyk, &[&[0], &[1], &[2], &[3]]),
+        ("three of four", Kind::Cmyk, &[&[0, 1, 2], &[3]]),
+    ];
+    for (name, kind, scans) in orders {
+        let file = in_scans(small, (kind, false), scans, quarters(48, 32));
+        if kind == Kind::Plain {
+            upright(&seen(&taken(&file, name)), name);
+        } else {
+            survives(&file, name);
+        }
+        unpacks_nothing("split-over", &claims(&file, over), Refusal::TooManyPixels);
+    }
+    for (name, kind, is_progressive, scans) in [
+        ("whole", Kind::Plain, false, &[&[0, 1, 2][..]][..]),
+        ("grey", Kind::Grey, false, &[&[0]]),
+        ("progressive", Kind::Plain, true, &[&[0], &[1], &[2]]),
+    ] {
+        let pixel = quarters(over.0, over.1);
+        let file = in_scans(over, (kind, is_progressive), scans, pixel);
+        assert!(survives(&file, name), "{name}");
+    }
+    let thrice = in_scans(
+        small,
+        (Kind::Plain, false),
+        &[&[0, 0, 0], &[1], &[2]],
+        |_, _| RED,
+    );
+    let cost = of_file("thrice", &claims(&thrice, (8_192, 4_150)));
+    assert!(cost.peak < MOST_MB, "{}: {} MB", cost.answer, cost.peak);
+}
+
+/// T-PC-10 (IN4, IN7): scans times pixels may be 400 million and no more, whatever the kind; an ordinary progressive photo is far below it.
+#[test]
+fn t10_scans_times_pixels() {
+    let photo = jpeg(
+        (4_000, 3_000),
+        Kind::Progressive(10),
+        quarters(4_000, 3_000),
+    );
+    assert!(survives(&photo, "an ordinary photo"));
+    let edge = jpeg((2_500, 1_600), Kind::Progressive(100), |_, _| RED);
+    assert!(survives(&edge, "400 million"));
+    let of = |scans| jpeg((16, 16), Kind::Progressive(scans), |_, _| RED);
+    let rows = [
+        ("100 scans", of(100), (2_501, 1_600)),
+        ("24 scans", of(24), (5_800, 2_931)),
+        (
+            "whole ones, 12 times",
+            in_scans(
+                (16, 16),
+                (Kind::Plain, false),
+                &[&[0, 1, 2][..]; 12],
+                |_, _| RED,
+            ),
+            (8_192, 4_150),
+        ),
+    ];
+    for (name, file, size) in rows {
+        let file = claims(&file, size);
+        println!("{name}");
+        unpacks_nothing("scans-pixels", &file, Refusal::TooManyPixels);
     }
 }
 

@@ -307,7 +307,7 @@ describe("T-PC-40 the box (WI1, WI3, WI7, SE1)", () => {
     expect(s.fr.requests("chat.addPicture")).toHaveLength(1);
     expect(sendButton().disabled).toBe(true);
     await enter();
-    held.resolve(d.add(d.world("c1"), btoa("png:a"), false));
+    held.resolve(d.add(d.world("c1"), btoa("png:a")));
     await calm();
     expect(boxNames()).toEqual(
       [1, 2, 3].map((n) => `Picture ${String(n)}, 1920 by 1080`),
@@ -330,7 +330,7 @@ describe("T-PC-40 the box (WI1, WI3, WI7, SE1)", () => {
     await enter();
     await clicked(sendButton());
     expect(went(s.fr)).toEqual([]);
-    held.resolve(d.add(d.world("c1"), btoa("png:b"), false));
+    held.resolve(d.add(d.world("c1"), btoa("png:b")));
     await calm();
     expect(went(s.fr)).toEqual([]);
     await enter();
@@ -342,7 +342,7 @@ describe("T-PC-40 the box (WI1, WI3, WI7, SE1)", () => {
     const held = s.fr.hold("chat.addPicture");
     await pasteFiles(pngFile("a"), pngFile("b"));
     await clicked(outOf(boxed()[0]));
-    held.resolve(d.add(d.world("c1"), btoa("png:a"), false));
+    held.resolve(d.add(d.world("c1"), btoa("png:a")));
     await calm();
     expect(boxNumbers()).toEqual(["2"]);
     expect([...d.world("c1").files.keys()]).toHaveLength(1);

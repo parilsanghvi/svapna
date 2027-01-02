@@ -208,6 +208,98 @@ async fn t17_a_stop_gives_them_back() {
     b.sweep(&[&chat], &[], &[]).await;
 }
 
+/// What is in the chat's folder of a queue file that was set aside.
+fn aside(b: &B, chat: &str) -> Vec<PathBuf> {
+    let entries = std::fs::read_dir(b.chat_dir(chat)).expect("the chat's folder");
+    let paths = entries.map(|entry| entry.expect("an entry").path());
+    let is_aside = |path: &PathBuf| {
+        let name = path.file_name().expect("a name").display().to_string();
+        name.starts_with("queue.json.damaged-")
+    };
+    paths.filter(is_aside).collect()
+}
+
+/// T-PC-17, 24 (ST6), with the plant's case: a queue file that is cut, empty or a newer svapna's is set aside, and the pictures it may name stay through three starts, while one the user deleted goes; put right again by hand, the message is back with its picture, and what nothing names goes.
+#[tokio::test]
+async fn t17_a_damaged_queue() {
+    listen();
+    let how = on(HELIUM);
+    let mut b = B::start("b8t17d", &how).await;
+    let chat = b.chat().await;
+    b.tt.push(say("Seen."));
+    let sent = b.says(&chat, "look", &[png(1), png(2)]).await;
+    let deleted_bytes = std::fs::read(b.file(&chat, &sent[1])).expect("its file");
+    done(&about(&mut b.c, "chat.deletePicture", &chat, &id(&sent[1])).await);
+    b.holds(&chat, &sent[..1]).await;
+    b.tt.push(held(say("x")).0);
+    done(&send(&mut b.c, &chat, "go on", &[]).await);
+    b.asked(2).await;
+    let queued = vec![
+        add(&mut b.c, &chat, &png(3)).await,
+        add(&mut b.c, &chat, &detailed_jpg(4)).await,
+    ];
+    queue(&mut b.c, &chat, "these two", &ids(&queued)).await;
+    done(&b.c.call("chat.cancel", json!({ "chatId": chat })).await);
+    let is_back = || {
+        b.queue_file(&chat)
+            .is_some_and(|q| q["returned"][0].is_object())
+    };
+    until("it comes back", is_back).await;
+    b.t.wait_idle(&chat).await;
+    let unsent = add(&mut b.c, &chat, &png(5)).await;
+    let text = b.queue_file(&chat).expect("the queue").to_string();
+    let mut newer: Value = serde_json::from_str(&text).expect("JSON");
+    newer["v"] = json!(99);
+    let named = [&sent[..1], &queued].concat();
+    let all = [&named[..], std::slice::from_ref(&unsent)].concat();
+    for (what, damaged) in [
+        ("cut", text[..text.len() / 2].to_owned()),
+        ("newer", newer.to_string()),
+        ("empty", String::new()),
+    ] {
+        let mut after = b
+            .killed(&how, |home| {
+                let dir = home.join("chats").join(&chat);
+                std::fs::write(dir.join("queue.json"), &damaged).expect("damaged");
+                let file = dir.join("pictures").join(name(&sent[1]));
+                std::fs::write(file, &deleted_bytes).expect("cut off before its file went");
+            })
+            .await;
+        for start in 1..=3 {
+            println!("{what}, start {start}");
+            after.holds(&chat, &all).await;
+            assert_eq!(after.waiting(&chat), Vec::<Value>::new());
+            let files = aside(&after, &chat);
+            assert_eq!(files.len(), 1, "{files:?}");
+            assert_eq!(std::fs::read_to_string(&files[0]).expect("kept"), damaged);
+            for picture in &all {
+                let bytes = std::fs::read(after.file(&chat, picture)).expect("its file");
+                assert_eq!(picture["sha256"], sha(&bytes));
+            }
+            if start < 3 {
+                after = after.restart(&how).await;
+            }
+        }
+        let shown = about(&mut after.c, "chat.picture", &chat, &id(&sent[0])).await;
+        assert_eq!(sha(&decoded(&shown["result"]["data"])), sent[0]["sha256"]);
+        if what == "cut" {
+            let right = after
+                .killed(&how, |home| {
+                    let dir = home.join("chats").join(&chat);
+                    let damaged = aside(&after, &chat).remove(0);
+                    let damaged = damaged.file_name().expect("a name");
+                    std::fs::remove_file(dir.join(damaged)).expect("no longer aside");
+                    std::fs::write(dir.join("queue.json"), &text).expect("put right");
+                })
+                .await;
+            right.holds(&chat, &named).await;
+            assert_eq!(right.waiting(&chat)[0]["pictures"], json!(queued));
+        }
+    }
+    done(&about(&mut b.c, "chat.dropPicture", &chat, &id(&unsent)).await);
+    b.sweep(&[&chat], &[], &[]).await;
+}
+
 /// T-PC-25 (WA1), with the plant's case: an id that doesn't fit is refused with the message, nothing is stored and no file changes, and the good picture can still be sent.
 #[tokio::test]
 async fn t25_ids_that_dont_fit() {
