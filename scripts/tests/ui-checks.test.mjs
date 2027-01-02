@@ -1743,6 +1743,12 @@ test("U4-79 a ring cut off on every side by a box of the control's size", async 
   await judged([["ring-hugged", 'tab-ring: button "Hugged"']]);
 });
 
+test("U4-79 a control too tall for its scroller, and one an outer box cuts", async () => {
+  const cut = 'tab-ring: button "Outer": its ring is cut off by div.outer-box';
+  const r = await judged([["ring-outer", cut]], ["ring-tall"]);
+  only(r, "ring-outer", "tab-ring");
+});
+
 test("U4-79 an outline that is there without the focus too", async () => {
   await judged([
     ["ring-always", 'tab-ring: button.always-ringed "Two"'],

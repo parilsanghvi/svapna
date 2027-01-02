@@ -209,6 +209,33 @@ body {
   left: 0;
   top: 40%;
 }
+.low-box {
+  position: fixed;
+  left: 40%;
+  bottom: 118px;
+  margin: 0;
+  width: 200px;
+  height: 42px;
+  padding: 0 8px;
+  overflow-y: auto;
+}
+.low-box button {
+  display: block;
+  height: 160px;
+}
+.outer-box {
+  width: 100px;
+  overflow: clip;
+}
+.wide-box {
+  width: 140px;
+  padding: 8px;
+  overflow: auto;
+}
+.wide-box button {
+  display: block;
+  width: 92px;
+}
 .no-ring:focus-visible {
   outline: none;
 }
