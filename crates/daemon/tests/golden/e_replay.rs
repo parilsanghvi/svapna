@@ -189,6 +189,35 @@ async fn t19_a_tier_alone_is_nothing() {
     assert_eq!(wire.halted(), None);
 }
 
+/// T-CW-12 (GV CW5): a recording from before the field was there fits, with and without the flex tier; another mode, another byte and the same words in a text don't.
+#[tokio::test]
+async fn cw12_no_cache_writes_alone_is_nothing() {
+    const FIELD: &str = r#""cacheControl":{"mode":"OFF"},"#;
+    let was = body("one line", "low", 800, "object");
+    let now = was.replacen('{', &format!("{{{FIELD}"), 1);
+    let flex = format!(r#"{},"serviceTier":"flex"}}"#, &now[..now.len() - 1]);
+    let wire = recorded(vec![known(1, was.clone()); 3]);
+    for asked in [&now, &flex, &was] {
+        assert!(serde_json::from_str::<Value>(asked).is_ok());
+        assert!(send(&wire, PATH, asked).await, "{asked}");
+    }
+    wire.finish();
+    assert_eq!(wire.halted(), None);
+
+    let told = body(&format!("one {FIELD} line"), "low", 800, "object");
+    for (row, asked) in [
+        ("another mode", now.replace("OFF", "ON")),
+        ("another byte", now.replace("one line", "one lime")),
+        ("in a text", told.clone()),
+    ] {
+        let wire = recorded(vec![known(1, was.clone())]);
+        assert!(!send(&wire, PATH, &asked).await, "{row} was answered");
+        assert!(matches!(wire.halted(), Some(End::LiveIsDue(_))), "{row}");
+    }
+    let wire = recorded(vec![known(1, told.clone())]);
+    assert!(send(&wire, PATH, &told).await, "the words stay in a text");
+}
+
 #[tokio::test]
 async fn t20_one_more_or_one_fewer() {
     let was = |n: u8| body(&format!("question {n}"), "low", 800, "object");

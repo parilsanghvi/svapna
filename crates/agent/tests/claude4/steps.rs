@@ -9,7 +9,7 @@ use crate::play::{Answer, Play};
 use crate::rig::{HELIUM, With};
 use crate::turns::seals;
 
-use Answer::{Away, Declines, Down, Finishes, Hangs, Missing, Reads, Says, Wrong};
+use Answer::{Away, Busy, Declines, Down, Finishes, Hangs, Missing, Reads, Says, Wrong};
 
 const DONE: RunOutcome = RunOutcome::Finished;
 
@@ -53,6 +53,37 @@ async fn t15_there_and_back_twice() {
     let places: Vec<bool> = beside.iter().map(is_placeholder).collect();
     let step = |foreign: bool| [foreign, false];
     assert_eq!(places, [false, true, false, true].map(step).concat());
+}
+
+/// T-CW-05 (GV CW2): no step of a chat on Gemini switches cache writes off: after another provider, after one and two results, in a second task, in a retry, in a re-ask, and after a restart.
+#[tokio::test]
+async fn cw05_every_step_of_a_chat_may_write_to_the_cache() {
+    let mut play = Play::new("cw05", SONNET);
+    let first = [
+        (SONNET, Reads(1)),
+        (HELIUM, Reads(1)),
+        (HELIUM, Reads(2)),
+        (HELIUM, Says),
+    ];
+    assert_eq!(play.say(&first).await, DONE);
+    let second = [
+        (HELIUM, Busy),
+        (HELIUM, Wrong),
+        (HELIUM, Reads(1)),
+        (HELIUM, Down),
+    ];
+    let open = play.say(&second).await;
+    assert_eq!(open, RunOutcome::Stopped(StopReason::QuotaExhausted));
+    play.rig.restart(&play.chat);
+    let rest = [(HELIUM, Reads(1)), (HELIUM, Says)];
+    assert_eq!(play.goes_on(&rest).await, DONE);
+    play.rig.done();
+    let sent = play.rig.gm.requests();
+    assert_eq!(sent.len(), 3 + 4 + 2);
+    for (n, request) in sent.iter().enumerate() {
+        assert!(request.get("contents").is_some(), "request {n}");
+        assert!(request.get("cacheControl").is_none(), "request {n}");
+    }
 }
 
 /// T-C4-17 and C4-A3: reasoning of both Claude models goes with every request of the task.

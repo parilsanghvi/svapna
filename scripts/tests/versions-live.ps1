@@ -32,7 +32,7 @@ function Get-Rows([string]$Section) {
     }
     return $rows
 }
-function Get-Day($Cells) { foreach ($c in $Cells) { if ($c -match '^2026-\d{2}-\d{2}$') { return $c } }; return $null }
+function Get-Day($Cells) { foreach ($c in $Cells) { if ($c -match '^20(?:2[6-9]|[3-9]\d)-\d{2}-\d{2}$') { return $c } }; return $null }
 
 function Test-Pin([string]$What, [string]$Pinned, [string]$Latest, [string]$Why) {
     if ($null -eq $Latest) { $problems.Add("${What}: no stable release found on or before the pin date"); return }
@@ -67,7 +67,7 @@ function Get-NewestCrate([string]$Name, [datetime]$Until) {
 Write-Host '==> toolchains'
 foreach ($row in (Get-Rows 'Toolchains')) {
     $name = $row[0]; $ver = $row[1]; $day = Get-Day $row; $why = $row[-1]
-    if (-not $day) { $problems.Add("${name}: no 2026 date"); continue }
+    if (-not $day) { $problems.Add("${name}: no date of 2026 or later"); continue }
     $until = Get-DayEnd $day
     try {
         switch -Regex ($name) {

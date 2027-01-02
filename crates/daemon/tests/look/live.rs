@@ -26,8 +26,9 @@ pub struct Price {
 
 pub fn price(model: &str) -> Option<Price> {
     match model {
+        // Input as if all of it were written to the cache, which costs 1.25 times the input price (GV CW6).
         "gemini-helium" | "gemini-4-hydrogen" => Some(Price {
-            input: 1_500,
+            input: 1_875,
             cached: 75,
             output: 7_500,
         }),
@@ -561,6 +562,7 @@ async fn input_tokens<T: Transport>(
 ) -> Option<u64> {
     let mut whole = body.as_object()?.clone();
     whole.remove("generationConfig");
+    whole.remove("cacheControl");
     whole.insert("model".to_owned(), format!("models/{model}").into());
     let count = HttpRequest {
         method: "POST".to_owned(),

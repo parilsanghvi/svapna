@@ -1094,7 +1094,7 @@ Test-Case 'T-P1.0-40' 'deny.toml: exact licence list, private ignore, Windows ta
     if ($nc -match '(?m)^\s*\[\[?licenses\.clarify') { 'deny.toml has licence clarify entries: these go to the build agent (C9)' }
 }
 
-Test-Case 'T-P1.0-44' 'docs/versions.md lists every pin with source and 2026 date (A7, C8, C23)' {
+Test-Case 'T-P1.0-44' 'docs/versions.md lists every pin with source and date (A7, C8, C23)' {
     $md = Get-VersionsMd
     foreach ($kind in @('dependencies', 'devDependencies')) {
         foreach ($d in (Get-NpmDeps $kind)) {
@@ -1133,13 +1133,13 @@ Test-Case 'T-P1.0-44' 'docs/versions.md lists every pin with source and 2026 dat
         if ($img.Success -and $md.IndexOf($img.Groups[1].Value) -lt 0) { "runner image $($img.Groups[1].Value) is not in versions.md" }
     }
     if ($md -notmatch '(?i)gap[^|]*24\.11\.1|24\.11\.1[^|]*gap') { 'versions.md does not record the Node gap (C23)' }
-    # Every table row in the pin sections has a 2026 date.
+    # Every table row in the pin sections has a full date of 2026 or later.
     $section = ''
     foreach ($line in ($md -split "`r?`n")) {
         if ($line -match '^##\s+(.+)$') { $section = $Matches[1]; continue }
         if ($section -match 'Tracked') { continue }
         if ($line -match '^\|' -and $line -notmatch '^\|\s*-' -and $line -notmatch '^\|\s*(What|Crate|Package|Action|Item)\s*\|') {
-            if ($line -notmatch '\|\s*20\d{2}-\d{2}-\d{2}\s*\|') { "row without a YYYY-MM-DD date: $line" }
+            if ($line -notmatch '\|\s*20(?:2[6-9]|[3-9]\d)-\d{2}-\d{2}\s*\|') { "row without a YYYY-MM-DD date of 2026 or later: $line" }
             if ($section -match 'Toolchains|Rust crates' -and $line -notmatch 'https?://|`rustup|`cargo') { "row without a source: $line" }
         }
     }
