@@ -462,6 +462,18 @@ describe("TF1: what folds [CM]", () => {
         "planCard",
         [{ type: "planProposed", taskId: "t1", planId: "p1", text: "a" }],
       ],
+      [
+        "summary",
+        [
+          {
+            type: "historySummarised",
+            taskId: "t1",
+            upToSeq: 1,
+            text: "a",
+            model: "gemini-helium",
+          },
+        ],
+      ],
     ];
     const kinds = new Set<string>();
     for (const [kind, x] of splitters) {
@@ -499,6 +511,7 @@ describe("TF1: what folds [CM]", () => {
       noted: true,
       model: true,
       agentNote: true,
+      summary: true,
     };
     const rowKinds = Object.keys(every);
     // Claude C5 C2: Claude's notes join the tool lines (claude5-notes.test.tsx).

@@ -19,6 +19,7 @@ pub mod run;
 #[cfg(feature = "test-support")]
 pub mod seams;
 pub mod shell;
+pub mod summary;
 pub mod tail;
 pub mod task;
 pub mod tools;
@@ -39,9 +40,9 @@ pub use prompt::{SystemPrompt, onboarding_prompt, system_prompt};
 pub use repair::{RepairSettings, repair_history, repair_onboarding, repair_tail, state_of};
 pub use rules::{RulesBook, RulesError, RulesView};
 pub use run::{
-    AnswerRequest, EventSink, HeldKeysSource, InitFuture, InitGit, MarkDone, MarkDoneFault,
-    OpenAsk, OutsideTools, RunEnd, RunMode, RunOutcome, RunServices, RunSettings, RunWorkspace,
-    TaskRun, Writable, run_task,
+    AnswerRequest, EventSink, Fullness, HeldKeysSource, InitFuture, InitGit, MarkDone,
+    MarkDoneFault, OpenAsk, OutsideTools, RunEnd, RunMode, RunOutcome, RunServices, RunSettings,
+    RunWorkspace, TaskRun, Writable, run_task,
 };
 pub use tail::{RunStart, Tail, is_provider_error_stop};
 

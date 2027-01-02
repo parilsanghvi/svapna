@@ -7,6 +7,8 @@ use std::sync::Arc;
 
 use svapna_winsys::fsinfo;
 
+use super::text::MAX_RESULT_TOKENS;
+
 /// Why a path was refused or could not be used; the text is what the model sees (V4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PathError {
@@ -117,6 +119,7 @@ pub struct Sandbox {
     home_key: Vec<String>,
     exempt_key: Option<Vec<String>>,
     entry_rule: Option<EntryRule>,
+    result_tokens: usize,
 }
 
 const SECRET_FOLDERS: [&str; 3] = [".ssh", ".aws", ".gnupg"];
@@ -365,6 +368,7 @@ impl Sandbox {
             home_key: key(&home),
             exempt_key: None,
             entry_rule: None,
+            result_tokens: MAX_RESULT_TOKENS,
         }
     }
 
@@ -384,6 +388,19 @@ impl Sandbox {
     pub fn exempt_secret(mut self, path: &Path) -> Self {
         self.exempt_key = Some(key(path));
         self
+    }
+
+    /// Caps each tool's result for the model at this many tokens (b5 BM4).
+    #[must_use]
+    pub const fn with_result_tokens(mut self, tokens: usize) -> Self {
+        self.result_tokens = tokens;
+        self
+    }
+
+    /// The most tokens of a tool's result for the model.
+    #[must_use]
+    pub const fn result_tokens(&self) -> usize {
+        self.result_tokens
     }
 
     /// Applies `refused` to every entry a walk visits, and the one secret-path helper too (O7 D6).

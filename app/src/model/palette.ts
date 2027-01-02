@@ -14,6 +14,7 @@ export type ActionId =
   | "mode:ask"
   | "mode:acceptEdits"
   | "mode:auto"
+  | "thinking"
   | "settings"
   | "memory"
   | "dreams"
@@ -42,6 +43,7 @@ export const ACTION_LABEL: Record<ActionId, string> = {
   "mode:ask": "Mode: Ask",
   "mode:acceptEdits": "Mode: Accept edits",
   "mode:auto": "Mode: Auto",
+  thinking: "Thinking level",
   settings: "Settings of this project",
   memory: "Memory",
   dreams: "Dreams",
@@ -152,6 +154,11 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
     action: "mode:acceptEdits",
   },
   { name: "/auto", line: "Switch to Auto", action: "mode:auto" },
+  {
+    name: "/thinking",
+    line: "Choose how hard the model thinks",
+    action: "thinking",
+  },
   { name: "/memory", line: "Open Memory", action: "memory" },
   {
     name: "/settings",
@@ -176,6 +183,8 @@ export function refusedCopy({ name, action }: SlashCommand): string {
       return `${name}: this chat has no task to mark done now.`;
     case "mode:auto":
       return `${name}: Auto isn't offered here.`;
+    case "thinking":
+      return `${name}: this model has no thinking levels.`;
     default:
       return `${name} can't be carried out now.`;
   }

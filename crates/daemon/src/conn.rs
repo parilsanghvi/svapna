@@ -502,6 +502,7 @@ impl Connection {
                     self.reply_chat(id, method::CHAT_SET_MODE, outcome).await;
                 }
                 method::CHAT_SET_MODEL => self.set_model(id, params).await,
+                method::CHAT_SET_THINKING_LEVEL => self.set_thinking_level(id, params).await,
                 method::CHAT_RENAME => self.rename(id, params).await,
                 method::RULES_REMOVE => {
                     let outcome = chats::rules_remove(&self.shared, params.as_ref()).await;
@@ -539,6 +540,12 @@ impl Connection {
     async fn set_model(&mut self, id: RequestId, params: Option<Value>) {
         let outcome = chats::set_model(&self.shared, params.as_ref()).await;
         self.reply_chat(id, method::CHAT_SET_MODEL, outcome).await;
+    }
+
+    async fn set_thinking_level(&mut self, id: RequestId, params: Option<Value>) {
+        let outcome = chats::set_thinking_level(&self.shared, params.as_ref()).await;
+        self.reply_chat(id, method::CHAT_SET_THINKING_LEVEL, outcome)
+            .await;
     }
 
     /// `autoNotice.acknowledge` and `permission.scriptText` (A3 M5, S8), `chat.moveBranch` (catch-up M1), `review.answer` and `review.diff` (O6 P3, P4), `plan.accept` (b7 PL5), then the project's methods.

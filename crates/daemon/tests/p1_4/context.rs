@@ -39,13 +39,14 @@ async fn t76_over_budget_first() {
 async fn t77_over_budget_after_tool() {
     let f = F0::new("t77");
     let d = D::with_config("t77", "[context.budget_tokens]\nhistory = 3000\n");
-    d.tt.push(turn(
-        &[call(
+    let read = |i: u32| {
+        call(
             "read_file",
-            &json!({ "path": "big.txt", "limit": 2000 }),
-        )],
-        "STOP",
-    ));
+            &json!({ "path": "big.txt", "limit": 2000 - i }),
+        )
+    };
+    let reads: Vec<_> = (0..5).map(read).collect();
+    d.tt.push(turn(&reads, "STOP"));
     let mut c = d.ready().await;
     let chat = d.create(&mut c, &f.repo).await;
     let ev = d.run(&mut c, &chat, "read it").await;

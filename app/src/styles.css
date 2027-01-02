@@ -1771,6 +1771,21 @@ input[type="checkbox"] {
   white-space: nowrap;
 }
 
+.composer .model {
+  display: flex;
+  max-width: 100%;
+}
+
+.model-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.model-level {
+  flex: none;
+  white-space: pre;
+}
+
 .composer-text {
   field-sizing: content;
   box-sizing: content-box;
@@ -1869,6 +1884,11 @@ input[type="checkbox"] {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.status-line > .chat-full {
+  flex: none;
+  white-space: nowrap;
 }
 
 .status-line > .usage {

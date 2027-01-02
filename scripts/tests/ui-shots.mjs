@@ -7772,6 +7772,90 @@ async function planFolded(page) {
   return wrong;
 }
 
+// B5 FL1, FL2, TL5: how full the chat is and the model's level are whole beside the mode, and the message box stays in view.
+const fullShown = (page, want) =>
+  page.evaluate((words) => {
+    const wrong = window.fits();
+    const label = document.querySelector(".status-line .chat-full");
+    if (label?.textContent !== words) {
+      return [...wrong, `the label says ${label?.textContent}`];
+    }
+    if (label.scrollWidth > label.clientWidth + 1) {
+      wrong.push("the label is cut");
+    }
+    const parts = {
+      "the label": label,
+      "the level": document.querySelector(".model-level"),
+      "the mode": document.querySelector("button.mode:not(.model)"),
+      "the message box": document.querySelector(".composer textarea"),
+    };
+    for (const [name, el] of Object.entries(parts)) {
+      wrong.push(...window.seen(el, name));
+    }
+    return wrong;
+  }, want);
+
+const fullSoon = (page) =>
+  fullShown(page, "Chat 92% full. Start a new chat soon.");
+
+// B5 SU9: while the summary is written, its line and Stop are in view too.
+async function summaryWorks(page) {
+  await scrollRows(page, 1e7);
+  const wrong = await fullShown(page, "Chat 78% full");
+  const more = await page.evaluate(() => {
+    const line = document.querySelector(".row.working");
+    const stop = [...document.querySelectorAll("button")].find(
+      (b) => b.textContent.trim() === "Stop",
+    );
+    if (!line?.textContent.startsWith("Summarising older messages\u2026")) {
+      return [`the line says ${line?.textContent}`];
+    }
+    return [
+      ...window.seen(line, "the line"),
+      ...(stop === undefined ? ["no Stop"] : window.seen(stop, "Stop")),
+    ];
+  });
+  return [...wrong, ...more];
+}
+
+// B5 SU10: a long summary opens and folds by key, nothing of it leaves its row, and its end can be reached.
+async function summaryOpens(page) {
+  const look = () =>
+    page.evaluate(() => {
+      const wrong = window.fits();
+      const text = document.querySelector(".plan-text");
+      const edge = text?.closest(".row").getBoundingClientRect();
+      for (const part of text?.querySelectorAll("*") ?? []) {
+        const at = part.getBoundingClientRect();
+        const isOwn = part.closest("pre, table, .md-table") !== null;
+        if (!isOwn && at.width > 0 && at.right > edge.right + 0.5) {
+          wrong.push(`${part.tagName} leaves the row: ${at.right}`);
+        }
+      }
+      return [...new Set(wrong)];
+    });
+  const wrong = say("folded", await look());
+  const show = page.getByRole("button", { name: "Show summary" });
+  await show.focus();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(200);
+  wrong.push(...say("open", await look()));
+  await scrollRows(page, 1e7);
+  const end = await page.evaluate(() => {
+    const last = document.querySelector(".plan-text p:last-of-type");
+    return last === null ? ["no text"] : window.seen(last, "its last words");
+  });
+  wrong.push(...say("the end", end), ...say("the end", await look()));
+  const hide = page.getByRole("button", { name: "Hide summary" });
+  await hide.focus();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(200);
+  if ((await page.locator(".plan-text").count()) !== 0) {
+    wrong.push("it doesn't fold");
+  }
+  return wrong;
+}
+
 // B4 CV6: the links on a gate card and on a review card's rows stay inside their card and push no path off it.
 async function changesLinks(page) {
   const folded = page.locator(".review-section > .fold[aria-expanded=false]");
@@ -9115,6 +9199,9 @@ const SHOTS = [
       "200-plan": planFits,
       "201-plan-long": planShown,
       "202-plan-answered": planFolded,
+      "203-summary-working": summaryWorks,
+      "204-summary-made": summaryOpens,
+      "205-summary-full": fullSoon,
     }).flatMap(([name, steps]) =>
       MEMORY_SIZES.map(([w, h, px]) => ({
         name: `${name}-${w}-${px}-${scheme}`,

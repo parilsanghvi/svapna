@@ -11,6 +11,7 @@ use svapna_store::{ChatId, MeterRow, Store, StoreError, WorkspaceRecord};
 use crate::cancel::CancelToken;
 use crate::history::TaskMark;
 use crate::memory::{FinishedMemory, MEMORY_FIELD, StartMemory};
+use crate::summary::SUMMARY_ROLE;
 use crate::workspace::{
     self, ChangedPath, SkipKind, SkippedPath, TASK_COMMIT_FIELD, TASK_START_COMMIT_FIELD,
     TakenTree, WorkspaceEnv, WorkspaceError,
@@ -514,7 +515,7 @@ fn count(n: usize) -> u32 {
 }
 
 /// The agent's meter role.
-const AGENT_ROLE: &str = "wake";
+pub const AGENT_ROLE: &str = "wake";
 
 /// The most files `taskFinished` lists (UI-2 FL1).
 const FILES_SHOWN: usize = 100;
@@ -565,7 +566,7 @@ pub fn task_usage(store: &Store, chat: &ChatId, task_id: &str) -> Option<TaskUsa
     let mut completion = Counted::default();
     for row in rows.iter().filter(|r| r.owner == task_id) {
         match row.role.as_str() {
-            AGENT_ROLE => agent.add(row),
+            AGENT_ROLE | SUMMARY_ROLE => agent.add(row),
             "judgeLight" | "judgeStrong" => judge.add(row),
             "completionJudge" => completion.add(row),
             _ => {}

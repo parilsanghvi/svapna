@@ -10,7 +10,7 @@ use svapna_winsys::fsinfo;
 
 use super::ToolRun;
 use super::paths::Sandbox;
-use super::text::{Body, Cut, FULL_CAPPED_NOTE, MAX_RESULT_TOKENS, one_line, plural, thousands};
+use super::text::{Body, Cut, FULL_CAPPED_NOTE, one_line, plural, thousands};
 use super::walk::{EntryKind, WalkEntry, WalkSettings, walk};
 
 /// The default `maxEntries` (R1).
@@ -132,7 +132,7 @@ pub fn run(
         include_ignored: args.include_ignored.unwrap_or(false),
         global_excludes: settings_in.global_excludes.clone(),
     };
-    let mut body = Body::new();
+    let mut body = Body::new(sandbox.result_tokens());
     let mut count: u64 = 0;
     let mut more = false;
     let mut refused: u64 = 0;
@@ -205,7 +205,7 @@ pub fn run(
             let _ = writeln!(
                 out,
                 "(output capped at {} tokens after {shown} entries; more remain. Narrow path or glob to see the rest.)",
-                thousands(MAX_RESULT_TOKENS as u64)
+                thousands(sandbox.result_tokens() as u64)
             );
         } else if more {
             let _ = writeln!(

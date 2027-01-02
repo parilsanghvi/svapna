@@ -1,9 +1,10 @@
-// The chat's model beside its mode, and the menu for it and for svapna's other jobs (Claude C5 W1 to W9).
+// The chat's model beside its mode, and the menu for it, its thinking level and svapna's other jobs (Claude C5 W1 to W9, B5 TL4, TL5).
 import { useRef, useState } from "react";
 import type { JobModels } from "../generated/JobModels";
 import type { ModelJob } from "../generated/ModelJob";
 import type { ProviderId } from "../generated/ProviderId";
 import { JOB_NAME, MODEL_COPY } from "../model/modelCopy";
+import type { MenuPage } from "../model/modelPicks";
 import {
   HELIUM,
   OFFERED,
@@ -17,6 +18,7 @@ import {
   shortName,
 } from "../model/models";
 import { type AppStore, useAppState } from "../model/store";
+import { THINKING_COPY, levelName } from "../model/thinking";
 import { Escaped } from "./AskCard";
 import { Button } from "./parts/Button";
 import {
@@ -43,7 +45,13 @@ function useKeyHint(store: AppStore) {
     store.picks.needsKey(model) ? MODEL_COPY.needsKey : undefined;
 }
 
-function ThisChat({ store, chatId, isOff, back }: ListProps) {
+function ThisChat({
+  store,
+  chatId,
+  isOff,
+  back,
+  cameFrom,
+}: ListProps & { cameFrom: MenuPage | null }) {
   const now = useAppState(store, () => store.picks.modelOf(chatId));
   const start = useAppState(
     store,
@@ -55,6 +63,13 @@ function ThisChat({ store, chatId, isOff, back }: ListProps) {
     return state === "running" || state === "interrupted";
   });
   const hint = useKeyHint(store);
+  const level = useAppState(
+    store,
+    (s) =>
+      s.models.pendingLevels[chatId] ??
+      store.picks.thinkingAt(chatId)?.level ??
+      null,
+  );
   const others = [start, now].filter(
     (model, i, all): model is string =>
       model !== null &&
@@ -77,6 +92,16 @@ function ThisChat({ store, chatId, isOff, back }: ListProps) {
         />
       ))}
       {isRunning && <MenuNote>{MODEL_COPY.next}</MenuNote>}
+      {level !== null && (
+        <MenuOpens
+          label={THINKING_COPY.title}
+          hint={levelName(level)}
+          isFrom={cameFrom === "thinking"}
+          onOpen={() => {
+            store.picks.openMenu(chatId, "thinking");
+          }}
+        />
+      )}
     </MenuGroup>
   );
 }
@@ -90,7 +115,7 @@ function AllOfSvapna({
   store: AppStore;
   chatId: string;
   jobs: JobModels;
-  cameFrom: ModelJob | null;
+  cameFrom: MenuPage | null;
 }) {
   const model = useAppState(store, () => store.picks.modelOf(chatId));
   const pending = useAppState(store, (s) => s.models.pendingJobs);
@@ -204,15 +229,60 @@ function JobList({
   );
 }
 
+function ThinkingList({ store, chatId, isOff, back }: ListProps) {
+  const model = useAppState(store, () => store.picks.modelOf(chatId));
+  const levels = useAppState(
+    store,
+    () => store.picks.thinkingAt(chatId)?.of ?? null,
+  );
+  const now = useAppState(
+    store,
+    () => store.picks.thinkingAt(chatId)?.level ?? null,
+  );
+  const isWaiting = useAppState(
+    store,
+    (s) => s.models.pendingLevels[chatId] !== undefined,
+  );
+  const isRunning = useAppState(store, (s) => {
+    const state = s.sidebar[chatId]?.info.state;
+    return state === "running" || state === "interrupted";
+  });
+  return (
+    <MenuGroup
+      head={THINKING_COPY.title}
+      backLabel={MODEL_COPY.back}
+      onBack={() => {
+        store.picks.openMenu(chatId);
+      }}
+    >
+      {levels?.levels.map((level) => (
+        <MenuPick
+          key={`${model ?? ""} ${level}`}
+          label={levelName(level)}
+          hint={level === levels.defaultLevel ? THINKING_COPY.usual : undefined}
+          isOn={level === now}
+          isOff={isOff || isWaiting}
+          onPick={() => {
+            back();
+            void store.picks.setLevel(chatId, level);
+          }}
+        />
+      ))}
+      <MenuNote>{THINKING_COPY.note}</MenuNote>
+      {isRunning && <MenuNote>{THINKING_COPY.next}</MenuNote>}
+    </MenuGroup>
+  );
+}
+
 function ModelMenu({
   store,
   chatId,
-  job,
+  page,
   opener,
 }: {
   store: AppStore;
   chatId: string;
-  job: ModelJob | null;
+  page: MenuPage | null;
   opener: () => HTMLElement | null;
 }) {
   const jobs = useAppState(store, (s) => s.models.jobs);
@@ -220,15 +290,19 @@ function ModelMenu({
     store,
     (s) => s.connection !== "connected" || s.leaving[chatId] === true,
   );
-  const [cameFrom, setCameFrom] = useState<ModelJob | null>(null);
-  if (job !== null && job !== cameFrom) {
-    setCameFrom(job);
+  const hasLevels = useAppState(
+    store,
+    () => store.picks.thinkingAt(chatId) !== null,
+  );
+  const [cameFrom, setCameFrom] = useState<MenuPage | null>(null);
+  if (page !== null && page !== cameFrom) {
+    setCameFrom(page);
   }
   return (
     <GroupedMenu
       label={MODEL_COPY.menu}
       className="model-menu"
-      page={job ?? ""}
+      page={page ?? ""}
       opener={opener}
       onClose={() => {
         store.picks.closeMenu();
@@ -237,7 +311,7 @@ function ModelMenu({
         store.focusMessageBox();
       }}
       onUp={
-        job === null
+        page === null
           ? null
           : () => {
               store.picks.openMenu(chatId);
@@ -246,9 +320,12 @@ function ModelMenu({
     >
       {(back) => {
         const list = { store, chatId, isOff, back };
-        return job === null || jobs === null ? (
+        if (page === "thinking" && hasLevels) {
+          return <ThinkingList {...list} />;
+        }
+        return page === null || page === "thinking" || jobs === null ? (
           <>
-            <ThisChat {...list} />
+            <ThisChat {...list} cameFrom={cameFrom} />
             {jobs !== null && (
               <AllOfSvapna
                 store={store}
@@ -259,7 +336,7 @@ function ModelMenu({
             )}
           </>
         ) : (
-          <JobList {...list} jobs={jobs} job={job} />
+          <JobList {...list} jobs={jobs} job={page} />
         );
       }}
     </GroupedMenu>
@@ -277,7 +354,19 @@ export function ModelButton({
   const pending = useAppState(store, (s) => s.models.pending[chatId]);
   const isKnown = useAppState(store, (s) => s.models.jobs !== null);
   const isOpen = useAppState(store, (s) => s.models.menu?.chatId === chatId);
-  const job = useAppState(store, (s) => s.models.menu?.job ?? null);
+  const page = useAppState(store, (s) => s.models.menu?.page ?? null);
+  const pendingLevel = useAppState(
+    store,
+    (s) => s.models.pendingLevels[chatId],
+  );
+  const level = useAppState(store, () => {
+    const at = store.picks.thinkingAt(chatId);
+    return at === null ? null : at.level;
+  });
+  const isUsual = useAppState(
+    store,
+    () => store.picks.thinkingAt(chatId)?.isUsual ?? true,
+  );
   const button = useRef<HTMLButtonElement>(null);
   if (!isKnown) {
     return null;
@@ -285,13 +374,19 @@ export function ModelButton({
   const shown = pending ?? model;
   const label = shown === null ? MODEL_COPY.choose : shortName(shown);
   const short = cutMiddle(label);
+  const isPending = pending !== undefined || pendingLevel !== undefined;
+  const thinks = pendingLevel ?? level;
+  const tip =
+    thinks === null || shown === null
+      ? label
+      : THINKING_COPY.tip(label, levelName(thinks));
   return (
     <div className="model-anchor">
       <Button
         ref={button}
-        className={pending === undefined ? "mode model" : "mode model pending"}
-        title={short === label ? undefined : label}
-        aria-busy={pending !== undefined}
+        className={isPending ? "mode model pending" : "mode model"}
+        title={tip === short ? undefined : tip}
+        aria-busy={isPending}
         aria-haspopup="menu"
         aria-expanded={isOpen}
         onClick={() => {
@@ -302,14 +397,19 @@ export function ModelButton({
           }
         }}
       >
-        <Escaped text={short} oneLine />
-        {pending !== undefined && "…"}
+        <span className="model-name">
+          <Escaped text={short} oneLine />
+        </span>
+        {thinks !== null && (pendingLevel !== undefined || !isUsual) && (
+          <span className="model-level">, {levelName(thinks)}</span>
+        )}
+        {isPending && "…"}
       </Button>
       {isOpen && (
         <ModelMenu
           store={store}
           chatId={chatId}
-          job={job}
+          page={page}
           opener={() => button.current}
         />
       )}

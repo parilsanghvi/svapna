@@ -39,16 +39,16 @@ pub use changes::{HiddenWhy, TaskChange, TaskChangesParams, TaskChangesResult, T
 pub use chat::{
     BringBackChoice, BringBackClash, BringBackClashKind, BringBackHeldReason, BringBackKeep,
     ChatCancelParams, ChatCancelResult, ChatCreateParams, ChatCreateResult, ChatEvent,
-    ChatGetParams, ChatGetResult, ChatInfo, ChatKind, ChatListParams, ChatListResult,
-    ChatQueueChangedParams, ChatQueueParams, ChatQueueResult, ChatRenameParams, ChatRenameResult,
-    ChatResumeParams, ChatResumeResult, ChatSendParams, ChatSendResult, ChatState,
-    ChatStateChangedParams, ChatSubscribeParams, ChatSubscribeResult, ChatToolResultParams,
-    ChatToolResultResult, ChatUnqueueParams, ChatUnqueueResult, ChatUnsubscribeParams,
-    ChatUnsubscribeResult, ChatWaitsFor, HarnessNoteKind, MessageRole, QueueNotice, QueuedMessage,
-    ResumeCause, RetryingReason, ShellName, StopReason, StoredChatEvent, SubscriptionEndedParams,
-    SubscriptionEndedReason, TaskActionParams, TaskActionResult, TaskBringBackParams,
-    TaskBringBackResult, TaskChecks, TaskClosedAs, TaskClosedBy, TaskMemory, TaskMemoryScope,
-    TaskRunState, ToolResultOutcome,
+    ChatFullness, ChatFullnessParams, ChatGetParams, ChatGetResult, ChatInfo, ChatKind,
+    ChatListParams, ChatListResult, ChatQueueChangedParams, ChatQueueParams, ChatQueueResult,
+    ChatRenameParams, ChatRenameResult, ChatResumeParams, ChatResumeResult, ChatSendParams,
+    ChatSendResult, ChatState, ChatStateChangedParams, ChatSubscribeParams, ChatSubscribeResult,
+    ChatToolResultParams, ChatToolResultResult, ChatUnqueueParams, ChatUnqueueResult,
+    ChatUnsubscribeParams, ChatUnsubscribeResult, ChatWaitsFor, HarnessNoteKind, MessageRole,
+    QueueNotice, QueuedMessage, ResumeCause, RetryingReason, ShellName, StopReason,
+    StoredChatEvent, SubscriptionEndedParams, SubscriptionEndedReason, TaskActionParams,
+    TaskActionResult, TaskBringBackParams, TaskBringBackResult, TaskChecks, TaskClosedAs,
+    TaskClosedBy, TaskMemory, TaskMemoryScope, TaskRunState, ToolResultOutcome,
 };
 pub use dream::{
     DreamActivity, DreamNowParams, DreamNowRefusal, DreamNowResult, DreamStatus, DreamStatusParams,
@@ -99,8 +99,8 @@ pub use memory::{
     MemoryWrittenMany, MemoryWrittenOne,
 };
 pub use models::{
-    ChatSetModelParams, ChatSetModelResult, JobModel, JobModels, ModelJob, ModelsSetParams,
-    ModelsSetResult,
+    ChatSetModelParams, ChatSetModelResult, ChatSetThinkingLevelParams, ChatSetThinkingLevelResult,
+    JobModel, JobModels, ModelJob, ModelThinking, ModelsSetParams, ModelsSetResult,
 };
 pub use nights::{
     ChatDeletePreviewParams, ChatDeletePreviewResult, ChatGoes, ChatMemory, ChatStays, ChatWaiting,
@@ -181,7 +181,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// The protocol version, raised on any incompatible wire change: 26 since a chat can be in Plan mode (b7).
-pub const PROTOCOL_VERSION: u32 = 26;
+pub const PROTOCOL_VERSION: u32 = 27;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -270,10 +270,14 @@ pub mod method {
     pub const CHAT_SET_MODE: &str = "chat.setMode";
     /// Changes a chat's model from its next request on (Claude C4 S1).
     pub const CHAT_SET_MODEL: &str = "chat.setModel";
+    /// Changes how hard a chat's model thinks, from its next request on (TH5).
+    pub const CHAT_SET_THINKING_LEVEL: &str = "chat.setThinkingLevel";
     /// Changes the model of a job of svapna (Claude C4 J1).
     pub const MODELS_SET: &str = "models.set";
     /// The notification of the model each job uses now (Claude C4 J5).
     pub const MODELS_CHANGED: &str = "models.changed";
+    /// The notification of how full a chat is (b5 FL3).
+    pub const CHAT_FULLNESS: &str = "chat.fullness";
     /// Gives a chat the user's own name (pol6 RN6).
     pub const CHAT_RENAME: &str = "chat.rename";
     /// The notification of a project's rules state (P2.4 R7).

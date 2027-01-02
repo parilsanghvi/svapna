@@ -19,6 +19,7 @@ import {
   RULES_COPY,
   SETTINGS_COPY,
   SIDEBAR_COPY,
+  SUMMARY_COPY,
   providerUsageCopy,
 } from "../model/copy";
 import { escapedText } from "../model/escape";
@@ -796,6 +797,29 @@ function useIsChatLow(isAsked: boolean): boolean {
   return isAsked && isLow;
 }
 
+// B5 FL1, FL2: how full the open chat is, once that matters.
+function FullLabel({ store }: { store: AppStore }) {
+  const full = useAppState(store, (s) =>
+    s.mainView.kind !== "chat" || s.openChatId === null
+      ? null
+      : (s.fullness[s.openChatId] ?? null),
+  );
+  if (full === null) {
+    return null;
+  }
+  const { percent, canSummarise } = full;
+  return (
+    <span
+      className="chat-full"
+      title={canSummarise ? SUMMARY_COPY.tip : SUMMARY_COPY.tipEnds}
+    >
+      {!canSummarise && percent >= 90
+        ? SUMMARY_COPY.fullSoon(percent)
+        : SUMMARY_COPY.full(percent)}
+    </span>
+  );
+}
+
 export function StatusLine({
   store,
   hidden,
@@ -924,6 +948,7 @@ export function StatusLine({
             {version}
           </span>
         )}
+        <FullLabel store={store} />
         {calls.length === 1 && <span className="usage">{calls[0]}</span>}
         {calls.length > 1 && (
           <span className="usage" title={narrow ? undefined : calls.join("\n")}>

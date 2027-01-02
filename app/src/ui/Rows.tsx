@@ -37,6 +37,7 @@ import {
   pendingToolLabel,
   retryCopy,
   retryDoneCopy,
+  SUMMARY_COPY,
 } from "../model/copy";
 import { MODEL_COPY, WAY_COPY } from "../model/modelCopy";
 import { HELIUM, type Way, type Ways, modelName } from "../model/models";
@@ -61,7 +62,7 @@ import { Helped, TaskNotice } from "./memory/Helped";
 import { keysStandDown } from "./Keys";
 import { ProposalRow } from "./Onboarding";
 import { Button } from "./parts/Button";
-import { Fold } from "./parts/Fold";
+import { Fold, useDetail } from "./parts/Fold";
 import { Icon } from "./parts/Icon";
 import { ReviewCard } from "./Review";
 import { DateLine, RowTime } from "./RowTime";
@@ -500,6 +501,8 @@ const RowView = memo(function RowView({
           <Escaped text={MODEL_COPY.now(modelName(row.model))} oneLine />
         </div>
       );
+    case "summary":
+      return <SummaryRow row={row} store={store} />;
     case "text":
       return asNote ? (
         <AgentNote text={row.text} at={row.at} />
@@ -691,12 +694,44 @@ function endOf(rows: readonly Row[]): readonly unknown[] {
 const NO_OPEN_GROUPS: Readonly<Record<string, true>> = {};
 const NO_ROWS: Row[] = [];
 
+// B5 SU10: where older messages were summarised for the model; the summary opens in place.
+function SummaryRow({
+  row,
+  store,
+}: {
+  row: Extract<Row, { kind: "summary" }>;
+  store: AppStore;
+}) {
+  const [open, setOpen] = useDetail();
+  return (
+    <div className="row quiet" data-row={row.id} tabIndex={-1}>
+      <span>{SUMMARY_COPY.line}</span>{" "}
+      <Fold
+        inline
+        open={open}
+        onToggle={() => {
+          setOpen(!open);
+        }}
+        line={open ? SUMMARY_COPY.hide : SUMMARY_COPY.show}
+      >
+        <div className="plan-text">
+          <MarkdownText text={row.text} done onLink={store.openUrl} />
+        </div>
+      </Fold>
+    </div>
+  );
+}
+
 // U6: a dot and the seconds since the run started, only when this window saw it start; the seconds stop while the window is hidden.
 function WorkingLine({ store, chatId }: { store: AppStore; chatId: string }) {
   const since = useAppState(store, (s) =>
     s.workingSince?.chatId === chatId ? s.workingSince.at : null,
   );
   const gate = useAppState(store, (s) => s.views[chatId]?.gate ?? null);
+  const isSummarising = useAppState(
+    store,
+    (s) => s.views[chatId]?.isSummarising === true,
+  );
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (since === null) {
@@ -724,7 +759,9 @@ function WorkingLine({ store, chatId }: { store: AppStore; chatId: string }) {
     <div className="row quiet working">
       <span className="working-dot" aria-hidden="true" />
       <span>
-        {gate === null ? (
+        {isSummarising ? (
+          SUMMARY_COPY.working
+        ) : gate === null ? (
           LIVE_COPY.working
         ) : (
           <Escaped text={gateWorkingCopy(gate.progress)} oneLine />

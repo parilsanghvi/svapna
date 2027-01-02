@@ -483,6 +483,20 @@ export const PLAN_COPY = {
   over: "Plan not accepted",
 };
 
+// B5 SU9, SU10, FL1, FL2.
+export const SUMMARY_COPY = {
+  working: "Summarising older messages…",
+  line: "Older messages were summarised for the model. Everything is still here.",
+  show: "Show summary",
+  hide: "Hide summary",
+  full: (percent: number) => `Chat ${String(percent)}% full`,
+  fullSoon: (percent: number) =>
+    `Chat ${String(percent)}% full. Start a new chat soon.`,
+  tip: "At 75%, svapna summarises older messages for the model. You still see everything.",
+  tipEnds:
+    "When it is full, this chat stops. Start a new chat for the next task.",
+};
+
 // pol4 JN1.
 export const JUMP_COPY = "Jump to newest";
 

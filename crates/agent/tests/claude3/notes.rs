@@ -1,6 +1,6 @@
 //! The notes Claude writes between its calls (T-C3-31, 33).
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use svapna_agent::RunOutcome;
 
 use crate::cl::{answer, read, text, thinking};
@@ -174,6 +174,7 @@ async fn t33_no_notes_from_gemini_and_none_asked_of_it() {
     for request in rig.gm.requests() {
         assert!(!request.to_string().contains("NOTE-1"), "{request}");
         assert!(request.get("thinking").is_none(), "{request}");
-        assert!(request.get("generationConfig").is_none(), "{request}");
+        let usual = json!({ "thinkingConfig": { "thinkingLevel": "high" } });
+        assert_eq!(request["generationConfig"], usual, "{request}");
     }
 }

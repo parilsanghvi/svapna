@@ -23,6 +23,7 @@ export const ALLOWED_METHODS = [
   "chat.delete",
   "chat.setMode",
   "chat.setModel",
+  "chat.setThinkingLevel",
   "models.set",
   "chat.rename",
   "permission.answer",

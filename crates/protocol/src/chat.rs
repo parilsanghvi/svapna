@@ -14,7 +14,7 @@ use crate::gate::{
     GateCardAnswer, GateChange, GateFailed, GateLayer, GateLayerKind, GateOutput, GatePlan,
     GateResult, PromptGateCheck, TaskGate,
 };
-use crate::models::JobModels;
+use crate::models::{JobModels, ModelThinking};
 use crate::permission::{ChatMode, PermissionAnswer, PermissionReason};
 use crate::project_config::{ProjectConfigProposal, ReviewLevel};
 use crate::provider::{AuthStop, DeclineStop, ProviderId};
@@ -169,9 +169,37 @@ pub struct ChatInfo {
     /// The model the chat started on, when the menu doesn't have it (Claude C5 W2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_model: Option<String>,
+    /// The thinking level the user picked; absent while each model thinks at its own default (b5 TL7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking_pick: Option<String>,
     /// What it waits for besides a card (pol3 CE5); absent for nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits_for: Option<ChatWaitsFor>,
+    /// How full it is, from 60 percent on (b5 FL3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fullness: Option<ChatFullness>,
+}
+
+/// How full a chat is for its model (b5 FL).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatFullness {
+    /// The history, in percent of what the model may be sent, at most 100.
+    pub percent: u32,
+    /// Whether a summary of older messages can still make room.
+    pub can_summarise: bool,
+}
+
+/// Params of the `chat.fullness` notification (b5 FL3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatFullnessParams {
+    /// The chat.
+    pub chat_id: String,
+    /// Null once it is under 60 percent again.
+    pub fullness: Option<ChatFullness>,
 }
 
 /// The shell commands and checks run in (O7 P2, P2.3 B2).
@@ -201,6 +229,9 @@ pub struct ChatListResult {
     /// The model each job uses now (Claude C4 J5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub models: Option<JobModels>,
+    /// The thinking levels of every model a chat here uses or may use (b5 TL7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<Vec<ModelThinking>>,
 }
 
 /// Params of `chat.get` (M3).
@@ -974,6 +1005,35 @@ pub enum ChatEvent {
         /// The one before; absent when the chat had none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         before: Option<String>,
+    },
+    /// The user picked how hard the chat's model thinks; no request tells of it (TH5, b5 TL2).
+    ThinkingLevelChanged {
+        /// The level, by the provider's name for it; null when the chat follows each model's default again.
+        level: Option<String>,
+    },
+    /// The model is asked for a summary of the chat's older messages (b5 SU9); each one is a try (SU8).
+    SummaryStarted {
+        /// The task.
+        task_id: String,
+    },
+    /// No summary came of it, and the chat goes on as it is (b5 SU8).
+    SummaryFailed {
+        /// The task.
+        task_id: String,
+        /// Whether the model declined, so it isn't asked again.
+        declined: bool,
+    },
+    /// From here on the model gets this summary in the place of every record before `upToSeq`; the records stay (b5 SU7).
+    HistorySummarised {
+        /// The task.
+        task_id: String,
+        /// The `seq` of the first record that is still sent as it is.
+        #[ts(type = "number")]
+        up_to_seq: u64,
+        /// The summary.
+        text: String,
+        /// The model that wrote it.
+        model: String,
     },
     /// Auto asks the user about each command that svapna's rules don't settle, for as long as the check's model stays; once per chat and model of the chat (Claude C3 J5, J6).
     AutoCheckOff {

@@ -34,6 +34,7 @@ import {
 } from "./folder";
 import { soon, tellWhenReady } from "./ready";
 import { STATES } from "./states";
+import { longEvents, longInfo, longList } from "./long";
 import { planEvents } from "./plan";
 import { DreamWorld, dreamChats, dreamEvents, isDreams } from "./dreams";
 import { MemoryWorld, isMemory, memoryChats, memoryTasks } from "./memory";
@@ -128,6 +129,7 @@ const busy =
     "status-long",
     "long-content",
     "stage1-running",
+    "summary-working",
   ].includes(scenario) || scenario.startsWith("ask-tall");
 const NOTES_IN = {
   "changes-note": 1,
@@ -200,6 +202,7 @@ const chats: ChatInfo[] = isMemory(scenario)
                 pendingReviewId: reviews ? "r1" : null,
                 pendingGateCardId: gateCardWaits ? "card1" : null,
                 ...(planWaits && { mode: "plan", waitsFor: "plan" }),
+                ...longInfo(scenario),
               },
             ),
             info("c2", "E:\\svapna", "idle", "2026-12-06T11:02:00Z", {
@@ -1420,9 +1423,9 @@ function clashEvents(): ChatEvent[] {
 }
 
 function events(): ChatEvent[] {
-  const plan = planEvents(scenario);
-  if (plan !== null) {
-    return plan;
+  const made = planEvents(scenario) ?? longEvents(scenario);
+  if (made !== null) {
+    return made;
   }
   if (inFolder) {
     return folderEvents(scenario);
@@ -2064,6 +2067,7 @@ class MockRelay implements Relay {
           chats,
           autoAvailability: "on",
           shell: "gitBash",
+          ...longList(scenario),
         });
       case "provider.hasKey":
         return Promise.resolve({ hasKey: scenario !== "key" });

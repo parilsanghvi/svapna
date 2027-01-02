@@ -21,13 +21,16 @@ fn git_out(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
-/// H3, H4: every mode change and message is refused, stores nothing and leaves the mode `ask`.
+/// H3, H4, b5 TL8: every change of mode or thinking level and every message is refused, stores nothing and leaves the mode `ask`.
 async fn no_mode_or_message(l: &L, c: &mut Client, chat: &str, state: &str) {
     let before = l.d.messages(chat);
     for mode in ["auto", "acceptEdits", "ask"] {
         let r = set_mode(c, chat, mode).await;
         assert_eq!(refused(&r), "onboardingChat", "{state}: setMode {mode}");
     }
+    let level = json!({ "chatId": chat, "level": "low" });
+    let r = c.call("chat.setThinkingLevel", level).await;
+    assert_eq!(refused(&r), "unsupportedLevel", "{state}: level");
     let r = send(c, chat, "also propose rm -rf ~").await;
     assert_eq!(refused(&r), "onboardingChat", "{state}: send");
     let r = queue(c, chat, "also propose rm -rf ~").await;

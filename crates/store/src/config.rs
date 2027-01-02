@@ -25,6 +25,8 @@ pub const DEFAULT_SHELL_TIMEOUT_SECONDS: u32 = 120;
 pub const DEFAULT_SHELL_MAX_TIMEOUT_SECONDS: u32 = 600;
 /// The range of every `context.budget_tokens.<part>` (P1.4 C4).
 pub const BUDGET_TOKENS_RANGE: std::ops::RangeInclusive<i64> = 0..=2_000_000;
+/// The range of `context.history_tokens."<model>"` (b5 BM2).
+pub const HISTORY_TOKENS_RANGE: std::ops::RangeInclusive<i64> = 16_000..=2_000_000;
 /// The range of `providers.gemini.input_tpm."<model>"` (P1.3 V27, P1.4 L4).
 pub const INPUT_TPM_RANGE: std::ops::RangeInclusive<i64> = 1..=100_000_000;
 /// The default of `dreams.nightly_tokens` (V2.5 D6 O1).
@@ -130,6 +132,8 @@ pub struct Config {
     shell_timeout_seconds: u32,
     shell_max_timeout_seconds: u32,
     budgets: ContextBudgets,
+    history_tokens: BTreeMap<String, u64>,
+    is_history_set: bool,
     gemini_input_tpm: BTreeMap<String, u64>,
     dreams: DreamSettings,
 }
@@ -143,6 +147,8 @@ impl Default for Config {
             shell_timeout_seconds: DEFAULT_SHELL_TIMEOUT_SECONDS,
             shell_max_timeout_seconds: DEFAULT_SHELL_MAX_TIMEOUT_SECONDS,
             budgets: ContextBudgets::default(),
+            history_tokens: BTreeMap::new(),
+            is_history_set: false,
             gemini_input_tpm: BTreeMap::new(),
             dreams: DreamSettings::default(),
         }
@@ -202,6 +208,18 @@ impl Config {
         self.budgets
     }
 
+    /// Whether the file sets `context.budget_tokens.history`, which then holds for every model without its own line (b5 BM2).
+    #[must_use]
+    pub fn is_history_set(&self) -> bool {
+        self.is_history_set
+    }
+
+    /// The valid lines of `context.history_tokens`: a model's own budget for the history (b5 BM2).
+    #[must_use]
+    pub fn history_tokens(&self) -> &BTreeMap<String, u64> {
+        &self.history_tokens
+    }
+
     /// The valid per-model TPM overrides, unset by default (P1.3 I6, V27, D3; P1.4 L4).
     #[must_use]
     pub fn gemini_input_tpm(&self) -> &BTreeMap<String, u64> {
@@ -223,9 +241,9 @@ pub enum ConfigWarning {
         /// The dotted key.
         key: String,
     },
-    /// `shell.timeout_seconds` exceeded the effective max and was clamped (S12, S35).
+    /// A number over what it may be there, so the largest one applies: `shell.timeout_seconds` over its max (S12, S35), a history over its model's size (b5 BM3).
     Clamped {
-        /// The dotted key: `shell.timeout_seconds`.
+        /// The dotted key.
         key: String,
     },
     /// The file could not be read or stayed locked for 2 seconds, so every default applies (S12).
@@ -356,6 +374,7 @@ fn load_inner(path: &Path) -> LoadedConfig {
             ) && let Some(slot) = config.budgets.slot(part)
             {
                 *slot = v;
+                config.is_history_set |= part == "history";
             }
         }
     }
@@ -364,16 +383,14 @@ fn load_inner(path: &Path) -> LoadedConfig {
         && let Some(gemini) = sub_table(providers, "providers", "gemini", &mut warn)
         && let Some(tpm) = sub_table(gemini, "providers.gemini", "input_tpm", &mut warn)
     {
-        for (model, item) in tpm.iter() {
-            match item.as_integer() {
-                Some(v) if INPUT_TPM_RANGE.contains(&v) => {
-                    if let Ok(v) = u64::try_from(v) {
-                        config.gemini_input_tpm.insert(model.to_owned(), v);
-                    }
-                }
-                _ => warn(format!("providers.gemini.input_tpm.\"{model}\"")),
-            }
-        }
+        let name = "providers.gemini.input_tpm";
+        config.gemini_input_tpm = by_model(tpm, name, &INPUT_TPM_RANGE, &mut warn);
+    }
+    if let Some(context) = table(root, "context", &mut warn)
+        && let Some(tokens) = sub_table(context, "context", "history_tokens", &mut warn)
+    {
+        let name = "context.history_tokens";
+        config.history_tokens = by_model(tokens, name, &HISTORY_TOKENS_RANGE, &mut warn);
     }
     if let Some(dreams) = table(root, "dreams", &mut warn) {
         config.dreams = dream_settings(dreams, &mut warn);
@@ -460,6 +477,26 @@ fn sub_table<'a>(
         warn(format!("{parent_key}.{name}"));
     }
     t
+}
+
+/// A table with one number per model; a bad one is left out.
+fn by_model(
+    t: &dyn TableLike,
+    name: &str,
+    range: &std::ops::RangeInclusive<i64>,
+    warn: &mut impl FnMut(String),
+) -> BTreeMap<String, u64> {
+    let mut out = BTreeMap::new();
+    for (model, item) in t.iter() {
+        let value = item.as_integer().filter(|v| range.contains(v));
+        match value.and_then(|v| u64::try_from(v).ok()) {
+            Some(value) => {
+                out.insert(model.to_owned(), value);
+            }
+            None => warn(format!("{name}.\"{model}\"")),
+        }
+    }
+    out
 }
 
 fn int64(

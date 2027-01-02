@@ -13,6 +13,8 @@ pub const MODEL_COPY_FIELD: &str = "modelCopy";
 pub const FINISH_KIND_FIELD: &str = "finishKind";
 /// The stored-only field of a `messageStarted` record: the model that was called (Claude C3 M4).
 pub const MODEL_FIELD: &str = "model";
+/// The field of a `modelCall` log record and a task's open record: the thinking level sent, null for a model without any (TH11, TH12).
+pub const THINKING_FIELD: &str = "thinkingLevel";
 /// The `finishReason` of a message whose model declined to answer (Claude C3 D2).
 pub const DECLINED: &str = "declined";
 /// The `finishReason` of a message dropped for another model before anything of it came (Claude C4 S3).
@@ -53,6 +55,10 @@ pub fn stored_only_fields(record_type: &str) -> &'static [&'static str] {
         "reviewCard" => &[crate::workspace::review::RISKY_PATHS_FIELD],
         "harnessNote" => &crate::workspace::NOTE_FIELDS,
         "planProposed" => &[crate::plan::CALL_FIELD],
+        "historySummarised" => &[
+            crate::summary::WORDS_FIELD,
+            crate::summary::TASK_START_FIELD,
+        ],
         REMEMBERED_TYPE => &[REMEMBERED_TASK_FIELD],
         _ => &[],
     }
