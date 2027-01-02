@@ -8,6 +8,7 @@ use svapna_judge::{
     Verdict, render_chat,
 };
 use svapna_provider::fake_provider::{FakeChat, FakeRequest, FakeStep};
+use svapna_provider::sizes::text_tokens;
 use svapna_provider::{FakeExchange, RetryPolicy};
 
 use crate::support::{
@@ -427,7 +428,7 @@ async fn t57_reask() {
     assert!(close(h.now() - start, 60.0), "{}", h.now());
 }
 
-/// T-A2-58: one run's strong requests share their system instruction and settings; only the input varies, and only last.
+/// T-A2-58, T-CW-07 and T-CW-13: one run's strong requests share their system instruction and settings; only the input varies, and only last. None writes to Gemini's cache, the second ask included, since what they share is too short to be read from it (GV CW1).
 #[tokio::test(start_paused = true)]
 async fn t58_stable_prefix() {
     let h = Jh::new();
@@ -445,6 +446,9 @@ async fn t58_stable_prefix() {
         .filter_map(FakeRequest::json)
         .collect();
     assert_eq!(strong.len(), 5);
+    let shared = strong[0]["systemInstruction"]["parts"][0]["text"].as_str();
+    let tokens = text_tokens(shared.expect("an instruction").len());
+    assert!((1_000..4_096).contains(&tokens), "{tokens} tokens");
     let inputs = [ji1(), ji_ms(), ji_c2r(), ji1(), ji1()];
     for (body, input) in strong.iter().zip(&inputs) {
         assert_eq!(body["systemInstruction"], strong[0]["systemInstruction"]);
@@ -458,8 +462,9 @@ async fn t58_stable_prefix() {
             render_chat(input).expect("fits")
         );
         let keys: Vec<&String> = body.as_object().expect("body").keys().collect();
-        assert_eq!(keys.len(), 4, "{keys:?}");
+        assert_eq!(keys.len(), 5, "{keys:?}");
         assert_eq!(body["store"], json!(false));
+        assert_eq!(body["cacheControl"], json!({ "mode": "OFF" }));
     }
 }
 

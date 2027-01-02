@@ -296,7 +296,7 @@ async fn replays_as(place: &Place, wanted: &Recording) {
     assert_eq!(nobody.tries(), 0);
 }
 
-/// The runner's own way refuses flex, so that a whole run is paid in full and never waits for flex (D11-B20).
+/// The runner's own way refuses flex, so that a whole run is paid in full and never waits for flex (D11-B20); each of its questions switches cache writes off, which isn't recorded (T-CW-09, T-CW-12).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn t28_a_run_at_full_price() {
     let own = passed().await;
@@ -315,7 +315,10 @@ async fn t28_a_run_at_full_price() {
     let bodies: Vec<String> = stub
         .questions(false)
         .into_iter()
-        .map(|one| one.raw)
+        .map(|one| {
+            let rest = one.raw.strip_prefix(r#"{"cacheControl":{"mode":"OFF"},"#);
+            format!("{{{}", rest.expect("it may write to the cache"))
+        })
         .collect();
     let calls = own.recording.calls.iter();
     let once = calls.filter(|call| call.answer.is_some());

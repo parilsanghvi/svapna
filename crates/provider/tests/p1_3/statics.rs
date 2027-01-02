@@ -425,6 +425,17 @@ fn gv16_store_recorded() {
     assert!(row.contains("http"), "no source: {row}");
 }
 
+/// T-CW-15: docs/versions.md records how cache writes are switched off, with a source and a date (GS3, CW6).
+#[test]
+fn cw15_cache_writes_recorded() {
+    let doc = read("docs/versions.md");
+    let mut rows = doc.lines().filter(|l| l.starts_with('|'));
+    let row = rows.find(|l| l.contains(r#""cacheControl": {"mode": "OFF"}"#));
+    let row = row.expect("docs/versions.md has no row for cacheControl");
+    assert!(row.contains("2027-"), "no date: {row}");
+    assert!(row.contains("http"), "no source: {row}");
+}
+
 /// T-GV-25: docs/versions.md records GK1's seven results and the API version they decided (GK-A1).
 #[test]
 #[ignore = "until Paril runs GK1 (T-GV-17 to 24) and the results are recorded"]

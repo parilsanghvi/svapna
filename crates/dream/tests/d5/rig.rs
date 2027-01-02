@@ -218,6 +218,7 @@ fn asker(body: &Value) -> &'static str {
 
 impl Sent {
     fn of(body: Value, path: &str) -> Self {
+        assert_eq!(body["cacheControl"], json!({ "mode": "OFF" }), "T-CW-09");
         let part = |at: usize| body["contents"][0]["parts"][at]["text"].as_str();
         let text = part(0).expect("a text").to_owned();
         let own = part(1).unwrap_or_default().to_owned();

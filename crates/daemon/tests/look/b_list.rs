@@ -29,22 +29,24 @@ fn t30_a_prices() {
     }
 }
 
-/// EL-T30: the real cost, thinking included, cached input at its own price, and never less because the counts look odd.
+/// EL-T30 and T-CW-14: the real cost, thinking included, fresh input as written to the cache (GV CW6), cached input at its own price, and never less because the counts look odd.
 #[test]
 fn t30_b_cost_of_counts() {
     let p = price(CHAT).expect("a price");
     let rows = [
-        (usage(1_000, 0, 100, 0), Some(1_500_000 + 750_000)),
-        (usage(1_000, 0, 100, 400), Some(1_500_000 + 3_750_000)),
-        (usage(1_000, 0, 0, 400), Some(1_500_000 + 3_000_000)),
+        (usage(1_000, 0, 0, 0), Some(1_875_000)),
+        (usage(1_000, 400, 0, 0), Some(600 * 1_875 + 400 * 75)),
+        (usage(1_000, 0, 100, 0), Some(1_875_000 + 750_000)),
+        (usage(1_000, 0, 100, 400), Some(1_875_000 + 3_750_000)),
+        (usage(1_000, 0, 0, 400), Some(1_875_000 + 3_000_000)),
         (
             usage(5_000, 4_096, 10, 0),
-            Some(904 * 1_500 + 4_096 * 75 + 75_000),
+            Some(904 * 1_875 + 4_096 * 75 + 75_000),
         ),
         (usage(1_000, 1_000, 0, 0), Some(75_000)),
         // More cached than sent can't be: every token at the cached price is the least it can cost.
         (usage(1_000, 9_000, 0, 0), Some(75_000)),
-        (json!({ "promptTokenCount": 1_000 }), Some(1_500_000)),
+        (json!({ "promptTokenCount": 1_000 }), Some(1_875_000)),
         (
             json!({ "candidatesTokenCount": 9, "thoughtsTokenCount": 9 }),
             None,

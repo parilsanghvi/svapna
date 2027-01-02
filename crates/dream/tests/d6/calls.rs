@@ -35,6 +35,7 @@ async fn t38_the_request() {
         assert_eq!(body["serviceTier"], "flex", "{key}");
         let text = String::from_utf8_lossy(&sent.body);
         assert_eq!(text.matches("\"serviceTier\"").count(), 1, "{key}");
+        assert_eq!(body["cacheControl"], json!({ "mode": "OFF" }), "{key}");
         let config = json!({
             "maxOutputTokens": q.limit, "thinkingConfig": { "thinkingLevel": "medium" }
         });
@@ -48,7 +49,12 @@ async fn t38_the_request() {
     }
     for count in all.iter().filter(|seen| seen.count) {
         let text = String::from_utf8_lossy(&count.body);
-        for never in ["serviceTier", "generationConfig", "maxOutputTokens"] {
+        for never in [
+            "serviceTier",
+            "generationConfig",
+            "maxOutputTokens",
+            "cacheControl",
+        ] {
             assert!(!text.contains(never), "a count holds {never}");
         }
     }

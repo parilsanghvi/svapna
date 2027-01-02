@@ -14,8 +14,11 @@ use crate::report::{End, grouped};
 use crate::set::hex;
 use crate::tongue::{Tongue, is_count, model_of};
 
-/// What the flex tier adds to a body, the one thing that isn't compared.
+/// What the flex tier adds to a body; like the next one it changes the price and no answer, so it isn't compared.
 const FLEX: &str = r#","serviceTier":"flex""#;
+
+/// What keeps Gemini from writing to its cache.
+const NO_WRITES: &str = r#""cacheControl":{"mode":"OFF"},"#;
 
 /// Why a count doesn't fit; the question it was made for says more.
 const OTHER_COUNT: &str = "counts another request than the recorded one";
@@ -124,7 +127,7 @@ pub struct Wire {
 
 fn plain(body: &[u8]) -> String {
     let body = String::from_utf8_lossy(body);
-    body.replacen(FLEX, "", 1)
+    body.replacen(FLEX, "", 1).replacen(NO_WRITES, "", 1)
 }
 
 fn hash(text: &str) -> String {
