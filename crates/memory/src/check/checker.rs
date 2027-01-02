@@ -337,12 +337,18 @@ impl<'a> Run<'a> {
         if let (Record::Node(node), Some(old)) = (&record, &old) {
             self.check_new_refs(path, node, old);
         }
-        if self.is_changed(path) && !self.is_relinked(path, &record)? {
+        if self.is_changed(path) {
             let known = |id: &str| {
                 let id = ProjectId::parse(id).ok().map(Scope::Project);
                 id.is_some_and(|scope| self.names.scopes.contains_key(&scope))
             };
-            content::check_secrets(&mut self.found, path, &record, &self.secrets, known);
+            let secrets = content::secrets_of(path, &record, &self.secrets, known);
+            // The file's old text is read only once something is found.
+            if !secrets.is_empty() && !self.is_relinked(path, &record)? {
+                for secret in secrets {
+                    self.found.add(secret);
+                }
+            }
         }
         match record {
             Record::Node(node) => {

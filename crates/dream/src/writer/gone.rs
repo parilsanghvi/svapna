@@ -77,16 +77,17 @@ pub fn without(
         placer.place_lost(&mut draft, scope, true);
     }
     for (scope, id, gone) in &behind.thinned {
-        if let Some(node) = draft.benched(scope, id) {
-            let node = thinned(node, gone);
-            // No file with a secret in it may be written again.
-            if holds_secret(texts(&node), values) {
-                draft.take_bench(scope, id);
-                let reason = vec![DeleteReason::Dropped];
-                draft.bury(scope, Tombstone::because(&node, at.clone(), reason));
-            } else {
-                draft.put_bench(scope, node);
-            }
+        let Some(was) = draft.benched(scope, id).cloned() else {
+            continue;
+        };
+        let node = thinned(&was, gone);
+        // No file with a secret in it may be written again.
+        if holds_secret(texts(&node), values) {
+            draft.take_bench(scope, id);
+            let reason = vec![DeleteReason::Dropped];
+            draft.bury(scope, Tombstone::because(&was, at.clone(), reason));
+        } else {
+            draft.put_bench(scope, node);
         }
     }
     draft.finish(&base, &at)
