@@ -1,6 +1,6 @@
 # V2.6 MCP6, browser sign-in: test cases
 
-Test agent, 1 Jan 2027, written from [mcp6-sign-in.md](mcp6-sign-in.md) and the [approved words](mcp6-sign-in-words.md) before any code was read, and changed the same evening for the spec's answers to 26 questions, again without the code. Letters and numbers such as K4, S10 and U6 are that spec's; those of other specs carry their name. **(asked)** marks what waits for the owner's yes: S2's remembered 401, S2a and the sentence for "no free port".
+Test agent, 1 Jan 2027, written from [mcp6-sign-in.md](mcp6-sign-in.md) and the [approved words](mcp6-sign-in-words.md) before any code was read, and changed the same evening for the spec's answers to 26 questions, again without the code. Letters and numbers such as K4, S10 and U6 are that spec's; those of other specs carry their name. The three points once marked "(asked)", S2's remembered 401, S2a and the sentence for "no free port", were settled on 2 Jan as the cases have them.
 
 **What must hold for the user.**
 
@@ -180,7 +180,7 @@ The tags, rules, helpers and placeholders are those of [mcp1-server-list-and-key
 - Expect: the first keeps its "?" part and has svapna's own fields beside it. The next five give `unsafeSignIn` or `signInFailed`, and no link in any answer or view. The other letters come as `xn--` in `host`. 8,192 works, 8,193 is `signInFailed`. The last one gives a link, since svapna never connects there, and LOOKUP wasn't asked for it.
 - Plant: the link isn't checked, since the browser does that.
 
-**T-MCP6-55 The older way, without a description of the service (asked)**
+**T-MCP6-55 The older way, without a description of the service**
 - Proves: S2a, and its edge with S2 and A2. Atlassian's service is of this kind.
 - Where: (c), one table. FS has no details at any address, and answers 401 with no `resource_metadata`. FS can serve a sign-in server's details itself.
 
@@ -198,7 +198,7 @@ The tags, rules, helpers and placeholders are those of [mcp1-server-list-and-key
 - Expect also: `resource` is the address as entered, without its "?" part, the same in the link, the exchange and the renewal. Its sign-in and token addresses may lie at another host and go by A1. With the path ticked as secret: `noSignIn` (T-MCP6-57).
 - Plant: an issuer at another host is taken, since the details "came from the right place".
 
-**T-MCP6-56 A call that wanted a sign-in where connecting doesn't (asked)**
+**T-MCP6-56 A call that wanted a sign-in where connecting doesn't**
 - Proves: S2, the 401 that svapna remembers.
 - Where: (c).
 - Set-up: FS lets anyone connect and read its list, and answers each call with a 401 that names `write` and its details' address.
@@ -219,7 +219,7 @@ The tags, rules, helpers and placeholders are those of [mcp1-server-list-and-key
 - Proves: S7.
 - Where: (c).
 - Rows: both addresses free, answered on 127.0.0.1 and on ::1; the first port taken on 127.0.0.1, on ::1; nine taken and the tenth free; ten taken; no IPv6 on this PC; the waiting's limit passes.
-- Expect: an answer on either address works. A port that is taken on one of them is used on neither. Ten taken: `signInFailed` with a sentence of its own, that doesn't blame the service **(asked)**, no eleventh try, no registration, no link. Without IPv6 it works on 127.0.0.1. After the limit: `signInTimedOut`, the port is closed, and a late answer finds nobody. The port listens on no other address of the PC. When FA gets the registration, the port is already svapna's.
+- Expect: an answer on either address works. A port that is taken on one of them is used on neither. Ten taken: `signInFailed` with a sentence of its own, that doesn't blame the service, no eleventh try, no registration, no link. Without IPv6 it works on 127.0.0.1. After the limit: `signInTimedOut`, the port is closed, and a late answer finds nobody. The port listens on no other address of the PC. When FA gets the registration, the port is already svapna's.
 - Plant: a taken ::1 is passed over in silence, so another program there gets the answer.
 
 **T-MCP6-14 Only the right answer counts**
@@ -564,7 +564,7 @@ This part can be automated without the rest of the file. What it needs:
 **T-MCP6-46 A sign-in that failed**
 - Proves: section 8's list for the page, "After a failed sign-in, its sentence takes the place …", the pictures of part 5.
 - Where: (w), one table; that the daemon sends these sentences is checked in (c), in the cases that bring each fault about.
-- Rows, `needed` with each `fault`: `noSignIn`; `noRegistration` with words; `unsafeSignIn` with each of the five reasons; `signInServerNotReached`; `asksTooMuch`; `signInDenied` with words and without; `signInTimedOut`; `signInFailed`, also with the sentence for "no free port" **(asked)**; `signInNotStored`; `signInChanged`; a kind that the window doesn't know. And `again` with a `fault`, and `done` with `needsMore` and a `fault`.
+- Rows, `needed` with each `fault`: `noSignIn`; `noRegistration` with words; `unsafeSignIn` with each of the five reasons; `signInServerNotReached`; `asksTooMuch`; `signInDenied` with words and without; `signInTimedOut`; `signInFailed`, also with the sentence for "no free port"; `signInNotStored`; `signInChanged`; a kind that the window doesn't know. And `again` with a `fault`, and `done` with `needsMore` and a `fault`.
 - Expect:
   - The daemon's sentence in red, in place of `sign.needed`, which isn't there. No code of a kind is shown, also for the unknown one.
   - For `noSignIn` and `noRegistration`: no `sign.orKey`, and the link "Try again" in place of the button. For all others: `sign.orKey` and "Sign in". With `again` and with `needsMore`: `sign.againAsks` and "Sign in again", and no `sign.orKey`. Each of them sends one `signIn`.
@@ -723,10 +723,10 @@ All 26 were answered on 1 Jan 2027, in the spec. The cases hold the answers.
 
 1. The chat's line: it carries `fault?`, the kind, beside `signIn`; `signInNotReached` is `failed` without a link; after a 403 the call counts as sent.
 2. Signing out during a held change: works like Delete; only an unreadable list refuses it (O1).
-3. A service that connects without a sign-in and refuses the call: svapna goes on with the 401 it remembers (S2, asked).
+3. A service that connects without a sign-in and refuses the call: svapna goes on with the 401 it remembers (S2).
 4. Secrets in `resource`: never the "?" part; where a hidden path would go along, `noSignIn` (S2, S2b).
 5. Which `resource` names this server: its own address or a parent by whole parts of the path, same scheme, host and port, no "?" part (S2).
-6. Which fault when: as the cases' tables say; no free port is `signInFailed` with its own sentence (asked); held or unreadable at the end is `signInChanged` (S7, S10).
+6. Which fault when: as the cases' tables say; no free port is `signInFailed` with its own sentence; held or unreadable at the end is `signInChanged` (S7, S10).
 7. `invalid_scope`: the next press leaves out `offline_access` and the rights of S5; if none was added, `signInFailed` with the service's words (S4).
 8. A place that is also another value's id: `badEntry` (K2).
 9. Turning the server off stops its sign-in (S7a, S10).

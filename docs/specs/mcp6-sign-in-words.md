@@ -62,6 +62,7 @@ Approved by the owner on 1 Jan 2027 with the pictures. The daemon sends the sent
 | `daemon.asksTooMuch` | {host} refused part of what svapna asked for. Press Sign in once more, and svapna asks for less. |
 | `daemon.signInTimedOut` | Nothing came back from the browser within 10 minutes. |
 | `daemon.signInFailed` | {host} sent an answer that svapna can't use. |
+| `daemon.noPort` | svapna found no free port on this PC for the browser's answer. |
 | `daemon.signInNotStored` | svapna couldn't save the sign-in in Windows Credential Manager. |
 | `daemon.signInChanged` | The server was changed during the sign-in. |
 
