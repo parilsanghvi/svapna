@@ -804,20 +804,25 @@ impl ToolServerBook {
         let mut inner = lock(&self.inner);
         self.refresh(&mut inner, false);
         inner.record.as_ref()?;
-        self.see_all(&mut inner).ok()?;
+        self.see_those(&mut inner, |_| true).ok()?;
         Some(inner.seen.clone())
     }
 
-    /// Adds the secrets of the accepted list to those seen in this run.
-    fn see_all(&self, inner: &mut Inner) -> Result<(), NoValue> {
+    /// Adds the secrets of these kept values of the accepted list to those seen in this run.
+    fn see_those(
+        &self,
+        inner: &mut Inner,
+        is_one: impl Fn(&KeptId) -> bool,
+    ) -> Result<(), NoValue> {
         let servers = inner.accepted_servers().to_vec();
         let mut outcome = Ok(());
         for server in &servers {
             for (value, place) in server.kept() {
-                match self
-                    .keys
-                    .read(&kept_id(server, value), &server.purpose(place))
-                {
+                let id = kept_id(server, value);
+                if !is_one(&id) {
+                    continue;
+                }
+                match self.keys.read(&id, &server.purpose(place)) {
                     Ok(kept) => inner.see(&kept, place, server.name_of(value, place)),
                     Err(NoValue::EnterAgain) => {}
                     Err(NoValue::Unavailable) => outcome = Err(NoValue::Unavailable),
@@ -967,9 +972,9 @@ impl ToolServerBook {
             .or(inner.file_list())
             .filter(|l| l.servers == after)
             .map_or(change.accepted, |l| l.text.clone());
-        // A value that this change drops stays secret.
-        let _ = self.see_all(inner);
         let now = kept_ids(&after);
+        // A value that this change drops stays secret.
+        let _ = self.see_those(inner, |id| !now.contains(id));
         let dropped = kept_ids(inner.accepted_servers())
             .difference(&now)
             .cloned()
