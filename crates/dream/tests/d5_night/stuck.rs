@@ -170,7 +170,14 @@ fn delete_chat(eve: &Eve, chat: &ChatId) {
     let behind = cleaning.behind(&w.reader, w.at(), far()).expect("the rest");
     let tree = w.reader.tree_view(w.at(), far()).expect("the tree");
     let now = eve.rig.pc.clock.now();
-    let changes = without_chat(&tree, &behind, Vec::new(), now).expect("the changes");
+    let changes = without_chat(
+        &tree,
+        &behind,
+        Vec::new(),
+        &WriteInputs::default().values,
+        now,
+    )
+    .expect("the changes");
     let made = w
         .mem
         .write_chat_deleted(&changes, w.at(), &WriteInputs::default(), chat);

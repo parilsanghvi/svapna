@@ -25,7 +25,7 @@ use crate::change::{Change, Event, ItemStore, Left, Origin};
 use crate::labels::{day_of, end_of};
 use crate::numbers::{ANSWER_TOKENS, BATCH, BYTES_A_TOKEN, NIGHTS};
 use crate::pending::{Waiting, off_the_list, to_candidate, waiting};
-use crate::reading::{Citation, Excerpt, Kind, Observation, Read, item_id};
+use crate::reading::{Citation, Excerpt, Hide, Kind, Observation, Read, item_id, redacted};
 use crate::run::Trace;
 use crate::state::{Days, State};
 use crate::writer::{Taken, WAITING};
@@ -68,6 +68,8 @@ pub struct Grouping<'a> {
     pub read: &'a Read,
     /// Memory as it is now.
     pub library: &'a Library,
+    /// What hides the values svapna knows before a line is sent (D4 IN8).
+    pub redact: &'a Hide<'a>,
     /// The messages that tonight's labels take as corrections (SO8).
     pub corrections: &'a BTreeSet<(ChatId, u64)>,
     /// Whether a correction is recorded for a task by tonight (GR9).
@@ -487,7 +489,7 @@ impl Grouping<'_> {
                 continue;
             };
             let known = work.new[*first].failed();
-            let round = Self::round((&work, &places, bucket), &twins);
+            let round = self.round((&work, &places, bucket), &twins);
             if stop.is_some() || known == Some(&round.hash) {
                 continue;
             }
@@ -598,13 +600,20 @@ impl Grouping<'_> {
 
     /// The calls that show each of these new ones with all that is known.
     fn round(
+        &self,
         (work, places, bucket): (&Bucketed<'_>, &[usize], Bucket),
         twins: &BTreeMap<usize, usize>,
     ) -> Round {
-        let known: Vec<Line> = work.known.iter().map(|known| known.line()).collect();
+        let hide = |line: Line| Line {
+            text: redacted(&line.text, self.redact).0,
+            when: redacted(&line.when, self.redact).0,
+            ..line
+        };
+        let known = work.known.iter().map(|known| hide(known.line()));
+        let known: Vec<Line> = known.collect();
         let is_shown = |at: &usize| twins.get(at).is_none_or(|new| !places.contains(new));
         let shown: Vec<usize> = (0..known.len()).filter(is_shown).collect();
-        let new: Vec<Line> = work.new.iter().map(New::line).collect();
+        let new: Vec<Line> = work.new.iter().map(|new| hide(new.line())).collect();
         let mut questions = Vec::new();
         let mut batches = BTreeSet::new();
         let mut hash = Sha256::new();

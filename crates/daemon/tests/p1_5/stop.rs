@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::h::*;
+use crate::rewrite::MARK;
 
 /// Cancels `chat` from `b` and reads `a`'s events until the stopped `taskState`: the time to it, and the events.
 async fn timed_cancel(
@@ -365,6 +366,16 @@ async fn t05_stop_during_search() {
     assert_eq!(responses.len(), 2);
     assert_eq!(responses[0]["response"], json!({ "error": INTERRUPTED }));
     assert_eq!(responses[1]["response"], json!({ "error": NOT_RUN_USER }));
+    // T-431-06 (i426-repairs-tests.md): the mark is only in the record.
+    let results = recs.iter().filter(|r| r["type"] == "toolResult");
+    assert_eq!(results.filter(|r| r[MARK] == true).count(), 2, "{recs:#?}");
+    let chat_get = a.call("chat.get", json!({ "chatId": chat })).await;
+    let told = json!([
+        ev.iter().map(|(_, e)| e).collect::<Vec<_>>(),
+        chat_get,
+        bodies(&d)
+    ]);
+    assert!(!told.to_string().contains(MARK), "{told}");
 }
 
 /// T-P1.5-06: Stop between a turn's results and the next call.

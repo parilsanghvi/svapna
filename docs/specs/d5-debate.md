@@ -69,7 +69,7 @@ The part of a dream that decides. It takes what Stage A found, puts together wha
 ## The debate (DB)
 
 - **DB1 Three calls,** one after another: advocate, skeptic, validator (section 6). Roles `dream`, `dreamSkeptic`, `dream`.
-- **DB2 The same beginning.** All three get the same first part, byte for byte: the rules, then the case. So the provider can reuse it.
+- **DB2 The same beginning.** All three get the same first part, byte for byte: the rules, then the case. So the provider can reuse it. On Gemini it can't (GV CW7).
 - **DB3 The case,** built by code:
   - the claim, its kind, when it applies, and the project's name;
   - at most 8 sources, newest first, `typed` before others: origin, day, the snippet, and for a reply, or a short typed answer, the agent's question (D4 OUT5);

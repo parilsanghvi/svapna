@@ -5,9 +5,10 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value};
 use svapna_protocol::{ChatMode, GateResult, ResumeCause, StopReason, TaskClosedBy, TaskRunState};
 
+use crate::copy;
 use crate::gate::{GATE_FIELD, GateBook, GateEnd, MARK_FAILED, MARK_HELD};
 use crate::memory::MemoryBook;
-use crate::records::{DECLINED, MODEL_COPY_FIELD, MODEL_FIELD};
+use crate::records::{DECLINED, MODEL_COPY_FIELD, MODEL_FIELD, STOPPED_FIELD};
 use crate::tools::{FINISH_TASK, PROPOSE_PROJECT_CONFIG};
 
 /// The provider-error stops `chat.resume` also accepts (P1.6 I8).
@@ -32,6 +33,37 @@ pub const INTERRUPTED_BY_USER: &str = "interruptedByUser";
 
 /// The text a tool result carries when a Stop interrupted it (S2, S3).
 pub const INTERRUPTED_TEXT: &str = "interrupted by the user";
+
+/// A stopped command's last lines before svapna's own notes (P2.3 R1).
+const STOPPED_COMMAND: &str = "\n[stopped by the user]\ninterrupted by the user";
+
+/// Whether a failed result's text is one of those svapna gives for a Stop (S2, S3); a command's own output may hold the same words.
+fn reads_as_stop(message: &str) -> bool {
+    if message == INTERRUPTED_TEXT || message == copy::NOT_RUN_USER_STOPPED {
+        return true;
+    }
+    message
+        .rsplit_once(STOPPED_COMMAND)
+        .is_some_and(|(_, notes)| {
+            notes.is_empty()
+                || notes.strip_prefix('\n').is_some_and(|notes| {
+                    notes
+                        .lines()
+                        .all(|note| note.starts_with('(') && note.ends_with(')'))
+                })
+        })
+}
+
+fn failed_text(record: &Map<String, Value>) -> Option<&str> {
+    record.get(MODEL_COPY_FIELD)?.get("message")?.as_str()
+}
+
+/// Notes on a failed result whether the user's Stop ended it, where its text alone could mislead (S3).
+pub(crate) fn mark_stop(stored: &mut Map<String, Value>, stopped: bool) {
+    if failed_text(stored).is_some_and(|text| stopped || reads_as_stop(text)) {
+        stored.insert(STOPPED_FIELD.to_owned(), Value::Bool(stopped));
+    }
+}
 
 /// How the last run started (R1, R4, W21).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -578,11 +610,11 @@ impl Tail {
                     self.gate_mark.clone_from(&mark);
                     self.finish_failed = self.task_id.clone().filter(|_| self.gate_failed());
                 }
+                // A record of an earlier version has only the text.
                 let interrupted = record
-                    .get(MODEL_COPY_FIELD)
-                    .and_then(|c| c.get("message"))
-                    .and_then(Value::as_str)
-                    .is_some_and(|m| m.contains(INTERRUPTED_TEXT));
+                    .get(STOPPED_FIELD)
+                    .and_then(Value::as_bool)
+                    .unwrap_or_else(|| failed_text(record).is_some_and(reads_as_stop));
                 // A failed check's output may hold any text.
                 if interrupted && mark.is_none() {
                     self.user_stopped = true;

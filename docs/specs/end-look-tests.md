@@ -342,7 +342,7 @@ Added 25 Dec 2026, from [end-look.md](end-look.md), "Daily on GitHub (EL16)". Th
 
 ## The real model, with no key and no network (EL12 to EL15)
 
-The live mode's counting and saving are tested with a fake sender in the place of the network, a made-up key `CANARY`, a spend list in a temp folder and a clock the test sets. Prices are typed in the test: $1.50 in, $0.075 cached, $7.50 out for 1M tokens (`docs/versions.md`).
+The live mode's counting and saving are tested with a fake sender in the place of the network, a made-up key `CANARY`, a spend list in a temp folder and a clock the test sets. Prices are typed in the test: $1.875 in (as if written to the cache, GV CW6, 2 Jan 2027; before, $1.50), $0.075 cached, $7.50 out for 1M tokens (`docs/versions.md`).
 
 **EL-T29 Off unless asked.** Without the live switch: no live sender is made, also with a key in the environment. With the switch and no key, or with `CI` set: refused before anything starts, and no line is written.
 

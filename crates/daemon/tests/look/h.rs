@@ -15,8 +15,8 @@ pub const CANARY: &str = "CANARY-key-5e21c07b";
 pub const CHAT: &str = "gemini-helium";
 pub const JUDGE: &str = "gemini-decision-2";
 
-/// Billionths of a dollar a token: $1.50, $0.075 and $7.50 per 1M.
-pub const IN: u64 = 1_500;
+/// Billionths of a dollar a token: $1.875 (input that is written to the cache), $0.075 and $7.50 per 1M.
+pub const IN: u64 = 1_875;
 pub const CACHED: u64 = 75;
 pub const OUT: u64 = 7_500;
 pub const RUN: u64 = 250_000_000;
@@ -24,7 +24,7 @@ pub const MONTH: u64 = 2_000_000_000;
 
 /// The most a call with 1,000 counted input tokens can cost.
 pub const TOKENS: u64 = 1_000;
-pub const MOST: u64 = 1_000 * 1_500 + 8_192 * 7_500;
+pub const MOST: u64 = 1_875_000 + 8_192 * 7_500;
 
 pub fn temp(label: &str) -> Root {
     Root::in_base(&std::env::temp_dir(), &format!("look-{label}"))

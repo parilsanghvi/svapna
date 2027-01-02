@@ -41,7 +41,9 @@ pub fn build_fs(f: Fsv) -> Fs {
             .err(r"C:\w\c1\@e"),
         Fsv::Plus => ["+x.sh", "build+x.sh", "+x.py", "+x.js", "+x.pl"]
             .iter()
-            .fold(fs_a(true), |fs, f| fs.file(&format!(r"C:\w\c1\{f}"))),
+            .fold(fs_a(true).folder(r"C:\w\c1\lib.git"), |fs, f| {
+                fs.file(&format!(r"C:\w\c1\{f}"))
+            }),
     }
 }
 

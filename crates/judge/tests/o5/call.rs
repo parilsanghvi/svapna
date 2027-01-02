@@ -140,6 +140,7 @@ async fn t20_golden_request() {
     h.done();
     let (task, diff) = ci1();
     let expected = json!({
+        "cacheControl": { "mode": "OFF" },
         "contents": [{ "role": "user", "parts": [{ "text": render_completion(&task, &diff) }] }],
         "systemInstruction": { "parts": [{ "text": COMPLETION_PROMPT }] },
         "generationConfig": { "thinkingConfig": { "thinkingLevel": "medium" } },
@@ -158,14 +159,16 @@ async fn t20_golden_request() {
     assert_eq!(request.messages.len(), 1);
 }
 
-fn prefix(body: &Value) -> (Value, Value, bool) {
+fn prefix(body: &Value) -> (Value, Value, Value, bool) {
     (
+        body["cacheControl"].clone(),
         body["systemInstruction"].clone(),
         body["generationConfig"].clone(),
         body.get("tools").is_some(),
     )
 }
 
+/// T-O5-21 and T-CW-08: the second ask and every other check begin alike, and none writes to Gemini's cache (GV CW1).
 #[tokio::test(start_paused = true)]
 async fn t21_stable_prefix() {
     let h = Ch::new();
@@ -183,6 +186,7 @@ async fn t21_stable_prefix() {
     let bodies = h.bodies();
     assert_eq!(bodies.len(), 4);
     let first = prefix(&bodies[0]);
+    assert_eq!(first.0, json!({ "mode": "OFF" }));
     for b in &bodies {
         assert_eq!(prefix(b), first);
     }

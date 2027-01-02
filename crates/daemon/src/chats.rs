@@ -49,6 +49,7 @@ use svapna_store::{
     user_message_from_wire,
 };
 use tokio::sync::{Notify, mpsc, oneshot, watch};
+use tokio::task::JoinHandle;
 
 mod take_in;
 
@@ -173,6 +174,10 @@ struct ChatRt {
     maker: Option<u64>,
     /// Whether the run lock is held by the delete of an unused chat, which a message or subscribe waits for (UI-2 UC3).
     leaving: bool,
+    /// Whether a request for the chat came while it is leaving, so that it stays.
+    wanted: bool,
+    /// How many requests for the chat are put aside until its delete is over.
+    waiting: usize,
     /// Messages queued mid-answer (P1.6 Q).
     queue: QueueState,
     /// The pending messages, by queue id, that become the next turn once an answer ends `waiting`; the run's claim already holds the chat (P1.6 Q5).
@@ -183,6 +188,27 @@ struct ChatRt {
     launch: Option<Arc<CancelToken>>,
     /// Where the chat and its folder are, as last read (catch-up A6).
     places: workspaces::Places,
+}
+
+impl ChatRt {
+    /// Whether a delete of the chat is under way, after which it may be gone.
+    fn is_going(&self) -> bool {
+        self.leaving || self.run.as_ref().is_some_and(|run| run.deletes)
+    }
+}
+
+/// A request for a chat that is put aside until the chat's delete is over.
+pub struct Wanted {
+    hub: Arc<ChatHub>,
+    chat: ChatId,
+}
+
+impl Drop for Wanted {
+    fn drop(&mut self) {
+        if let Some(rt) = self.hub.lock().chats.get_mut(&self.chat) {
+            rt.waiting = rt.waiting.saturating_sub(1);
+        }
+    }
 }
 
 /// What a chat's records say it waits for besides a card (pol3 CE5).
@@ -402,6 +428,8 @@ pub struct ChatHub {
     creating_hook: std::sync::OnceLock<WorkspaceHook>,
     /// Test-only: run at each step of a chat's delete.
     delete_hook: std::sync::OnceLock<DeleteHook>,
+    /// Test-only: run once a chat's state is noted for a new subscriber and nothing of it is sent yet.
+    opening_hook: std::sync::OnceLock<WorkspaceHook>,
     /// Run when a chat's loop ends (M4 HK2).
     loop_hook: std::sync::OnceLock<LoopHook>,
     /// Run when tasks begin or stop being at work, with nothing locked (V2.5 D6 S6).
@@ -698,6 +726,18 @@ impl ChatHub {
         }
     }
 
+    /// Sets what runs in the middle of each `chat.subscribe`; only the first call counts.
+    #[cfg(feature = "test-support")]
+    pub fn set_opening_hook(&self, hook: WorkspaceHook) {
+        let _ = self.opening_hook.set(hook);
+    }
+
+    fn opening_step(&self, chat: &ChatId) {
+        if let Some(hook) = self.opening_hook.get() {
+            hook(chat);
+        }
+    }
+
     /// Sets what runs while a new chat is still hidden; only the first call counts.
     #[cfg(feature = "test-support")]
     pub fn set_creating_hook(&self, hook: WorkspaceHook) {
@@ -746,7 +786,8 @@ impl ChatHub {
         }
         let claim = state.next();
         let rt = state.chats.entry(chat.clone()).or_default();
-        if rt.leaving {
+        if rt.is_going() {
+            rt.wanted = true;
             return Ok(None);
         }
         if rt.run.is_some() {
@@ -778,7 +819,8 @@ impl ChatHub {
         }
         let claim = state.next();
         let rt = state.chats.entry(chat.clone()).or_default();
-        if rt.run.as_ref().is_some_and(|r| r.close) {
+        if rt.is_going() || rt.run.as_ref().is_some_and(|r| r.close) {
+            rt.wanted = true;
             return Ok(QueueOrClaim::Closing);
         }
         if rt.run.is_some() {
@@ -1521,7 +1563,7 @@ impl ChatHub {
         Ok(claim)
     }
 
-    /// Claims an unused chat for its delete by `conn`; `None` when anything goes on in it or another connection has it open (UI-2 UC3).
+    /// Claims an unused chat for its delete by `conn`; `None` when anything goes on in it, a request for it waits or another connection has it open (UI-2 UC3).
     fn claim_unused(&self, chat: &ChatId, conn: u64) -> Option<u64> {
         let mut state = self.lock();
         if state.shutting_down {
@@ -1531,13 +1573,14 @@ impl ChatHub {
         let rt = state.chats.entry(chat.clone()).or_default();
         let open =
             rt.subs.iter().any(|s| s.conn != conn) || rt.maker.is_some_and(|maker| maker != conn);
-        let busy = rt.run.is_some() || rt.queued.is_some() || rt.launch.is_some();
+        let busy = rt.run.is_some() || rt.queued.is_some() || rt.launch.is_some() || rt.waiting > 0;
         let queue = &rt.queue;
         let held = queue.unreadable || !queue.pending.is_empty() || !queue.returned.is_empty();
         if open || busy || held {
             return None;
         }
         rt.leaving = true;
+        rt.wanted = false;
         rt.run = Some(RunRt {
             close: true,
             deletes: false,
@@ -1696,23 +1739,45 @@ impl ChatHub {
         (running, out)
     }
 
-    /// Waits until the chat's lock is no longer held by a user's close or discard (P2.5 Q11), or by an unused chat's delete (UI-2 UC3).
+    /// Waits until the chat's lock is no longer held by a user's close or discard (P2.5 Q11), or by a delete (UI-2 UC3).
     async fn wait_close(&self, chat: &ChatId) {
+        let is_held = |rt: &ChatRt| rt.is_going() || rt.run.as_ref().is_some_and(|r| r.close);
+        self.wait_until(|| !self.lock().chats.get(chat).is_some_and(is_held))
+            .await;
+    }
+
+    /// Waits until `is_over`, looked at again each time a chat's lock is released.
+    pub async fn wait_until(&self, is_over: impl Fn() -> bool) {
         loop {
             let notified = self.runs_done.notified();
             let mut notified = std::pin::pin!(notified);
             notified.as_mut().enable();
-            let closing = self
-                .lock()
-                .chats
-                .get(chat)
-                .and_then(|rt| rt.run.as_ref())
-                .is_some_and(|r| r.close);
-            if !closing {
+            if is_over() {
                 return;
             }
             notified.await;
         }
+    }
+
+    /// Whether a delete of the chat is under way, after which it may be gone.
+    pub fn is_going(&self, chat: &ChatId) -> bool {
+        self.lock().chats.get(chat).is_some_and(ChatRt::is_going)
+    }
+
+    /// Keeps a chat that is leaving as unused, if its record is still there by then, and from another such delete until the request is taken up.
+    pub fn want(self: &Arc<Self>, chat: &ChatId) -> Wanted {
+        if let Some(rt) = self.lock().chats.get_mut(chat) {
+            rt.wanted = true;
+            rt.waiting += 1;
+        }
+        Wanted {
+            hub: Arc::clone(self),
+            chat: chat.clone(),
+        }
+    }
+
+    fn is_wanted(&self, chat: &ChatId) -> bool {
+        self.lock().chats.get(chat).is_some_and(|rt| rt.wanted)
     }
 
     /// Waits until no ended run is in its review step, so the next daemon's start-up repair never runs beside one (O6 S1, R).
@@ -1749,7 +1814,8 @@ impl ChatHub {
         let mut state = self.lock();
         let id = state.next();
         let rt = state.chats.entry(chat.clone()).or_default();
-        if rt.leaving {
+        if rt.is_going() {
+            rt.wanted = true;
             return None;
         }
         rt.maker.take_if(|maker| *maker == conn);
@@ -2083,11 +2149,8 @@ fn persist_queue_held(store: &Store, hub: &ChatHub, chat: &ChatId) {
     if let Err(e) = store.write_queue(chat, &queue) {
         tracing::warn!(chat = %chat, error = %e, "the chat's queue could not be written");
     }
-    let line = notification_line(
-        method::CHAT_QUEUE_CHANGED,
-        serde_json::to_value(params).ok(),
-    );
-    hub.broadcast(&queue_key(chat), method::CHAT_QUEUE_CHANGED, &line);
+    let (key, line) = queue_line(chat, params);
+    hub.broadcast(&key, method::CHAT_QUEUE_CHANGED, &line);
 }
 
 /// As [`persist_queue_held`], taking the chat's write lock. Blocking.
@@ -2185,13 +2248,27 @@ async fn ensure_queue(shared: &Shared, chat: &ChatId) -> Result<(), ChatError> {
     .map_err(ChatError::from)
 }
 
-/// The `chat.queueChanged` line for one chat, if its queue is loaded.
-fn queue_changed_line(hub: &ChatHub, chat: &ChatId) -> Option<String> {
-    let (params, _) = hub.queue_snapshot(chat)?;
-    Some(notification_line(
-        method::CHAT_QUEUE_CHANGED,
-        serde_json::to_value(params).ok(),
-    ))
+/// The queue's line and its outbox key; a line with a notice has its own key, so a later one never replaces it.
+fn queue_line(chat: &ChatId, params: ChatQueueChangedParams) -> (String, String) {
+    let mut key = queue_key(chat);
+    if params.notice.is_some() {
+        key.push_str(":notice");
+    }
+    let params = serde_json::to_value(params).ok();
+    (key, notification_line(method::CHAT_QUEUE_CHANGED, params))
+}
+
+/// Sends a new subscriber the chat's queue, if it is loaded (P1.6 Q4); the write lock keeps it in order with the changes. Blocking.
+fn send_queue(hub: &ChatHub, chat: &ChatId, sub: u64, outbox: &Outbox) {
+    let lock = hub.write_lock(chat);
+    let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    if !hub.sub_alive(chat, sub) {
+        return;
+    }
+    if let Some((params, _)) = hub.queue_snapshot(chat) {
+        let (key, line) = queue_line(chat, params);
+        let _ = outbox.push_latest(key, method::CHAT_QUEUE_CHANGED, line);
+    }
 }
 
 /// Appends and sends events under the chat's write lock (P2, W1). Blocking.
@@ -2319,6 +2396,16 @@ struct Release {
     hub: Arc<ChatHub>,
     chat: ChatId,
     claim: u64,
+}
+
+impl Release {
+    fn of(shared: &Shared, chat: &ChatId, claim: u64) -> Self {
+        Self {
+            hub: Arc::clone(&shared.chats),
+            chat: chat.clone(),
+            claim,
+        }
+    }
 }
 
 impl Drop for Release {
@@ -3301,13 +3388,16 @@ pub async fn send(
     let (id, spans) = checked_message(shared, params, "message").await?;
     ensure_queue(shared, &id).await?;
     let hub = Arc::clone(&shared.chats);
+    let mut wanted = None;
     let (claim, cancel, queued) = loop {
         if let Some(claimed) = hub.claim_send(&id).map_err(ChatError::Reason)? {
             break claimed;
         }
+        wanted.get_or_insert_with(|| hub.want(&id));
         hub.wait_close(&id).await;
         known(shared, &id).await?;
     };
+    drop(wanted);
     hub.ensure_live(&id, conn, outbox);
     let own = Outgoing {
         queue_id: None,
@@ -3336,13 +3426,16 @@ pub async fn queue(
     let mut outcome = hub
         .queue_or_claim(&id, entry.clone())
         .map_err(ChatError::Reason)?;
+    let mut wanted = None;
     while matches!(outcome, QueueOrClaim::Closing) {
+        wanted.get_or_insert_with(|| hub.want(&id));
         hub.wait_close(&id).await;
         known(shared, &id).await?;
         outcome = hub
             .queue_or_claim(&id, entry.clone())
             .map_err(ChatError::Reason)?;
     }
+    drop(wanted);
     match outcome {
         QueueOrClaim::Closing => Err(ChatError::Internal),
         QueueOrClaim::Queued => {
@@ -3898,8 +3991,6 @@ pub struct Replay {
     after: u64,
     upto: u64,
     outbox: Arc<Outbox>,
-    /// The chat's queue, sent once right after the answer (P1.6 Q4).
-    queue_line: Option<String>,
     /// The chat's workspace, sent once right after the answer (P2.2 S2).
     workspace_line: Option<String>,
 }
@@ -3919,13 +4010,16 @@ pub async fn subscribe(
     known(shared, &id).await?;
     ensure_queue(shared, &id).await?;
     let hub = &shared.chats;
+    let mut wanted = None;
     let sub = loop {
         if let Some(sub) = hub.subscribe(&id, conn, outbox) {
             break sub;
         }
+        wanted.get_or_insert_with(|| hub.want(&id));
         hub.wait_close(&id).await;
         known(shared, &id).await?;
     };
+    drop(wanted);
     let store = Arc::clone(&shared.store);
     let target = id.clone();
     let last = match blocking(move || store.last_seq(&target)).await {
@@ -3946,16 +4040,19 @@ pub async fn subscribe(
     hub.set_upto(&id, sub, last);
     let result = serde_json::to_value(ChatSubscribeResult { last_seq: last })
         .map_err(|_| ChatError::Internal)?;
-    let queue_line = queue_changed_line(hub, &id);
     let line_hub = Arc::clone(&shared.workspaces);
     let line_store = Arc::clone(&shared.store);
     let line_chat = id.clone();
     let places = hub.places(&id);
-    let workspace_line =
-        blocking(move || workspaces::current_line(&line_hub, &line_store, &line_chat, places))
-            .await
-            .ok()
-            .flatten();
+    let step_hub = Arc::clone(hub);
+    let workspace_line = blocking(move || {
+        let line = workspaces::current_line(&line_hub, &line_store, &line_chat, places);
+        step_hub.opening_step(&line_chat);
+        line
+    })
+    .await
+    .ok()
+    .flatten();
     Ok((
         result,
         Replay {
@@ -3964,7 +4061,6 @@ pub async fn subscribe(
             after,
             upto: last,
             outbox: Arc::clone(outbox),
-            queue_line,
             workspace_line,
         },
     ))
@@ -3975,15 +4071,10 @@ impl Replay {
     pub fn start(self, shared: &Shared) {
         let store = Arc::clone(&shared.store);
         let hub = Arc::clone(&shared.chats);
-        if let Some(line) = &self.queue_line {
-            let _ = self.outbox.push_latest(
-                queue_key(&self.chat),
-                method::CHAT_QUEUE_CHANGED,
-                line.clone(),
-            );
-        }
-        if let Some(line) = &self.workspace_line {
-            let _ = self.outbox.push_latest(
+        if let Some(line) = &self.workspace_line
+            && hub.sub_alive(&self.chat, self.sub)
+        {
+            let _ = self.outbox.push_unless_queued(
                 workspaces::workspace_key(&self.chat),
                 method::CHAT_WORKSPACE,
                 line.clone(),
@@ -3996,9 +4087,14 @@ impl Replay {
                 after,
                 upto,
                 outbox,
-                queue_line: _,
                 workspace_line: _,
             } = self;
+            let (queue_hub, queue_chat) = (Arc::clone(&hub), chat.clone());
+            let queue_outbox = Arc::clone(&outbox);
+            let _ = blocking(move || {
+                send_queue(&queue_hub, &queue_chat, sub, &queue_outbox);
+            })
+            .await;
             if upto > after {
                 let (tx, mut rx) = mpsc::channel::<String>(64);
                 let scan_chat = chat.clone();
@@ -4434,38 +4530,42 @@ fn end_open_task(store: &Store, chat: &ChatId) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// The copy recorded for deletion, then the chat's record gone (P2.2 Y9, UI-2 UC4); a chat that stays, or a copy that is kept, leaves no entry for the copy. Blocking.
+/// The copy recorded for deletion, then the chat's record gone (P2.2 Y9, UI-2 UC4), or false when somebody asked for an unused chat meanwhile; a chat that stays, or a copy that is kept, leaves no entry for the copy. Blocking.
 fn remove_record(
     store: &Store,
     hub: &ChatHub,
     chat: &ChatId,
     plan: &CopyPlan,
     purge: Option<Purge>,
-) -> Result<(), StoreError> {
+) -> Result<bool, StoreError> {
     use svapna_agent::workspace::drop_pending_delete;
     if let Some(kept) = &plan.result.kept_path {
         drop_pending_delete(store, Path::new(kept))?;
     }
-    let remove = || -> Result<(), StoreError> {
+    let remove = || -> Result<bool, StoreError> {
         store.check_deletable(chat)?;
         if let Some(path) = &plan.doomed {
             store.add_pending_delete(&path.to_string_lossy())?;
         }
         hub.delete_step(chat, DeleteStep::Recorded);
+        if purge.is_none() && hub.is_wanted(chat) {
+            return Ok(false);
+        }
         end_open_task(store, chat)?;
         match purge {
             Some(purge) => store.delete_chat_with(chat, Some(purge)),
             None => store.delete_unused_chat(chat),
         }
+        .map(|()| true)
     };
     let removed = remove();
-    if removed.is_err()
+    if !matches!(removed, Ok(true))
         && let Some(path) = &plan.doomed
         && store.load_chat(chat).is_ok()
     {
         copy_stays(store, chat, path);
     }
-    if removed.is_ok() {
+    if matches!(removed, Ok(true)) {
         hub.delete_step(chat, DeleteStep::RecordGone);
     }
     removed
@@ -4530,12 +4630,20 @@ fn remove_copy(
     result
 }
 
-/// `chat.delete` (P2.2 X1, PR1): refused while the chat runs; a clone being made is cancelled first; every connection gets `chat.deleted`.
+/// How far a `chat.delete` came while its connection waited.
+pub enum Deleting {
+    /// It has its answer.
+    Over(Value),
+    /// It holds the chat and goes on by itself, also when the connection drops.
+    GoesOn(JoinHandle<Result<Value, ChatError>>),
+}
+
+/// `chat.delete` (P2.2 X1, PR1): refused while the chat runs; a clone being made is cancelled first; every connection gets `chat.deleted`. It returns once the chat is claimed.
 pub async fn delete(
     shared: &Arc<Shared>,
     conn: u64,
     params: Option<&Value>,
-) -> Result<Value, ChatError> {
+) -> Result<Deleting, ChatError> {
     let id = chat_id_param(params)?;
     let p: ChatDeleteParams = params_as(params)?;
     let has_choice = p.memories.is_some() || p.items.is_some();
@@ -4543,22 +4651,41 @@ pub async fn delete(
         return Err(ChatError::InvalidParams);
     }
     if p.if_unused == Some(true) {
-        let result = delete_unused(shared, conn, &id).await?;
-        return serde_json::to_value(result).map_err(|_| ChatError::Internal);
+        let is_known = known(shared, &id).await.is_ok();
+        let claim = is_known.then(|| shared.chats.claim_unused(&id, conn));
+        let Some(claim) = claim.flatten() else {
+            return answer(STAYS).map(Deleting::Over);
+        };
+        let release = Release::of(shared, &id, claim);
+        let shared = Arc::clone(shared);
+        let rest = async move { answer(delete_unused(&shared, &id, release).await?) };
+        return Ok(Deleting::GoesOn(tokio::spawn(rest)));
     }
     known(shared, &id).await?;
+    let claim = shared.chats.claim_delete(&id).map_err(ChatError::Reason)?;
+    let release = Release::of(shared, &id, claim);
+    let shared = Arc::clone(shared);
+    let ticked = (p.memories.unwrap_or_default(), p.items.unwrap_or_default());
+    let rest = async move { answer(delete_claimed(&shared, &id, release, ticked).await?) };
+    Ok(Deleting::GoesOn(tokio::spawn(rest)))
+}
+
+fn answer(result: ChatDeleteResult) -> Result<Value, ChatError> {
+    serde_json::to_value(result).map_err(|_| ChatError::Internal)
+}
+
+/// The delete of a claimed chat, with what the user ticked.
+async fn delete_claimed(
+    shared: &Arc<Shared>,
+    id: &ChatId,
+    release: Release,
+    (memories, items): (Vec<String>, Vec<String>),
+) -> Result<ChatDeleteResult, ChatError> {
     let (own, target) = (Arc::clone(shared), id.clone());
-    let (memories, items) = (p.memories.unwrap_or_default(), p.items.unwrap_or_default());
     let purge = blocking(move || dreams::ticked(&own, &target, memories, items)).await??;
     let hub = Arc::clone(&shared.chats);
-    let claim = hub.claim_delete(&id).map_err(ChatError::Reason)?;
-    shared.onboarding.free(&id);
-    let release = Release {
-        hub: Arc::clone(&hub),
-        chat: id.clone(),
-        claim,
-    };
-    shared.workspaces.cancel_and_wait(&id).await;
+    shared.onboarding.free(id);
+    shared.workspaces.cancel_and_wait(id).await;
     shared.tool_connections.end_chat(id.as_str()).await;
     let env = workspaces::env(shared);
     let store = Arc::clone(&shared.store);
@@ -4571,19 +4698,19 @@ pub async fn delete(
         let plan = plan_copy(&env, &store, &target)?;
         steps.delete_step(&target, DeleteStep::Checked);
         with_marks(&own, &target, &purge, || {
-            remove_record(&store, &steps, &target, &plan, Some(purge.clone()))
+            remove_record(&store, &steps, &target, &plan, Some(purge.clone())).map(|_| ())
         })?;
+        chat_gone(&steps, &target);
         let result = remove_copy(&env, &store, &target, plan);
         steps.delete_step(&target, DeleteStep::FolderGone);
         Ok(result)
     })
     .await??;
     drop(release);
-    chat_gone(&hub, &id);
-    serde_json::to_value(result).map_err(|_| ChatError::Internal)
+    Ok(result)
 }
 
-/// Forgets a deleted chat and sends `chat.deleted` to every connection.
+/// Forgets a chat whose record is gone, which ends every wait for it, and sends `chat.deleted` to every connection; its copy may still be there.
 fn chat_gone(hub: &ChatHub, chat: &ChatId) {
     hub.forget(chat);
     let line = notification_line(
@@ -4673,32 +4800,22 @@ fn checkout_there(shared: &Shared, chat: &ChatId) -> bool {
             || checkout_opens(&workspaces::env(shared), &shared.store, chat))
 }
 
-/// `chat.delete` with `ifUnused` (UI-2 UC3 to UC5): the chat goes only when nobody could miss it, else nothing is touched.
+/// The answer for an unused chat that isn't deleted.
+const STAYS: ChatDeleteResult = ChatDeleteResult {
+    deleted: false,
+    clone_deleted: false,
+    kept_path: None,
+    unbrought_commits: None,
+    uncommitted_changes: None,
+    kept_reason: None,
+};
+
+/// `chat.delete` with `ifUnused` (UI-2 UC3 to UC5), once it has the chat: it goes only when nobody could miss it, else nothing is touched.
 async fn delete_unused(
     shared: &Arc<Shared>,
-    conn: u64,
     id: &ChatId,
+    release: Release,
 ) -> Result<ChatDeleteResult, ChatError> {
-    let stays = ChatDeleteResult {
-        deleted: false,
-        clone_deleted: false,
-        kept_path: None,
-        unbrought_commits: None,
-        uncommitted_changes: None,
-        kept_reason: None,
-    };
-    if known(shared, id).await.is_err() {
-        return Ok(stays);
-    }
-    let hub = Arc::clone(&shared.chats);
-    let Some(claim) = hub.claim_unused(id, conn) else {
-        return Ok(stays);
-    };
-    let release = Release {
-        hub: Arc::clone(&hub),
-        chat: id.clone(),
-        claim,
-    };
     let preparing = shared.workspaces.is_preparing(id);
     let (task_shared, target) = (Arc::clone(shared), id.clone());
     let judged = blocking(move || {
@@ -4712,8 +4829,11 @@ async fn delete_unused(
     })
     .await?;
     let Some((plan, meta)) = judged else {
-        return Ok(stays);
+        return Ok(STAYS);
     };
+    if shared.chats.is_wanted(id) {
+        return Ok(STAYS);
+    }
     if preparing {
         shared.workspaces.cancel_and_wait(id).await;
     }
@@ -4731,11 +4851,11 @@ async fn delete_unused(
         let hub = &task_shared.chats;
         hub.delete_step(&target, DeleteStep::Checked);
         let gone = task_shared.onboarding.held(|| {
-            if being_set_up(&task_shared, &project) {
+            if being_set_up(&task_shared, &project) || hub.is_wanted(&target) {
                 return Ok(false);
             }
             match remove_record(store, hub, &target, &plan, None) {
-                Ok(()) => Ok(true),
+                Ok(gone) => Ok(gone),
                 Err(e) if store.load_chat(&target).is_ok() => {
                     tracing::info!(chat = %target, error = %e, "an unused chat stays: its files could not be removed");
                     Ok(false)
@@ -4744,6 +4864,7 @@ async fn delete_unused(
             }
         })?;
         Ok(gone.then(|| {
+            chat_gone(hub, &target);
             let result = remove_copy(&workspaces::env(&task_shared), store, &target, plan);
             hub.delete_step(&target, DeleteStep::FolderGone);
             result
@@ -4751,13 +4872,17 @@ async fn delete_unused(
     })
     .await??;
     let Some(result) = removed else {
-        drop(release);
         if preparing {
-            workspaces::start(shared, id, &meta.folder, 0);
+            let (store, target) = (Arc::clone(&shared.store), id.clone());
+            let copy = blocking(move || store.read_workspace(&target)).await?;
+            // One that was ready before the delete could stop it is the chat's copy.
+            if task::ready_clone(copy.ok().flatten().as_ref()).is_none() {
+                workspaces::start(shared, id, &meta.folder, 0);
+            }
         }
-        return Ok(stays);
+        drop(release);
+        return Ok(STAYS);
     };
-    chat_gone(&hub, id);
     drop(release);
     Ok(result)
 }

@@ -1,4 +1,4 @@
-//! Where the cache marks go (T-C2-17 to 19).
+//! Where the cache marks go (T-C2-17 to 19), which Gemini's switch leaves as they are (T-CW-10): the stand-in takes no field that isn't Claude's.
 
 use serde_json::Value;
 use svapna_provider::claude::request::body;
