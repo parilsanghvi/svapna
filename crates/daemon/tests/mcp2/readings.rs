@@ -11,7 +11,7 @@ const LONG: Duration = Duration::from_secs(60);
 const DESCRIPTION: &str = "MARK-DESCRIPTION-of-a-tool";
 
 /// Waits for a `toolServers.listRead` of `id`; other notes are kept.
-async fn told(window: &mut Window, id: &str, limit: Duration) -> bool {
+pub async fn told(window: &mut Window, id: &str, limit: Duration) -> bool {
     let deadline = Instant::now() + limit;
     let want = json!({ "serverId": id });
     let mut kept = Vec::new();
@@ -31,27 +31,27 @@ async fn told(window: &mut Window, id: &str, limit: Duration) -> bool {
     found
 }
 
-async fn both_told(a: &mut Window, b: &mut Window, id: &str, what: &str) {
+pub async fn both_told(a: &mut Window, b: &mut Window, id: &str, what: &str) {
     assert!(told(a, id, LONG).await, "{what}: window A");
     assert!(told(b, id, LONG).await, "{what}: window B");
 }
 
-async fn connection(window: &mut Window, project: &str, id: &str) -> Value {
+pub async fn connection(window: &mut Window, project: &str, id: &str) -> Value {
     window.view(project, id).await["connection"].clone()
 }
 
-async fn edit(window: &mut Window, project: &str, id: &str, server: &Value) {
+pub async fn edit(window: &mut Window, project: &str, id: &str, server: &Value) {
     let base = window.view(project, id).await["hash"].clone();
     let params = json!({ "serverId": id, "base": base, "server": server });
     let _ = window.done("toolServers.edit", params).await;
 }
 
-async fn set_on(window: &mut Window, id: &str, on: bool) {
+pub async fn set_on(window: &mut Window, id: &str, on: bool) {
     let params = json!({ "serverId": id, "on": on });
     let _ = window.done("toolServers.setOn", params).await;
 }
 
-async fn refresh(window: &mut Window, project: &str, id: &str) -> Value {
+pub async fn refresh(window: &mut Window, project: &str, id: &str) -> Value {
     let params = json!({ "projectId": project, "serverId": id });
     window.call("toolServers.refresh", params).await
 }
@@ -64,7 +64,7 @@ fn assert_read(connection: &Value, tools: u32, left_out: u32) {
     assert_eq!(*connection, want);
 }
 
-fn tool(name: &str) -> Value {
+pub fn tool(name: &str) -> Value {
     json!({ "name": name, "description": DESCRIPTION, "inputSchema": { "type": "object" } })
 }
 

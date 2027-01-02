@@ -1,4 +1,4 @@
-//! MCP2 daemon tests (T-MCP2-38 to 40), written by the test agent from mcp2-connecting-tests.md: what windows are told of a server's tools, with an in-process daemon and made-up services on this PC; never the internet, a real key, Windows' key store or the real home.
+//! MCP2 daemon tests (T-MCP2-38 to 40 and 66 to 68), written by the test agent from mcp2-connecting-tests.md and mcp2-service-faults-tests.md: what windows are told of a server's tools, with an in-process daemon and made-up services on this PC; never the internet, a real key, Windows' key store or the real home.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_collect,
@@ -51,4 +51,5 @@ mod support;
 #[path = "../../../mcp/tests/mcp1/sweep.rs"]
 mod sweep;
 
+mod hanging;
 mod readings;
