@@ -674,7 +674,15 @@ fn with_names(names: &[String]) -> Vec<(&'static str, NewToolServer)> {
 fn t14_names_that_say_so() {
     let capital = |end: &str| format!("{}{}", &end[..1], end[1..].to_lowercase());
     let of_all = |name: &dyn Fn(&str) -> String| ENDINGS.map(name).to_vec();
+    let plural = |end: &str| {
+        let more = if end.ends_with('S') { "" } else { "S" };
+        format!("DB_{end}{more}")
+    };
     let others = [
+        "API_KEYS",
+        "API_KEY2",
+        "PASSWORD1",
+        "PASSWORD12",
         "apiKey",
         "PGPASSWORD",
         "MONKEY",
@@ -687,6 +695,9 @@ fn t14_names_that_say_so() {
         of_all(&|end| format!("DB_{end}")),
         of_all(&|end| format!("db-{}", end.to_lowercase())),
         of_all(&|end| format!("db{}", capital(end))),
+        of_all(&plural),
+        of_all(&|end| plural(end).to_lowercase()),
+        of_all(&|end| format!("DB_{end}2")),
         others.map(str::to_owned).to_vec(),
     ] {
         let all: Vec<String> = (0..names.len()).map(word).collect();
@@ -709,6 +720,10 @@ fn t14_names_that_dont() {
         "TOKENIZER",
         "SECRETARY",
         "COOKIECUTTER",
+        "AUTHORS",
+        "AUTHOR2",
+        "KEYBOARDS",
+        "NODE_ENV2",
     ];
     for (place, server) in with_names(&names.map(str::to_owned)) {
         assert_eq!(words_of(&server), these(&[]), "{place}");
@@ -727,6 +742,7 @@ fn t14_no_plain_word() {
         "pre_production",
         "pre.production",
         "pre production",
+        "/production1",
     ] {
         let mut servers = vec![
             with_env("S", vec![env::entered("NODE_ENV", sent)]),
@@ -734,7 +750,7 @@ fn t14_no_plain_word() {
             with_args("S", vec![hidden(&format!("--workspace={sent}"))]),
             with_args("S", vec![plain("--workspace"), hidden(sent)]),
         ];
-        if !sent.contains(' ') {
+        if !sent.contains([' ', '/']) {
             let address = format!("https://mcp.example.com/v1/{sent}");
             servers.push(with_hidden_address("S", &address));
             let address = format!("https://mcp.example.com/v1?team={sent}");
@@ -778,6 +794,63 @@ fn t14_variables_and_headers() {
     }
 }
 
+/// T-432-14: a slash in front or behind makes no other word of a plain one.
+#[test]
+fn t14_slashes() {
+    for sent in ["/projects", "projects/", "/projects/"] {
+        let whole = format!("--path={sent}");
+        for (server, counts) in [
+            (with_env("S", vec![env::entered("NODE_ENV", sent)]), vec![]),
+            (with_header("S", env::entered("X-Team", sent)), vec![]),
+            (with_args("S", vec![hidden(&whole)]), vec![whole.as_str()]),
+        ] {
+            assert_eq!(alone(&server), these(&counts), "{sent}");
+        }
+    }
+    for rest in ["/projects", "/projects/"] {
+        let address = format!("https://mcp.example.com{rest}");
+        let server = with_hidden_address("S", &address);
+        assert_eq!(alone(&server), these(&[]), "{rest}");
+    }
+    let password = vec![env::entered("DB_PASSWORD", "/hunterhunter")];
+    let all = alone(&with_env("S", password));
+    assert!(all.iter().any(|s| s == "/hunterhunter"), "{all:?}");
+}
+
+/// T-432-14: small letters with accents and of other alphabets are plain too; letters that are neither small nor capital aren't.
+#[test]
+fn t14_other_letters() {
+    for (sent, is_plain) in [
+        ("größenwahn", true),
+        ("производство", true),
+        ("Größenwahn", false),
+        ("生产环境生产环境", false),
+    ] {
+        let ordinary = with_env("S", vec![env::entered("NODE_ENV", sent)]);
+        let counts: &[&str] = if is_plain { &[] } else { &[sent] };
+        assert_eq!(alone(&ordinary), these(counts), "{sent}");
+        let secret = with_env("S", vec![env::entered("DB_PASSWORD", sent)]);
+        assert_eq!(alone(&secret), [sent]);
+        let option = with_args("S", vec![hidden(&format!("--team={sent}"))]);
+        let all = alone(&option);
+        assert_eq!(all.iter().any(|s| s == sent), !is_plain, "{all:?}");
+    }
+}
+
+/// T-432-14: every piece of the server's own key counts, whatever it is called.
+#[test]
+fn t14_the_pieces_of_the_key() {
+    for (sent, counts) in [
+        ("Whatever production", &[WORD][..]),
+        ("lang=production", &[WORD]),
+        ("lang=production; theme=hunterhunter", &[SECRET_WORD, WORD]),
+        ("Digest username=\"production\"", &[WORD]),
+    ] {
+        let server = service_with("S", SITE, "X-Team", Some(value(sent)));
+        assert_eq!(words_of(&server), these(counts), "{sent}");
+    }
+}
+
 /// T-432-14: the server's own key, what follows `Bearer`, `Basic` or `Token`, and a login's password count whatever the name.
 #[test]
 fn t14_whatever_the_name() {
@@ -792,6 +865,7 @@ fn t14_whatever_the_name() {
         "Bearer", "bearer", "BEARER", "Basic", "basic", "Token", "token",
     ] {
         sent.push((format!("{kind} {WORD}"), WORD));
+        sent.push((format!("{kind} team={WORD}"), WORD));
     }
     for (sent, counts) in sent {
         for (place, server) in [
@@ -839,6 +913,16 @@ fn t14_arguments() {
     let word = || hidden(SECRET_WORD);
     let rows = [
         ("after --password", vec![plain("--password"), word()], true),
+        (
+            "after --password=x",
+            vec![plain("--password=x"), word()],
+            true,
+        ),
+        (
+            "after --workspace=x",
+            vec![plain("--workspace=x"), word()],
+            false,
+        ),
         ("the first", vec![word()], false),
         (
             "after --workspace",
@@ -909,6 +993,17 @@ fn t14_the_nearest_name_in_an_option() {
     ] {
         let server = with_args("S", vec![hidden(arg)]);
         assert_eq!(words_of(&server), these(counts), "{arg}");
+    }
+}
+
+/// T-432-14: the name of that variable is no secret.
+#[test]
+fn t14_the_name_in_an_option() {
+    for arg in ["--env=DB_PASSWORD=hunterhunter", "--env=NODE_ENVIRONMENT=x"] {
+        let all = alone(&with_args("S", vec![hidden(arg)]));
+        for name in ["DB_PASSWORD", "NODE_ENVIRONMENT"] {
+            assert!(!all.iter().any(|s| s == name), "{arg}: {all:?}");
+        }
     }
 }
 

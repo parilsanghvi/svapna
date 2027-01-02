@@ -313,13 +313,13 @@ Test agent, 1 Jan 2027. Source: the seven issues and the task's description of w
 
 **T-432-14 A plain word counts only by its name** [U] and [D]
 - Decided by Paril on 2 Jan 2027 (Q18, Q20). All rows about plain words are here.
-- A plain word is a value, or a part of one, of small letters only. Everything else counts as in 08 to 12, whatever its name: `Production`, `PRODUCTION`, `production1`, `pre-production`, `pre_production`, `pre.production`, `pre production`.
-- A name says that it is a secret when one of its words, parted at anything but letters and digits, ends in AUTH, AUTHORIZATION, COOKIE, CREDENTIAL, CREDENTIALS, KEY, PASS, PASSCODE, PASSPHRASE, PASSWD, PASSWORD, PWD, SECRET or TOKEN, in any case of letters.
+- A plain word is a value, or a part of one, of small letters only, also with accents or of another alphabet (`größenwahn`), and also with a slash in front, behind or both (`/projects/`). Everything else counts as in 08 to 12, whatever its name: `Production`, `PRODUCTION`, `production1`, `pre-production`, `pre_production`, `pre.production`, `pre production`, `/production1`, `Größenwahn`, and letters that are neither small nor capital.
+- A name says that it is a secret when one of its words, parted at anything but letters and digits, ends in AUTH, AUTHORIZATION, COOKIE, CREDENTIAL, CREDENTIALS, KEY, PASS, PASSCODE, PASSPHRASE, PASSWD, PASSWORD, PWD, SECRET or TOKEN, in any case of letters, also in the plural or with a number behind.
 
 | The name, of a variable, a header, an option and before `=` | The word `hunterhunter` |
 | --- | --- |
-| each ending, alone, as `DB_…` and `db-…`, in capitals, in small letters and with one capital; `apiKey`, `PGPASSWORD`, `MONKEY` (it ends so too); `TOKEN_TYPE`, `KEY-ID`, where it is the first word | counts |
-| `NODE_ENV`, `WORKSPACE`, `team`, `AUTHOR`, `KEYBOARD`, `PASSPORT`, `TOKENIZER`, `SECRETARY`, `COOKIECUTTER` | doesn't count |
+| each ending, alone, as `DB_…` and `db-…`, in capitals, in small letters and with one capital; `apiKey`, `PGPASSWORD`, `MONKEY` (it ends so too); each ending in the plural and with a number behind, so `API_KEYS`, `API_KEY2`, `PASSWORD1`, `PASSWORD12`; `TOKEN_TYPE`, `KEY-ID`, where it is the first word | counts |
+| `NODE_ENV`, `WORKSPACE`, `team`, `AUTHOR`, `KEYBOARD`, `PASSPORT`, `TOKENIZER`, `SECRETARY`, `COOKIECUTTER`, `AUTHORS`, `AUTHOR2`, `KEYBOARDS`, `NODE_ENV2` | doesn't count |
 
 | Where the word stands | Counts | Doesn't count |
 | --- | --- | --- |
@@ -328,23 +328,27 @@ Test agent, 1 Jan 2027. Source: the seven issues and the task's description of w
 | a further header's words, `X-Auth-Token: Whatever hunterhunter`; `X-Team: Whatever production` | `hunterhunter` | `production` |
 | `name=value` in a further header, `X-Session-Cookie: lang=production; token=hunterhunter`; `X-Auth-Token: team=production`; `X-Team: token="hunterhunter"` | `hunterhunter` | `production`, whose own name is `lang` or `team`, not the header's |
 | the server's own key, whatever its header is called | `hunterhunter` | |
+| every piece of it too: `Whatever production`; `lang=production; theme=hunterhunter`; `Digest username="production"` | `production`, `hunterhunter` | |
+| `name=value` after `Bearer`, `Basic` or `Token`, `Token team=production`, in the same three places as the next row | `production` | |
 | `Bearer production`, `Basic production`, `Token production`, in any case of letters, in the header `X-Team`, in the variable `NODE_ENV` and in the argument `X-Team: Bearer production` | `production` | |
 | the password in a `Basic` login, in the same places | `hunterhunter` | |
 | arguments `--api-key=hunterhunter`, `password=hunterhunter`, `X-Api-Key: hunterhunter`, `X-Api-Key:hunterhunter`, `--header=X-Api-Key: hunterhunter`, `Cookie: token=hunterhunter`, `--db.password=hunterhunter` | `hunterhunter` | |
 | arguments `--workspace=production`, `X-Team: production`, `X-Team:production`, `--header=X-Team: production`, `Cookie: lang=production` | | `production` |
-| added after reading the code: `--env=DB_PASSWORD=hunterhunter`; `--env=NODE_ENV=production` | `hunterhunter` | `production` |
-| `--password`, not ticked, and then `hunterhunter` | `hunterhunter` | |
-| `hunterhunter` as the first argument; after `--workspace`; after `--password`, `x`; after a ticked `--password`; in front of `--password` | | `hunterhunter` |
+| added after reading the code: `--env=DB_PASSWORD=hunterhunter`; `--env=NODE_ENV=production`; `--env=NODE_ENVIRONMENT=x` | `hunterhunter` | `production`, and no name: `DB_PASSWORD`, `NODE_ENVIRONMENT` |
+| `--password`, or `--password=x`, not ticked, and then `hunterhunter` | `hunterhunter` | |
+| `hunterhunter` as the first argument; after `--workspace`; after `--workspace=x`; after `--password`, `x`; after a ticked `--password`; in front of `--password` | | `hunterhunter` |
 | `--password`, not ticked, and then `team=production` or `X-Team: production` | | `production`, which has a name of its own |
-| a hidden address `/projects`; `/v1/projects?production`; `?team=production` | | `projects`, `production` |
+| a hidden address `/projects`, `/projects/`, of which nothing at all counts; `/v1/projects?production`; `?team=production` | | `projects`, `production` |
+| a variable, a header and the argument `--path=…` with `/projects`, `projects/`, `/projects/` | | the word, with its slashes and without |
+| a variable `DB_PASSWORD` = `/hunterhunter` | `/hunterhunter` | |
 | a hidden address `?token=hunterhunter`; `?api_key=hunterhunter` | `hunterhunter` | |
 | an address without the tick, `/v1/projects?team=production&token=hunterhunter` | `hunterhunter` | `projects`, `production` |
 
 - Also: one server has `NODE_ENV` = `APP_SECRET` = `hunterhunter`: it counts, under `APP_SECRET`, in either order. After both variables are changed the old word still counts until the restart; an old `production` of `NODE_ENV` never does.
 - [D]: with `NODE_ENV` = `production` and `DB_PASSWORD` = `hunterhunter` ticked, a text with "production" is remembered and one with "hunterhunter" is refused with the name `DB_PASSWORD`.
-- Only the word alone is said not to count. The whole text around it isn't a plain word, so `--workspace=production` or `/projects` still counts as it is written.
+- Only the word alone is said not to count. The whole text around it isn't a plain word, so `--workspace=production` still counts as it is written.
 - Mistakes it catches: the rule is in one of the places and not in the others; a name is taken from the wrong place (the header's for a `name=value`, a ticked argument, two arguments back); the name is compared as a whole or anywhere in it; capitals; a word with one capital or digit is taken for a plain one; the server's own key needs a name; the name of a harmless variable hides the same word under a telling one.
-- Not decided, no case: letters with accents or of another alphabet; the parts of the server's own key in a header without a telling name; `name=value` after `Token`; an argument after an unticked one that itself has a `=`.
+- Settled on 2 Jan 2027, after the first tests: plurals and numbers, slashes, accents, every piece of the own key, `name=value` after `Token`, and an argument before that has a `=` itself.
 
 ## 433 The cleaning after a deleted chat gets through
 
@@ -397,7 +401,7 @@ In every case CH1 is deleted, its words are behind the memories named, and VAL b
 **T-433-09 The question counts them** [D]
 - Added on 2 Jan 2027, decided by Paril: what 433 takes away on top is told before.
 - Setup: 02's rows. `chat.deletePreview` for CH1, before VAL is a secret and after.
-- Expected: before, `goes.benched` is 0, as all six would stay without CH1. After, it is 4, the rows a to c and f, and `stays` has `tombstones`. The other counts don't change, and VAL isn't in the answer. The delete then buries exactly as many.
+- Expected: before, `goes.benched` is 0, as all six would stay without CH1. After, it is 4, the rows a to c and f, and `stays` has `tombstones`. The other counts don't change, and VAL isn't in the answer. While the secrets can't be listed it is 0 again. The delete then buries exactly as many.
 - Rests on: D10a CD1, CD6, T-D10a-38.
 - Mistake it catches: the question counts only what loses its last support, and more goes than it said.
 
@@ -594,6 +598,6 @@ Files are under `crates/`. Tests are named after the case (`t430_01_…`) unless
 
 Existing tests that had to change, because a request for a chat under delete now waits: U2-67 (`ui2_delete/c_held.rs`) and T-POL3-76, 77 (`pol3/e_race.rs`) let go of the delete while the request waits. T-POL3-76 deletes by hand and expects `unknownChat` alone; T-POL3-77 takes either winner; U2-67 expects `unknownChat` only once the record is gone. T-M4-136 (`m4/s_static.rs`) follows the list of secrets to `workspaces.rs`.
 
-By a run of `parts.rs` alone at commit aed2190, three tests of T-432-14 don't hold: `t14_the_nearest_name_in_a_header`, `t14_the_nearest_name_in_a_cookie` and `t14_the_nearest_name_in_an_option`. By reading, T-433-09 doesn't either (`t433_09_the_question_counts_them`): the question counts only the memories on trial that lose their last support.
+By a run of `parts.rs` alone at commit 09f3f2f, two tests of T-432-14 don't hold: `t14_the_nearest_name_in_a_cookie` and `t14_the_name_in_an_option`.
 
 Two tests showed gaps that are repaired now: `t05_beside_one_that_cant_be_read` (T-432-05) and `t426_08_by_hand_beside_an_unused_one` (T-426-08 a).

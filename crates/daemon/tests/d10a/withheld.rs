@@ -197,6 +197,10 @@ async fn t433_09_the_question_counts_them() {
     let before = ok(&mut s.dd.a, "chat.deletePreview", params.clone()).await;
     assert_eq!(before["goes"]["benched"], 0, "no secret yet: {before}");
     s.learns().await;
+    s.how.locked.store(true, Ordering::SeqCst);
+    let shown = ok(&mut s.dd.a, "chat.deletePreview", params.clone()).await;
+    assert_eq!(shown["goes"], before["goes"], "no list: {shown}");
+    s.how.locked.store(false, Ordering::SeqCst);
     let shown = ok(&mut s.dd.a, "chat.deletePreview", params).await;
     let mut goes = before["goes"].clone();
     goes["benched"] = json!(4);
