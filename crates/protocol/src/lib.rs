@@ -21,6 +21,7 @@ mod provider;
 mod review;
 mod secret;
 mod tool_servers;
+mod usage;
 mod version;
 mod workspace;
 
@@ -51,8 +52,8 @@ pub use chat::{
     TaskRunState, ToolResultOutcome,
 };
 pub use dream::{
-    DreamActivity, DreamNowParams, DreamNowRefusal, DreamNowResult, DreamStatus, DreamStatusParams,
-    DreamStep, DreamWhy, WindowOpenParams, WindowOpenResult,
+    DreamActivity, DreamNowParams, DreamNowRefusal, DreamNowResult, DreamSize, DreamStatus,
+    DreamStatusParams, DreamStep, DreamWhy, WindowOpenParams, WindowOpenResult,
 };
 pub use envelope::{
     ErrorObject, ErrorResponse, JsonRpcVersion, Notification, Request, RequestId, Response,
@@ -177,11 +178,17 @@ pub use workspace::{
     KeptReason, ReadOnlyReason, TaskFlag, WorkspaceKind, WorkspaceStage, WorkspaceState,
 };
 
+pub use usage::{
+    LimitStop, LimitUnit, UsageConfig, UsageGetParams, UsageGetResult, UsageLimitChange,
+    UsageLimits, UsagePeriods, UsageProvider, UsageRole, UsageRoom, UsageSetLimitsParams,
+    UsageSetLimitsResult, UsedToday,
+};
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 26 since a chat can be in Plan mode (b7).
-pub const PROTOCOL_VERSION: u32 = 27;
+/// The protocol version, raised on any incompatible wire change: 28 since the user can set daily limits (b6).
+pub const PROTOCOL_VERSION: u32 = 28;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -248,6 +255,10 @@ pub mod method {
     pub const PROVIDER_REMOVE_KEY: &str = "provider.removeKey";
     /// The notification with today's usage totals (P1.6 I4).
     pub const USAGE_TOTALS: &str = "usage.totals";
+    /// What svapna used in each period, with the daily limits (b6 PR1).
+    pub const USAGE_GET: &str = "usage.get";
+    /// Sets or clears daily limits (b6 PR2).
+    pub const USAGE_SET_LIMITS: &str = "usage.setLimits";
     /// The notification of a chat's workspace state (P2.2 S2).
     pub const CHAT_WORKSPACE: &str = "chat.workspace";
     /// Deletes a chat and its clone (P2.2 X1).
@@ -499,6 +510,16 @@ pub struct ProviderUsage {
     /// Output tokens.
     #[ts(type = "number")]
     pub output_tokens: u64,
+    /// The provider's daily limits; absent for one that can have none (b6 PR3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub limits: Option<UsageLimits>,
+    /// The day's use as the limits count it; absent when the meter can't be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub used: Option<UsedToday>,
+    /// Whether the provider may be called now.
+    pub room: UsageRoom,
 }
 
 /// Params of the `usage.totals` notification (P1.6 I4).

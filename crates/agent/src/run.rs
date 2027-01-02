@@ -18,9 +18,9 @@ use serde_json::{Map, Value, json};
 use svapna_policy::Engine;
 use svapna_protocol::{
     AuthCause, AuthStop, AutoDegraded, ChatEvent, ChatMode, DeclineStop, HarnessNoteKind,
-    MessageRole, OutsideLine, PermissionAnswer, PermissionAnswerResult, ProviderId, ReadOnlyReason,
-    ResumeCause, RetryingReason, Secret, StopReason, TaskActionResult, TaskClosedAs, TaskClosedBy,
-    TaskRunState, ToolResultOutcome,
+    LimitStop, MessageRole, OutsideLine, PermissionAnswer, PermissionAnswerResult, ProviderId,
+    ReadOnlyReason, ResumeCause, RetryingReason, Secret, StopReason, TaskActionResult,
+    TaskClosedAs, TaskClosedBy, TaskRunState, ToolResultOutcome,
 };
 use svapna_provider::levels::level_of;
 use svapna_provider::{
@@ -28,8 +28,8 @@ use svapna_provider::{
     Provider, ProviderError, RetryReason, ToolOutcome, Usage, provider_of,
 };
 use svapna_store::{
-    Appended, ChatId, ChatState, ContextBudgets, ModelCall, ProjectId, QUEUE_ID_FIELD, QueueEntry,
-    Store, StoreError, WorkspaceRecord, rfc3339_utc,
+    Appended, ChatId, ChatState, ContextBudgets, Looked, ModelCall, NoRoom, Pass, Place, ProjectId,
+    QUEUE_ID_FIELD, QueueEntry, Store, StoreError, WorkspaceRecord, rfc3339_utc,
 };
 use tokio::sync::{oneshot, watch};
 
@@ -38,6 +38,7 @@ use crate::context::{ANSWER_RESERVE_TOKENS, Slots, check_budgets, system_instruc
 use crate::copy;
 use crate::gate as gates;
 use crate::history::ChatHistory;
+use crate::limit;
 use crate::memory::{self, FinishedMemory, RunMemory, RunView, StartMemory};
 use crate::project_config::{ProjectConfigBook, project_config_summary};
 use crate::records::{
@@ -71,6 +72,9 @@ pub type ToolHook = Arc<dyn Fn() + Send + Sync>;
 
 /// K2: this many identical failing calls in a row stop the run.
 pub const REPEAT_LIMIT: u32 = 3;
+
+/// The meter role of the agent's own calls.
+const WAKE_ROLE: &str = "wake";
 
 /// Where stored events go: the daemon sends them to the chat's subscribers (M4, M5).
 pub trait EventSink: Send + Sync {
@@ -556,6 +560,8 @@ enum Ending {
     Cancelled,
     /// The chat's model changed while nothing of an answer had come, so the next request goes to the new one (Claude C4 S3).
     Moved,
+    /// The user's own daily limit left no room to send the request again (b6 W2, L5).
+    NoRoom(NoRoom),
 }
 
 /// One model call's outcome.
@@ -639,13 +645,14 @@ struct PendingDelta {
 struct WayOn {
     auth: Option<AuthStop>,
     declined: Option<DeclineStop>,
+    limit: Option<LimitStop>,
 }
 
 impl WayOn {
     fn with_key(cause: AuthCause, provider: Option<ProviderId>) -> Self {
         Self {
             auth: Some(AuthStop { cause, provider }),
-            declined: None,
+            ..Self::default()
         }
     }
 }
@@ -989,6 +996,7 @@ impl Recorder {
                 message: copy::USER_STOPPED.to_owned(),
                 auth: None,
                 declined: None,
+                limit: None,
             },
             Map::new(),
         )
@@ -1019,6 +1027,7 @@ impl Recorder {
                     message,
                     auth: way_on.auth,
                     declined: way_on.declined,
+                    limit: way_on.limit,
                 },
                 Map::new(),
                 None,
@@ -1280,7 +1289,11 @@ impl Loop {
     }
 
     /// Asks the model, once more without what Claude refused of the request itself, and stores its answer (Claude C3 R3, T2).
-    async fn ask_model(&mut self, mut request: CallRequest) -> Result<Turn, Fault> {
+    async fn ask_model(
+        &mut self,
+        mut request: CallRequest,
+        (mut place, mut pass): (Place, Pass),
+    ) -> Result<Turn, Fault> {
         let mut message_id = None;
         loop {
             if self.is_moved() {
@@ -1289,19 +1302,37 @@ impl Loop {
                 return Ok(turn);
             }
             let started_at = self.rec.now_rfc3339();
-            let mut turn = self.model_call(request.clone(), message_id.take()).await?;
+            let mut turn = self
+                .model_call(request.clone(), pass, message_id.take())
+                .await?;
             let level = request.thinking_level.as_deref();
-            self.account(&turn, started_at, level).await;
+            self.account(&turn, place, started_at, level).await;
             let is_refused = self.drops_refused(&turn, &mut request);
             if self.is_moved() && turn.failed_early() {
                 turn.ending = Ending::Moved;
             } else if is_refused {
-                message_id = turn.message_id;
-                continue;
+                match self.take_place().await? {
+                    Ok(taken) => {
+                        (place, pass) = taken;
+                        message_id = turn.message_id;
+                        continue;
+                    }
+                    Err(why) => turn.ending = Ending::NoRoom(why),
+                }
             }
             self.end_message(&turn).await?;
             return Ok(turn);
         }
+    }
+
+    /// A place for the next call to the chat's model, or why the user's own daily limit leaves none (b6 L6).
+    async fn take_place(&self) -> Result<Result<(Place, Pass), NoRoom>, Fault> {
+        let store = Arc::clone(&self.rec.store);
+        let provider = provider_of(&self.model);
+        let taken = blocking(move || store.take_place(provider.into()))
+            .await
+            .ok_or(Fault)?;
+        Ok(taken.inspect_err(|why| limit::log(why, provider, WAKE_ROLE)))
     }
 
     /// Takes out of `request` what `turn` says was refused, for good; false when there is nothing to take out.
@@ -1339,10 +1370,11 @@ impl Loop {
     async fn model_call(
         &mut self,
         request: CallRequest,
+        pass: Pass,
         mut message_id: Option<String>,
     ) -> Result<Turn, Fault> {
         let text_only = request.no_tool_calls;
-        let call = self.provider.call(request);
+        let call = self.provider.call(request, pass);
         let mut events = call.events;
         let handle = call.usage;
         let mut open_text = TextParts::new();
@@ -1546,7 +1578,7 @@ impl Loop {
                 reason.clone()
             }
             Ending::Error(_) if is_declined => DECLINED.to_owned(),
-            Ending::Error(_) => "error".to_owned(),
+            Ending::Error(_) | Ending::NoRoom(_) => "error".to_owned(),
             Ending::Cancelled => INTERRUPTED_BY_USER.to_owned(),
             Ending::Moved => MODEL_LEFT.to_owned(),
         };
@@ -1563,11 +1595,12 @@ impl Loop {
     }
 
     /// The meter row, the `modelCall` log record and the diagnostics line of one call (L5, L6, H3).
-    async fn account(&self, turn: &Turn, started_at: String, level: Option<&str>) {
+    async fn account(&self, turn: &Turn, place: Place, started_at: String, level: Option<&str>) {
         let usage = &turn.usage;
         let ended_with = match &turn.ending {
             Ending::Finished(reason, _) => reason.clone(),
             Ending::Error(e) => error_kind(e),
+            Ending::NoRoom(_) => "error".to_owned(),
             Ending::Cancelled => INTERRUPTED_BY_USER.to_owned(),
             Ending::Moved => MODEL_LEFT.to_owned(),
         };
@@ -1582,15 +1615,17 @@ impl Loop {
                 cache_write_tokens: usage.cache_write_tokens,
                 output_tokens: usage.output_tokens,
                 tokens_complete: usage.complete,
-                role: "wake".to_owned(),
+                role: WAKE_ROLE.to_owned(),
                 owner: self.rec.task_id.clone(),
                 chat_id: Some(self.rec.chat_id.clone()),
                 tier: None,
             };
             let store = Arc::clone(&self.rec.store);
-            if let Some(Err(e)) = blocking(move || store.record_model_call(&row)).await {
+            if let Some(Err(e)) = blocking(move || store.record_placed_call(&row, place)).await {
                 tracing::warn!(chat = %self.rec.chat_id, error = %e, "a meter row could not be written");
             }
+        } else {
+            place.give_back();
         }
         let mut record = json!({
                 "type": "modelCall",
@@ -2143,6 +2178,27 @@ impl Loop {
         self.rec.stop_for(reason, message, way_on).await
     }
 
+    /// Ends the run at the user's own daily limit, with nothing sent (b6 R1, R8).
+    async fn limit_stop(
+        &mut self,
+        unanswered: &[TurnCall],
+        why: NoRoom,
+    ) -> Result<RunOutcome, Fault> {
+        let provider = provider_of(&self.model);
+        let reason = limit::reason_of(&why);
+        for call in unanswered {
+            self.rec
+                .not_run(call, copy::not_run_stopped(reason, provider))
+                .await?;
+        }
+        let way_on = WayOn {
+            limit: Some(limit::stop_of(&why, provider)),
+            ..WayOn::default()
+        };
+        let message = limit::copy_of(&why, provider, self.onboarding());
+        self.rec.stop_for(reason, message, way_on).await
+    }
+
     /// Ends the run of a chat that no key has given a model yet (Claude C3 K6).
     async fn no_model(&mut self) -> Result<RunOutcome, Fault> {
         let way_on = WayOn::with_key(AuthCause::KeyMissing, None);
@@ -2312,7 +2368,12 @@ impl Loop {
     }
 
     /// Whether the request fits the model's context size by its provider's measure (Claude C1 N11): the provider's estimate, and its count only when that is close; false also once the user stopped.
-    async fn fits(&self, request: &CallRequest, context_tokens: Option<u64>) -> bool {
+    async fn fits(
+        &self,
+        request: &CallRequest,
+        context_tokens: Option<u64>,
+        looked: &Looked,
+    ) -> bool {
         let Some(size) = context_tokens else {
             return true;
         };
@@ -2322,7 +2383,7 @@ impl Loop {
             return true;
         }
         let counted = tokio::select! {
-            counted = self.provider.count(request.clone()) => counted,
+            counted = self.provider.count(request.clone(), looked) => counted,
             () = self.cancel.cancelled() => return false,
         };
         match counted {
@@ -2338,6 +2399,7 @@ impl Loop {
         reason = "the loop's turn order (G3) reads best as one sequence"
     )]
     async fn run(&mut self) -> Result<RunOutcome, Fault> {
+        let was_limit = self.rec.history.tail().is_limit_stop();
         if let Some(cause) = self.resume {
             // P1.5 R3, W21, P1.6 I8, C11: the resume's run-start record, mirrored in tasks.jsonl, with its cause.
             let cause = (cause != ResumeCause::Restart).then_some(cause);
@@ -2376,8 +2438,8 @@ impl Loop {
                 ResumeCause::ProviderError => crate::history::PROVIDER_ERROR_NOTE,
                 ResumeCause::Stopped => crate::history::STOPPED_NOTE,
             };
-            let is_told =
-                cause == ResumeCause::ProviderError && self.rec.history.ends_with_note(text);
+            let may_be_told = was_limit || cause == ResumeCause::ProviderError;
+            let is_told = may_be_told && self.rec.history.ends_with_note(text);
             if !is_told {
                 self.rec
                     .put(
@@ -2434,6 +2496,15 @@ impl Loop {
                 }
                 repeat = RepeatGuard::default();
             }
+            let (place, pass) = match self.take_place().await? {
+                Ok(taken) => taken,
+                Err(why) => {
+                    if let Some(entries) = taken {
+                        self.rec.sink.restore_queued(&self.rec.chat_id, entries);
+                    }
+                    return self.limit_stop(&[], why).await;
+                }
+            };
             if at_boundary || taken.is_some() {
                 self.tell_plan().await?;
             }
@@ -2453,7 +2524,7 @@ impl Loop {
             if at_boundary && taken.is_none() {
                 taken = self.take_queued();
             }
-            if taken.is_none() && !self.fits(&request, context_tokens).await {
+            if taken.is_none() && !self.fits(&request, context_tokens, &pass.looked()).await {
                 if self.is_moved() {
                     continue;
                 }
@@ -2461,7 +2532,7 @@ impl Loop {
             }
             if let Some(entries) = taken {
                 request.messages = self.messages_with(&entries);
-                if over(&request) || !self.fits(&request, context_tokens).await {
+                if over(&request) || !self.fits(&request, context_tokens, &pass.looked()).await {
                     self.rec.sink.restore_queued(&self.rec.chat_id, entries);
                     if self.is_moved() {
                         continue;
@@ -2472,7 +2543,7 @@ impl Loop {
                 request = self.request(&system, &declarations);
             }
             at_boundary = false;
-            let turn = self.ask_model(request).await?;
+            let turn = self.ask_model(request, (place, pass)).await?;
             // Layer 1 (V1, V2, G5): every call of the turn is checked first.
             let failure = match &turn.ending {
                 // P1.5 S3, S4: what was produced stays; every unanswered call gets `notRun`.
@@ -2484,6 +2555,7 @@ impl Loop {
                     Some((vec![malformed.clone()], results, Some(malformed)))
                 }
                 Ending::Error(e) => return self.provider_stop(&turn.calls, e).await,
+                Ending::NoRoom(why) => return self.limit_stop(&turn.calls, *why).await,
                 Ending::Finished(_, kind) if turn.calls.is_empty() => {
                     // P2.5 R1: one reminder per task, in the same run, before any `waiting`.
                     if !self.cancel.is_cancelled() && self.reminder_due().await {

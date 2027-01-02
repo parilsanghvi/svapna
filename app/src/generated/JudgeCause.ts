@@ -3,4 +3,4 @@
 /**
  * Why the judge couldn't answer (A2 X2), split as A3 F4 says.
  */
-export type JudgeCause = "rateLimited" | "quotaExhausted" | "timeout" | "transient" | "authFailed" | "modelNotFound" | "malformedVerdict" | "blocked" | "invalidRequest" | "requestTooLarge" | "inputTooLarge" | "notReady" | "notMeasured" | "messageDeclined";
+export type JudgeCause = "rateLimited" | "quotaExhausted" | "dailyLimit" | "limitUnreadable" | "timeout" | "transient" | "authFailed" | "modelNotFound" | "malformedVerdict" | "blocked" | "invalidRequest" | "requestTooLarge" | "inputTooLarge" | "notReady" | "notMeasured" | "messageDeclined";

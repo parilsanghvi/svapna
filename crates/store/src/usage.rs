@@ -1,6 +1,6 @@
 //! The usage meter: meter rows per UTC month are the truth, and per-provider totals are rebuilt from them when stale (U1 to U4, D3, S7, S40).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::Path;
 use std::sync::PoisonError;
@@ -110,6 +110,36 @@ pub struct RoleTotals {
     pub cache_write_tokens: Option<u64>,
     /// Calls whose input or output tokens are unknown (S40).
     pub unknown_token_calls: u64,
+}
+
+impl RoleTotals {
+    fn add(&mut self, more: &Self) {
+        self.calls += more.calls;
+        self.attempts += more.attempts;
+        self.input_tokens += more.input_tokens;
+        self.output_tokens += more.output_tokens;
+        self.cached_input_tokens += more.cached_input_tokens;
+        self.cache_write_tokens = both(self.cache_write_tokens, more.cache_write_tokens);
+        self.unknown_token_calls += more.unknown_token_calls;
+    }
+}
+
+/// Each role's totals over some days.
+pub type Roles = BTreeMap<String, RoleTotals>;
+
+/// A provider's totals for each period the Usage page shows (b6 G2).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Periods {
+    /// The first day with a call.
+    pub since: Option<String>,
+    /// Today.
+    pub today: Roles,
+    /// The calendar day before.
+    pub yesterday: Roles,
+    /// Monday to today.
+    pub week: Roles,
+    /// Everything.
+    pub all_time: Roles,
 }
 
 /// A provider's running totals: `usage\<provider>.json` (U1).
@@ -274,7 +304,7 @@ impl Store {
     }
 
     /// Reads the totals file and checks it against the meter rows (U3, S7).
-    fn verified_totals(&self, provider: Provider) -> Result<UsageTotals, StoreError> {
+    pub(crate) fn verified_totals(&self, provider: Provider) -> Result<UsageTotals, StoreError> {
         let file = usage_totals_path(self.root(), provider);
         let stored = match fsx::read_file(&file)? {
             None => None,
@@ -318,7 +348,42 @@ impl Store {
     /// # Errors
     /// Fails if the meter row cannot be appended or the totals cannot be written.
     pub fn record_model_call(&self, call: &ModelCall) -> Result<MeterRow, StoreError> {
+        let row = self.write_call(call, |is_written| {
+            if !is_written {
+                self.desk.count_beside(call);
+            }
+        });
+        self.desk.notify();
+        row
+    }
+
+    /// Writes a call's row; `then` hears whether it stands in the meter, before anyone else can ask for the totals.
+    pub(crate) fn write_call(
+        &self,
+        call: &ModelCall,
+        then: impl FnOnce(bool),
+    ) -> Result<MeterRow, StoreError> {
         let mut cache = self.usage.lock().unwrap_or_else(PoisonError::into_inner);
+        let appended = self.append_call(&mut cache, call);
+        let written = appended.map(|(row, totals)| {
+            let file = usage_totals_path(self.root(), call.provider);
+            let written = fsx::write_whole_file(&file, &whole_file_json(&totals));
+            (row, totals, written)
+        });
+        then(written.is_ok());
+        let (row, totals, written) = written?;
+        if written.is_ok() {
+            cache.insert(call.provider, totals);
+        }
+        drop(cache);
+        written.map(|()| row)
+    }
+
+    fn append_call(
+        &self,
+        cache: &mut HashMap<Provider, UsageTotals>,
+        call: &ModelCall,
+    ) -> Result<(MeterRow, UsageTotals), StoreError> {
         let mut totals = match cache.remove(&call.provider) {
             Some(totals) => totals,
             None => self.verified_totals(call.provider)?,
@@ -345,33 +410,38 @@ impl Store {
         let meter = meter_path(self.root(), &utc_month(now));
         jsonl::append(&self.checked, &meter, &row, now)?;
         totals.add(&row, self.clock().local_day(now));
-        let file = usage_totals_path(self.root(), call.provider);
-        let written = fsx::write_whole_file(&file, &whole_file_json(&totals));
-        if written.is_ok() {
-            cache.insert(call.provider, totals);
-        }
-        drop(cache);
-        self.notify_usage();
-        written.map(|()| row)
+        Ok((row, totals))
     }
 
-    /// Calls `listener` after every recorded model call (P1.6 I4).
+    /// Calls `listener` whenever a provider's use or limits may have changed (P1.6 I4, b6 PR3).
     pub fn set_usage_listener(&self, listener: UsageListener) {
-        *self
-            .usage_listener
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(listener);
+        self.desk.listen(listener);
     }
 
-    fn notify_usage(&self) {
-        let listener = self
-            .usage_listener
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        if let Some(listener) = listener {
-            listener();
-        }
+    /// The current local day and the provider's totals for each period that ends with it, or with the day before (b6 W4).
+    #[expect(clippy::missing_errors_doc, reason = "as for usage_totals")]
+    pub fn usage_periods(&self, provider: Provider) -> Result<(String, Periods), StoreError> {
+        let day = self.clock().local_day(self.now());
+        let totals = self.usage_totals(provider)?;
+        let (yesterday, monday) = day_before_and_monday(&day).unwrap_or_default();
+        let sum = |from: &str, to: &str| {
+            let mut sums = Roles::new();
+            let days = totals.days.iter();
+            for (_, roles) in days.filter(|(d, _)| from <= d.as_str() && d.as_str() <= to) {
+                for (role, totals) in roles {
+                    sums.entry(role.clone()).or_default().add(totals);
+                }
+            }
+            sums
+        };
+        let periods = Periods {
+            since: totals.days.keys().next().cloned(),
+            today: sum(&day, &day),
+            yesterday: sum(&yesterday, &yesterday),
+            week: sum(&monday, &day),
+            all_time: sum("", "~"),
+        };
+        Ok((day, periods))
     }
 
     /// The current local day and each provider's totals for it, all roles summed (P1.6 I4).
@@ -387,13 +457,7 @@ impl Store {
             let totals = self.usage_totals(provider)?;
             let mut sum = RoleTotals::default();
             for t in totals.days.get(&day).into_iter().flat_map(BTreeMap::values) {
-                sum.calls += t.calls;
-                sum.attempts += t.attempts;
-                sum.input_tokens += t.input_tokens;
-                sum.output_tokens += t.output_tokens;
-                sum.cached_input_tokens += t.cached_input_tokens;
-                sum.cache_write_tokens = both(sum.cache_write_tokens, t.cache_write_tokens);
-                sum.unknown_token_calls += t.unknown_token_calls;
+                sum.add(t);
             }
             out.push((provider, sum));
         }
@@ -401,5 +465,18 @@ impl Store {
     }
 }
 
-/// Called after every recorded model call (P1.6 I4).
+/// The day before `day` and the Monday of its week.
+fn day_before_and_monday(day: &str) -> Option<(String, String)> {
+    let mut parts = day.splitn(3, '-');
+    let year = parts.next()?.parse().ok()?;
+    let month: u8 = parts.next()?.parse().ok()?;
+    let date = parts.next()?.parse().ok()?;
+    let date = time::Date::from_calendar_date(year, month.try_into().ok()?, date).ok()?;
+    let into_week = date.weekday().number_days_from_monday();
+    let text = |d: time::Date| format!("{:04}-{:02}-{:02}", d.year(), u8::from(d.month()), d.day());
+    let monday = date.checked_sub(time::Duration::days(i64::from(into_week)))?;
+    Some((text(date.previous_day()?), text(monday)))
+}
+
+/// Called when a provider's use or limits may have changed (P1.6 I4, b6 PR3).
 pub type UsageListener = std::sync::Arc<dyn Fn() + Send + Sync>;

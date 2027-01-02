@@ -1234,7 +1234,12 @@ impl Loop {
                 .await;
             return Ok(Decided::Run(Box::new(Plan::of(judged, true))));
         } else {
-            PromptStop::JudgeUnavailable { cause }
+            let is_limit = matches!(cause, JudgeCause::DailyLimit | JudgeCause::LimitUnreadable);
+            let model = self.services.auto.judge.strong_model();
+            let limit = model
+                .filter(|_| is_limit)
+                .map(|m| svapna_provider::provider_of(&m));
+            PromptStop::JudgeUnavailable { cause, limit }
         };
         let spec = PromptSpec {
             offers: auto::offers(Some(&stop), &verdict, offer, table),

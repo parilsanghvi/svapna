@@ -22,6 +22,7 @@ import type { GateResult } from "./GateResult";
 import type { HarnessNoteKind } from "./HarnessNoteKind";
 import type { JudgeCause } from "./JudgeCause";
 import type { LeftOut } from "./LeftOut";
+import type { LimitStop } from "./LimitStop";
 import type { MessageRole } from "./MessageRole";
 import type { OutsideAsk } from "./OutsideAsk";
 import type { OutsideLine } from "./OutsideLine";
@@ -214,7 +215,11 @@ auth?: AuthStop | null,
 /**
  * What was declined, for `declined` (Claude C3 D1).
  */
-declined?: DeclineStop | null, } | { "type": "cancelRequested", 
+declined?: DeclineStop | null, 
+/**
+ * The limit, for `dailyLimit` and `limitUnreadable` (b6 PR4).
+ */
+limit?: LimitStop | null, } | { "type": "cancelRequested", 
 /**
  * The task.
  */

@@ -24,11 +24,12 @@ use svapna_dream::{
 };
 use svapna_memory::{Date, StateName};
 use svapna_protocol::{
-    DreamActivity, DreamChangedParams, DreamNowParams, DreamNowRefusal, DreamNowResult,
-    DreamStatus, DreamStatusParams, DreamWhy, Secret, WindowOpenParams, WindowOpenResult, method,
+    DreamActivity, DreamChangedParams, DreamNowParams, DreamNowRefusal, DreamNowResult, DreamSize,
+    DreamStatus, DreamStatusParams, DreamWhy, ProviderId, Secret, WindowOpenParams,
+    WindowOpenResult, method,
 };
 use svapna_provider::{Clock, provider_of};
-use svapna_store::{Config, DreamSettings, Store, parse_rfc3339, rfc3339_utc};
+use svapna_store::{Config, DreamSettings, LimitsFile, Store, parse_rfc3339, rfc3339_utc};
 use svapna_winsys::power::PowerNotice;
 use tokio::sync::{Notify, oneshot, watch};
 use tokio::time::Instant;
@@ -278,6 +279,11 @@ impl Dreams {
         !self.board.is_trial && self.board.known().settings.enabled == Some(true)
     }
 
+    /// The user changed a daily limit, so a dream that waits for midnight is looked at again (b6 D5).
+    pub fn limits_moved(&self) {
+        self.board.changed.notify_one();
+    }
+
     /// Ends the model steps of tonight's dream, also of one that only waits; does nothing when there is none (D10a SM1). Blocking.
     fn stop_tonight(&self, state: &DreamState) {
         let one = locked(&self.choosing);
@@ -394,6 +400,16 @@ pub async fn now(shared: Arc<Shared>, params: Option<Value>) -> Result<Value, Ch
         (answer, board.is_ready(&board.known()))
     })
     .await?;
+    let (provider, size) = match answer {
+        NowAnswer::LimitUnreadable(provider) | NowAnswer::DailyLimit(provider) => {
+            (Some(provider), None)
+        }
+        NowAnswer::LimitTooSmall(provider, tokens) => {
+            let size = tokens.map(|(needed, share)| DreamSize { needed, share });
+            (Some(provider), size)
+        }
+        _ => (None, None),
+    };
     let why = refusal(answer).map(|why| match why {
         DreamNowRefusal::ProviderNotAgreed if !is_ready => DreamNowRefusal::NotReady,
         why => why,
@@ -401,6 +417,8 @@ pub async fn now(shared: Arc<Shared>, params: Option<Value>) -> Result<Value, Ch
     let result = DreamNowResult {
         started: why.is_none(),
         why,
+        provider,
+        size,
     };
     serde_json::to_value(result).map_err(|_| ChatError::Internal)
 }
@@ -417,6 +435,7 @@ const fn idle(cap: u64) -> DreamStatus {
     DreamStatus {
         state: DreamActivity::Idle,
         why: None,
+        provider: None,
         step: None,
         next: None,
         tokens: 0,
@@ -595,10 +614,14 @@ impl Board {
         let since_input = self.pc.since_input().unwrap_or_default();
         let settings = &known.settings;
         // Without any yes the model in use doesn't matter, and asking for it would read the key store at every look.
-        let agreed = !settings.agreed.is_empty() && {
-            let dream = self.models(known).dream;
-            self.is_agreed(known, &dream) && self.models.may_dream(&dream)
-        };
+        let dream = (!settings.agreed.is_empty()).then(|| self.models(known).dream);
+        let agreed = dream
+            .as_ref()
+            .is_some_and(|dream| self.is_agreed(known, dream) && self.models.may_dream(dream));
+        // Without a readable file the yes is unknown too, so the provider doesn't matter (b6 L11).
+        let is_lost = self.store.daily_limits().file == LimitsFile::Unreadable;
+        let provider = dream.as_deref().map(provider_of);
+        let provider = provider.or(is_lost.then_some(ProviderId::Gemini));
         DreamFacts {
             now: self.wall().now(),
             tick,
@@ -620,6 +643,7 @@ impl Board {
             stopped: known.stopped.is_some()
                 && known.stopped == night_of(self.wall(), self.wall().now()),
             finish: known.finish,
+            daily: provider.and_then(|provider| self.standing.daily(&self.store, provider)),
         }
     }
 
@@ -686,6 +710,8 @@ impl Board {
                     WaitingFor::Provider if !self.is_ready(known) => DreamWhy::NotReady,
                     why => wire_why(why),
                 });
+                let daily = facts.daily.filter(|_| why == WaitingFor::DailyLimit);
+                status.provider = daily.map(|daily| daily.provider);
                 if why == WaitingFor::Retry {
                     status.next = until.map(|until| next_try(known, &facts, until));
                 }
@@ -730,6 +756,9 @@ impl Board {
         let answer = answer_now(&facts, working, used, usable && !self.is_over.load(Relaxed));
         if matches!(answer, NowAnswer::Started | NowAnswer::AlreadyRunning) {
             known.wish = true;
+        }
+        if answer == NowAnswer::Started {
+            self.standing.wished();
         }
         if known.purge {
             known.clean = true;
@@ -905,6 +934,9 @@ fn refusal(answer: NowAnswer) -> Option<DreamNowRefusal> {
         NowAnswer::PurgeWaiting => DreamNowRefusal::PurgeWaiting,
         NowAnswer::MemoryHeld => DreamNowRefusal::MemoryHeld,
         NowAnswer::MemoryUnavailable => DreamNowRefusal::MemoryUnavailable,
+        NowAnswer::LimitUnreadable(_) => DreamNowRefusal::LimitUnreadable,
+        NowAnswer::LimitTooSmall(..) => DreamNowRefusal::LimitTooSmall,
+        NowAnswer::DailyLimit(_) => DreamNowRefusal::DailyLimit,
         NowAnswer::CapUsed => DreamNowRefusal::CapUsed,
         NowAnswer::DreamStateUnavailable => DreamNowRefusal::DreamStateUnavailable,
     })
@@ -920,6 +952,7 @@ fn wire_why(why: WaitingFor) -> DreamWhy {
         WaitingFor::Off => DreamWhy::Off,
         WaitingFor::Provider => DreamWhy::Provider,
         WaitingFor::Purge => DreamWhy::Purge,
+        WaitingFor::DailyLimit => DreamWhy::DailyLimit,
     }
 }
 

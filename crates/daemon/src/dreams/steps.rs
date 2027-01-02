@@ -107,6 +107,7 @@ impl Dreaming {
             Some(Over::Declined) => Some(NotDoneWhy::Declined),
             Some(Over::Auth) => Some(NotDoneWhy::AuthFailed),
             Some(Over::Model) => Some(NotDoneWhy::ModelNotFound),
+            Some(Over::DailyLimit(daily)) => Some(NotDoneWhy::of_daily(&daily)),
             Some(Over::Stopped) | None => None,
         });
     }

@@ -83,8 +83,12 @@ pub enum CompletionSource {
 pub enum CompletionCause {
     /// A rate limit the retry didn't clear.
     RateLimited,
-    /// The provider's daily quota, or the user's own.
+    /// The provider's daily quota.
     QuotaExhausted,
+    /// The user's own daily limit is reached (b6 R7).
+    DailyLimit,
+    /// The user's own daily limit can't be kept (b6 R7).
+    LimitUnreadable,
     /// No response in time.
     Timeout,
     /// A temporary failure.

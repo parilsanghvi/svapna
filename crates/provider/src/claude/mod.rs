@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use svapna_protocol::{ProviderId, Secret};
+use svapna_store::{Looked, Pass};
 use tokio::sync::mpsc;
 
 use self::errors::{Private, Verdict};
@@ -136,9 +137,9 @@ impl Provider for ClaudeProvider {
         model::capabilities(model)
     }
 
-    fn call(&self, request: CallRequest) -> Call {
+    fn call(&self, request: CallRequest, pass: Pass) -> Call {
         let (events, received) = mpsc::unbounded_channel();
-        let usage = UsageHandle::new();
+        let usage = UsageHandle::of(pass);
         let driver = self.driver(request, events, usage.clone());
         Call {
             events: EventStream::new(received, Box::pin(driver.run())),
@@ -146,15 +147,15 @@ impl Provider for ClaudeProvider {
         }
     }
 
-    fn decide(&self, _request: DecideRequest) -> Decide {
+    fn decide(&self, _request: DecideRequest, pass: Pass) -> Decide {
         let refused = invalid("the model does not answer yes-or-no questions");
         Decide {
             future: Box::pin(std::future::ready(Err(refused))),
-            usage: UsageHandle::new(),
+            usage: UsageHandle::of(pass),
         }
     }
 
-    fn count(&self, request: CallRequest) -> Counted {
+    fn count(&self, request: CallRequest, _looked: &Looked) -> Counted {
         let (events, _) = mpsc::unbounded_channel();
         let driver = self.driver(request, events, UsageHandle::new());
         Box::pin(async move { driver.count().await })

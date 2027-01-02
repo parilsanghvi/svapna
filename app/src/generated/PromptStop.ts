@@ -5,6 +5,7 @@ import type { AutoStage } from "./AutoStage";
 import type { BlockEntry } from "./BlockEntry";
 import type { JudgeCause } from "./JudgeCause";
 import type { PermissionReason } from "./PermissionReason";
+import type { ProviderId } from "./ProviderId";
 
 /**
  * Why a prompt stopped (A3 P2).
@@ -45,7 +46,11 @@ cause: JudgeCause, } | { "kind": "judgeUnavailable",
 /**
  * Why.
  */
-cause: JudgeCause, } | { "kind": "degraded", 
+cause: JudgeCause, 
+/**
+ * Whose daily limit, for its two causes (b6 R6).
+ */
+limit?: ProviderId, } | { "kind": "degraded", 
 /**
  * Every cause that holds, in D1's order.
  */

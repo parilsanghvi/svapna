@@ -20,6 +20,7 @@ use crate::project_config::{ProjectConfigProposal, ReviewLevel};
 use crate::provider::{AuthStop, DeclineStop, ProviderId};
 use crate::review::{ReviewAnswer, ReviewCardTask, ReviewReason, ReviewSection, TaskReview};
 use crate::tool_servers::{OutsideAsk, OutsideLine, OutsideResult, OutsideStage};
+use crate::usage::LimitStop;
 use crate::workspace::{TaskFlag, WorkspaceState};
 
 /// Params of `chat.create` (M1): the folder the chat works in.
@@ -440,6 +441,10 @@ pub enum StopReason {
     CommitFailed,
     /// An onboarding run reached a limit with no proposal, or could not start (O7 R9, H10).
     OnboardingLimit,
+    /// The user's own daily limit is reached (b6 R1).
+    DailyLimit,
+    /// The user's own daily limit, or today's use, can't be read (b6 R1).
+    LimitUnreadable,
 }
 
 /// Params of `chat.cancel` (P1.5 S1).
@@ -850,6 +855,9 @@ pub enum ChatEvent {
         /// What was declined, for `declined` (Claude C3 D1).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         declined: Option<DeclineStop>,
+        /// The limit, for `dailyLimit` and `limitUnreadable` (b6 PR4).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<LimitStop>,
     },
     /// The user asked to stop (`chat.cancel` or Quit); stored first so a restart sees a user stop (W1).
     CancelRequested {

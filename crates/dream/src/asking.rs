@@ -35,7 +35,7 @@ pub(crate) async fn ask(
         let input = u64::try_from(bytes / BYTES_A_TOKEN).unwrap_or(u64::MAX);
         let most = input.saturating_add(ask.output_limit.into());
         if !caller.fits(ask.phase, &[most])? {
-            return Ok(Got::NoRoom);
+            return Ok(caller.held().map_or(Got::NoRoom, Got::Stop));
         }
     }
     let whole = |reply: &Reply| reply.is_whole().then(|| keep(&reply.text))?;

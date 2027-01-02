@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use svapna_provider::{DecideAnswer, FinishKind, ProviderError, Usage};
+use svapna_store::NoRoom;
 
 /// Which stage gave an allow (J1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -19,8 +20,12 @@ pub enum Stage {
 pub enum FailureCause {
     /// A 429 the retry policy didn't clear.
     RateLimited,
-    /// A per-day 429, or svapna's own quota stop.
+    /// A per-day 429.
     QuotaExhausted,
+    /// The user's own daily limit is reached; no call was made (b6 R6).
+    DailyLimit,
+    /// The user's own daily limit can't be kept; no call was made (b6 R6).
+    LimitUnreadable,
     /// No response within the deadline.
     Timeout,
     /// A 5xx or a network failure.
@@ -50,6 +55,15 @@ pub enum FailureCause {
 }
 
 impl FailureCause {
+    /// The cause a check without room gives (b6 R6).
+    #[must_use]
+    pub const fn from_no_room(why: &NoRoom) -> Self {
+        match why {
+            NoRoom::Reached { .. } => Self::DailyLimit,
+            NoRoom::Unreadable(_) => Self::LimitUnreadable,
+        }
+    }
+
     /// The cause a provider error gives (X1, X2); a tool call from a judge call, which declares none, counts as a malformed answer.
     #[must_use]
     pub const fn from_error(error: &ProviderError) -> Self {

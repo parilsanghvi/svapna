@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::provider::ProviderId;
+
 /// Params of `dream.now` (D6 N1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -20,6 +22,27 @@ pub struct DreamNowResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub why: Option<DreamNowRefusal>,
+    /// With the three about a limit: whose.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub provider: Option<ProviderId>,
+    /// With `limitTooSmall`: what a dream needs, once a request was measured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub size: Option<DreamSize>,
+}
+
+/// The tokens a dream needs, and what its share of the user's daily limit is (b6 D8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DreamSize {
+    /// The room one request needs.
+    #[ts(type = "number")]
+    pub needed: u64,
+    /// A fifth of the limit.
+    #[ts(type = "number")]
+    pub share: u64,
 }
 
 /// Why `dream.now` starts nothing (D6 N3).
@@ -43,6 +66,12 @@ pub enum DreamNowRefusal {
     MemoryHeld,
     /// Memory can't be used.
     MemoryUnavailable,
+    /// The user's own daily limit leaves no room for a dream today (b6 D5c).
+    DailyLimit,
+    /// The user's own daily limit can't be kept (b6 D5c).
+    LimitUnreadable,
+    /// The user's own daily limit is too small for a dream (b6 D8).
+    LimitTooSmall,
     /// Tonight's tokens are used up.
     CapUsed,
     /// What dreams remember can't be used.
@@ -66,6 +95,10 @@ pub struct DreamStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub why: Option<DreamWhy>,
+    /// With `dailyLimit`: whose (b6 PR4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub provider: Option<ProviderId>,
     /// The step, while it runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -120,6 +153,8 @@ pub enum DreamWhy {
     Purge,
     /// A svapna whose dreams have been tried with the model's provider (Claude C3 J5).
     NotReady,
+    /// The day's count of the user's own daily limit to start over (b6 D5).
+    DailyLimit,
 }
 
 /// Params of `window.open`: a window of svapna is there until its connection ends (D6 S8).

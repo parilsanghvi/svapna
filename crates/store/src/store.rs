@@ -22,7 +22,7 @@ pub struct Store {
     pub(crate) checked: Checked,
     pub(crate) chats: Mutex<HashMap<ChatId, Arc<Mutex<ChatSlot>>>>,
     pub(crate) usage: Mutex<HashMap<Provider, UsageTotals>>,
-    pub(crate) usage_listener: Mutex<Option<crate::usage::UsageListener>>,
+    pub(crate) desk: Arc<crate::limits::Desk>,
     pub(crate) pending_lock: Mutex<()>,
     /// Held while `config.toml` is read, edited and written, so that no change undoes another.
     pub(crate) config_lock: Mutex<()>,
@@ -48,11 +48,11 @@ impl Store {
     pub fn with_clock(root: impl Into<PathBuf>, clock: Arc<dyn Clock>) -> Self {
         Self {
             root: root.into(),
+            desk: crate::limits::Desk::new(Arc::clone(&clock)),
             clock,
             checked: Checked::default(),
             chats: Mutex::new(HashMap::new()),
             usage: Mutex::new(HashMap::new()),
-            usage_listener: Mutex::new(None),
             pending_lock: Mutex::new(()),
             config_lock: Mutex::new(()),
         }

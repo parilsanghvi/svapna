@@ -137,6 +137,10 @@ pub fn stop_phrase(reason: StopReason, provider: ProviderId) -> String {
         StopReason::InterruptedByRestart => "svapna was restarted",
         StopReason::CommitFailed => "the task's commit failed",
         StopReason::OnboardingLimit => "the setup run reached its limit",
+        StopReason::DailyLimit => return format!("the user's daily limit for {name} is reached"),
+        StopReason::LimitUnreadable => {
+            return format!("the user's daily limit for {name} can't be read");
+        }
     };
     phrase.to_owned()
 }
