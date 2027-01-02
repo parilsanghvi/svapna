@@ -13,7 +13,7 @@ use svapna_daemon_lib::provider::{
     MemoryKeyStore, ResponseBody, TokioClock, Transport, TransportError,
 };
 use svapna_daemon_lib::test_support::{TestDaemon, TestOptions, TestParts};
-use svapna_daemon_lib::{AutoSetup, ModelSeams};
+use svapna_daemon_lib::{AutoSetup, ModelSeams, PictureSeams};
 use svapna_protocol::{ProviderId, Secret};
 use svapna_store::ChatId;
 use tokio::sync::Semaphore;
@@ -157,6 +157,8 @@ pub struct How {
     pub clones: Option<PathBuf>,
     /// The judge in place of the daemon's own.
     pub judge: Option<Arc<dyn AutoJudge>>,
+    /// What cleans pictures, and the models that read them (b8).
+    pub pictures: PictureSeams,
 }
 
 impl How {
@@ -303,6 +305,7 @@ impl T {
                 }),
                 claude: Some(Arc::new(door.clone())),
                 models: Some(how.models),
+                pictures: Some(how.pictures.clone()),
                 ..TestOptions::default()
             },
         )
