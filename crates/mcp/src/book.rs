@@ -331,8 +331,8 @@ impl Inner {
     }
 
     /// Adds what is secret of a kept value, with its name.
-    fn see(&mut self, kept: &Secret, place: Place<'_>) {
-        for part in parts::of(kept, place) {
+    fn see(&mut self, kept: &Secret, place: Place<'_>, name: &str) {
+        for part in parts::of(kept, place, name) {
             if !self.seen.iter().any(|(_, seen)| *seen == part) {
                 self.seen.push((parts::name(place).to_owned(), part));
             }
@@ -818,7 +818,7 @@ impl ToolServerBook {
                     .keys
                     .read(&kept_id(server, value), &server.purpose(place))
                 {
-                    Ok(kept) => inner.see(&kept, place),
+                    Ok(kept) => inner.see(&kept, place, server.name_of(value, place)),
                     Err(NoValue::EnterAgain) => {}
                     Err(NoValue::Unavailable) => outcome = Err(NoValue::Unavailable),
                 }
