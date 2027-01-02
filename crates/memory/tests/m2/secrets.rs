@@ -483,7 +483,7 @@ fn t433_01_what_a_tombstone_withholds() {
             let forged = next(
                 &base,
                 &|gone| Tombstone {
-                    digest: hash_of("another"),
+                    digest: hash_of(&"d".repeat(64)),
                     ..gone.withheld(&secrets)
                 },
                 why,
