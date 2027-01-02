@@ -680,7 +680,7 @@ export function providerUsageCopy(u: ProviderUsage, name: string | null) {
     u.cacheWriteTokens == null
       ? ""
       : `, ${compact(u.cacheWriteTokens)} written`;
-  return `${name === null ? "" : `${name} `}${compact(u.calls)} calls · ${compact(u.inputTokens)} in (${compact(u.cachedInputTokens)} cached${written}) · ${compact(u.outputTokens)} out`;
+  return `${name === null ? "" : `${name} `}${u.calls === 1 ? "1 call" : `${compact(u.calls)} calls`} · ${compact(u.inputTokens)} in (${compact(u.cachedInputTokens)} cached${written}) · ${compact(u.outputTokens)} out`;
 }
 
 export const USAGE_COPY = {

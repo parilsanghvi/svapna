@@ -61,6 +61,10 @@ pub(crate) enum Compound {
     /// `if`, `while`, `until`, `for` and `case`: header words and the bodies.
     Block {
         header: Vec<String>,
+        /// The name a `for … in` loop sets.
+        variable: Option<String>,
+        /// The patterns of a `case`.
+        patterns: Vec<String>,
         arithmetic: Vec<String>,
         bodies: Vec<Script>,
     },
@@ -95,7 +99,7 @@ pub(crate) enum Target {
     Word(String),
     Fd,
     Substitution(Script),
-    Body(String),
+    Body { text: String, end: String },
 }
 
 /// One redirect.
@@ -196,7 +200,10 @@ fn from_redirect(r: &ast::IoRedirect) -> Redirect {
         }
         ast::IoRedirect::HereDocument(_, doc) => Redirect {
             op: RedirOp::HereDoc,
-            target: Target::Body(doc.doc.value.clone()),
+            target: Target::Body {
+                text: doc.doc.value.clone(),
+                end: doc.here_end.value.clone(),
+            },
         },
         ast::IoRedirect::HereString(_, w) => Redirect {
             op: RedirOp::HereString,
@@ -266,6 +273,8 @@ fn from_compound(cc: &ast::CompoundCommand) -> Compound {
         ast::CompoundCommand::Arithmetic(a) => Compound::Arithmetic(a.expr.value.clone()),
         ast::CompoundCommand::ArithmeticForClause(f) => Compound::Block {
             header: Vec::new(),
+            variable: None,
+            patterns: Vec::new(),
             arithmetic: [&f.initializer, &f.condition, &f.updater]
                 .into_iter()
                 .flatten()
@@ -277,11 +286,20 @@ fn from_compound(cc: &ast::CompoundCommand) -> Compound {
         ast::CompoundCommand::Subshell(s) => Compound::Subshell(from_list(&s.list)),
         ast::CompoundCommand::ForClause(f) => Compound::Block {
             header: f.values.iter().flatten().map(|w| w.value.clone()).collect(),
+            variable: Some(f.variable_name.clone()),
+            patterns: Vec::new(),
             arithmetic: Vec::new(),
             bodies: vec![from_list(&f.body.list)],
         },
         ast::CompoundCommand::CaseClause(c) => Compound::Block {
             header: vec![c.value.value.clone()],
+            variable: None,
+            patterns: c
+                .cases
+                .iter()
+                .flat_map(|item| &item.patterns)
+                .map(|p| p.value.clone())
+                .collect(),
             arithmetic: Vec::new(),
             bodies: c
                 .cases
@@ -299,6 +317,8 @@ fn from_compound(cc: &ast::CompoundCommand) -> Compound {
             }
             Compound::Block {
                 header: Vec::new(),
+                variable: None,
+                patterns: Vec::new(),
                 arithmetic: Vec::new(),
                 bodies,
             }
@@ -307,6 +327,8 @@ fn from_compound(cc: &ast::CompoundCommand) -> Compound {
         | ast::CompoundCommand::UntilClause(ast::WhileOrUntilClauseCommand(cond, body, _)) => {
             Compound::Block {
                 header: Vec::new(),
+                variable: None,
+                patterns: Vec::new(),
                 arithmetic: Vec::new(),
                 bodies: vec![from_list(cond), from_list(&body.list)],
             }
