@@ -131,6 +131,8 @@ pub struct Keys {
     pub reads: Arc<AtomicUsize>,
     /// A look is its step `key`.
     pub steps: Steps,
+    /// The tool server whose kept values can't be read now.
+    pub locked: Arc<Mutex<Option<String>>>,
 }
 
 impl Keys {
@@ -141,6 +143,15 @@ impl Keys {
     pub fn break_it(&self, broken: bool) {
         self.broken.store(broken, Ordering::SeqCst);
     }
+
+    pub fn lock_server(&self, server: Option<&str>) {
+        *self.locked.lock().expect("a server") = server.map(str::to_owned);
+    }
+
+    fn is_locked(&self, entry: &KeyEntry) -> bool {
+        let locked = self.locked.lock().expect("a server");
+        locked.as_ref().is_some_and(|id| entry.user.contains(id))
+    }
 }
 
 impl KeyStore for Keys {
@@ -150,7 +161,7 @@ impl KeyStore for Keys {
             self.reads.fetch_add(1, Ordering::SeqCst);
             self.steps.pass("key");
         }
-        if self.broken.load(Ordering::SeqCst) {
+        if self.broken.load(Ordering::SeqCst) || self.is_locked(entry) {
             return Err(KeyStoreError::Unavailable);
         }
         self.inner.get(entry)

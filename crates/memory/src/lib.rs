@@ -56,6 +56,6 @@ pub use resolve::{
 };
 pub use state::{LiveRef, MemoryStatus, RepoState, StateCell, StateName, UnavailableReason};
 pub use text::{BadCharacter, TextKind, check_text, escape_line};
-pub use tombstone::{DeleteReason, Tombstone};
+pub use tombstone::{DeleteReason, Tombstone, WITHHELD};
 pub use trailers::{Action, Actor, Trailers};
 pub use write::{Change, ChangeSet, MAX_CHANGES};

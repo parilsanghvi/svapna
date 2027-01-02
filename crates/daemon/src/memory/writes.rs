@@ -7,8 +7,8 @@ use std::time::{Instant, SystemTime};
 use svapna_dream::{Behind, without_chat};
 use svapna_memory::{
     Action, Actor, Change, CommitId, EntryState, FileEntry, Hash, Header, MAX_HISTORY, MemoryError,
-    MemoryPath, NodeFile, NodeId, NotNow, Record, RefResult, Scope, TreeView, WriteInputs,
-    new_refs,
+    MemoryPath, NodeFile, NodeId, NotNow, PathKind, Record, RedactionValues, RefResult, Scope,
+    Tombstone, TreeView, WriteInputs, new_refs,
 };
 use svapna_protocol::{
     MemoryCreateParams, MemoryDeleteParams, MemoryDeletePreviewParams, MemoryDeletePreviewResult,
@@ -88,6 +88,8 @@ fn check_scope(call: &Call, scope: &Scope) -> Result<(), Refusal> {
 struct Write<'c> {
     call: &'c Call,
     base: CommitId,
+    /// Whether the user calls a memory of a dream's wrong, so that nothing may keep it (V2.5 D10a RJ2).
+    rejects: bool,
 }
 
 impl<'c> Write<'c> {
@@ -104,7 +106,11 @@ impl<'c> Write<'c> {
         if now != base {
             return Err(Refusal::stale(now));
         }
-        Ok(Self { call, base })
+        Ok(Self {
+            call,
+            base,
+            rejects: false,
+        })
     }
 
     /// The id of an index that may have to be made, when the memory is on the bench and the user may take it from there (V2.5 D10a SM6).
@@ -136,7 +142,11 @@ impl<'c> Write<'c> {
         &self,
         plan: impl FnOnce(&Graph<'_>, SystemTime) -> Result<Plan, NoPlan>,
     ) -> Result<Ready, Refusal> {
-        let Self { call, base } = *self;
+        let Self {
+            call,
+            base,
+            rejects,
+        } = *self;
         let tree = view(call, base)?;
         let kept = kept_headers(call);
         let now = call.shared.store.clock().now();
@@ -149,7 +159,11 @@ impl<'c> Write<'c> {
         let ready = Ready {
             base,
             ids,
-            by: By::Action(action),
+            by: if rejects {
+                By::Rejection
+            } else {
+                By::Action(action)
+            },
             changes,
             inputs: None,
         };
@@ -160,6 +174,8 @@ impl<'c> Write<'c> {
 /// What a commit of the user's says it is.
 enum By {
     Action(Action),
+    /// It takes away what the user called wrong (V2.5 D10a RJ2).
+    Rejection,
     /// It undoes this night (V2.5 D10a UD4).
     Undo(RunId),
     /// It is what goes with this deleted chat (V2.5 D10a CD2).
@@ -191,9 +207,15 @@ impl Ready {
         let action = match self.by {
             By::Action(action) => action,
             By::Undo(_) => Action::Undo,
-            By::ChatDeleted(_) => Action::Delete,
+            By::Rejection | By::ChatDeleted(_) => Action::Delete,
         };
         let values = secret_values(call).ok_or(MemoryRefusal::SecretsUnavailable)?;
+        // Only a memory the user deletes by hand has to lose its secret first (M2 "For other specs").
+        if !matches!(self.by, By::Action(_)) {
+            for change in &mut self.changes {
+                withhold(change, &values).map_err(|error| call.refused(error))?;
+            }
+        }
         let new = new_refs(&self.changes, tree, &values, Some(action));
         let refs = gathered(call, new, Instant::now() + GATHER_LIMIT)?;
         for change in &self.changes {
@@ -218,6 +240,13 @@ impl Ready {
             By::Action(action) => {
                 repo.write(&self.changes, self.base, inputs, Actor::User, *action)
             }
+            By::Rejection => repo.write(
+                &self.changes,
+                self.base,
+                inputs,
+                Actor::User,
+                Action::Delete,
+            ),
             By::Undo(run) => repo.write_undo(&self.changes, self.base, inputs, run),
             By::ChatDeleted(chat) => {
                 repo.write_chat_deleted(&self.changes, self.base, inputs, chat)
@@ -234,6 +263,17 @@ impl Ready {
     }
 }
 
+/// Takes the texts with a secret out of a new tombstone.
+fn withhold(change: &mut Change, values: &RedactionValues) -> Result<(), MemoryError> {
+    if let Change::Put { path, bytes } = change
+        && path.kind() == PathKind::Tombstone
+    {
+        let stone = Tombstone::parse(path, bytes)?.withheld(values);
+        *bytes = stone.to_bytes(path)?;
+    }
+    Ok(())
+}
+
 /// A memory of a dream's that the user calls wrong, ready to be taken away (V2.5 D10a RJ2).
 pub fn reject(
     call: &Call,
@@ -242,7 +282,10 @@ pub fn reject(
     orphans: Option<&MemoryOrphans>,
 ) -> Result<Ready, Refusal> {
     let choice = orphans.map(choice_in).transpose()?;
-    let write = Write::begin(call, head, [scope])?;
+    let write = Write {
+        rejects: true,
+        ..Write::begin(call, head, [scope])?
+    };
     // The number alone doesn't tell whether those are the ones the user saw.
     if shown != head && matches!(choice, Some(Orphans::Delete(_))) {
         let kept = kept_headers(call);
@@ -288,7 +331,9 @@ pub fn purge(
     let spare = spare.collect::<Result<Vec<_>, _>>()?;
     let tree = view(call, base)?;
     let now = call.shared.store.clock().now();
-    let changes = without_chat(&tree, behind, spare, now).map_err(|error| call.refused(error))?;
+    let values = secret_values(call).ok_or(MemoryRefusal::SecretsUnavailable)?;
+    let changes = without_chat(&tree, behind, spare, &values, now);
+    let changes = changes.map_err(|error| call.refused(error))?;
     let ready = Ready {
         base,
         ids: Vec::new(),

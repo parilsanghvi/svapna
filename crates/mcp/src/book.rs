@@ -22,6 +22,7 @@ use crate::build::{self, NewValue, Origin};
 use crate::check::{self, Refused};
 use crate::file::{self, EMPTY_LIST, MAX_LIST_BYTES, MAX_SERVERS};
 use crate::kept::{KeptId, KeptValues, NoValue};
+use crate::parts;
 use crate::record::{Record, Unfinished};
 use crate::server::{Arg, Place, Server, Setup, sha256_hex};
 
@@ -224,6 +225,8 @@ struct Inner {
     swept: bool,
     keys_left: u32,
     last_sent: Option<ToolServersStatus>,
+    /// The secrets seen in this run, each with its name, which stay secret once they are replaced or removed.
+    seen: Vec<(String, Secret)>,
 }
 
 /// The tool servers of one svapna home, read lazily and shared by all chats. Every method blocks.
@@ -325,6 +328,15 @@ impl Inner {
             .and_then(|r| r.revisions.get(&server.id))
             .map_or("", String::as_str);
         sha256_hex(format!("{revision}\n{}", server.hash()).as_bytes())
+    }
+
+    /// Adds what is secret of a kept value, with its name.
+    fn see(&mut self, kept: &Secret, place: Place<'_>) {
+        for part in parts::of(kept, place) {
+            if !self.seen.iter().any(|(_, seen)| *seen == part) {
+                self.seen.push((parts::name(place).to_owned(), part));
+            }
+        }
     }
 
     fn record(&mut self) -> &mut Record {
@@ -786,6 +798,35 @@ impl ToolServerBook {
         hidden
     }
 
+    /// The secrets of every server of every project, on or off, each with its name, for what may hold none of them. `None` while one can't be read; one that is gone for good has no text to look for.
+    #[must_use]
+    pub fn secrets(&self) -> Option<Vec<(String, Secret)>> {
+        let mut inner = lock(&self.inner);
+        self.refresh(&mut inner, false);
+        inner.record.as_ref()?;
+        self.see_all(&mut inner).ok()?;
+        Some(inner.seen.clone())
+    }
+
+    /// Adds the secrets of the accepted list to those seen in this run.
+    fn see_all(&self, inner: &mut Inner) -> Result<(), NoValue> {
+        let servers = inner.accepted_servers().to_vec();
+        let mut outcome = Ok(());
+        for server in &servers {
+            for (value, place) in server.kept() {
+                match self
+                    .keys
+                    .read(&kept_id(server, value), &server.purpose(place))
+                {
+                    Ok(kept) => inner.see(&kept, place),
+                    Err(NoValue::EnterAgain) => {}
+                    Err(NoValue::Unavailable) => outcome = Err(NoValue::Unavailable),
+                }
+            }
+        }
+        outcome
+    }
+
     /// One kept value; it goes to `hidden` too, with the parts of it that are secret alone.
     fn kept_value(
         &self,
@@ -926,6 +967,8 @@ impl ToolServerBook {
             .or(inner.file_list())
             .filter(|l| l.servers == after)
             .map_or(change.accepted, |l| l.text.clone());
+        // A value that this change drops stays secret.
+        let _ = self.see_all(inner);
         let now = kept_ids(&after);
         let dropped = kept_ids(inner.accepted_servers())
             .difference(&now)

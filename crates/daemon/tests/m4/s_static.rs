@@ -184,28 +184,43 @@ fn t21_one_way_in() {
     }
 }
 
-/// T-M4-136: a command's list and memory's come from one function.
+/// The text from a function's head to its end.
+#[track_caller]
+fn body_of<'a>(files: &'a [(String, String)], path: &str, head: &str) -> &'a str {
+    let (_, text) = files.iter().find(|(at, _)| at.ends_with(path)).expect(path);
+    let (_, from) = text.split_once(head).expect(head);
+    from.split_once("\n}\n").expect("its end").0
+}
+
+/// T-M4-136: a command's list and memory's come from one function, and every list of the daemon from one place, with the tool servers' secrets in it.
 #[test]
 fn t136_one_function() {
     let agent = sources("crates/agent/src");
     let define = |text: &str| text.matches("fn child_env(").count();
     assert_eq!(agent.iter().map(|(_, text)| define(text)).sum::<usize>(), 1);
-    let (_, env) = agent
+    let list = body_of(&agent, "shell/env.rs", "pub fn redaction_values(");
+    assert!(list.contains("child_env("), "{list}");
+
+    let daemon = sources("crates/daemon/src");
+    let titles = body_of(&daemon, "memory/outside.rs", "pub fn secret_values(");
+    assert!(titles.contains("memory_secrets("), "{titles}");
+    let all = body_of(&daemon, "src/workspaces.rs", "pub fn memory_secrets(");
+    assert!(all.contains("with_servers("), "{all}");
+    let both = body_of(&daemon, "src/workspaces.rs", "pub fn with_servers(");
+    assert!(both.contains("redaction_values("), "{both}");
+    assert!(both.contains(".secrets()?"), "{both}");
+    let waiting = daemon
         .iter()
-        .find(|(path, _)| path.ends_with("shell/env.rs"))
-        .expect("env.rs");
-    let body = env
-        .split("pub fn redaction_values(")
-        .nth(1)
-        .expect("the list");
-    let body = body.split("\n}\n").next().expect("its end");
-    assert!(body.contains("child_env("), "{body}");
-    let outside = sources("crates/daemon/src");
-    let (_, outside) = outside
-        .iter()
-        .find(|(path, _)| path.ends_with("memory/outside.rs"))
-        .expect("it");
-    assert!(outside.contains("redaction_values("));
+        .find(|(path, _)| path.ends_with("src/pending.rs"));
+    assert!(waiting.expect("it").1.contains("with_servers("));
+    for (path, text) in &daemon {
+        if !path.ends_with("src/workspaces.rs") {
+            assert!(
+                !text.contains("redaction_values("),
+                "{path}: a list of its own"
+            );
+        }
+    }
 }
 
 /// T-M4-167: no crate and no setting of its own.

@@ -337,7 +337,7 @@ impl<'a> Run<'a> {
         if let (Record::Node(node), Some(old)) = (&record, &old) {
             self.check_new_refs(path, node, old);
         }
-        if self.is_changed(path) {
+        if self.is_changed(path) && !self.is_relinked(path, &record)? {
             let known = |id: &str| {
                 let id = ProjectId::parse(id).ok().map(Scope::Project);
                 id.is_some_and(|scope| self.names.scopes.contains_key(&scope))
@@ -356,6 +356,25 @@ impl<'a> Run<'a> {
             }
         }
         Ok(true)
+    }
+
+    /// Whether only the links of a file are new, so that it takes up no text it didn't have (SE2).
+    fn is_relinked(&self, path: &'a MemoryPath, record: &Record) -> Result<bool, CantRead<'a>> {
+        let base = self.base.map(|base| base.tree);
+        let base = base.filter(|tree| tree.files().contains_key(path));
+        let (Some(base), Record::Node(node)) = (base, record) else {
+            return Ok(false);
+        };
+        let before = base.record(path).map_err(|_| CantRead(path))?;
+        let Some(Record::Node(before)) = before else {
+            return Ok(false);
+        };
+        let relinked = NodeFile {
+            links: node.links.clone(),
+            updated: node.updated.clone(),
+            ..before
+        };
+        Ok(relinked == *node)
     }
 
     /// The refs the base has under this id; `None` when no ref of this file can be new (CR5).

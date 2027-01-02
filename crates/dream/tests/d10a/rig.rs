@@ -761,7 +761,13 @@ impl Pc {
             let spare = spare.map(|_| w.reader.new_id(head, far()));
             let spare = spare.collect::<Result<Vec<_>, _>>()?;
             let tree = w.reader.tree_view(head, far())?;
-            let changes = without_chat(&tree, &behind, spare, self.home.fc.now())?;
+            let changes = without_chat(
+                &tree,
+                &behind,
+                spare,
+                &WriteInputs::default().values,
+                self.home.fc.now(),
+            )?;
             let inputs = inputs(&self.files(), &changes);
             let chat = cleaning.chat();
             let made = w.mem.write_chat_deleted(&changes, head, &inputs, chat)?;

@@ -12,7 +12,6 @@ use crate::ids::NodeId;
 use crate::layout::{MemoryPath, PathKind, Scope};
 use crate::limits;
 use crate::node::Rel;
-use crate::tombstone::Tombstone;
 
 impl<'a> Run<'a> {
     /// LK1, over the whole tree.
@@ -249,10 +248,7 @@ impl<'a> Run<'a> {
         let Some(Record::Node(node)) = base.tree.record(node).map_err(|_| CantRead(node))? else {
             return Ok(true);
         };
-        let Tombstone {
-            deleted, reason, ..
-        } = tombstone;
-        Ok(*tombstone == Tombstone::because(&node, deleted.clone(), reason.clone()))
+        Ok(tombstone.is_of(&node))
     }
 }
 

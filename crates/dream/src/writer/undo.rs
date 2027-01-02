@@ -325,7 +325,7 @@ pub(crate) fn rests(node: &NodeFile, evidence: &[Evidence]) -> bool {
 }
 
 /// Every text of a memory's file that may hold a secret.
-fn texts(node: &NodeFile) -> impl Iterator<Item = &str> {
+pub(super) fn texts(node: &NodeFile) -> impl Iterator<Item = &str> {
     let own = [&node.title, &node.summary, &node.open_when, &node.body];
     let code = node.code_refs.iter().flat_map(|code| {
         let named = [code.symbol.as_ref(), code.branch.as_ref()];
