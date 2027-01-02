@@ -40,8 +40,14 @@ const CLAUDE_MODEL: &str = "claude-sonnet-5-6";
 struct OneKey(Option<Secret>);
 
 impl KeyStore for OneKey {
-    fn get(&self, _: &KeyEntry) -> Result<Option<Secret>, KeyStoreError> {
-        Ok(self.0.clone())
+    fn get(&self, entry: &KeyEntry) -> Result<Option<Secret>, KeyStoreError> {
+        // The key is Google's; Claude is reached by the sign-in alone.
+        let is_claudes = entry.user.starts_with("claude-");
+        Ok(if is_claudes {
+            Some(Secret::new(NO_KEY.to_owned()))
+        } else {
+            self.0.clone()
+        })
     }
 
     fn set(&self, _: &KeyEntry, _: &Secret) -> Result<(), KeyStoreError> {
