@@ -111,7 +111,7 @@ async fn t62_one_line_per_change() {
     assert!(!log_text().contains(CANARY));
 }
 
-/// T-O9-63 (RW4, RW5): the relay's list, the new reasons and the generated types; V2.3 raises the protocol version once, and O1 did; M4 WT5 raised it again.
+/// T-O9-63 (RW4, RW5): the relay's list, the new reasons and the generated types.
 #[test]
 fn t63_bookkeeping() {
     let relay = read("app/src-tauri/src/relay.rs");
@@ -150,5 +150,4 @@ fn t63_bookkeeping() {
         let text = read(&format!("app/src/generated/{name}.ts"));
         assert!(text.contains(&format!("export type {name} = ")), "{name}");
     }
-    assert_eq!(svapna_protocol::PROTOCOL_VERSION, 28);
 }

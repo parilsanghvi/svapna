@@ -10,7 +10,7 @@ use crate::debate::LEFT_OUT;
 use crate::grouping::Rejected;
 use crate::pending::said_in;
 use crate::purge::{Behind, Cleaner, Resting, behind, evidence_from, hashes, lines_of};
-use crate::writer::{Shelf, before_fresh};
+use crate::writer::{Shelf, before_fresh, held_back};
 
 /// The most memories that are listed, and that go with one chat.
 const MOST: usize = 200;
@@ -44,9 +44,14 @@ impl View<'_> {
         let wanted = hashes(&self.state);
         let gone = evidence_from(self.ledger(), (chat, shape.as_ref()), &wanted);
         let cleaner = Cleaner { chat, gone: &gone };
+        let held_back = match (self.shelf(), self.lens.values) {
+            (Some(files), Some(values)) => held_back(files, &behind, values),
+            _ => 0,
+        };
+        let benched = behind.dropped.len() + held_back;
         let goes = ChatGoes {
             candidates: number(cleaner.count(&self.state)),
-            benched: number(behind.dropped.len()),
+            benched: number(benched),
             lines: number(lines_of(self.dreams, chat)?),
         };
         let items = said_in(&self.state, chat).into_iter();
@@ -83,9 +88,7 @@ impl View<'_> {
             (ChatStays::Rejections, self.has_rejected(store, chat)),
             (
                 ChatStays::Tombstones,
-                !memories.is_empty()
-                    || !behind.dropped.is_empty()
-                    || self.has_buried((chat, shape.as_ref())),
+                !memories.is_empty() || benched > 0 || self.has_buried((chat, shape.as_ref())),
             ),
             (ChatStays::TaskRecords, has_tasks),
         ];

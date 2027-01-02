@@ -145,19 +145,19 @@ pub(super) fn check<'a>(
 }
 
 /// SE: `known_project` says whether an id is already a folder's name in the tree (TQ22).
-pub(super) fn check_secrets<'a>(
-    found: &mut Found<'a>,
+pub(super) fn secrets_of<'a>(
     path: &'a MemoryPath,
     record: &Record,
     secrets: &Secrets<'_>,
     known_project: impl Fn(&str) -> bool,
-) {
+) -> Vec<Finding<'a>> {
+    let mut found = Vec::new();
     for piece in pieces(record) {
         if piece.field == "project" && known_project(&piece.text) {
             continue;
         }
         for name in secrets.names_in(&piece.text) {
-            found.add(
+            found.push(
                 Finding::new(Rule::Secrets, "secret", path)
                     .field(piece.field)
                     .index(piece.index)
@@ -165,6 +165,7 @@ pub(super) fn check_secrets<'a>(
             );
         }
     }
+    found
 }
 
 fn check_piece<'a>(found: &mut Found<'a>, path: &'a MemoryPath, piece: &Piece<'_>) {

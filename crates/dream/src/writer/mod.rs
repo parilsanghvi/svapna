@@ -26,7 +26,7 @@ pub(crate) use build::{bench_event, is_users, probation};
 pub(crate) use commit::before_fresh;
 pub use commit::{Lent, NightEnd};
 pub(crate) use evidence::with_evidence;
-pub use gone::without;
+pub use gone::{held_back, without};
 pub use lift::lift;
 pub use op::{Decision, Decisions, Keep, Op, OpKey, OpKind, Seen, Taken, Ties, approved_hash};
 pub use shelf::Shelf;

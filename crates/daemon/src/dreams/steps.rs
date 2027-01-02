@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Map, Value};
-use svapna_agent::shell::{Hides, redaction_values};
+use svapna_agent::shell::Hides;
 use svapna_dream::bench::Making;
 use svapna_dream::debate::LOGIC;
 use svapna_dream::grouping::{self, Corrections, Grouping, Library, SaidAt, Seen};
@@ -32,7 +32,7 @@ use crate::chats::all_remembered;
 use crate::conn::Shared;
 use crate::memory::MemoryHub;
 use crate::memory::dream::checkout;
-use crate::workspaces::held_keys;
+use crate::workspaces::memory_secrets;
 
 /// How long looking up the night's references to code may take, all projects together.
 const LOOK_UP: Duration = Duration::from_secs(30);
@@ -155,8 +155,7 @@ impl Dreaming {
         let (Some(tonight), Some(day)) = (&self.tonight, day) else {
             return Ok(Some(Stop::Retry));
         };
-        let held = held_keys(shared)().ok_or(DreamError::SecretsUnavailable)?;
-        let secrets = redaction_values(&held);
+        let secrets = memory_secrets(shared).ok_or(DreamError::SecretsUnavailable)?;
         let hides = Hides::new(&secrets).ok_or(DreamError::SecretsUnavailable)?;
         let values = RedactionValues::new(secrets);
         let chats = tonight.facts.chats.iter();
@@ -242,8 +241,7 @@ impl Dreaming {
         let Some((library, files)) = library.flatten() else {
             return Ok(Some(Stop::Retry));
         };
-        let held = held_keys(shared)().ok_or(DreamError::SecretsUnavailable)?;
-        let secrets = redaction_values(&held);
+        let secrets = memory_secrets(shared).ok_or(DreamError::SecretsUnavailable)?;
         let hides = Hides::new(&secrets).ok_or(DreamError::SecretsUnavailable)?;
         let (state, facts) = (&tonight.state.ledger, &tonight.facts);
         let corrections = Corrections::of(state, &tonight.labels);
@@ -444,8 +442,8 @@ impl Around<'_> {
 
 /// The values that may go nowhere, as they are now.
 pub(super) fn values(shared: &Shared) -> Result<RedactionValues, DreamError> {
-    let held = held_keys(shared)().ok_or(DreamError::SecretsUnavailable)?;
-    Ok(RedactionValues::new(redaction_values(&held)))
+    let secrets = memory_secrets(shared).ok_or(DreamError::SecretsUnavailable)?;
+    Ok(RedactionValues::new(secrets))
 }
 
 pub(super) fn name_of(shared: &Shared, project: &ProjectId) -> String {

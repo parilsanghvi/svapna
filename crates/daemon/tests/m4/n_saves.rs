@@ -69,7 +69,7 @@ fn body_edit(t: &Files, at: &str, body: &str) -> Value {
 }
 
 /// The `n`th of seven writes, each of which works on what the ones before it left.
-async fn write_no(w: &W, a: &mut C, n: usize) -> (&'static str, Value) {
+pub async fn write_no(w: &W, a: &mut C, n: usize) -> (&'static str, Value) {
     let live = w.live();
     let t = tree_at(w, &live);
     let (method, params) = match n {

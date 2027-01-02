@@ -39,11 +39,11 @@ const W1: &str = "mrww0001";
 const W2: &str = "mrww0002";
 
 /// A memory under IDX that has been live for a while.
-fn keep_live(setup: &mut Setup, node: &str, title: &str, said: &[Said]) {
+pub fn keep_live(setup: &mut Setup, node: &str, title: &str, said: &[Said]) {
     keep_under(setup, &live(IDX), (node, title), said);
 }
 
-fn keep_under(setup: &mut Setup, parent: &str, (node, title): (&str, &str), said: &[Said]) {
+pub fn keep_under(setup: &mut Setup, parent: &str, (node, title): (&str, &str), said: &[Said]) {
     setup.files.add(&live(node), convention(title, said));
     setup.files.join(parent, opens([node]));
     setup.changes.push(score(node, 50_000));
@@ -51,7 +51,7 @@ fn keep_under(setup: &mut Setup, parent: &str, (node, title): (&str, &str), said
 }
 
 /// A memory of tonight or the nights before, that waits on the bench.
-fn keep_benched(setup: &mut Setup, node: &str, file: svapna_memory::NodeFile, said: &[Said]) {
+pub fn keep_benched(setup: &mut Setup, node: &str, file: svapna_memory::NodeFile, said: &[Said]) {
     let kind = match file.kind {
         Kind::AiFailure => "aiFailure",
         _ => "convention",
@@ -141,17 +141,17 @@ fn trace(home: &std::path::Path, run: &str) -> PathBuf {
     file
 }
 
-fn with_ticks(chat: &str, memories: &[&str], items: &[&str]) -> Value {
+pub fn with_ticks(chat: &str, memories: &[&str], items: &[&str]) -> Value {
     json!({ "chatId": chat, "memories": memories, "items": items })
 }
 
-async fn delete(dd: &mut Dd, chat: &str, memories: &[&str], items: &[&str]) {
+pub async fn delete(dd: &mut Dd, chat: &str, memories: &[&str], items: &[&str]) {
     let done = ok(&mut dd.a, "chat.delete", with_ticks(chat, memories, items)).await;
     assert_eq!(done["deleted"], true, "{done}");
 }
 
 /// What is written down about a deleted chat.
-fn deleted(home: &std::path::Path, chat: &str) -> Value {
+pub fn deleted(home: &std::path::Path, chat: &str) -> Value {
     let file = home.join("chats").join(chat).join("deleted.json");
     let text = std::fs::read_to_string(file);
     text.map_or(Value::Null, |text| {
@@ -160,7 +160,7 @@ fn deleted(home: &std::path::Path, chat: &str) -> Value {
 }
 
 /// Waits until nothing is left to clean after this chat.
-async fn cleaned(dd: &Dd, chat: &str) {
+pub async fn cleaned(dd: &Dd, chat: &str) {
     dd.settle().await;
     let home = dd.home().to_path_buf();
     until("the cleaning", || {

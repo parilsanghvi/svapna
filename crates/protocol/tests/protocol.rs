@@ -426,3 +426,134 @@ fn t_c5_the_fields_the_window_gained() {
     assert_eq!(said(Some(0))["cacheWriteTokens"], json!(0));
     assert!(said(None).get("cacheWriteTokens").is_none());
 }
+
+fn is_word(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+/// What follows a written number, with or without `json!` or `Some` around it.
+fn after_number(text: &str) -> Option<&str> {
+    let text = text.trim_start_matches('&');
+    let text = text
+        .trim_start_matches("json!(")
+        .trim_start_matches("Some(");
+    let is_number = text.starts_with(|c: char| c.is_ascii_digit());
+    is_number.then(|| text.trim_start_matches(|c| is_word(c) || c == ')'))
+}
+
+/// The lines that compare the protocol number with a written one.
+fn written_numbers(source: &str) -> Vec<usize> {
+    const NAMES: [&str; 4] = [
+        "PROTOCOL_VERSION",
+        "PROTO",
+        "[\"protocolVersion\"]",
+        ".protocol_version",
+    ];
+    if !NAMES.iter().any(|name| source.contains(name)) {
+        return Vec::new();
+    }
+    let mut text = String::new();
+    let mut lines = Vec::new();
+    for (n, line) in source.lines().enumerate() {
+        if !line.trim_start().starts_with("//") {
+            text.extend(line.split_whitespace());
+            lines.resize(text.len(), n + 1);
+        }
+    }
+    let is_compared = |at: usize, name: &str| {
+        let (before, after) = (&text[..at], &text[at + name.len()..]);
+        if after.starts_with(is_word) || (name.starts_with(is_word) && before.ends_with(is_word)) {
+            return false;
+        }
+        let after = after.strip_prefix(".as_u64()").unwrap_or(after);
+        let mut signs = [",", "==", "!="].iter();
+        let value = signs.find_map(|sign| after.strip_prefix(sign));
+        let mut asserts = ["assert_eq!(", "assert_ne!("].iter();
+        value.and_then(after_number).is_some()
+            || asserts.any(|start| {
+                let first = before.rsplit_once(start).map(|(_, first)| first);
+                let path = first.and_then(after_number);
+                path.and_then(|path| path.strip_prefix(','))
+                    .is_some_and(|path| path.chars().all(|c| is_word(c) || ".:&[]\"".contains(c)))
+            })
+    };
+    let names = NAMES.iter().flat_map(|name| text.match_indices(name));
+    names
+        .filter(|(at, name)| is_compared(*at, name))
+        .map(|(at, _)| lines[at])
+        .collect()
+}
+
+/// T-461-02: both known forms are found, and an old number in a hello isn't.
+#[test]
+fn t461_02_what_counts_as_written() {
+    for (source, line) in [
+        ("assert_eq!(svapna_protocol::PROTOCOL_VERSION, 99);", 1),
+        (
+            "assert_eq!(\n    PROTOCOL_VERSION,\n    99,\n    \"why\"\n);",
+            2,
+        ),
+        (
+            r#"assert_eq!(r["error"]["data"]["protocolVersion"], json!(99), "{r}");"#,
+            1,
+        ),
+        (r#"assert_eq!(r["protocolVersion"].as_u64(), Some(99));"#, 1),
+        ("assert!(hello.protocol_version == 99);", 1),
+        ("assert_eq!(PROTO, 99);", 1),
+        ("assert_eq!(99, svapna_protocol::PROTOCOL_VERSION);", 1),
+        (r#"assert_eq!(json!(99), r["data"]["protocolVersion"]);"#, 1),
+    ] {
+        assert_eq!(written_numbers(source), [line], "{source}");
+    }
+    for source in [
+        r#"json!({ "protocolVersion": 2, "clientVersion": version })"#,
+        "HelloParams { protocol_version: 2, client_version, token }",
+        r#"params["protocolVersion"] = json!(2);"#,
+        r#"assert_eq!(r["protocolVersion"], json!(PROTO));"#,
+        r#"assert_eq!(r["protocolVersion"], svapna_protocol::PROTOCOL_VERSION);"#,
+        "for proto in [PROTO + 1, PROTO - 1, 0] {",
+        "// PROTOCOL_VERSION, 99",
+    ] {
+        assert_eq!(written_numbers(source), [0; 0], "{source}");
+    }
+}
+
+/// T-461-01: only the tests of this crate write the protocol number, because only they all run when it changes.
+#[test]
+fn t461_01_only_these_tests_write_the_number() {
+    let own = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = own.join("../..");
+    let mut folders = vec![root.join("app/src-tauri/tests")];
+    for entry in std::fs::read_dir(root.join("crates")).expect("the crates") {
+        let entry = entry.expect("a crate");
+        if Some(entry.file_name().as_os_str()) != own.file_name() {
+            let parts = ["tests", "examples"].map(|part| entry.path().join(part));
+            folders.extend(parts.into_iter().filter(|part| part.is_dir()));
+        }
+    }
+    let mut files = Vec::new();
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).expect("a folder of tests") {
+            let entry = entry.expect("an entry");
+            let path = entry.path();
+            if entry.file_type().expect("its type").is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|end| end == "rs") {
+                files.push(path);
+            }
+        }
+    }
+    assert!(files.iter().any(|file| file.ends_with("p1_6/info.rs")));
+    let mut found = Vec::new();
+    for file in files {
+        let source = std::fs::read_to_string(&file).expect("a source");
+        let shown = file.strip_prefix(&root).expect("in the repo").display();
+        let lines = written_numbers(&source).into_iter();
+        found.extend(lines.map(|line| format!("{shown}:{line}")));
+    }
+    found.sort();
+    assert!(
+        found.is_empty(),
+        "compare with svapna_protocol::PROTOCOL_VERSION instead: {found:#?}"
+    );
+}

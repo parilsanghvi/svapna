@@ -1,10 +1,14 @@
 //! A deleted node's tombstone, which keeps its id and stops a dream learning it again (M1 T).
 
+use crate::check::RedactionValues;
 use crate::error::MemoryError;
 use crate::header::{Format, Header, Timestamp, list, quoted, scan};
 use crate::ids::{Hash, NodeId};
 use crate::layout::{MemoryPath, PathKind};
 use crate::node::{Kind, NodeFile, parse_canonical, write_canonical};
+
+/// What a tombstone says in place of a text that held a secret when the node was deleted.
+pub const WITHHELD: &str = "Text not kept: it held a secret";
 
 words! {
     /// Why a node was deleted (T1).
@@ -63,6 +67,33 @@ impl Tombstone {
             deleted,
             reason,
         }
+    }
+
+    /// Without each text that holds one of these values, which no file may take up again (M2 SE2).
+    #[must_use]
+    pub fn withheld(mut self, values: &RedactionValues) -> Self {
+        let summary = self.told.as_mut().map(|(summary, _)| summary);
+        for text in std::iter::once(&mut self.title).chain(summary) {
+            if !values.names_in(text).is_empty() {
+                WITHHELD.clone_into(text);
+            }
+        }
+        self
+    }
+
+    /// Whether this is the tombstone of `node`, apart from texts it withholds.
+    #[must_use]
+    pub fn is_of(&self, node: &NodeFile) -> bool {
+        let mut whole = Self::because(node, self.deleted.clone(), self.reason.clone());
+        if self.title == WITHHELD {
+            WITHHELD.clone_into(&mut whole.title);
+        }
+        if let (Some((now, _)), Some((then, _))) = (&self.told, &mut whole.told)
+            && now == WITHHELD
+        {
+            WITHHELD.clone_into(then);
+        }
+        *self == whole
     }
 
     /// Parses the file at `path`, accepting only the form [`Tombstone::to_bytes`] writes (F2).
