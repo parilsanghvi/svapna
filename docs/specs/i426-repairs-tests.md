@@ -209,7 +209,7 @@ Test agent, 1 Jan 2027. Source: the seven issues and the task's description of w
 - Expected: all are accepted (Q4).
 - Control: kept keys of 7 and 8 characters: only the one of 8 is refused (P2.3 E3, MCP3 S3).
 - Changed by the design review: what is ticked counts with its parts, in an argument and an address too (T-432-09 to 11). The former rule, that arguments and every piece of an address are ordinary words, is gone.
-- Changed after reading the code: svapna keeps the part of an address from `?` on also without a tick (MCP1 C2, L1), so that part counts like a ticked one (Q18, T-432-14); the unticked address here has none. A command's output and a tool's answer have a list of their own (MCP3 S3), which this change leaves as it was, so nothing is said about them here.
+- Changed after reading the code: svapna keeps the part of an address from `?` on also without a tick (MCP1 C2, L1), so that part counts like a ticked one (Q18, T-432-14 for its plain words); the unticked address here has none. A command's output and a tool's answer have a list of their own (MCP3 S3), which this change leaves as it was, so nothing is said about them here.
 - Mistakes it catches: an address is taken apart though nobody ticked it; the name before `=` counts; the host counts.
 
 **T-432-04 A kept value can't be read** [D]
@@ -295,7 +295,7 @@ Test agent, 1 Jan 2027. Source: the seven issues and the task's description of w
 
 **T-432-11 The parts of a hidden address** [U]
 - Setup: a service at `https://mcp.example.com/v1/team-00000001/mcp?api_token=QUERY-aaaaaa&mode=x&flag-0000001`, once with its address ticked and once without.
-- Expected: ticked, `team-00000001`, `QUERY-aaaaaa` and `flag-0000001` count alone. `v1`, `mcp`, `mode`, `x`, `api_token` and `mcp.example.com` don't. Without the tick `team-00000001` doesn't count; for the part from `?` on see T-432-14.
+- Expected: ticked, `team-00000001`, `QUERY-aaaaaa` and `flag-0000001` count alone. `v1`, `mcp`, `mode`, `x`, `api_token` and `mcp.example.com` don't. Without the tick `team-00000001` doesn't count, and `QUERY-aaaaaa` and `flag-0000001` do (Q18).
 - Changed after reading the code: a `#` part is refused when an address is entered.
 - Mistakes it catches: a piece that is a name and a value is only looked for together, so the value alone slips through; the name counts; one of the separators is forgotten; the host counts; the tick isn't looked at.
 
@@ -311,18 +311,40 @@ Test agent, 1 Jan 2027. Source: the seven issues and the task's description of w
 - Rests on: M2 SE3 ("It never passes a shorter list"), M4 SL2.
 - Mistakes it catches: the two kinds of failure change places; a list that is shorter without a word; only keys, not parts, are checked.
 
-**T-432-14 Plain words: open** [U]
-- All rows about plain words are here and nowhere else, since whether they should count is a question for the user (Q18, Q20). The expectations are today's.
+**T-432-14 A plain word counts only by its name** [U] and [D]
+- Decided by Paril on 2 Jan 2027 (Q18, Q20). All rows about plain words are here.
+- A plain word is a value, or a part of one, of small letters only. Everything else counts as in 08 to 12, whatever its name: `Production`, `PRODUCTION`, `production1`, `pre-production`, `pre_production`, `pre.production`, `pre production`.
+- A name says that it is a secret when one of its words, parted at anything but letters and digits, ends in AUTH, AUTHORIZATION, COOKIE, CREDENTIAL, CREDENTIALS, KEY, PASS, PASSCODE, PASSPHRASE, PASSWD, PASSWORD, PWD, SECRET or TOKEN, in any case of letters.
 
-| Where the word stands | Counts today |
+| The name, of a variable, a header, an option and before `=` | The word `hunterhunter` |
 | --- | --- |
-| a ticked variable `NODE_ENV` = `production` | `production` |
-| a ticked argument `--workspace=production` | `production` |
-| a ticked address `https://mcp.example.com/v1/projects` | `projects` |
-| an address without the tick, `https://mcp.example.com/v1/projects?team=production` | `production`, not `projects` |
-| a header `Bearer production` | `production` |
+| each ending, alone, as `DB_…` and `db-…`, in capitals, in small letters and with one capital; `apiKey`, `PGPASSWORD`, `MONKEY` (it ends so too); `TOKEN_TYPE`, `KEY-ID`, where it is the first word | counts |
+| `NODE_ENV`, `WORKSPACE`, `team`, `AUTHOR`, `KEYBOARD`, `PASSPORT`, `TOKENIZER`, `SECRETARY`, `COOKIECUTTER` | doesn't count |
 
-- Mistake it catches: the answer changes in one of the places and not in the others.
+| Where the word stands | Counts | Doesn't count |
+| --- | --- | --- |
+| a variable `DB_PASSWORD` = `hunterhunter`; `NODE_ENV` = `production`; `DB_PASSWORD` = `hunters` (7 letters) | `hunterhunter`, under `DB_PASSWORD` | `production`, `hunters` |
+| a further header `X-Auth-Token: hunterhunter`; `X-Team: production`; `X-Session-Cookie: hunterhunter` | `hunterhunter` | `production` |
+| a further header's words, `X-Auth-Token: Whatever hunterhunter`; `X-Team: Whatever production` | `hunterhunter` | `production` |
+| `name=value` in a further header, `X-Session-Cookie: lang=production; token=hunterhunter`; `X-Auth-Token: team=production`; `X-Team: token="hunterhunter"` | `hunterhunter` | `production`, whose own name is `lang` or `team`, not the header's |
+| the server's own key, whatever its header is called | `hunterhunter` | |
+| `Bearer production`, `Basic production`, `Token production`, in any case of letters, in the header `X-Team`, in the variable `NODE_ENV` and in the argument `X-Team: Bearer production` | `production` | |
+| the password in a `Basic` login, in the same places | `hunterhunter` | |
+| arguments `--api-key=hunterhunter`, `password=hunterhunter`, `X-Api-Key: hunterhunter`, `X-Api-Key:hunterhunter`, `--header=X-Api-Key: hunterhunter`, `Cookie: token=hunterhunter`, `--db.password=hunterhunter` | `hunterhunter` | |
+| arguments `--workspace=production`, `X-Team: production`, `X-Team:production`, `--header=X-Team: production`, `Cookie: lang=production` | | `production` |
+| added after reading the code: `--env=DB_PASSWORD=hunterhunter`; `--env=NODE_ENV=production` | `hunterhunter` | `production` |
+| `--password`, not ticked, and then `hunterhunter` | `hunterhunter` | |
+| `hunterhunter` as the first argument; after `--workspace`; after `--password`, `x`; after a ticked `--password`; in front of `--password` | | `hunterhunter` |
+| `--password`, not ticked, and then `team=production` or `X-Team: production` | | `production`, which has a name of its own |
+| a hidden address `/projects`; `/v1/projects?production`; `?team=production` | | `projects`, `production` |
+| a hidden address `?token=hunterhunter`; `?api_key=hunterhunter` | `hunterhunter` | |
+| an address without the tick, `/v1/projects?team=production&token=hunterhunter` | `hunterhunter` | `projects`, `production` |
+
+- Also: one server has `NODE_ENV` = `APP_SECRET` = `hunterhunter`: it counts, under `APP_SECRET`, in either order. After both variables are changed the old word still counts until the restart; an old `production` of `NODE_ENV` never does.
+- [D]: with `NODE_ENV` = `production` and `DB_PASSWORD` = `hunterhunter` ticked, a text with "production" is remembered and one with "hunterhunter" is refused with the name `DB_PASSWORD`.
+- Only the word alone is said not to count. The whole text around it isn't a plain word, so `--workspace=production` or `/projects` still counts as it is written.
+- Mistakes it catches: the rule is in one of the places and not in the others; a name is taken from the wrong place (the header's for a `name=value`, a ticked argument, two arguments back); the name is compared as a whole or anywhere in it; capitals; a word with one capital or digit is taken for a plain one; the server's own key needs a name; the name of a harmless variable hides the same word under a telling one.
+- Not decided, no case: letters with accents or of another alphabet; the parts of the server's own key in a header without a telling name; `name=value` after `Token`; an argument after an unticked one that itself has a `=`.
 
 ## 433 The cleaning after a deleted chat gets through
 
@@ -371,6 +393,13 @@ In every case CH1 is deleted, its words are behind the memories named, and VAL b
 **T-433-08 What keeps today's refusal** [D]
 - Rows: a. the user deletes a live memory with VAL in its title on the Memory page: refused with `secret`; after an edit of the title it works, and the marker has the new title. b. a night wants to delete such a memory by itself: it waits with `secretTitle`. c. a neutral marker is restored: refused with `secret` while VAL is one, and accepted with the old text once it isn't.
 - Rests on: M2 "For other specs" (edit the title first), T-M4-115; T-D3-84; D10a RJ6.
+
+**T-433-09 The question counts them** [D]
+- Added on 2 Jan 2027, decided by Paril: what 433 takes away on top is told before.
+- Setup: 02's rows. `chat.deletePreview` for CH1, before VAL is a secret and after.
+- Expected: before, `goes.benched` is 0, as all six would stay without CH1. After, it is 4, the rows a to c and f, and `stays` has `tombstones`. The other counts don't change, and VAL isn't in the answer. The delete then buries exactly as many.
+- Rests on: D10a CD1, CD6, T-D10a-38.
+- Mistake it catches: the question counts only what loses its last support, and more goes than it said.
 
 ## 426 A delete doesn't hold up the window
 
@@ -519,9 +548,9 @@ Each has the assumption the cases are written for.
 | Q15 | 426 | Is there a limit on deletes at the same time, as memory's 8 with `busy`? | No refusal. If there is a limit, the rest wait beside the loop. **Settled by the code: No limit** |
 | Q16 | 426 | Does a request for the chat being deleted wait for the outcome, or is it refused at once? And may `chat.list` still show that chat meanwhile? | It waits beside the loop, in order for that chat, since the chat may be kept. The list shows it until its record is gone. **Changed by the design review: for an unused chat the request itself keeps it while its record is there; once the record is gone it is answered at once, not after the folder (T-426-10 to 14)** |
 | Q17 | 426 | Does Quit wait for a delete under way, and may a newer svapna replace the daemon during one? | Quit doesn't wait beyond its 5 seconds, and the next start finishes the delete. A replace is allowed in the same way. No case for the replace |
-| Q18 | 432 | svapna keeps the part of an address from `?` on without a tick. Does it count, pieces included? Then `?team=production` keeps the word "production" out of memory though nobody ticked anything. | Yes: it is kept like a secret, so it is treated as one. **Open, goes with Q20** (T-432-14) |
+| Q18 | 432 | svapna keeps the part of an address from `?` on without a tick. Does it count, pieces included? Then `?team=production` keeps the word "production" out of memory though nobody ticked anything. | Yes: it is kept like a secret, so it is treated as one. **Decided by Paril on 2 Jan: it counts, but for a plain word, which counts only when its name says that it is a secret** (T-432-14) |
 | Q19 | 432 | A ticked argument that ends with `=`, like `--api-token=`: does the name count? | No. **Settled: only the whole counts (T-432-10)** |
-| Q20 | 432 | Should a ticked value or a part that is a plain word, like "production" or "projects", count? Then no memory can hold the word. | Yes, as the code does. **Open** (T-432-14) |
+| Q20 | 432 | Should a ticked value or a part that is a plain word, like "production" or "projects", count? Then no memory can hold the word. | Yes, as the code does. **Decided by Paril on 2 Jan: only when its name says so, like `DB_PASSWORD`; always as the server's own key, after `Bearer`, `Basic` or `Token`, and as a login's password** (T-432-14) |
 
 ## Where each case is automated
 
@@ -549,11 +578,12 @@ Files are under `crates/`. Tests are named after the case (`t430_01_…`) unless
 | T-432-01, 04 | `daemon/tests/m4/v_tool_keys.rs`, `daemon/tests/d9/tool_keys.rs`, `mcp/tests/mcp1/n_secrets.rs` | |
 | T-432-02 | `mcp/tests/mcp1/n_secrets.rs`, `daemon/tests/m4/v_tool_keys.rs` | |
 | T-432-03, 05, 08, 11 | `mcp/tests/mcp1/n_secrets.rs`, `daemon/tests/d9/tool_keys.rs`; 08 also in `daemon/tests/m4/v_tool_keys.rs` and `daemon/tests/d10a/tool_key.rs` | |
-| T-432-09, 10, 12, 13, 14 | `mcp/tests/mcp1/n_secrets.rs`; what the daemon does without a list: T-432-04 and T-434-04 | |
+| T-432-14 | `mcp/tests/mcp1/n_secrets.rs`; [D]: `daemon/tests/d9/tool_keys.rs` | |
+| T-432-09, 10, 12, 13 | `mcp/tests/mcp1/n_secrets.rs`; what the daemon does without a list: T-432-04 and T-434-04 | |
 | T-432-06 | `daemon/tests/m4/v_tool_keys.rs` | |
 | T-432-07 | `daemon/tests/d10a/tool_key.rs`; "needs you": `daemon/tests/m4/v_tool_keys.rs` | |
 | T-433-01, 03 | `daemon/tests/d10a/withheld.rs`, `memory/tests/m2/secrets.rs` | 03 a can't arise |
-| T-433-02, 04, 06, 07 | `daemon/tests/d10a/withheld.rs` | |
+| T-433-02, 04, 06, 07, 09 | `daemon/tests/d10a/withheld.rs` | |
 | T-433-05 | a, b: `daemon/tests/d10a/withheld.rs`; c: `t43_a_run_in_doubt` in `d10a/chat.rs` | d: no hold stands between the look at the texts and the commit |
 | T-433-08 | a: `t115_t134` in `daemon/tests/m4/n_saves.rs`; b: T-D3-84; c: `daemon/tests/d10a/withheld.rs` | |
 | T-426-01, 02, 03, 04, 06, 07 | `daemon/tests/ui2_delete/d_beside.rs`; 03 a: U2-67 | a killed daemon (07): U2-70 in `ui2_delete/a_order.rs` |
@@ -564,6 +594,6 @@ Files are under `crates/`. Tests are named after the case (`t430_01_…`) unless
 
 Existing tests that had to change, because a request for a chat under delete now waits: U2-67 (`ui2_delete/c_held.rs`) and T-POL3-76, 77 (`pol3/e_race.rs`) let go of the delete while the request waits. T-POL3-76 deletes by hand and expects `unknownChat` alone; T-POL3-77 takes either winner; U2-67 expects `unknownChat` only once the record is gone. T-M4-136 (`m4/s_static.rs`) follows the list of secrets to `workspaces.rs`.
 
-One case doesn't hold at commit 04d2d22, by a run of `parts.rs` alone: in T-432-10, a header's name with an underscore (`t10_a_name_with_an_underscore`).
+By a run of `parts.rs` alone at commit aed2190, three tests of T-432-14 don't hold: `t14_the_nearest_name_in_a_header`, `t14_the_nearest_name_in_a_cookie` and `t14_the_nearest_name_in_an_option`. By reading, T-433-09 doesn't either (`t433_09_the_question_counts_them`): the question counts only the memories on trial that lose their last support.
 
 Two tests showed gaps that are repaired now: `t05_beside_one_that_cant_be_read` (T-432-05) and `t426_08_by_hand_beside_an_unused_one` (T-426-08 a).

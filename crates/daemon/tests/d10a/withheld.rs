@@ -1,4 +1,4 @@
-//! What goes although its text holds a secret: T-433-01 to 08 of i426-repairs-tests.md.
+//! What goes although its text holds a secret: T-433-01 to 09 of i426-repairs-tests.md.
 
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -148,9 +148,11 @@ async fn t433_01_what_is_buried() {
     s.dd.stop().await;
 }
 
-/// T-433-02: one on the bench that would stay goes too when the rest of it holds a secret, and its claim stands on its own again; one that only had it in the deleted chat's words stays.
-#[tokio::test(flavor = "multi_thread")]
-async fn t433_02_on_trial() {
+/// A memory on the bench, what it rests on, and whether it stays without CH1.
+type OnTrial = (&'static str, NodeFile, [Said; 2], bool);
+
+/// Memories on the bench that both chats support, VAL in some of them.
+fn on_trial() -> (Setup, [OnTrial; 6]) {
     let text = format!("Log in with {VAL}");
     let (one, two) = (typed(CH1, 2, "go on"), typed(CH2, 5, "go on"));
     let both = [one.clone(), two.clone()];
@@ -158,39 +160,24 @@ async fn t433_02_on_trial() {
         summary: text.clone(),
         ..convention("In the summary", &both)
     };
-    let kept_words = [one.clone(), typed(CH2, 6, &text)];
-    let gone_words = [typed(CH1, 3, &text), two.clone()];
+    let kept_words = [one, typed(CH2, 6, &text)];
+    let gone_words = [typed(CH1, 3, &text), two];
+    let in_body = convention_with("In the body", &text, &both);
+    let in_kept = convention("In the other chat's words", &kept_words);
+    let in_gone = convention("In this chat's words", &gone_words);
+    let clean = convention("Clean", &both);
+    let accepted = convention_with("Accepted", &text, &both);
     let rows = [
-        (
-            "mrbb0001",
-            convention_with("In the body", &text, &both),
-            &both,
-            false,
-        ),
-        ("mrcc0001", in_summary, &both, false),
-        (
-            "mrdd0001",
-            convention("In the other chat's words", &kept_words),
-            &kept_words,
-            false,
-        ),
-        (
-            "mree0001",
-            convention("In this chat's words", &gone_words),
-            &gone_words,
-            true,
-        ),
-        ("mrff0001", convention("Clean", &both), &both, true),
-        (
-            "mrgg0001",
-            convention_with("Accepted", &text, &both),
-            &both,
-            false,
-        ),
+        ("mrbb0001", in_body, both.clone(), false),
+        ("mrcc0001", in_summary, both.clone(), false),
+        ("mrdd0001", in_kept, kept_words, false),
+        ("mree0001", in_gone, gone_words, true),
+        ("mrff0001", clean, both.clone(), true),
+        ("mrgg0001", accepted, both, false),
     ];
     let mut setup = Setup::base();
     for (node, file, said, _) in &rows {
-        keep_benched(&mut setup, node, file.clone(), *said);
+        keep_benched(&mut setup, node, file.clone(), said);
     }
     setup.changes.push(Change::Event {
         key: "accepted:mrgg0001".to_owned(),
@@ -198,6 +185,36 @@ async fn t433_02_on_trial() {
             node: crate::nodes::id("mrgg0001"),
         },
     });
+    (setup, rows)
+}
+
+/// T-433-09: the question before the delete counts those that go because of what they hold, and as many go.
+#[tokio::test(flavor = "multi_thread")]
+async fn t433_09_the_question_counts_them() {
+    let (setup, rows) = on_trial();
+    let mut s = setup.on("t433-09", "26 08:00").await;
+    let params = json!({ "chatId": CH1 });
+    let before = ok(&mut s.dd.a, "chat.deletePreview", params.clone()).await;
+    assert_eq!(before["goes"]["benched"], 0, "no secret yet: {before}");
+    s.learns().await;
+    let shown = ok(&mut s.dd.a, "chat.deletePreview", params).await;
+    let mut goes = before["goes"].clone();
+    goes["benched"] = json!(4);
+    assert_eq!(shown["goes"], goes, "{shown}");
+    let stays = shown["stays"].as_array().expect("stays");
+    assert!(stays.contains(&json!("tombstones")), "{shown}");
+    assert!(!shown.to_string().contains(VAL), "{shown}");
+    delete(&mut s.dd, CH1, &[], &[]).await;
+    cleaned(&s.dd, CH1).await;
+    let gone = rows.iter().filter(|row| s.text(&bench(row.0)).is_none());
+    assert_eq!(gone.count(), 4, "as many as it said");
+    s.dd.stop().await;
+}
+
+/// T-433-02: one on the bench that would stay goes too when the rest of it holds a secret, and its claim stands on its own again; one that only had it in the deleted chat's words stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn t433_02_on_trial() {
+    let (setup, rows) = on_trial();
     let mut s = setup.on("t433-02", "26 08:00").await;
     s.learns().await;
     let was: Vec<NodeFile> = rows.iter().map(|row| s.node(row.0)).collect();

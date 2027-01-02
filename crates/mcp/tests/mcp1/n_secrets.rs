@@ -402,6 +402,9 @@ fn t11_the_parts_of_an_address() {
     let all = alone(&service("S", &address, None));
     let is_path = |s: &String| s.contains("team-00000001");
     assert!(!all.iter().any(is_path), "no tick: {all:?}");
+    for part in &parts[1..] {
+        assert!(all.iter().any(|s| s == part), "no tick: {part}: {all:?}");
+    }
 }
 
 /// T-432-12: a variable counts as it is, and no part of it.
@@ -598,40 +601,366 @@ fn t05_beside_one_that_cant_be_read() {
     assert_eq!(secrets(&w.book), Some(these(&[KEY, KEY2])));
 }
 
-/// T-432-14: every case about plain words, and about an address whose part from `?` on is kept without a tick. Whether they should count is open; these are today's answers.
+/// How a name ends that says that its value is a secret.
+const ENDINGS: [&str; 14] = [
+    "AUTH",
+    "AUTHORIZATION",
+    "COOKIE",
+    "CREDENTIAL",
+    "CREDENTIALS",
+    "KEY",
+    "PASS",
+    "PASSCODE",
+    "PASSPHRASE",
+    "PASSWD",
+    "PASSWORD",
+    "PWD",
+    "SECRET",
+    "TOKEN",
+];
+const SECRET_WORD: &str = "hunterhunter";
+const WORD: &str = "production";
+/// `some-user:hunterhunter`.
+const LOGIN: &str = "Basic c29tZS11c2VyOmh1bnRlcmh1bnRlcg==";
+
+/// The plain words that count when this is the only server.
+fn words_of(server: &NewToolServer) -> Vec<String> {
+    let mut all = alone(server);
+    all.retain(|s| s.chars().all(|c| c.is_ascii_lowercase()));
+    all
+}
+
+/// A plain word for each of up to 676 names.
+fn word(n: usize) -> String {
+    let letter = |n: usize| ('a'..='z').nth(n % 26).expect("a letter");
+    format!("hunter{}{}", letter(n / 26), letter(n))
+}
+
+/// A server for each place a name can stand in, with a plain word of its own for each of these names.
+fn with_names(names: &[String]) -> Vec<(&'static str, NewToolServer)> {
+    let each = |line: &dyn Fn(&str, &str) -> String| -> Vec<String> {
+        let all = names.iter().enumerate();
+        all.map(|(n, name)| line(name, &word(n))).collect()
+    };
+    let args = |line: &dyn Fn(&str, &str) -> String| {
+        with_args("S", each(line).iter().map(|arg| hidden(arg)).collect())
+    };
+    let values = |before: &str| {
+        let all = names.iter().enumerate();
+        all.map(|(n, name)| env::entered(&format!("{before}{name}"), &word(n)))
+            .collect()
+    };
+    let asked = each(&|name, word| format!("{name}={word}")).join("&");
+    let address = format!("https://mcp.example.com/mcp?{asked}");
+    let options = names.iter().enumerate();
+    let options = options.flat_map(|(n, name)| [plain(&format!("--{name}")), hidden(&word(n))]);
+    vec![
+        ("variables", with_env("S", values(""))),
+        (
+            "headers",
+            with_headers(service("S", SITE, None), values("X-")),
+        ),
+        ("options", args(&|name, word| format!("--{name}={word}"))),
+        ("name=value", args(&|name, word| format!("{name}={word}"))),
+        ("Name: value", args(&|name, word| format!("{name}: {word}"))),
+        ("the argument before", with_args("S", options.collect())),
+        ("a hidden address", with_hidden_address("S", &address)),
+        ("an address", service("S", &address, None)),
+    ]
+}
+
+/// T-432-14: a plain word counts when one of its name's words ends as a secret's does, in any case of letters, wherever the name stands.
 #[test]
-fn t14_plain_words() {
-    let address = "https://mcp.example.com/v1/projects";
-    let asked = format!("{address}?team=production");
-    let argument = vec![hidden("--workspace=production")];
-    let rows: [(&str, NewToolServer, &[&str]); 5] = [
-        (
-            "a variable",
-            program("S", "npx", Vec::new(), &[("NODE_ENV", "production")]),
-            &["production"],
-        ),
-        ("an argument", with_args("S", argument), &["production"]),
-        (
-            "a header",
-            with_header("S", env::entered("X-Token", "Bearer production")),
-            &["production"],
-        ),
-        (
-            "a hidden address",
-            with_hidden_address("S", address),
-            &["projects"],
-        ),
-        (
-            "an address without the tick",
-            service("S", &asked, None),
-            &["production"],
-        ),
+fn t14_names_that_say_so() {
+    let capital = |end: &str| format!("{}{}", &end[..1], end[1..].to_lowercase());
+    let of_all = |name: &dyn Fn(&str) -> String| ENDINGS.map(name).to_vec();
+    let others = [
+        "apiKey",
+        "PGPASSWORD",
+        "MONKEY",
+        "TOKEN_TYPE",
+        "KEY-ID",
+        "DB_PASSWORD_2",
     ];
-    for (place, server, counts) in rows {
-        let all = alone(&server);
-        for word in ["production", "projects"] {
-            let is_there = all.iter().any(|s| s == word);
-            assert_eq!(is_there, counts.contains(&word), "{word} in {place}");
+    for names in [
+        of_all(&|end| end.to_owned()),
+        of_all(&|end| format!("DB_{end}")),
+        of_all(&|end| format!("db-{}", end.to_lowercase())),
+        of_all(&|end| format!("db{}", capital(end))),
+        others.map(str::to_owned).to_vec(),
+    ] {
+        let all: Vec<String> = (0..names.len()).map(word).collect();
+        for (place, server) in with_names(&names) {
+            assert_eq!(words_of(&server), all, "{place}: {names:?}");
         }
     }
+}
+
+/// T-432-14: and under any other name it doesn't.
+#[test]
+fn t14_names_that_dont() {
+    let names = [
+        "NODE_ENV",
+        "WORKSPACE",
+        "team",
+        "AUTHOR",
+        "KEYBOARD",
+        "PASSPORT",
+        "TOKENIZER",
+        "SECRETARY",
+        "COOKIECUTTER",
+    ];
+    for (place, server) in with_names(&names.map(str::to_owned)) {
+        assert_eq!(words_of(&server), these(&[]), "{place}");
+    }
+}
+
+/// T-432-14: what isn't small letters only counts whatever its name.
+#[test]
+fn t14_no_plain_word() {
+    for sent in [
+        "Production",
+        "PRODUCTION",
+        "productioN",
+        "production1",
+        "pre-production",
+        "pre_production",
+        "pre.production",
+        "pre production",
+    ] {
+        let mut servers = vec![
+            with_env("S", vec![env::entered("NODE_ENV", sent)]),
+            with_header("S", env::entered("X-Team", sent)),
+            with_args("S", vec![hidden(&format!("--workspace={sent}"))]),
+            with_args("S", vec![plain("--workspace"), hidden(sent)]),
+        ];
+        if !sent.contains(' ') {
+            let address = format!("https://mcp.example.com/v1/{sent}");
+            servers.push(with_hidden_address("S", &address));
+            let address = format!("https://mcp.example.com/v1?team={sent}");
+            servers.push(service("S", &address, None));
+        }
+        for (n, server) in servers.iter().enumerate() {
+            let all = alone(server);
+            assert!(all.iter().any(|s| s == sent), "{sent}, {n}: {all:?}");
+        }
+    }
+}
+
+/// T-432-14: a variable and a further header go by their own names, and `name=value` in a header by what stands before its `=`.
+#[test]
+fn t14_variables_and_headers() {
+    let values = [
+        ("DB_PASSWORD", SECRET_WORD),
+        ("NODE_ENV", WORD),
+        ("OLD_PASSWORD", "hunters"),
+    ];
+    let w = W::new("t432-14v");
+    w.add(&program("S", "npx", Vec::new(), &values));
+    assert_eq!(named(&w.book), ["DB_PASSWORD: hunterhunter"]);
+
+    let rows: [(&str, &str, &[&str]); 7] = [
+        ("X-Auth-Token", SECRET_WORD, &[SECRET_WORD]),
+        ("X-Session-Cookie", SECRET_WORD, &[SECRET_WORD]),
+        ("X-Team", WORD, &[]),
+        ("X-Auth-Token", "Whatever hunterhunter", &[SECRET_WORD]),
+        ("X-Team", "Whatever production", &[]),
+        ("X-Team", "token=\"hunterhunter\"", &[SECRET_WORD]),
+        (
+            "X-Team",
+            "lang=production,token=hunterhunter",
+            &[SECRET_WORD],
+        ),
+    ];
+    for (name, sent, counts) in rows {
+        let server = with_header("S", env::entered(name, sent));
+        assert_eq!(words_of(&server), these(counts), "{name}: {sent}");
+    }
+}
+
+/// T-432-14: the server's own key, what follows `Bearer`, `Basic` or `Token`, and a login's password count whatever the name.
+#[test]
+fn t14_whatever_the_name() {
+    for header in ["Authorization", "X-Team"] {
+        for (sent, counts) in [(SECRET_WORD, SECRET_WORD), (LOGIN, SECRET_WORD)] {
+            let server = service_with("S", SITE, header, Some(value(sent)));
+            assert_eq!(words_of(&server), [counts], "{header}: {sent}");
+        }
+    }
+    let mut sent = vec![(LOGIN.to_owned(), SECRET_WORD)];
+    for kind in [
+        "Bearer", "bearer", "BEARER", "Basic", "basic", "Token", "token",
+    ] {
+        sent.push((format!("{kind} {WORD}"), WORD));
+    }
+    for (sent, counts) in sent {
+        for (place, server) in [
+            ("a header", with_header("S", env::entered("X-Team", &sent))),
+            (
+                "a variable",
+                with_env("S", vec![env::entered("NODE_ENV", &sent)]),
+            ),
+            (
+                "an argument",
+                with_args("S", vec![hidden(&format!("X-Team: {sent}"))]),
+            ),
+        ] {
+            assert_eq!(words_of(&server), [counts], "{place}: {sent}");
+        }
+    }
+}
+
+/// T-432-14: an argument goes by the name in it, or else by the argument before it when that isn't ticked.
+#[test]
+fn t14_arguments() {
+    for arg in [
+        "--api-key=hunterhunter",
+        "--db.password=hunterhunter",
+        "password=hunterhunter",
+        "X-Api-Key: hunterhunter",
+        "X-Api-Key:hunterhunter",
+        "--header=X-Api-Key: hunterhunter",
+        "Cookie: token=hunterhunter",
+    ] {
+        let server = with_args("S", vec![hidden(arg)]);
+        assert_eq!(words_of(&server), [SECRET_WORD], "{arg}");
+    }
+    for arg in [
+        "--workspace=production",
+        "X-Team: production",
+        "X-Team:production",
+        "--header=X-Team: production",
+    ] {
+        for args in [vec![hidden(arg)], vec![plain("--password"), hidden(arg)]] {
+            let server = with_args("S", args);
+            assert_eq!(words_of(&server), these(&[]), "{arg}");
+        }
+    }
+    let word = || hidden(SECRET_WORD);
+    let rows = [
+        ("after --password", vec![plain("--password"), word()], true),
+        ("the first", vec![word()], false),
+        (
+            "after --workspace",
+            vec![plain("--workspace"), word()],
+            false,
+        ),
+        (
+            "two after --password",
+            vec![plain("--password"), plain("x"), word()],
+            false,
+        ),
+        (
+            "after a ticked --password",
+            vec![hidden("--password"), word()],
+            false,
+        ),
+        (
+            "before --password",
+            vec![word(), plain("--password")],
+            false,
+        ),
+    ];
+    for (row, args, is_secret) in rows {
+        let counts: &[&str] = if is_secret { &[SECRET_WORD] } else { &[] };
+        assert_eq!(words_of(&with_args("S", args)), these(counts), "{row}");
+    }
+}
+
+/// T-432-14: in a header the name before the `=` counts and not the header's own, which may say that it is a secret.
+#[test]
+fn t14_the_nearest_name_in_a_header() {
+    for (name, sent, counts) in [
+        ("X-Auth-Token", "team=production", &[][..]),
+        ("X-Session-Cookie", "lang=production", &[]),
+        (
+            "X-Session-Cookie",
+            "lang=production; token=hunterhunter",
+            &[SECRET_WORD],
+        ),
+    ] {
+        let server = with_header("S", env::entered(name, sent));
+        assert_eq!(words_of(&server), these(counts), "{name}: {sent}");
+    }
+}
+
+/// T-432-14: so it is for a header in an argument.
+#[test]
+fn t14_the_nearest_name_in_a_cookie() {
+    for (arg, counts) in [
+        ("Cookie: lang=production", &[][..]),
+        ("--header=Cookie: lang=production", &[]),
+        (
+            "Cookie: lang=production; token=hunterhunter",
+            &[SECRET_WORD],
+        ),
+    ] {
+        let server = with_args("S", vec![hidden(arg)]);
+        assert_eq!(words_of(&server), these(counts), "{arg}");
+    }
+}
+
+/// T-432-14: and for a variable that an option hands on.
+#[test]
+fn t14_the_nearest_name_in_an_option() {
+    for (arg, counts) in [
+        ("--env=NODE_ENV=production", &[][..]),
+        ("--env=DB_PASSWORD=hunterhunter", &[SECRET_WORD]),
+    ] {
+        let server = with_args("S", vec![hidden(arg)]);
+        assert_eq!(words_of(&server), these(counts), "{arg}");
+    }
+}
+
+/// T-432-14: a piece of an address without a name doesn't count, and the value of a named one goes by that name, with the tick and without.
+#[test]
+fn t14_addresses() {
+    let rows: [(&str, &[&str]); 6] = [
+        ("/projects", &[]),
+        ("/v1/projects?production", &[]),
+        ("/v1?team=production", &[]),
+        ("/v1?token=hunterhunter", &[SECRET_WORD]),
+        ("/v1?api_key=hunterhunter", &[SECRET_WORD]),
+        (
+            "/v1/projects?team=production&token=hunterhunter",
+            &[SECRET_WORD],
+        ),
+    ];
+    for (rest, counts) in rows {
+        let address = format!("https://mcp.example.com{rest}");
+        let ticked = with_hidden_address("S", &address);
+        assert_eq!(words_of(&ticked), these(counts), "{rest}, ticked");
+        let server = service("S", &address, None);
+        assert_eq!(words_of(&server), these(counts), "{rest}");
+    }
+}
+
+/// T-432-14: a word with two names counts under the one that says so, in either order.
+#[test]
+fn t14_two_names() {
+    for names in [["NODE_ENV", "APP_SECRET"], ["APP_SECRET", "NODE_ENV"]] {
+        let w = W::new("t432-14n");
+        w.add(&program(
+            "S",
+            "npx",
+            Vec::new(),
+            &names.map(|name| (name, SECRET_WORD)),
+        ));
+        assert_eq!(named(&w.book), ["APP_SECRET: hunterhunter"], "{names:?}");
+    }
+}
+
+/// T-432-14: a replaced word goes on as it was until the restart.
+#[test]
+fn t14_old_words() {
+    let with = |mode: &str, password: &str| {
+        let values = [("NODE_ENV", mode), ("DB_PASSWORD", password)];
+        program("S", "npx", Vec::new(), &values)
+    };
+    let w = W::new("t432-14o");
+    let id = w.add(&with(WORD, SECRET_WORD));
+    assert_eq!(why(w.edit(&id, &with("staging", "NEW-00000001"))), "ok");
+    let now = "DB_PASSWORD: NEW-00000001";
+    assert_eq!(named(&w.book), [now, "DB_PASSWORD: hunterhunter"]);
+    assert_eq!(named(&w.restart().book), [now]);
 }

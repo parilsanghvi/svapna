@@ -1,4 +1,4 @@
-//! The keys of the user's tool servers are secrets for `/remember` and the preferences box: the daemon's half of T-432-01, 03 to 05, 08 and 11 of i426-repairs-tests.md.
+//! The keys of the user's tool servers are secrets for `/remember` and the preferences box: the daemon's half of T-432-01, 03 to 05, 08, 11 and 14 of i426-repairs-tests.md.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -162,6 +162,28 @@ async fn t432_08_the_name_of_a_secret() {
     }
     assert_eq!(x.files(), before);
     x.check("t432-08");
+    x.w.stop().await;
+}
+
+/// T-432-14: a plain word counts only under a name that says that it is a secret.
+#[tokio::test(flavor = "multi_thread")]
+async fn t432_14_plain_words() {
+    let mut x = X::new("tool-plain").await;
+    let setup = json!({
+        "kind": "program", "command": "npx", "args": [],
+        "env": [
+            { "name": "NODE_ENV", "value": hidden("production") },
+            { "name": "DB_PASSWORD", "value": hidden("hunterhunter") },
+        ],
+    });
+    x.add_server(PA, server("Program", &setup)).await;
+    let before = x.files();
+    let r = x.remember("Say hunterhunter here.").await;
+    assert_refused("the password", &r, &is_secret_of("DB_PASSWORD"));
+    assert_eq!(x.files(), before);
+    let r = x.remember("Never test in production.").await;
+    assert_eq!(r["result"]["added"], json!(true), "{r}");
+    x.check("t432-14");
     x.w.stop().await;
 }
 
