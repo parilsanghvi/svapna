@@ -761,14 +761,13 @@ impl Pc {
             let spare = spare.map(|_| w.reader.new_id(head, far()));
             let spare = spare.collect::<Result<Vec<_>, _>>()?;
             let tree = w.reader.tree_view(head, far())?;
-            let changes = without_chat(
-                &tree,
-                &behind,
-                spare,
-                &WriteInputs::default().values,
-                self.home.fc.now(),
-            )?;
-            let inputs = inputs(&self.files(), &changes);
+            let values = self.values.lock().expect("the values").clone();
+            let values = values.unwrap_or_default();
+            let changes = without_chat(&tree, &behind, spare, &values, self.home.fc.now())?;
+            let inputs = WriteInputs {
+                values,
+                ..inputs(&self.files(), &changes)
+            };
             let chat = cleaning.chat();
             let made = w.mem.write_chat_deleted(&changes, head, &inputs, chat)?;
             if made == head {

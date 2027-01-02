@@ -20,11 +20,6 @@ use crate::x::*;
 pub const VAL: &str = "TESTONLY-key-WsLpQnAzXkEdCjRfViTgBhYuNmOxJw";
 const TICKED: &str = "mraa0001";
 
-/// A secret whatever keys svapna has, put together here so that no source file holds one.
-fn private_key() -> String {
-    format!("-----BEGIN {} KEY-----", "PRIVATE")
-}
-
 fn convention_with(title: &str, body: &str, said: &[Said]) -> NodeFile {
     NodeFile {
         body: format!("{body}\n"),
@@ -107,7 +102,6 @@ async fn t433_01_what_is_buried() {
     let mut setup = Setup::base();
     let said = |n: u64| vec![typed(CH1, n, "go on")];
     let text = format!("Log in with {VAL}");
-    let marked = format!("Starts with {}", private_key());
     let benched = [
         ("mrbb0001", convention(&text, &said(3)), Without::Title),
         (
@@ -115,10 +109,9 @@ async fn t433_01_what_is_buried() {
             convention("A clean one", &said(4)),
             Without::Nothing,
         ),
-        ("mrdd0001", convention(&marked, &said(5)), Without::Title),
         (
             "mree0001",
-            convention_with("Only in the body", &text, &said(6)),
+            convention_with("Only in the body", &text, &said(5)),
             Without::Nothing,
         ),
     ];
@@ -138,9 +131,7 @@ async fn t433_01_what_is_buried() {
         s.is_buried(node, was, DeleteReason::Dropped, *without);
     }
     s.is_buried(TICKED, &ticked, DeleteReason::UserDeleted, Without::Title);
-    for gone in [VAL, &private_key()] {
-        assert_eq!(s.found(gone), [""; 0]);
-    }
+    assert_eq!(s.found(VAL), [""; 0]);
     let sent = format!("{:?}", s.dd.a.got());
     assert!(!sent.contains(VAL), "in an answer or an event");
     assert_eq!(s.dd.now().await, "started", "nothing waits");
@@ -301,14 +292,13 @@ async fn t433_03_only_a_link_goes() {
     s.dd.stop().await;
 }
 
-/// A memory on the bench and a ticked one, both of CH1 and with a private key in the title.
+/// A memory on the bench and a ticked one, both of CH1 and with VAL in the title.
 fn stuck() -> Setup {
     let mut setup = Setup::base();
-    let key = private_key();
     let on_trial = [typed(CH1, 3, "go on")];
-    let file = convention(&format!("On trial {key}"), &on_trial);
+    let file = convention(&format!("On trial {VAL}"), &on_trial);
     keep_benched(&mut setup, "mrbb0001", file, &on_trial);
-    let title = format!("Ticked {key}");
+    let title = format!("Ticked {VAL}");
     keep_live(&mut setup, TICKED, &title, &[typed(CH1, 2, "go on")]);
     setup
 }
@@ -326,6 +316,7 @@ fn is_unstuck(s: &Story, row: &str) {
 #[tokio::test(flavor = "multi_thread")]
 async fn t433_04_stuck_since_before_the_start() {
     let mut s = stuck().on("t433-04", "26 08:00").await;
+    s.learns().await;
     let held = s.held().await;
     delete(&mut s.dd, CH1, &[TICKED], &[]).await;
     delete(&mut s.dd, CH2, &[], &[]).await;
@@ -349,7 +340,8 @@ async fn t433_04_stuck_since_before_the_start() {
 /// T-433-04: a cut at each step of memory's write ends the same, with one commit.
 #[tokio::test(flavor = "multi_thread")]
 async fn t433_04_cut_anywhere() {
-    let ready = stuck().on("t433-04c", "26 08:00").await;
+    let mut ready = stuck().on("t433-04c", "26 08:00").await;
+    ready.learns().await;
     for point in [
         "memory CommitBuilt",
         "memory PendingRecorded",
@@ -375,6 +367,7 @@ async fn t433_04_cut_anywhere() {
 #[tokio::test(flavor = "multi_thread")]
 async fn t433_05_no_list() {
     let mut s = stuck().on("t433-05", "26 08:00").await;
+    s.learns().await;
     let commits = s.commits();
     s.how.locked.store(true, Ordering::SeqCst);
     delete(&mut s.dd, CH1, &[TICKED], &[]).await;

@@ -221,6 +221,7 @@ Test agent, 1 Jan 2027. Source: the seven issues and the task's description of w
 **T-432-05 The list is made fresh** [D]
 - Steps, with no restart: remember a text with MK (accepted, no server yet); add the server with MK; remember it again in other words; change the key; remember the old one; remove the server; remember it once more (Q6); restart; once more.
 - Expected: accepted, then refused at once after the server was added, and until the restart; accepted after it.
+- Also: one change from outside takes out two servers and the user accepts it. The first one's key can't be read at that moment; the second one's is a secret until the restart all the same.
 - Rests on: M4 SL1; T-M4-134.
 
 **T-432-06 What memory already holds blocks nothing** [D]
@@ -359,16 +360,18 @@ Test agent, 1 Jan 2027. Source: the seven issues and the task's description of w
 In every case CH1 is deleted, its words are behind the memories named, and VAL became known after they were written. "Goes through" means: the purge is taken out of `deleted.json`, `dream.status` no longer names it, and `/dream now` starts a night.
 
 **T-433-01 A buried memory's marker has no secret** [D]
-- Rows: a. a benched memory with VAL in its title. b. a ticked live memory with VAL in its title. c. a benched and a live one both, and a clean benched one. d. a private-key line in the title (Q9). e. VAL only in the body.
-- Expected: it goes through in one commit with the chat's trailer. a to d: the marker has the id, reason (`dropped` or `userDeleted`), times and digest of today and NEUTRAL as its title. c: the two markers may have the same title, and the clean one keeps its own. e: the marker keeps its real title. SWEEP(VAL), and VAL is in no file of memory's newest commit that the cleaning wrote.
+- Rows: a. a benched memory with VAL in its title. b. a ticked live memory with VAL in its title. c. a benched and a live one both, and a clean benched one. d. taken out, see below. e. VAL only in the body.
+- Expected: it goes through in one commit with the chat's trailer. a to c: the marker has the id, reason (`dropped` or `userDeleted`), times and digest of today and NEUTRAL as its title. c: the two markers may have the same title, and the clean one keeps its own. e: the marker keeps its real title. SWEEP(VAL), and VAL is in no file of memory's newest commit that the cleaning wrote.
 - Rests on: D10a CD1 to CD4, CD6; M2 SE3, LK6 (markers are exempt from unique titles).
 - Changed after reading the code: the neutral text is `Text not kept: it held a secret`, and only the field that holds the secret gets it: a title with VAL is neutral, a clean summary stays, and the other way round.
+- Changed after the first Windows run: row d was a private-key line in the title (Q9). No running svapna can have such a memory, since the start check refuses it (M2 SE2, SE4, SE6) and VAL is refused only from when it is known. That form is in `memory/tests/m2/secrets.rs`.
 
 **T-433-02 On trial, and it can't be rewritten** [D]
 - Setup: a benched memory that CH1 and CH2 both support, with enough left without CH1. VAL is in (a) its body, (b) its summary, (c) the snippet from CH2, (d) the snippet from CH1 only. (e) a clean one. (f) a benched one that the user had accepted, with VAL in its body.
 - Expected: a to c, f: buried with the reason `dropped`, which isn't a rejection. Its record among the candidates goes too. The same claim said again later can be learned. d: it stays, without CH1's snippet, since what is left holds no secret. e: thinned as today, its day unchanged.
 - Rests on: D10a CD1, T-D10a-39 b.
 - Changed after reading the code: the claim's record is open again under a new id, so the same claim can be learned.
+- Added after the first Windows run: a to c and f are buried as they were, CH1's source included, or memory's checker refuses the marker (M2 LK9) and the cleaning never goes through.
 
 **T-433-03 A memory that only links to a buried one** [D]
 - Setup: L1 is ticked. VAL is in the body of (a) a benched memory that links to L1, (b) a live memory of the user's that links to L1, (c) the index or the root that leads to L1, (d) a live memory that gets L1's child.
@@ -377,7 +380,7 @@ In every case CH1 is deleted, its words are behind the memories named, and VAL b
 - Changed after reading the code: a can't arise: a memory on the bench isn't written again when what it links to goes. A changed file whose only difference is its links or `updated` isn't searched for secrets.
 
 **T-433-04 A cleaning that was stuck already** [D]
-- Setup: a home left by the version before, with the choice of 01 c in `deleted.json` and its cleaning refused since. A second deleted chat waits behind it.
+- Setup: a home with a benched and a ticked live memory, VAL in both titles, the choice in `deleted.json` and its cleaning waiting since before the start. VAL is still the key of a server after the start. A second deleted chat waits behind it.
 - Expected: both go through at the next start, and the same with a cut at each of T-D10a-41's cleaning points. One commit for each chat, never two.
 - Rests on: D10a CD4.
 
@@ -547,7 +550,7 @@ Each has the assumption the cases are written for.
 | Q6 | 432 | Does the key of a changed or removed server stay a secret until svapna restarts, as a provider key does (Claude C1 N5)? | Yes. **Settled by the code: Yes, until the restart** |
 | Q7 | 432 | Which name does the refusal give? | `svapna key`, so the page says "a key saved in svapna". **Changed by the design review: a variable's or a header's own name, else `svapna key` (T-432-08)** |
 | Q8 | 434 | Does grouping also hide a private-key line, which M2 refuses but the redaction list doesn't have? | No, only known values. No case |
-| Q9 | 433 | Does a private-key line in a title also get the neutral marker? | Yes, since M2 refuses it in the same way |
+| Q9 | 433 | Does a private-key line in a title also get the neutral marker? | Yes, since M2 refuses it in the same way. **Settled after the first Windows run: it can't arise beside a running svapna (T-433-01)** |
 | Q10 | 433 | "Always gets through", but the list of secrets can't be read. | It waits, and no dream starts, as today |
 | Q11 | 433 | A live memory, an index or the root holds the secret in its own text and only loses or gains a link in the cleaning. It can't be buried unasked. | The link change is let through, and the text stays. **Settled by the code: The link change goes through** |
 | Q12 | 433 | The neutral wording. | One fixed text, the same for all. The cases import it. **Settled by the code: `Text not kept: it held a secret`** |
@@ -591,7 +594,7 @@ Files are under `crates/`. Tests are named after the case (`t430_01_…`) unless
 | T-432-06 | `daemon/tests/m4/v_tool_keys.rs` | |
 | T-432-07 | `daemon/tests/d10a/tool_key.rs`; "needs you": `daemon/tests/m4/v_tool_keys.rs` | |
 | T-433-01, 03 | `daemon/tests/d10a/withheld.rs`, `memory/tests/m2/secrets.rs` | 03 a can't arise |
-| T-433-02, 04, 06, 07, 09 | `daemon/tests/d10a/withheld.rs` | |
+| T-433-02, 04, 06, 07, 09 | `daemon/tests/d10a/withheld.rs`; 02 also in `dream/tests/d10a/cleaning.rs`, on real memory with its checker | |
 | T-433-05 | a, b: `daemon/tests/d10a/withheld.rs`; c: `t43_a_run_in_doubt` in `d10a/chat.rs` | d: no hold stands between the look at the texts and the commit |
 | T-433-08 | a: `t115_t134` in `daemon/tests/m4/n_saves.rs`; b: T-D3-84; c: `daemon/tests/d10a/withheld.rs` | |
 | T-426-01, 02, 03, 04, 06, 07 | `daemon/tests/ui2_delete/d_beside.rs`; 03 a: U2-67 | a killed daemon (07): U2-70 in `ui2_delete/a_order.rs` |

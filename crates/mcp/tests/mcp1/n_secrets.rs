@@ -588,17 +588,20 @@ fn t05_taken_out_outside() {
     assert_eq!(secrets(&w.restart().book), Some(these(&[])));
 }
 
-/// T-432-05: a removed key stays secret also when another server's couldn't be read at that moment.
+/// T-432-05: of two servers that one change takes out, the second's key stays secret also when the first's couldn't be read at that moment.
 #[test]
 fn t05_beside_one_that_cant_be_read() {
     let w = W::new("t432-05c");
-    w.add(&service("S1", SITE, Some(KEY)));
-    let id = w.add(&service("S2", SITE, Some(KEY2)));
+    let first = w.add(&service("S1", SITE, Some(KEY)));
+    let second = w.add(&service("S2", SITE, Some(KEY2)));
     let w = w.restart();
+    w.put(&without_entry(&without_entry(&w.text(), &first), &second));
+    let hash = w.hash();
     w.ks.fail_at(Op::Read, 1, LATER);
-    assert_eq!(why(w.book.remove(&id)), "ok");
+    assert_eq!(why(w.book.accept_change(&hash)), "ok");
     w.ks.heal();
-    assert_eq!(secrets(&w.book), Some(these(&[KEY, KEY2])));
+    assert_eq!(w.ks.names(), Vec::<String>::new());
+    assert_eq!(secrets(&w.book), Some(these(&[KEY2])));
 }
 
 /// How a name ends that says that its value is a secret.
