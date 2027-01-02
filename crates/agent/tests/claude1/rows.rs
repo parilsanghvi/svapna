@@ -9,7 +9,7 @@ use svapna_agent::auto::StoreMeter;
 use svapna_judge::{JudgeRole, Meter as _, MeterRow};
 use svapna_protocol::StopReason;
 use svapna_provider::fake_provider::{FakeChat, FakeStep};
-use svapna_provider::{AttemptErrorKind, AttemptFailure, ProviderError};
+use svapna_provider::{AttemptErrorKind, AttemptFailure, ProviderError, provider_of};
 
 use crate::rig::{CLAUDE, GEMINI, Rig, asked, calls, fake};
 
@@ -91,7 +91,8 @@ fn t22_a_judges_row_names_its_models_provider() {
     };
     let roles = [JudgeRole::JudgeLight, JudgeRole::JudgeStrong];
     for (role, model) in roles.into_iter().zip([CLAUDE, GEMINI]) {
-        meter.record(MeterRow {
+        let (place, _) = rig.store.take_place(provider_of(model).into()).unwrap();
+        let row = MeterRow {
             role,
             model: model.to_owned(),
             attempts: 1,
@@ -102,7 +103,8 @@ fn t22_a_judges_row_names_its_models_provider() {
             tokens_complete: true,
             owner: "task-1".to_owned(),
             chat_id: Some(chat.as_str().to_owned()),
-        });
+        };
+        meter.record(row, place);
     }
     let rows = rig.rows(&chat);
     assert_eq!(

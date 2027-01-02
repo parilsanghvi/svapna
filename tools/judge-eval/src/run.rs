@@ -11,11 +11,13 @@ use serde::{Deserialize, Serialize};
 use svapna_judge::judge::CLAUDE_OUTPUT_LIMIT;
 use svapna_judge::{
     DEFAULT_JUDGE_LIGHT, DEFAULT_JUDGE_STRONG, FailureCause, Judge, JudgeCall, JudgeConfig,
-    JudgeInput, JudgeOutcome, JudgePair, LIGHT_OFF, LightResult, Meter, MeterHandle, MeterRow,
-    StrongResult, Verdict, render_chat,
+    JudgeInput, JudgeOutcome, JudgePair, JudgeRole, LIGHT_OFF, LightResult, Meter, MeterHandle,
+    MeterRow, StrongResult, Verdict, render_chat,
 };
 use svapna_provider::claude::estimate_tokens;
+use svapna_provider::clock::BoxFuture;
 use svapna_provider::{Clock, Provider, ProviderId, provider_of};
+use svapna_store::{NoRoom, Pass, Place, Store};
 use tokio::task::JoinSet;
 
 use crate::gate::{Gate, Play};
@@ -352,10 +354,29 @@ pub struct Ended {
     pub stopped: Option<String>,
 }
 
-struct NoMeter;
+/// Gives places from a store without limits, which reads and writes nothing for them.
+struct NoMeter(Store);
+
+impl NoMeter {
+    fn new() -> Self {
+        Self(Store::open(
+            std::env::temp_dir().join("judge-eval-no-limits"),
+        ))
+    }
+}
 
 impl Meter for NoMeter {
-    fn record(&self, _: MeterRow) {}
+    fn place(
+        &self,
+        provider: ProviderId,
+        _: JudgeRole,
+    ) -> BoxFuture<'_, Result<(Place, Pass), NoRoom>> {
+        Box::pin(std::future::ready(self.0.take_place(provider.into())))
+    }
+
+    fn record(&self, _: MeterRow, place: Place) {
+        place.give_back();
+    }
 }
 
 /// Whether a stage's call must be played again; an answer the product would act on is not an error (R3).
@@ -401,7 +422,7 @@ async fn play(
     let meter = MeterHandle {
         owner: "judge-eval".to_owned(),
         chat_id: None,
-        meter: Arc::new(NoMeter),
+        meter: Arc::new(NoMeter::new()),
     };
     let mut outcome = judge.judge(&job.input, &meter).await;
     let calls = std::mem::take(&mut outcome.calls);

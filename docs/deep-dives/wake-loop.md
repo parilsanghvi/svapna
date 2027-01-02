@@ -74,7 +74,7 @@ When the model returns an unknown tool, bad JSON or arguments that fail the sche
 ## Usage and quota
 
 - **svapna owns the usage meter**, not the task record.
-- **The quota is optional.** The user sets it per provider when adding the provider. If they don't, svapna never asks. It has two fields, **calls per day** and **tokens per day**, both optional; whichever is hit first counts. It resets when the provider's day resets.
+- **The quota is optional.** The user sets it per provider on the Usage page ([b6](../specs/b6-usage-and-limits.md)). If they don't, svapna never asks. It has two fields, **calls per day** and **tokens per day**, both optional; whichever is hit first counts. It starts over at midnight on the PC, for every provider.
 - svapna doesn't guess a quota from errors. When the provider says the limit is reached, the task stops.
   - Gemini returns 429 for both kinds of limit. The provider reads the error body: a per-minute limit is a rate limit and backs off; a per-day limit is quota exhausted and stops the task. If it can't tell, it backs off a bounded number of times, then stops.
   - A task stopped by quota or by running out of layer-1 retries has had no gate run, so it stays open and the user can continue it in the same chat. It gets no outcome label, so it gives no reward or penalty signal.

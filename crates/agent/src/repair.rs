@@ -152,6 +152,7 @@ impl Repairer<'_> {
                 message: message.to_owned(),
                 auth: None,
                 declined: None,
+                limit: None,
             },
             Map::new(),
         )

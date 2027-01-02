@@ -13,6 +13,8 @@ use svapna_daemon_lib::provider::{
     CallRequest, Event, FakeExchange, Message, Part, Provider as _, Role,
 };
 
+use svapna_store::unchecked_place_for_tests;
+
 use support::{D, all_files, canary_key, fixture, holds};
 
 fn simple() -> CallRequest {
@@ -76,7 +78,10 @@ async fn t60_t115_no_key_anywhere() {
     let mut texts = vec![r.to_string()];
     let mut versions = Vec::new();
     for _ in 0..6 {
-        let call = d.daemon.provider().call(simple());
+        let call = d
+            .daemon
+            .provider()
+            .call(simple(), unchecked_place_for_tests().1);
         let events = call.events.collect().await;
         for e in &events {
             texts.push(format!("{e:?}"));

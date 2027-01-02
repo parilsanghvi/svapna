@@ -542,18 +542,19 @@ export function Composer({
               !e.altKey &&
               !e.metaKey
             ) {
-              // P2.6 P3, pol1 TB7b: Tab from the composer reaches a waiting card, then Try again, unless it just came from there.
+              // P2.6 P3, pol1 TB7b: Tab from the composer reaches a waiting card, then the stop's button, unless it just came from there.
               const find = (selector: string) =>
                 document.querySelector<HTMLButtonElement>(selector);
               const card =
                 askOnPage() === passed
                   ? null
                   : find("[data-ask-live] button:enabled");
-              const stopId = store.stopToTry(chatId);
+              const stopId = store.stopToTry(chatId) ?? store.limitStop(chatId);
               if (passed === FROM_ROWS || (card === null && stopId === null)) {
                 return;
               }
-              const button = card ?? find("[data-try-again]");
+              const button =
+                card ?? find("[data-try-again], [data-row][data-way]");
               if (button === null && stopId !== null) {
                 e.preventDefault();
                 store.goToRow(chatId, stopId);

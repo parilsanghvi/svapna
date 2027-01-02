@@ -16,7 +16,6 @@ import type { PermissionReason } from "../generated/PermissionReason";
 import type { PromptGateCheck } from "../generated/PromptGateCheck";
 import type { ProjectConfigProposal } from "../generated/ProjectConfigProposal";
 import type { ProviderId } from "../generated/ProviderId";
-import type { ProviderUsage } from "../generated/ProviderUsage";
 import type { ReadOnlyReason } from "../generated/ReadOnlyReason";
 import type { RetryingReason } from "../generated/RetryingReason";
 import type { ReviewLevel } from "../generated/ReviewLevel";
@@ -548,6 +547,12 @@ const JUDGE_UNAVAILABLE_CAUSE: Record<string, string> = {
   modelNotFound: "its model wasn't found",
 };
 
+// b6 R6: the user's own daily limit.
+const JUDGE_LIMIT_CAUSE: Record<string, (provider: string) => string> = {
+  dailyLimit: (p) => `your limit for ${p} is used up for today`,
+  limitUnreadable: (p) => `svapna can't read your daily limit for ${p}`,
+};
+
 // A4 C2: any other cause drops the parentheses.
 export function judgeFailedCopy(cause: string): string {
   const why = JUDGE_FAILED_CAUSE[cause];
@@ -557,14 +562,20 @@ export function judgeFailedCopy(cause: string): string {
 }
 
 // A4 C3: any other cause drops the parentheses.
-export function judgeUnavailableCopy(cause: string): string {
+export function judgeUnavailableCopy(
+  cause: string,
+  limit?: ProviderId,
+): string {
   if (cause === "notReady" || cause === "notMeasured") {
     return AUTO_COPY.noReasons;
   }
   if (cause === "messageDeclined") {
     return CHECK_MESSAGE_DECLINED;
   }
-  const why = JUDGE_UNAVAILABLE_CAUSE[cause];
+  const why =
+    limit === undefined
+      ? JUDGE_UNAVAILABLE_CAUSE[cause]
+      : JUDGE_LIMIT_CAUSE[cause]?.(PROVIDER_NAME[limit]);
   return why === undefined
     ? "The judge couldn't run, so svapna asks, as it would in Ask mode."
     : `The judge couldn't run (${why}), so svapna asks, as it would in Ask mode.`;
@@ -658,15 +669,6 @@ function uncounted(n: number | null | undefined): string {
   return n == null
     ? ""
     : ` · ${n === 1 ? "1 call" : `${String(n)} calls`} without counts`;
-}
-
-// Claude C5 U1, U2: today's calls of one provider, named when both have some.
-export function providerUsageCopy(u: ProviderUsage, name: string | null) {
-  const written =
-    u.cacheWriteTokens == null
-      ? ""
-      : `, ${compact(u.cacheWriteTokens)} written`;
-  return `${name === null ? "" : `${name} `}${u.calls === 1 ? "1 call" : `${compact(u.calls)} calls`} · ${compact(u.inputTokens)} in (${compact(u.cachedInputTokens)} cached${written}) · ${compact(u.outputTokens)} out`;
 }
 
 export const USAGE_COPY = {

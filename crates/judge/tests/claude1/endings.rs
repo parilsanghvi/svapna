@@ -7,7 +7,7 @@ use svapna_judge::{
     LightAnswer, Stage, Verdict,
 };
 use svapna_provider::fake_provider::{FakeChat, FakeProvider, FakeStep};
-use svapna_provider::{FinishKind, GeminiProvider, Provider, ProviderError, Providers};
+use svapna_provider::{FinishKind, GeminiProvider, Provider, ProviderError, ProviderId, Providers};
 
 use crate::{a2, o5};
 
@@ -124,7 +124,7 @@ async fn t02_a_claude_name_allows_nothing_while_there_is_no_client() {
     let (provider, end_transport) = gemini_only();
     let (judge, _) = CompletionJudge::from_config(Some(CLAUDE), provider, a2::clock());
     let (task, diff) = o5::ci1();
-    let outcome = judge.judge(&task, &diff, &meter, &o5::Fq::default()).await;
+    let outcome = judge.judge(&task, &diff, &meter).await;
     assert_eq!(outcome.verdict, o5::cnr(CompletionCause::ModelNotFound));
     assert_eq!(outcome.calls, [] as [svapna_judge::CompletionCall; 0]);
     assert!(transport.requests().is_empty() && end_transport.requests().is_empty());
@@ -142,13 +142,12 @@ async fn t18_t22_a_judges_row_names_its_model_and_the_tokens_written() {
     chat.usage.cache_write_tokens = Some(2_000);
     let h = o5::Ch::with(Some(CLAUDE), &[]);
     h.push([FakeStep::Chat(chat.clone())]);
-    let quota = o5::Fq::default();
     let (task, diff) = o5::ci1();
-    h.run_q(&task, &diff, &quota).await;
+    h.run(&task, &diff).await;
     h.done();
     assert_eq!(
-        quota.providers(),
-        ["claude"],
+        h.rows.asked(),
+        [(ProviderId::Claude, JudgeRole::CompletionJudge)],
         "K10: the call's own provider"
     );
     let row = h.rows().remove(0);
@@ -184,8 +183,7 @@ async fn t03_a_judge_on_claude_asks_claudes_client_only() {
         meter: rows.clone(),
     };
     let (task, diff) = o5::ci1();
-    let quota = o5::Fq::default();
-    let outcome = judge.judge(&task, &diff, &meter, &quota).await;
+    let outcome = judge.judge(&task, &diff, &meter).await;
     assert_eq!(outcome.verdict, CompletionVerdict::Done);
     claude.assert_done();
     assert!(transport.requests().is_empty());

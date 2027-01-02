@@ -341,6 +341,7 @@ fn bind(home: &Path, wall: Option<Arc<dyn svapna_store::Clock>>) -> Result<Bound
     let stale = store.clean_stale_temp_files();
     let expired = store.purge_expired_deleted_chats();
     let config = store.load_config();
+    store.set_daily_limits(config.config.daily_limits().clone());
     let git = locate_git(&GitLocatorInputs::from_system());
     // P2.3 J2: every agent process lives in this job, the single test of P2.4 C1's caller check.
     let agent_job = svapna_agent::shell::AgentJob::new().map_err(|e| {

@@ -5,7 +5,7 @@ use svapna_protocol::{
     BuildVersion, ChatEvent, ChatEventParams, DeclineStop, ErrorCode, ErrorObject, HelloParams,
     HelloResult, JsonRpcVersion, MessageRole, PROTOCOL_VERSION, ProviderId, ProviderSetKeyParams,
     ProviderUsage, Request, RequestId, Response, Secret, ShutdownParams, ShutdownReason,
-    SpanOrigin, StopReason, ToolResultOutcome, UserMessageSpan, method,
+    SpanOrigin, StopReason, ToolResultOutcome, UsageRoom, UserMessageSpan, method,
 };
 
 const MKEY: &str = "MKEY-43-secret-key-marker";
@@ -170,6 +170,7 @@ fn t75_wire_shapes() {
                 message: "x".to_owned(),
                 auth: None,
                 declined: None,
+                limit: None,
             },
             "error",
         ),
@@ -308,8 +309,8 @@ fn t76_golden_fixtures() {
 fn t_p15_62_protocol_version_and_methods() {
     // P1.6 I9 raised it to 3, P2.2 PR1 to 4, P2.4 PR1 to 5, P2.5 PR1 to 6.
     assert_eq!(
-        PROTOCOL_VERSION, 27,
-        "P2.8 raised it to 7, the handoff note to 8, A3 PR3 to 9, O1 P7 to 10, M4 WT5 to 11, UI-2 to 12, issue 302 to 13, the task answer to 14, #304 to 15, V2.5 D3 to 16, the catch-up to 17, V2.5 D9 and D6 to 18, V2.5 D5 to 19, V2.5 D10a to 20, V2.5 D10b to 21, V2.6 MCP5 to 22, b2 to 23, #307 to 24, b4 to 25, b7 to 26, b5 to 27"
+        PROTOCOL_VERSION, 28,
+        "P2.8 raised it to 7, the handoff note to 8, A3 PR3 to 9, O1 P7 to 10, M4 WT5 to 11, UI-2 to 12, issue 302 to 13, the task answer to 14, #304 to 15, V2.5 D3 to 16, the catch-up to 17, V2.5 D9 and D6 to 18, V2.5 D5 to 19, V2.5 D10a to 20, V2.5 D10b to 21, V2.6 MCP5 to 22, b2 to 23, #307 to 24, b4 to 25, b7 to 26, b5 to 27, b6 to 28"
     );
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
@@ -360,6 +361,7 @@ fn t_c5_the_fields_the_window_gained() {
             model: "claude-opus-5-6".to_owned(),
             needs_gemini: true,
         }),
+        limit: None,
     };
     let changed = |before: Option<&str>| ChatEvent::ModelChanged {
         model: "claude-opus-5-6".to_owned(),
@@ -370,6 +372,7 @@ fn t_c5_the_fields_the_window_gained() {
         message: "x".to_owned(),
         auth: None,
         declined: None,
+        limit: None,
     };
     let rows = [
         (
@@ -412,6 +415,9 @@ fn t_c5_the_fields_the_window_gained() {
         cached_input_tokens: 0,
         cache_write_tokens: written,
         output_tokens: 1,
+        limits: None,
+        used: None,
+        room: UsageRoom::Open,
     };
     let said = |written| serde_json::to_value(usage(written)).expect("serialize");
     assert_eq!(said(Some(0))["cacheWriteTokens"], json!(0));

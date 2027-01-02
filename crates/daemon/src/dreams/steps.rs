@@ -107,6 +107,7 @@ impl Dreaming {
             Some(Over::Declined) => Some(NotDoneWhy::Declined),
             Some(Over::Auth) => Some(NotDoneWhy::AuthFailed),
             Some(Over::Model) => Some(NotDoneWhy::ModelNotFound),
+            Some(Over::DailyLimit(daily)) => Some(NotDoneWhy::of_daily(&daily)),
             Some(Over::Stopped) | None => None,
         });
     }
@@ -544,7 +545,7 @@ impl Steps for Dreaming {
     fn read<'a>(&'a mut self, caller: &'a mut Caller<'_>) -> BoxFuture<'a, StepResult> {
         Box::pin(async move {
             let ended = self.read_chats(caller).await;
-            self.ended_by(caller.over());
+            self.ended_by(caller.undone());
             ended
         })
     }
@@ -556,7 +557,7 @@ impl Steps for Dreaming {
     fn group<'a>(&'a mut self, caller: &'a mut Caller<'_>) -> BoxFuture<'a, StepResult> {
         Box::pin(async move {
             let ended = self.group_read(caller).await;
-            self.ended_by(caller.over());
+            self.ended_by(caller.undone());
             ended
         })
     }
@@ -564,7 +565,7 @@ impl Steps for Dreaming {
     fn debate<'a>(&'a mut self, caller: &'a mut Caller<'_>) -> BoxFuture<'a, StepResult> {
         Box::pin(async move {
             let ended = self.debate_grouped(caller).await;
-            self.ended_by(caller.over());
+            self.ended_by(caller.undone());
             ended
         })
     }

@@ -3,6 +3,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use svapna_store::Pass;
+
 use super::errors::{self, Classified};
 use super::{Client, MAX_DECIDE_BODY, capabilities_of, model, read_key, request};
 use crate::call::UsageHandle;
@@ -16,8 +18,8 @@ use crate::wire::{
 };
 
 /// Starts one `decide` call; nothing is sent until the future is polled.
-pub(super) fn start(parts: Arc<Client>, request: DecideRequest) -> Decide {
-    let usage = UsageHandle::new();
+pub(super) fn start(parts: Arc<Client>, request: DecideRequest, pass: Pass) -> Decide {
+    let usage = UsageHandle::of(pass);
     let driver = Driver {
         parts,
         request,

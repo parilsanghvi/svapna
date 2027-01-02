@@ -18,6 +18,7 @@ import {
   modelAtStop,
   modelName,
   providerOf,
+  limitWays,
   waysOn,
 } from "./models";
 import { THINKING_COPY, levelInUse, thinkingOf } from "./thinking";
@@ -102,6 +103,8 @@ export interface PicksHost {
   hasKey: () => boolean | null;
   setHasKey: (hasKey: boolean | null) => void;
   info: (chatId: string) => ChatInfo | undefined;
+  // Whether a provider has room under the user's own daily limit (b6 R3).
+  hasRoom: (provider: ProviderId) => boolean;
   openView: () => ChatView | undefined;
   view: (chatId: string) => ChatView | undefined;
   isClosed: (view: ChatView) => boolean;
@@ -129,6 +132,14 @@ const valueOf = (pick: Pick): string | null =>
 
 function without<T>(rec: Readonly<Record<string, T>>, key: string) {
   return Object.fromEntries(Object.entries(rec).filter(([k]) => k !== key));
+}
+
+// b6 R8.
+function setupWays({ rows, stopId }: ChatView): Ways | null {
+  const row = rows.find(({ id }) => id === stopId);
+  return row?.kind === "stop" && row.limit !== null
+    ? limitWays(row.limit, false)
+    : null;
 }
 
 const newCard = (
@@ -570,6 +581,7 @@ export class ModelPicks {
     const { storedAt } = this.m;
     const now = this.modelOf(chatId);
     const keys = this.keys();
+    const room = PROVIDERS.filter((id) => this.host.hasRoom(id));
     const of = [
       view?.rows,
       view?.stopId,
@@ -579,16 +591,21 @@ export class ModelPicks {
       now,
       keys.join(),
       storedAt,
+      room.join(),
     ];
     const made = this.waysMade;
     if (made?.of.every((part, i) => part === of[i]) === true) {
       return made.ways;
     }
-    const isOver =
-      info?.kind === "chat" &&
-      info.state === "stopped" &&
-      view?.taskOpen === true;
-    const ways = view !== undefined && isOver ? this.waysAt(view, now) : null;
+    const isStopped = view !== undefined && info?.state === "stopped";
+    const isOver = info?.kind === "chat" && view?.taskOpen === true;
+    const ways = !isStopped
+      ? null
+      : isOver
+        ? this.waysAt(view, now)
+        : info.kind === "onboarding"
+          ? setupWays(view)
+          : null;
     this.waysMade = { of, ways };
     return ways;
   }
@@ -610,6 +627,7 @@ export class ModelPicks {
         row.at !== undefined &&
         stored > Date.parse(row.at),
       isSecond: isSecondDecline(view.rows, at),
+      hasRoom: provider != null && this.host.hasRoom(provider),
     };
     return waysOn(row, standing);
   }

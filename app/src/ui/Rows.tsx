@@ -98,21 +98,26 @@ function Countdown({ row }: { row: Extract<Row, { kind: "retry" }> }) {
 }
 
 // pol1 TB4, TB7: off it keeps the focus, and the focus goes to the message box with it.
-function TryAgain({
+function StopButton({
   store,
   chatId,
   stopId,
   label,
+  way,
 }: {
   store: AppStore;
   chatId: string;
   stopId: string;
   label: string;
+  way?: Way;
 }) {
   const ref = useRef<HTMLButtonElement>(null);
+  const isLimit = way === "changeLimit";
   const off = useAppState(
     store,
-    (s) => s.connection !== "connected" || s.tryingAgain[chatId] === stopId,
+    (s) =>
+      !isLimit &&
+      (s.connection !== "connected" || s.tryingAgain[chatId] === stopId),
   );
   useLayoutEffect(() => {
     const button = ref.current;
@@ -125,11 +130,17 @@ function TryAgain({
   return (
     <Button
       ref={ref}
-      data-try-again=""
+      data-try-again={way === undefined ? "" : undefined}
       data-row={stopId}
+      data-way={way}
+      data-from={isLimit ? `limit:${stopId}` : undefined}
       aria-disabled={off || undefined}
       onClick={() => {
-        void store.tryAgain(chatId, stopId);
+        if (isLimit) {
+          store.changeLimit(chatId, stopId);
+        } else {
+          void store.tryAgain(chatId, stopId);
+        }
       }}
     >
       {label}
@@ -171,7 +182,7 @@ function StopRow({
           />
         ) : (
           canTry && (
-            <TryAgain
+            <StopButton
               store={store}
               chatId={chatId}
               stopId={row.id}
@@ -227,8 +238,23 @@ function WayButtons({
     store,
     (s) => s.models.pending[chatId] !== undefined,
   );
+  const isLimit = useAppState(store, () => store.limitStop(chatId) === stopId);
+  const [first] = ways.actions;
+  if (isLimit && first !== undefined) {
+    return (
+      <StopButton
+        store={store}
+        chatId={chatId}
+        stopId={stopId}
+        label={WAY_COPY[first]}
+        way={first}
+      />
+    );
+  }
   const isOff = (way: Way) =>
-    way !== "write" && (off || (way === "switchGemini" && isPicking));
+    way !== "write" &&
+    way !== "changeLimit" &&
+    (off || (way === "switchGemini" && isPicking));
   const act: Record<Way, () => void> = {
     write: () => {
       store.focusMessageBox();
@@ -251,11 +277,15 @@ function WayButtons({
     tryAgain: () => {
       void store.goOn(chatId, stopId);
     },
+    changeLimit: () => {
+      store.changeLimit(chatId, stopId);
+    },
   };
   return ways.actions.map((way) => (
     <Button
       key={way}
       data-way={way}
+      data-from={way === "changeLimit" ? `limit:${stopId}` : undefined}
       aria-disabled={isOff(way) || undefined}
       onClick={() => {
         if (!isOff(way)) {

@@ -139,6 +139,15 @@ import {
 import { MemoryPages } from "./memoryPages";
 import { ModelPicks, type ModelsState, NO_MODELS } from "./modelPicks";
 import { NO_SERVERS, ServersBook, type ServersState } from "./servers";
+import {
+  NO_USAGE,
+  UsagePages,
+  type UsageState,
+  unitOut,
+  usageAt,
+} from "./usage";
+import { providerOf } from "./models";
+import type { ProviderId } from "../generated/ProviderId";
 import { DreamPages, type PagesHost } from "./dreamPages";
 import { type Target, learningPage } from "./dreamNote";
 import type { AnswerFiles } from "./fileNames";
@@ -273,7 +282,8 @@ export type MainView =
   | { kind: "memory"; scope: MemoryScope; page: MemoryPage }
   | { kind: "dreams"; page: DreamPage }
   | { kind: "search" }
-  | { kind: "changes" };
+  | { kind: "changes" }
+  | { kind: "usage"; origin: MemoryOrigin };
 
 // V2.5 D10b DD: what rests on the chat, and what of it the user ticked.
 export interface DeleteAsk {
@@ -391,6 +401,8 @@ export interface AppState {
   configWarning: ConfigWarningParams | null;
   configWarningDismissed: boolean;
   usage: UsageTotalsParams | null;
+  // The Usage page: its numbers, and limits typed but not saved (b6 G).
+  usagePage: UsageState;
   notice: string | null;
   noticeDismissed: boolean;
   sidebar: Record<string, SidebarEntry>;
@@ -498,6 +510,7 @@ const initial: AppState = {
   configWarning: null,
   configWarningDismissed: false,
   usage: null,
+  usagePage: NO_USAGE,
   notice: null,
   noticeDismissed: false,
   sidebar: {},
@@ -729,6 +742,9 @@ export class AppStore {
     toMemory: (scope, page, field, origin) => {
       this.memory.start(scope, origin, page, null, field);
     },
+    toUsage: (provider) => {
+      this.openUsage(provider);
+    },
     toMemoryAgain: (isChanged) => {
       this.memory.reload(isChanged);
     },
@@ -752,6 +768,9 @@ export class AppStore {
       this.set({ hasKey });
     },
     info: (chatId) => this.state.sidebar[chatId]?.info,
+    hasRoom: (provider) =>
+      this.state.usage !== null &&
+      (usageAt(this.state.usage, provider)?.room ?? "open") === "open",
     openView: () => {
       const open = this.state.openChatId;
       return open === null ? undefined : this.state.views[open];
@@ -776,6 +795,16 @@ export class AppStore {
   });
   readonly dreaming: DreamPages = new DreamPages(this.dreamsHost);
   readonly noted: NotedThings = new NotedThings(this.dreamsHost);
+
+  readonly usagePages: UsagePages = new UsagePages({
+    req: (method, params) => this.req(method, params),
+    connected: () => this.state.connection === "connected",
+    isOpen: () => this.state.mainView.kind === "usage",
+    usage: () => this.state.usagePage,
+    set: (patch) => {
+      this.set({ usagePage: { ...this.state.usagePage, ...patch } });
+    },
+  });
 
   readonly mcp: ServersBook = new ServersBook({
     req: (method, params) => this.req(method, params),
@@ -1155,6 +1184,7 @@ export class AppStore {
     });
     void this.loadList(true);
     this.picks.onConnected();
+    void this.usagePages.read();
     if (configs !== null) {
       void this.loadConfig(configs);
     }
@@ -1386,6 +1416,7 @@ export class AppStore {
         return;
       case "usage.totals":
         this.set({ usage: params as UsageTotalsParams });
+        void this.usagePages.read();
         return;
       case "daemon.configWarning":
         this.set({
@@ -2072,6 +2103,7 @@ export class AppStore {
       ...(isChat ? (["settings"] as const) : []),
       "memory",
       ...(this.state.dreams.on ? (["dreams"] as const) : []),
+      "usage",
       "apiKeys",
       "sidebar",
       "log",
@@ -2131,6 +2163,9 @@ export class AppStore {
         break;
       case "dreams":
         this.openDreams();
+        break;
+      case "usage":
+        this.openUsage();
         break;
       case "apiKeys":
         this.picks.openKeys();
@@ -2693,12 +2728,23 @@ export class AppStore {
     return canHelp ? view.stopId : null;
   }
 
+  // b6 R3: the chat's newest stop, when a limit made it and a way on stands there.
+  limitStop(chatId: string): string | null {
+    const view = this.state.views[chatId];
+    const row = view?.rows.find(({ id }) => id === view.stopId);
+    return row?.kind === "stop" &&
+      row.limit !== null &&
+      this.picks.waysOf(chatId) !== null
+      ? row.id
+      : null;
+  }
+
   // pol1 TB3 to TB5: one press, one chat.resume; a chat that already runs or was closed is no error.
   async tryAgain(chatId: string, stopId: string): Promise<void> {
     if (
       this.state.connection !== "connected" ||
       this.state.tryingAgain[chatId] === stopId ||
-      this.stopToTry(chatId) !== stopId
+      (this.stopToTry(chatId) ?? this.limitStop(chatId)) !== stopId
     ) {
       return;
     }
@@ -4787,6 +4833,7 @@ export class AppStore {
           back: settingsReturn,
         };
       case "servers":
+      case "usage":
         return mainView.origin;
       default:
         return mainView.kind === "onboardingForm" && form !== null
@@ -4837,6 +4884,8 @@ export class AppStore {
     this.dreaming.pressedInNote(key, index);
     if (target.to === "dream") {
       this.dreaming.start(target.page, origin);
+    } else if (target.to === "usage") {
+      this.openUsage(target.provider);
     } else {
       this.memory.start(target.scope, origin, target.page, null, target.field);
     }
@@ -4857,6 +4906,57 @@ export class AppStore {
       scope,
       { id, title },
     );
+  }
+
+  // b6 G1, R3: in place of what was there; with a provider, at the limit of it that ran out.
+  openUsage(
+    provider: ProviderId | null = null,
+    place: ChatPlace | null = null,
+  ): void {
+    const { mainView, usage } = this.state;
+    if (
+      (mainView.kind === "usage" && provider === null) ||
+      this.isHeldBack(() => {
+        this.openUsage(provider, place);
+      })
+    ) {
+      return;
+    }
+    this.hideReviewSecrets();
+    if (mainView.kind !== "usage") {
+      const origin = place === null ? this.whereNow() : this.originNow(place);
+      this.set({ mainView: { kind: "usage", origin }, draftDeleted: false });
+    }
+    const at = provider === null ? undefined : usageAt(usage, provider);
+    this.usagePages.opened(
+      provider === null
+        ? null
+        : { provider, unit: unitOut(at?.limits, at?.used) },
+    );
+  }
+
+  // R3: the provider that has no room is the one of the chat's model now.
+  changeLimit(chatId: string, stopId: string): void {
+    const row = this.state.views[chatId]?.rows.find(({ id }) => id === stopId);
+    const model = this.picks.modelOf(chatId);
+    const provider =
+      model !== null
+        ? providerOf(model)
+        : row?.kind === "stop"
+          ? row.limit?.provider
+          : undefined;
+    this.openUsage(provider ?? "gemini", {
+      chatId,
+      row: stopId,
+      key: `limit:${stopId}`,
+    });
+  }
+
+  leaveUsage(): void {
+    const { mainView } = this.state;
+    if (mainView.kind === "usage") {
+      this.leaveMemory(mainView.origin);
+    }
   }
 
   private leaveMemory(origin: MemoryOrigin): void {
@@ -5073,6 +5173,7 @@ export class AppStore {
       case "settings":
         return settingsReturn;
       case "servers":
+      case "usage":
         return mainView.origin.kind === "settings"
           ? this.settingsBack(mainView.origin.back)
           : "chat";

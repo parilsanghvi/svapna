@@ -12,14 +12,16 @@ use std::sync::{Arc, Mutex};
 use serde_json::{Map, Value};
 use svapna_judge::{
     ClassTable, ClassVerdict, Evidence, EvidenceRule, FailureCause, Judge, JudgeAction, JudgeInput,
-    JudgeOutcome, MeterHandle, RuleMatch, Stage, TaskAllow,
+    JudgeOutcome, JudgeRole, MeterHandle, RuleMatch, Stage, TaskAllow,
 };
 use svapna_policy::{
     Action, Context, Decision, Mode, ReasonKind, RulePattern, ShellReport, Verdict,
 };
 use svapna_protocol::{
-    AutoAvailability, AutoClass, AutoStage, JudgeCause, PermissionAnswer, PromptStop, RulesState,
+    AutoAvailability, AutoClass, AutoStage, JudgeCause, PermissionAnswer, PromptStop, ProviderId,
+    RulesState,
 };
+use svapna_store::{NoRoom, Pass, Place, Unreadable};
 
 pub use book::{AutoBook, TaskBook};
 
@@ -135,7 +137,22 @@ pub struct StoreMeter {
 }
 
 impl svapna_judge::Meter for StoreMeter {
-    fn record(&self, row: svapna_judge::MeterRow) {
+    fn place(
+        &self,
+        provider: ProviderId,
+        role: JudgeRole,
+    ) -> BoxFuture<'_, Result<(Place, Pass), NoRoom>> {
+        let store = Arc::clone(&self.store);
+        Box::pin(async move {
+            let taken = tokio::task::spawn_blocking(move || store.take_place(provider.into()));
+            let taken = taken
+                .await
+                .unwrap_or(Err(NoRoom::Unreadable(Unreadable::Meter)));
+            taken.inspect_err(|why| crate::limit::log(why, provider, role.as_str()))
+        })
+    }
+
+    fn record(&self, row: svapna_judge::MeterRow, place: Place) {
         let chat_id = row
             .chat_id
             .as_deref()
@@ -155,7 +172,7 @@ impl svapna_judge::Meter for StoreMeter {
             chat_id,
             tier: None,
         };
-        if let Err(e) = self.store.record_model_call(&call) {
+        if let Err(e) = self.store.record_placed_call(&call, place) {
             tracing::warn!(error = %e, "a judge meter row could not be written");
         }
     }
@@ -222,6 +239,8 @@ pub const fn cause_of(cause: FailureCause) -> JudgeCause {
         FailureCause::NotReady => JudgeCause::NotReady,
         FailureCause::NotMeasured => JudgeCause::NotMeasured,
         FailureCause::MessageDeclined => JudgeCause::MessageDeclined,
+        FailureCause::DailyLimit => JudgeCause::DailyLimit,
+        FailureCause::LimitUnreadable => JudgeCause::LimitUnreadable,
     }
 }
 

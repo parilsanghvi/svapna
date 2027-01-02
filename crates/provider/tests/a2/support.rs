@@ -13,6 +13,12 @@ use svapna_provider::{
     ProviderError, RecordedRequest, RetryPolicy, Role, TokioClock, Transport, TransportError,
     Usage,
 };
+use svapna_store::{Pass, unchecked_place_for_tests};
+
+/// A pass that no check gave.
+pub fn pass() -> Pass {
+    unchecked_place_for_tests().1
+}
 
 /// The strong default and the light default (A2 R1).
 pub const STRONG: &str = "gemini-helium";
@@ -254,14 +260,14 @@ impl Dh {
         &self,
         request: DecideRequest,
     ) -> (Result<DecideResponse, ProviderError>, Usage, f64) {
-        let decide = self.provider.decide(request);
+        let decide = self.provider.decide(request, pass());
         let result = decide.future.await;
         (result, decide.usage.get(), self.now())
     }
 
     /// One chat call to its end: the events, the usage, and the time it ended.
     pub async fn call(&self, request: CallRequest) -> (Vec<Event>, Usage, f64) {
-        let call = self.provider.call(request);
+        let call = self.provider.call(request, pass());
         let events = call.events.collect().await;
         (events, call.usage.get(), self.now())
     }

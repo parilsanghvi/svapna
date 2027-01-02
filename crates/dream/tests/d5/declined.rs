@@ -8,6 +8,7 @@ use svapna_provider::{
     Call, CallRequest, Counted, Decide, DecideRequest, Event, EventStream, FinishKind,
     ModelCapabilities, Provider, ProviderError,
 };
+use svapna_store::{Looked, Pass};
 use tokio::sync::mpsc;
 
 use crate::cast::*;
@@ -22,8 +23,8 @@ impl Provider for Declining {
         self.0.capabilities(model)
     }
 
-    fn call(&self, request: CallRequest) -> Call {
-        let Call { mut events, usage } = self.0.call(request);
+    fn call(&self, request: CallRequest, pass: Pass) -> Call {
+        let Call { mut events, usage } = self.0.call(request, pass);
         let (out, received) = mpsc::unbounded_channel();
         let driver = async move {
             while let Some(event) = events.next().await {
@@ -46,12 +47,12 @@ impl Provider for Declining {
         }
     }
 
-    fn decide(&self, request: DecideRequest) -> Decide {
-        self.0.decide(request)
+    fn decide(&self, request: DecideRequest, pass: Pass) -> Decide {
+        self.0.decide(request, pass)
     }
 
-    fn count(&self, request: CallRequest) -> Counted {
-        self.0.count(request)
+    fn count(&self, request: CallRequest, looked: &Looked) -> Counted {
+        self.0.count(request, looked)
     }
 
     fn estimate(&self, request: &CallRequest) -> u64 {

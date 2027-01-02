@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use svapna_protocol::{ProviderId, Secret};
+use svapna_store::{Looked, Pass};
 use tokio::sync::mpsc;
 
 use self::errors::Classified;
@@ -214,8 +215,8 @@ impl Provider for GeminiProvider {
         capabilities_of(&self.inner, model)
     }
 
-    fn call(&self, request: CallRequest) -> Call {
-        let usage = UsageHandle::new();
+    fn call(&self, request: CallRequest, pass: Pass) -> Call {
+        let usage = UsageHandle::of(pass);
         let (tx, rx) = mpsc::unbounded_channel();
         let driver = self.driver(request, tx, usage.clone());
         Call {
@@ -224,11 +225,11 @@ impl Provider for GeminiProvider {
         }
     }
 
-    fn decide(&self, request: DecideRequest) -> Decide {
-        decision::start(Arc::clone(&self.inner), request)
+    fn decide(&self, request: DecideRequest, pass: Pass) -> Decide {
+        decision::start(Arc::clone(&self.inner), request, pass)
     }
 
-    fn count(&self, request: CallRequest) -> Counted {
+    fn count(&self, request: CallRequest, _looked: &Looked) -> Counted {
         let (tx, _) = mpsc::unbounded_channel();
         let driver = self.driver(request, tx, UsageHandle::new());
         Box::pin(async move { driver.count().await })

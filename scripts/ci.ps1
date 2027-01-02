@@ -1441,6 +1441,9 @@ $helperTargets = @{
 
 # C24.18: test targets that read other test files as text, with the folders and files they read; they run when a changed file lies there.
 $scannerTargets = @{
+    'svapna-store' = @{
+        'b6' = @('crates/*.rs', 'tools/*.rs', 'app/src-tauri/*.rs')
+    }
     'svapna-provider' = @{
         'p1_3' = @('crates/provider/tests/', 'crates/daemon/tests/', 'crates/ipc/tests/', 'Cargo.lock', 'crates/*/Cargo.toml', 'app/src-tauri/Cargo.toml')
         'a2' = @('crates/provider/tests/a2/', 'crates/provider/tests/a2_devtools.rs', 'crates/judge/tests/', 'crates/*/Cargo.toml', 'app/src-tauri/Cargo.toml')

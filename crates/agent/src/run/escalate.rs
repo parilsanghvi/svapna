@@ -50,22 +50,32 @@ impl Loop {
         declarations: &[ToolDeclaration],
         over: &(impl Fn(&CallRequest) -> bool + Sync),
     ) -> Result<Option<()>, Fault> {
-        self.rec
-            .put(gate::plan_note(&self.rec.task_id), Map::new())
-            .await?;
+        let mut is_noted = false;
         loop {
             self.take_model();
+            // b6 R1: no room for the plan leaves the card without one.
+            let Ok((place, pass)) = self.take_place().await? else {
+                return Ok(Some(()));
+            };
+            if !std::mem::replace(&mut is_noted, true) {
+                let note = gate::plan_note(&self.rec.task_id);
+                self.rec.put(note, Map::new()).await?;
+            }
             let mut request = self.request(system, declarations);
             request.no_tool_calls = true;
             let model = self.provider.capabilities(&request.model);
-            if over(&request) || !self.fits(&request, model.context_tokens).await {
+            if over(&request)
+                || !self
+                    .fits(&request, model.context_tokens, &pass.looked())
+                    .await
+            {
                 if self.is_moved() {
                     continue;
                 }
                 tracing::warn!(chat = %self.rec.chat_id, "the plan request is past the context budget, so the card has no plan");
                 return Ok(Some(()));
             }
-            let turn = self.ask_model(request).await?;
+            let turn = self.ask_model(request, (place, pass)).await?;
             if !matches!(turn.ending, Ending::Moved) {
                 return Ok((!matches!(turn.ending, Ending::Cancelled)).then_some(()));
             }

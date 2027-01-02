@@ -10,6 +10,7 @@ pub mod git;
 mod ids;
 mod jsonl;
 pub mod layout;
+mod limits;
 pub mod memory_state;
 mod model_state;
 mod project;
@@ -42,6 +43,13 @@ pub use fsx::{
 pub use git::{GitLocatorInputs, git_candidates, locate_git};
 pub use ids::{ChatId, IdKind, InvalidId, ProjectId, Provider, RunId, is_lowercase_uuid};
 pub use jsonl::{JsonlLine, SCHEMA_VERSION, Streamed, Tail, append_lines, read_lines, torn_path};
+#[cfg(feature = "test-support")]
+pub use limits::unchecked_place_for_tests;
+pub use limits::{
+    CALLS_LIMIT_RANGE, DAILY_LIMITS, DREAM_ROLES, DailyLimit, DailyLimits, DreamShare, LIMITED,
+    LimitChange, LimitUnit, LimitsFile, Looked, METER_RETRY, NoDreamRoom, NoRoom, Pass, Place,
+    ProviderLimits, SaveLimitsError, TOKENS_LIMIT_RANGE, Today, Unreadable, Used, limit_key,
+};
 pub use model_state::{KeptDreams, KeptModels, read_kept_models, write_kept_models};
 pub use project::{
     AnswerError, Ask, Candidate, GitStatus, NEW_PROJECT_CHOICE, Owner, Planned, Project,
@@ -49,5 +57,5 @@ pub use project::{
 };
 pub use queue::{ChatQueue, QueueEntry};
 pub use store::{STALE_TEMP_AGE, Store};
-pub use usage::{MeterRow, ModelCall, RoleTotals, UsageListener, UsageTotals};
+pub use usage::{MeterRow, ModelCall, Periods, RoleTotals, Roles, UsageListener, UsageTotals};
 pub use workspace::{CloneConfig, GitIdentity, WorkspaceRecord};

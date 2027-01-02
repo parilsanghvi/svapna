@@ -13,6 +13,7 @@ use svapna_daemon_lib::provider::{
     Transport, TransportError,
 };
 use svapna_protocol::Secret;
+use svapna_store::unchecked_place_for_tests;
 
 use crate::l::{self, Mark};
 use crate::support::{ManualClock, NoJitter};
@@ -119,7 +120,9 @@ impl P {
     }
 
     pub fn events(&self, prompt: &str) -> EventStream {
-        self.provider.call(request(prompt)).events
+        self.provider
+            .call(request(prompt), unchecked_place_for_tests().1)
+            .events
     }
 
     /// Runs one call to its end; returns its events.

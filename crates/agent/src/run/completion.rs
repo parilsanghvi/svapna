@@ -101,7 +101,7 @@ impl Loop {
                     biased;
                     () = self.cancel.cancelled() => None,
                     () = going.cancel.cancelled() => None,
-                    verdict = judge.judge_rendered(&content, &meter, &gate::NoUserQuota, &mut calls) => Some(verdict),
+                    verdict = judge.judge_rendered(&content, &meter, &mut calls) => Some(verdict),
                 };
                 let calls = calls.calls;
                 match verdict {

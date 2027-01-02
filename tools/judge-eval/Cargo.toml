@@ -27,6 +27,7 @@ svapna-judge = { path = "../../crates/judge" }
 svapna-policy = { path = "../../crates/policy" }
 svapna-protocol = { path = "../../crates/protocol" }
 svapna-provider = { path = "../../crates/provider" }
+svapna-store = { path = "../../crates/store" }
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 toml_edit = "0.25.21"
 

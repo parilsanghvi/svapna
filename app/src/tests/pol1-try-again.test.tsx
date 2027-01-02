@@ -175,6 +175,8 @@ describe("T-POL1-10 which stops have it (TB1, TB8, TW3)", () => {
     interruptedByRestart: false,
     commitFailed: false,
     onboardingLimit: false,
+    dailyLimit: false,
+    limitUnreadable: false,
   };
   const reasons = Object.entries(HAS) as [StopReason, boolean][];
   const shows = (has: boolean, message: string, reason?: StopReason): void => {

@@ -3,4 +3,4 @@
 /**
  * What a dream waits for.
  */
-export type DreamWhy = "input" | "task" | "battery" | "memory" | "retry" | "off" | "provider" | "purge" | "notReady";
+export type DreamWhy = "input" | "task" | "battery" | "memory" | "retry" | "off" | "provider" | "purge" | "notReady" | "dailyLimit";

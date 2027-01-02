@@ -17,7 +17,7 @@ use crate::cl::{
     Cl, OPUS, Reply, answer, block, call, ending, error, error_event, plain, redacted, says, start,
     stop, stream, text, thinking, usage,
 };
-use crate::p13::{Capture, last, leak};
+use crate::p13::{Capture, last, leak, pass};
 use crate::rig::{Chat, R, claude_key, entry, notes, reasoning, request, simple, stored, user};
 
 /// Everything svapna says of a call, but for the blocks it stores.
@@ -239,7 +239,7 @@ async fn t38_a_panic_shows_no_key() {
     let r = R::over(network, Cl::new(&key, []), key);
     let key = Secret::new(r.key.clone());
     r.keys.set(&entry(), &key).expect("store the key");
-    let mut call = r.provider.call(simple());
+    let mut call = r.provider.call(simple(), pass());
     let next = std::panic::catch_unwind(AssertUnwindSafe(|| {
         let mut nobody = std::task::Context::from_waker(std::task::Waker::noop());
         call.events.poll_next(&mut nobody)
@@ -277,7 +277,7 @@ async fn t41_without_svapnas_key_nothing_is_sent() {
 #[tokio::test(start_paused = true)]
 async fn t41_a_wait_that_ends_without_the_key_sends_nothing() {
     let r = R::new([Reply::NoConnection]);
-    let mut call = r.provider.call(simple());
+    let mut call = r.provider.call(simple(), pass());
     let first = call.events.next().await;
     assert!(matches!(first, Some(Event::Retrying { .. })), "{first:?}");
     r.keys.delete(&entry()).expect("remove the key");

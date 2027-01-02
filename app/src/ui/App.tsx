@@ -32,6 +32,7 @@ import { KeysCard, useAppKeys } from "./Keys";
 import { HeldServersLine } from "./servers/HeldLine";
 import { ServersPage } from "./servers/Page";
 import { SettingsPage } from "./Settings";
+import { UsagePage } from "./usage/Page";
 import { ChatRows } from "./Rows";
 import { ChatConsent, DreamPickCard } from "./dreams/Consent";
 import { DreamDialogs } from "./dreams/Dialogs";
@@ -310,6 +311,7 @@ export function App({ store }: { store: AppStore }) {
   const dreams = useAppState(store, (s) => s.mainView.kind === "dreams");
   const search = useAppState(store, (s) => s.mainView.kind === "search");
   const changes = useAppState(store, (s) => s.mainView.kind === "changes");
+  const usage = useAppState(store, (s) => s.mainView.kind === "usage");
   const connection = useAppState(store, (s) => s.connection);
   const banner = useAppState(store, (s) => s.banner);
   const deleteNotice = useAppState(store, (s) => s.deleteNotice);
@@ -323,7 +325,9 @@ export function App({ store }: { store: AppStore }) {
         ? `memory:${String(visitOf(s.memory)?.key)}`
         : s.mainView.kind === "dreams"
           ? `dreams:${String(visitNow(s.dreams)?.key)}`
-          : s.mainView.kind === "search" || s.mainView.kind === "changes"
+          : s.mainView.kind === "search" ||
+              s.mainView.kind === "changes" ||
+              s.mainView.kind === "usage"
             ? s.mainView.kind
             : `${s.mainView.kind}:${s.mainView.projectId}`,
   );
@@ -351,7 +355,8 @@ export function App({ store }: { store: AppStore }) {
     memory ||
     dreams ||
     search ||
-    changes;
+    changes ||
+    usage;
   useEffect(() => {
     fromPage.current = page;
   }, [page]);
@@ -498,6 +503,8 @@ export function App({ store }: { store: AppStore }) {
           <SearchPage store={store} />
         ) : changes ? (
           <ChangesPage store={store} />
+        ) : usage ? (
+          <UsagePage store={store} />
         ) : open === null ? (
           <StartScreen store={store} focus={fromPage.current} />
         ) : (

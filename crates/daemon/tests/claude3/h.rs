@@ -7,13 +7,15 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use svapna_agent::auto::{AutoBook, AutoJudge, AutoSeams, IoCounts};
+use svapna_agent::gate::GateSeams;
+use svapna_agent::shell::Shell;
 use svapna_daemon_lib::provider::clock::BoxFuture;
 use svapna_daemon_lib::provider::{
     Clock, GeminiOptions, HttpRequest, HttpResponse, KeyEntry, KeyStore, KeyStoreError,
     MemoryKeyStore, ResponseBody, TokioClock, Transport, TransportError,
 };
 use svapna_daemon_lib::test_support::{TestDaemon, TestOptions, TestParts};
-use svapna_daemon_lib::{AutoSetup, ModelSeams};
+use svapna_daemon_lib::{AutoSetup, DreamSeams, MemorySeams, ModelSeams};
 use svapna_protocol::{ProviderId, Secret};
 use svapna_store::ChatId;
 use tokio::sync::Semaphore;
@@ -157,6 +159,10 @@ pub struct How {
     pub clones: Option<PathBuf>,
     /// The judge in place of the daemon's own.
     pub judge: Option<Arc<dyn AutoJudge>>,
+    /// The clock the days go by; the PC's when absent.
+    pub wall: Option<Arc<dyn svapna_store::Clock>>,
+    /// The shell commands run in; the PC's when absent.
+    pub shell: Option<Shell>,
 }
 
 impl How {
@@ -282,7 +288,7 @@ impl T {
         let door = Door::new(cl.clone());
         let clones = how.clones.clone();
         let svwt = clones.clone().unwrap_or_else(|| home.path.join("svwt"));
-        let daemon = TestDaemon::start_with_options(
+        let daemon = TestDaemon::start_with_dreams(
             &home.path,
             TestParts {
                 keys: Arc::new(ks.clone()),
@@ -302,8 +308,15 @@ impl T {
                     ..AutoSetup::default()
                 }),
                 claude: Some(Arc::new(door.clone())),
+                shell: how.shell.clone(),
                 models: Some(how.models),
                 ..TestOptions::default()
+            },
+            GateSeams::default(),
+            MemorySeams::default(),
+            DreamSeams {
+                wall: how.wall.clone(),
+                ..DreamSeams::default()
             },
         )
         .expect("start the daemon");

@@ -7,12 +7,12 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use svapna_dream::{
-    DreamState, DreamStep, Due, Ending, Failures, MemoryIs, Parts, Pause, PauseCheck, Steps,
-    Trigger, Wanted, Watch, Way, due, go_on, night_of, timer, work,
+    DreamFacts, DreamState, DreamStep, Due, Ending, Failures, MemoryIs, Parts, Pause, PauseCheck,
+    Steps, Trigger, WaitingFor, Wanted, Watch, Way, due, go_on, log_daily, night_of, timer, work,
 };
 use svapna_memory::MemoryStatus;
 use svapna_provider::{Provider, RandomJitter};
-use svapna_store::RunId;
+use svapna_store::{DREAM_ROLES, RunId};
 use svapna_winsys::priority::work_behind;
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
@@ -54,6 +54,24 @@ impl Drop for Over<'_> {
 }
 
 impl Board {
+    /// Notes that the run waits for midnight from now on, if it does (b6 D5).
+    fn notes_wait(&self, facts: &DreamFacts) {
+        let waits = matches!(
+            due(self.wall(), facts),
+            Due::Wait {
+                why: WaitingFor::DailyLimit,
+                ..
+            }
+        );
+        if waits
+            && self.standing.waits_for_midnight(&self.store)
+            && self.known().doing == Doing::Nothing
+            && let Some(daily) = &facts.daily
+        {
+            log_daily(&self.store, daily, DREAM_ROLES[0]);
+        }
+    }
+
     fn gone(&self) {
         let mut known = self.known();
         self.is_over.store(true, Relaxed);
@@ -146,6 +164,7 @@ async fn live(shared: &Arc<Shared>) {
             }
             continue;
         }
+        board.notes_wait(&facts);
         let next = {
             let clean_at = board.known().clean_at;
             let again = clean_at.map(|at| at.saturating_sub(board.clock.now()));
@@ -292,6 +311,7 @@ async fn dream(shared: &Arc<Shared>, state: &Arc<DreamState>, way: Way) {
             known.wish = false;
             known.finish = false;
             known.held_back.clear();
+            board.standing.run_ended();
             false
         }
         Ending::Paused(Pause::Memory) if refused => true,

@@ -9,13 +9,17 @@ use svapna_memory::Date;
 use svapna_provider::retry::{MAX_SERVER_DELAY_SECONDS, backoff_window};
 use svapna_provider::{
     AttemptErrorKind, AttemptFailure, CallOptions, CallRequest, Clock, CreditCause, Event,
-    FinishKind, Jitter, ModelCapabilities, Provider, ProviderError, RetryPolicy, Tier, Usage,
-    provider_of,
+    FinishKind, Jitter, ModelCapabilities, Provider, ProviderError, ProviderId, RetryPolicy, Tier,
+    Usage, provider_of,
 };
-use svapna_store::{ChatId, ModelCall, RunId, Store};
+use svapna_store::{
+    ChatId, DREAM_ROLES, DailyLimit, Looked, ModelCall, NoDreamRoom, Pass, Place, RunId, Store,
+    Used,
+};
 
 use crate::DreamState;
 use crate::budget::{Budget, Phase, Room};
+use crate::daily::{self, Daily, DailyMarks};
 use crate::error::DreamError;
 use crate::night::{SPEND, end_key, night_of};
 use crate::run::{Run, Trace};
@@ -47,8 +51,8 @@ impl Role {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Dream => "dream",
-            Self::Skeptic => "dreamSkeptic",
+            Self::Dream => DREAM_ROLES[0],
+            Self::Skeptic => DREAM_ROLES[1],
         }
     }
 }
@@ -70,6 +74,8 @@ pub enum Pause {
     Provider,
     /// A deleted chat's cleaning waits.
     Purge,
+    /// The user's own daily limit has no room before midnight (b6 D5).
+    DailyLimit,
 }
 
 /// Asked before anything is sent.
@@ -113,6 +119,8 @@ pub enum Over {
     Model,
     /// The user stopped it for tonight (D10a SM1).
     Stopped,
+    /// The user's own daily limit has no room (b6 D5).
+    DailyLimit(Daily),
 }
 
 /// Why a question wasn't answered and no other should be asked now.
@@ -218,12 +226,34 @@ struct Marks {
     unwritten: Option<Date>,
     tonight: Option<(Date, u64)>,
     declined: Option<(Date, u32)>,
+    daily: DailyMarks,
 }
 
 impl Standing {
     /// Flex may be offered again, as after a new key (C5).
     pub fn forget_tiers(&self) {
         self.marks().no_flex.clear();
+    }
+
+    /// Why a dream with a model of this provider has no room under the user's own daily limit, if it has none (b6 D5, D5e). Blocking.
+    #[must_use]
+    pub fn daily(&self, store: &Store, provider: ProviderId) -> Option<Daily> {
+        self.marks().daily.of(store, provider)
+    }
+
+    /// The run waits for midnight from now on; false when it did already (b6 D5).
+    pub fn waits_for_midnight(&self, store: &Store) -> bool {
+        self.marks().daily.wait(store)
+    }
+
+    /// The user asked for a dream, so model steps that a daily limit ended may begin again (b6 D5e).
+    pub fn wished(&self) {
+        self.marks().daily.wished();
+    }
+
+    /// The run is over, and the next one may wait for a midnight of its own.
+    pub fn run_ended(&self) {
+        self.marks().daily.run_ended();
     }
 
     /// Whether the run's skeptic was asked on the dream model (C8).
@@ -302,6 +332,10 @@ pub struct Caller<'a> {
     bad: Option<String>,
     is_blocked: bool,
     over: Option<Over>,
+    /// Whether the last look at several calls found that they have to wait for midnight.
+    is_held: bool,
+    /// Why reading left several calls undone that the day had no room for at once (b6 D5d).
+    left: Option<Daily>,
 }
 
 /// One HTTP request's outcome after it is paid for.
@@ -329,6 +363,7 @@ impl<'a> Caller<'a> {
     /// A caller for `run` with a nightly cap of `cap` tokens.
     #[must_use]
     pub fn new(parts: Parts, run: &'a Run, models: Models, cap: u64) -> Self {
+        let ended = parts.standing.marks().daily.ended(&parts.store);
         Self {
             parts,
             run,
@@ -340,7 +375,9 @@ impl<'a> Caller<'a> {
             errors: 0,
             bad: None,
             is_blocked: false,
-            over: None,
+            over: ended.map(Over::DailyLimit),
+            is_held: false,
+            left: None,
         }
     }
 
@@ -355,6 +392,12 @@ impl<'a> Caller<'a> {
         self.over
     }
 
+    /// Why the night's work isn't done: what ended the model steps, or else the daily limit that several calls didn't fit under (b6 D5d).
+    #[must_use]
+    pub fn undone(&self) -> Option<Over> {
+        self.over.or_else(|| self.left.map(Over::DailyLimit))
+    }
+
     /// Whether reservations of these sizes all fit now, as a debate's three calls must (D5 DB5).
     /// # Errors
     /// `Unavailable` or `Io`.
@@ -362,13 +405,133 @@ impl<'a> Caller<'a> {
         let total = reservations.iter().copied().fold(0, u64::saturating_add);
         self.is_stopped();
         let room = self.tonight()?.room(phase, total);
-        Ok(self.over.is_none() && room == Room::Yes)
+        self.is_held = false;
+        if self.over.is_some() || room != Room::Yes || reservations.is_empty() {
+            return Ok(self.over.is_none() && room == Room::Yes);
+        }
+        let need = Used {
+            calls: u64::try_from(reservations.len()).unwrap_or(u64::MAX),
+            tokens: total,
+        };
+        let provider = provider_of(&self.models.dream);
+        let day = daily::today(&self.parts.store);
+        Ok(match self.look(phase, provider, need) {
+            Ok(looked) => looked.is_some(),
+            Err(why) => {
+                let daily = self.refused(provider, day, why, Role::Dream);
+                let may_others_fit = phase == Phase::Read
+                    && reservations.len() > 1
+                    && !matches!(why, NoDreamRoom::Unreadable(_));
+                self.is_held = daily.waits;
+                if !daily.waits && may_others_fit {
+                    self.left = Some(daily);
+                } else if !daily.waits {
+                    self.daily_ended(daily);
+                }
+                false
+            }
+        })
     }
 
-    /// What a night with nothing used yet has for a phase.
+    /// Why calls that don't fit are left for later: to wait for midnight, or for another night (b6 D3, D5).
     #[must_use]
-    pub const fn share(&self, phase: Phase) -> u64 {
-        Budget::new(self.cap, 0, 0).left(phase)
+    pub const fn held(&self) -> Option<Stop> {
+        if self.is_held {
+            Some(Stop::Paused(Pause::DailyLimit))
+        } else {
+            None
+        }
+    }
+
+    /// What a night with nothing used yet has for a phase, on a day with nothing used yet.
+    #[must_use]
+    pub fn share(&self, phase: Phase) -> u64 {
+        let of_night = Budget::new(self.cap, 0, 0).left(phase);
+        let limits = self.parts.store.daily_limits();
+        let of_day = match limits.of(provider_of(&self.models.dream).into()).tokens {
+            DailyLimit::At(limit) => limit / 5,
+            DailyLimit::None | DailyLimit::Damaged => return of_night,
+        };
+        of_night.min(Budget::new(of_day, 0, 0).left(phase))
+    }
+
+    /// Looks whether the day has room for this much; none when only reading has used its part of it (b6 D3, D4).
+    fn look(
+        &self,
+        phase: Phase,
+        provider: ProviderId,
+        need: Used,
+    ) -> Result<Option<Looked>, NoDreamRoom> {
+        let store = &self.parts.store;
+        let (looked, left) = store.look_for_dream(provider.into(), need)?;
+        let mut marks = self.parts.standing.marks();
+        let may = phase != Phase::Read || marks.daily.may_read(store, provider, left, need);
+        Ok(may.then_some(looked))
+    }
+
+    /// Takes in that the day had no room.
+    fn refused(&self, provider: ProviderId, day: String, why: NoDreamRoom, role: Role) -> Daily {
+        let store = &self.parts.store;
+        let daily = self
+            .parts
+            .standing
+            .marks()
+            .daily
+            .refuse(store, provider, day, why);
+        daily::log(store, &daily, role.as_str());
+        daily
+    }
+
+    /// What `then` gives once the day has room for this much, or what follows without it; an empty error asks the dream's model instead (b6 D4).
+    fn day_room<T>(
+        &mut self,
+        ask: &Ask<'_>,
+        model: &str,
+        need: Used,
+        then: impl FnOnce(&Store, Looked) -> Result<T, NoDreamRoom>,
+    ) -> Result<T, Option<Stop>> {
+        let day = daily::today(&self.parts.store);
+        let why = match self.look(ask.phase, provider_of(model), need) {
+            Ok(None) => return Err(Some(Stop::Share)),
+            Ok(Some(looked)) => then(&self.parts.store, looked),
+            Err(why) => Err(why),
+        };
+        why.map_err(|why| self.no_day_room(ask, model, day, why))
+    }
+
+    /// What follows when the day has no room for a question to `model`: none when the dream's model is asked in the skeptic's place (b6 D5, D5a).
+    fn no_day_room(
+        &mut self,
+        ask: &Ask<'_>,
+        model: &str,
+        day: String,
+        why: NoDreamRoom,
+    ) -> Option<Stop> {
+        let provider = provider_of(model);
+        let standing = &self.parts.standing;
+        if ask.role == Role::Skeptic && provider != provider_of(&self.models.dream) {
+            let daily = Daily {
+                provider,
+                why,
+                waits: false,
+            };
+            daily::log(&self.parts.store, &daily, ask.role.as_str());
+            standing.marks().no_skeptic = Some(self.run.id().clone());
+            return None;
+        }
+        let daily = self.refused(provider, day, why, ask.role);
+        if daily.waits {
+            return Some(Stop::Paused(Pause::DailyLimit));
+        }
+        Some(Stop::Over(self.daily_ended(daily)))
+    }
+
+    /// Ends the run's model steps for the user's own daily limit (b6 D5).
+    fn daily_ended(&mut self, daily: Daily) -> Over {
+        let mut marks = self.parts.standing.marks();
+        marks.daily.end(&self.parts.store, daily);
+        drop(marks);
+        *self.over.insert(Over::DailyLimit(daily))
     }
 
     /// Ends the night's model steps because what is left is too little (B7).
@@ -415,6 +578,15 @@ impl<'a> Caller<'a> {
             if let Some(stop) = self.no_room(ask.phase, beside.saturating_add(1))? {
                 return Ok(Asked::Stop(stop));
             }
+            let any = Used {
+                calls: 1,
+                tokens: 1,
+            };
+            let looked = match self.day_room(ask, &model, any, |_, looked| Ok(looked)) {
+                Ok(looked) => looked,
+                Err(Some(stop)) => return Ok(Asked::Stop(stop)),
+                Err(None) => continue,
+            };
             let refused = no_flex.as_ref() == Some(&model);
             let tier = if refused || !can.flex {
                 Tier::Standard
@@ -422,7 +594,7 @@ impl<'a> Caller<'a> {
                 self.tier(&model)
             };
             let mut request = request(ask, &model, &can, tier, output_limit);
-            let sent = match self.parts.provider.count(request.clone()).await {
+            let sent = match self.parts.provider.count(request.clone(), &looked).await {
                 Err(error) => Sent::Error(error, None),
                 Ok(input) => {
                     if self.is_stopped() {
@@ -438,7 +610,15 @@ impl<'a> Caller<'a> {
                         return Ok(Asked::Stop(stop));
                     }
                     request.options.counted_input = Some(input);
-                    match self.send(ask, request, tokens, keep).await? {
+                    let need = Used { calls: 1, tokens };
+                    let to = provider_of(&model).into();
+                    let take = |store: &Store, _| store.take_dream_place(to, tokens);
+                    let taken = match self.day_room(ask, &model, need, take) {
+                        Ok(taken) => taken,
+                        Err(Some(stop)) => return Ok(Asked::Stop(stop)),
+                        Err(None) => continue,
+                    };
+                    match self.send(ask, request, taken, tokens, keep).await? {
                         Some(sent) => sent,
                         None => return Ok(Asked::Stop(Stop::Over(Over::Budget))),
                     }
@@ -652,6 +832,7 @@ impl<'a> Caller<'a> {
         &mut self,
         ask: &Ask<'_>,
         request: CallRequest,
+        (place, pass): (Place, Pass),
         reserved: u64,
         keep: &(dyn Fn(&Reply) -> Option<Map<String, Value>> + Sync),
     ) -> Result<Option<Sent>, DreamError> {
@@ -683,7 +864,7 @@ impl<'a> Caller<'a> {
 
         let (model, asked_tier) = (request.model.clone(), request.options.tier);
         let begun = self.parts.clock.now();
-        let mut call = self.parts.provider.call(request);
+        let mut call = self.parts.provider.call(request, pass);
         let mut text = String::new();
         let mut ending = Err(ProviderError::Transient);
         while let Some(event) = call.events.next().await {
@@ -701,7 +882,7 @@ impl<'a> Caller<'a> {
             .service_tier
             .unwrap_or(if answered { Tier::Standard } else { asked_tier });
         let cost = cost(&usage, reserved);
-        self.meter(ask.role, &model, tier, &usage);
+        self.meter(ask, place, &model, tier, &usage);
         tracing::info!(
             role = ask.role.as_str(),
             tier = tier.as_str(),
@@ -753,13 +934,14 @@ impl<'a> Caller<'a> {
     }
 
     /// The meter row of a request that left this PC (C9).
-    fn meter(&self, role: Role, model: &str, tier: Tier, usage: &Usage) {
+    fn meter(&self, ask: &Ask<'_>, place: Place, model: &str, tier: Tier, usage: &Usage) {
         let last = usage.failures.last().and_then(|failed| failed.error_kind);
         let left = !matches!(
             last,
             Some(AttemptErrorKind::Connect | AttemptErrorKind::Build)
         );
         if usage.attempts == 0 || !left {
+            place.give_back();
             return;
         }
         let row = ModelCall {
@@ -772,13 +954,22 @@ impl<'a> Caller<'a> {
             cached_input_tokens: usage.cached_input_tokens,
             cache_write_tokens: usage.cache_write_tokens,
             tokens_complete: usage.complete,
-            role: role.as_str().to_owned(),
+            role: ask.role.as_str().to_owned(),
             owner: self.run.id().as_str().to_owned(),
             chat_id: None,
             tier: Some(tier.as_str().to_owned()),
         };
-        if let Err(error) = self.parts.store.record_model_call(&row) {
+        let store = &self.parts.store;
+        if let Err(error) = store.record_placed_call(&row, place) {
             tracing::warn!(%error, "a dream call's meter row couldn't be written");
+        }
+        let (input, output) = (row.input_tokens, row.output_tokens);
+        let tokens = input.unwrap_or(0).saturating_add(output.unwrap_or(0));
+        let is_own = provider_of(model) == provider_of(&self.models.dream);
+        if is_own {
+            let is_reading = ask.phase == Phase::Read;
+            let mut marks = self.parts.standing.marks();
+            marks.daily.sent(store, is_reading, tokens);
         }
     }
 

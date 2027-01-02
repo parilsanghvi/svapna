@@ -3,6 +3,7 @@
 use serde_json::Value;
 use svapna_judge::completion::COMPLETION_REASK_NOTE;
 use svapna_judge::{CompletionCause, CompletionJudge, CompletionOutcome, CompletionVerdict};
+use svapna_provider::ProviderId;
 
 use crate::a2::clock;
 use crate::both::B;
@@ -10,12 +11,12 @@ use crate::cl::{
     COUNT, MESSAGES, Reply, SONNET, Step, answer, blocks, counted, error, events, limited, line,
     overloaded, read, says, stream, text, thinking,
 };
-use crate::o5::{Fq, ci1, cnr, not_done};
+use crate::o5::{ci1, cnr, not_done};
 
 struct Ended {
     outcome: CompletionOutcome,
     b: B,
-    asked_about: Vec<String>,
+    asked_about: Vec<ProviderId>,
 }
 
 /// One check of the change CI-1, each answer after its count.
@@ -24,15 +25,15 @@ async fn ends(answers: Vec<Reply>) -> Ended {
     let b = B::alone(script);
     let provider = b.provider.clone();
     let judge = CompletionJudge::of(SONNET.to_owned(), true, provider, clock());
-    let quota = Fq::default();
     let (task, diff) = ci1();
-    let outcome = judge.judge(&task, &diff, &b.meter, &quota).await;
+    let outcome = judge.judge(&task, &diff, &b.meter).await;
     assert!(b.cl.refused().is_empty(), "{:?}", b.cl.refused());
     assert!(b.gemini.requests().is_empty(), "Gemini was asked");
+    let asked_about = b.rows.asked();
     Ended {
         outcome,
         b,
-        asked_about: quota.providers(),
+        asked_about,
     }
 }
 
@@ -41,7 +42,11 @@ async fn c6_t25_what_sonnet_is_asked() {
     let ended = ends(vec![says("DONE")]).await;
     assert_eq!(ended.outcome.verdict, CompletionVerdict::Done);
     assert_eq!(ended.outcome.model, SONNET);
-    assert_eq!(ended.asked_about, ["claude"], "its own daily limit");
+    assert_eq!(
+        ended.asked_about,
+        [ProviderId::Claude],
+        "its own daily limit"
+    );
     let seen = ended.b.seen();
     let paths: Vec<&str> = seen.iter().map(|one| &*one.path).collect();
     assert_eq!(paths, [COUNT, MESSAGES]);

@@ -322,16 +322,30 @@ impl Judge {
         meter: &MeterHandle,
         calls: &mut Vec<JudgeCall>,
     ) -> LightResult {
+        let (place, pass) = match meter.place(model, JudgeRole::JudgeLight).await {
+            Ok(taken) => taken,
+            Err(why) => {
+                return LightResult {
+                    method: Method::Decide,
+                    answer: LightAnswer::NotSure,
+                    cause: Some(FailureCause::from_no_room(&why)),
+                    answers: None,
+                    latency_ms: 0,
+                };
+            }
+        };
         let start = self.clock.now();
-        let decide = self.provider.decide(DecideRequest {
+        let request = DecideRequest {
             model: model.to_owned(),
             input: input.to_owned(),
             questions: self.light_questions(),
             retry: RetryPolicy::None,
             deadline: LIGHT_DEADLINE,
-        });
+        };
+        let decide = self.provider.decide(request, pass);
         let metered = Metered {
             handle: meter,
+            place: Some(place),
             role: JudgeRole::JudgeLight,
             model: model.to_owned(),
             usage: decide.usage.clone(),
@@ -397,12 +411,15 @@ impl Judge {
         role: JudgeRole,
         meter: &MeterHandle,
         calls: &mut Vec<JudgeCall>,
-    ) -> Result<ChatAnswer, ProviderError> {
+    ) -> Result<ChatAnswer, FailureCause> {
+        let taken = meter.place(&request.model, role).await;
+        let (place, pass) = taken.map_err(|why| FailureCause::from_no_room(&why))?;
         let start = self.clock.now();
         let model = request.model.clone();
-        let mut call = self.provider.call(request);
+        let mut call = self.provider.call(request, pass);
         let metered = Metered {
             handle: meter,
+            place: Some(place),
             role,
             model: model.clone(),
             usage: call.usage.clone(),
@@ -466,7 +483,7 @@ impl Judge {
                 },
             });
         }
-        result
+        result.map_err(|error| FailureCause::from_error(&error))
     }
 
     /// S3's mapping with the code caps (Z4).
@@ -531,10 +548,8 @@ impl Judge {
                 .chat(request, JudgeRole::JudgeStrong, meter, calls)
                 .await
             {
-                Err(error) => {
-                    verdict = Verdict::Unavailable {
-                        cause: FailureCause::from_error(&error),
-                    };
+                Err(cause) => {
+                    verdict = Verdict::Unavailable { cause };
                     break;
                 }
                 Ok(reply) => {
@@ -600,8 +615,11 @@ mod tests {
 mod flow {
     use std::sync::Mutex;
 
+    use svapna_provider::ProviderId;
     use svapna_provider::TokioClock;
+    use svapna_provider::clock::BoxFuture;
     use svapna_provider::fake_provider::{FakeProvider, FakeRequest, FakeStep};
+    use svapna_store::{NoRoom, Pass, Place, unchecked_place_for_tests};
 
     use super::*;
     use crate::input::{JudgeAction, UserMessage};
@@ -611,7 +629,15 @@ mod flow {
     struct Rows(Mutex<Vec<MeterRow>>);
 
     impl Meter for Rows {
-        fn record(&self, row: MeterRow) {
+        fn place(
+            &self,
+            _: ProviderId,
+            _: JudgeRole,
+        ) -> BoxFuture<'_, Result<(Place, Pass), NoRoom>> {
+            Box::pin(std::future::ready(Ok(unchecked_place_for_tests())))
+        }
+
+        fn record(&self, row: MeterRow, _: Place) {
             self.0
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)

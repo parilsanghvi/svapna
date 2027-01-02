@@ -17,6 +17,7 @@ use svapna_provider::{
 use tokio::sync::Barrier;
 
 use crate::cl::{Cl, Reply};
+use crate::p13::pass;
 use crate::rig::{claude_key, entry, simple};
 
 pub const FREE: &str = "/v1/models";
@@ -378,5 +379,5 @@ impl S {
 }
 
 pub async fn ask(client: ClaudeProvider, request: CallRequest) -> Vec<Event> {
-    client.call(request).events.collect().await
+    client.call(request, pass()).events.collect().await
 }

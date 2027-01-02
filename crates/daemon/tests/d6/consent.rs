@@ -27,7 +27,7 @@ fn no_yes() -> Vec<(&'static str, Option<String>, &'static str)> {
         (
             "f",
             Some(format!("[dreams\nenabled = true\n{agreed}")),
-            "notAnswered",
+            "limitUnreadable",
         ),
         ("h", some(agreed), "notAnswered"),
         (
@@ -132,7 +132,7 @@ async fn t24_an_unreadable_file() {
     dd.to("23 12:00").await;
     assert_eq!(
         (dd.now().await.as_str(), dd.tf.all().len()),
-        ("notAnswered", 0)
+        ("limitUnreadable", 0)
     );
     dd.stop().await;
 }

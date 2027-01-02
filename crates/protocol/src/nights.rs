@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
+use crate::dream::DreamSize;
 use crate::memory::{MemoryKind, MemoryOrphans, MemorySource};
+use crate::provider::ProviderId;
 
 /// Params of the notification `dream.changed`: something of the dreams isn't what it was (D10a SM2).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -240,6 +242,14 @@ pub enum DreamGoneWhy {
 pub struct DreamNotDone {
     /// Why.
     pub why: DreamNotDoneWhy,
+    /// With the four about a limit: whose.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub provider: Option<ProviderId>,
+    /// With `limitTooSmall`: what a dream needs, once a request was measured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub size: Option<DreamSize>,
 }
 
 /// Why something wasn't done.
@@ -273,6 +283,14 @@ pub enum DreamNotDoneWhy {
     ModelNotFound,
     /// The skeptic was asked on the dream's model.
     SkepticFallback,
+    /// Dreams used their share of the user's own daily limit (b6 D5d).
+    DailyShare,
+    /// The user's own daily limit was nearly used up (b6 D5d).
+    DailyLimit,
+    /// The user's own daily limit couldn't be kept (b6 D5d).
+    LimitUnreadable,
+    /// The user's own daily limit is too small for a dream (b6 D8).
+    LimitTooSmall,
 }
 
 /// What a model cost in a night.

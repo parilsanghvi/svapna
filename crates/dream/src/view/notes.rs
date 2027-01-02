@@ -7,7 +7,7 @@ use serde_json::Value;
 use svapna_protocol::{
     DreamChecking, DreamCost, DreamCounts, DreamGone, DreamGoneWhy, DreamLearned, DreamNeed,
     DreamNeedWhat, DreamNotDone, DreamNotDoneWhy, DreamNote, DreamNotesParams, DreamNotesResult,
-    DreamRunEnd, DreamRunEntry, DreamRunsParams, DreamRunsResult,
+    DreamRunEnd, DreamRunEntry, DreamRunsParams, DreamRunsResult, DreamSize, ProviderId,
 };
 use svapna_store::{RunId, parse_rfc3339, rfc3339_utc};
 
@@ -225,8 +225,13 @@ impl View<'_> {
                 gone,
             }
         });
-        let not_done = note.not_done.iter().map(|one| DreamNotDone {
-            why: not_done_word(one.why),
+        let not_done = note.not_done.iter().map(|one| {
+            let (provider, size) = of_limit(one.why);
+            DreamNotDone {
+                why: not_done_word(one.why),
+                provider,
+                size,
+            }
         });
         let cost = note.cost.iter().map(|one| DreamCost {
             model: one.model.clone(),
@@ -327,5 +332,21 @@ const fn not_done_word(why: NotDoneWhy) -> DreamNotDoneWhy {
         NotDoneWhy::AuthFailed => DreamNotDoneWhy::AuthFailed,
         NotDoneWhy::ModelNotFound => DreamNotDoneWhy::ModelNotFound,
         NotDoneWhy::SkepticFallback => DreamNotDoneWhy::SkepticFallback,
+        NotDoneWhy::DailyShare { .. } => DreamNotDoneWhy::DailyShare,
+        NotDoneWhy::DailyLimit { .. } => DreamNotDoneWhy::DailyLimit,
+        NotDoneWhy::LimitUnreadable { .. } => DreamNotDoneWhy::LimitUnreadable,
+        NotDoneWhy::LimitTooSmall { .. } => DreamNotDoneWhy::LimitTooSmall,
+    }
+}
+
+/// Whose limit left it undone, and the sizes when it is too small (b6 D5d, D8).
+fn of_limit(why: NotDoneWhy) -> (Option<ProviderId>, Option<DreamSize>) {
+    let size = |(needed, share)| DreamSize { needed, share };
+    match why {
+        NotDoneWhy::DailyShare { provider }
+        | NotDoneWhy::DailyLimit { provider }
+        | NotDoneWhy::LimitUnreadable { provider } => (Some(provider), None),
+        NotDoneWhy::LimitTooSmall { provider, size: of } => (Some(provider), of.map(size)),
+        _ => (None, None),
     }
 }

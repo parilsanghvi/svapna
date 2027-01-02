@@ -7,6 +7,7 @@ use svapna_dream::note::{Cost, NotDoneWhy};
 use svapna_dream::{Change, Event, ItemStore, Left, NightEnd, Noted, Pair, RunEnd};
 use svapna_memory::{Action, DeleteReason, NodeFile, RedactionValues};
 use svapna_protocol::{DreamNeedWhat, DreamNote, DreamNoteSeenParams, DreamNotesParams};
+use svapna_provider::ProviderId;
 use svapna_store::RunId;
 
 use crate::build::{Files, opens as links, project_id};
@@ -520,6 +521,56 @@ fn t02_a_night_with_nothing_to_say() {
         let shown: Vec<_> = pc.notes().notes.into_iter().map(|note| note.run).collect();
         let is_shown = shown.contains(&run.to_string());
         assert_eq!(is_shown, want.is_some(), "{row}");
+    }
+}
+
+/// T-USE-69: what a daily limit left undone, as it is stored and told, and no second time.
+#[test]
+fn use69_a_daily_limit_in_the_note() {
+    let (gemini, claude) = (ProviderId::Gemini, ProviderId::Claude);
+    for (provider, other) in [(gemini, claude), (claude, gemini)] {
+        let size = Some((34_000, 20_000));
+        let too_small = |size| NotDoneWhy::LimitTooSmall { provider, size };
+        let rows = [
+            (NotDoneWhy::DailyShare { provider }, "dailyShare", None),
+            (NotDoneWhy::DailyLimit { provider }, "dailyLimit", None),
+            (
+                NotDoneWhy::LimitUnreadable { provider },
+                "limitUnreadable",
+                None,
+            ),
+            (too_small(None), "limitTooSmall", None),
+            (too_small(size), "limitTooSmall", size),
+        ];
+        let pc = Pc::new("use69");
+        let night = |n, kind| {
+            pc.night(n, |t| {
+                t.not_done.insert(kind);
+            })
+        };
+        for (n, (kind, word, size)) in (0..).step_by(3).zip(rows) {
+            let run = night(n, kind);
+            let stored = pc.note(&run).expect(word);
+            assert!(stored.to_string().contains(provider.as_str()), "{stored}");
+            let told = serde_json::to_value(&pc.notes().notes[0].not_done).expect("JSON");
+            let mut want = json!([{ "why": word, "provider": provider.as_str() }]);
+            if let Some((needed, share)) = size {
+                want[0]["size"] = json!({ "needed": needed, "share": share });
+            }
+            assert_eq!(told, want);
+
+            let again = match kind {
+                NotDoneWhy::LimitTooSmall { .. } => too_small(Some((41_000, 20_000))),
+                kind => kind,
+            };
+            assert_eq!(
+                pc.note(&night(n + 1, again)),
+                None,
+                "{word}: nothing is new"
+            );
+            let theirs = NotDoneWhy::DailyShare { provider: other };
+            assert!(pc.note(&night(n + 2, theirs)).is_some(), "{word}");
+        }
     }
 }
 

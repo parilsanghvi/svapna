@@ -3,7 +3,9 @@
 use std::fmt;
 use std::sync::Arc;
 
-use svapna_provider::UsageHandle;
+use svapna_provider::clock::BoxFuture;
+use svapna_provider::{ProviderId, UsageHandle, provider_of};
+use svapna_store::{NoRoom, Pass, Place};
 
 use crate::outcome::JudgeRole;
 
@@ -32,10 +34,17 @@ pub struct MeterRow {
     pub chat_id: Option<String>,
 }
 
-/// Where meter rows go; A3 writes them through P1.2 U1.
+/// Where places come from and meter rows go; A3 writes them through P1.2 U1.
 pub trait Meter: Send + Sync {
-    /// Records one row; it must not block for long, since a cut-off call records from a drop.
-    fn record(&self, row: MeterRow);
+    /// A place for one call to this provider, or why there is none (b6 L5, L6).
+    fn place(
+        &self,
+        provider: ProviderId,
+        role: JudgeRole,
+    ) -> BoxFuture<'_, Result<(Place, Pass), NoRoom>>;
+
+    /// Records one row in its place; it must not block for long, since a cut-off call records from a drop.
+    fn record(&self, row: MeterRow, place: Place);
 }
 
 /// The task a judgement is metered to (M1).
@@ -58,9 +67,21 @@ impl fmt::Debug for MeterHandle {
     }
 }
 
+impl MeterHandle {
+    /// A place for one call to this model.
+    pub(crate) async fn place(
+        &self,
+        model: &str,
+        role: JudgeRole,
+    ) -> Result<(Place, Pass), NoRoom> {
+        self.meter.place(provider_of(model), role).await
+    }
+}
+
 /// Writes a call's row when dropped, so a call cut off by a Stop still writes one (M1, P1.3 I8).
 pub(crate) struct Metered<'a> {
     pub(crate) handle: &'a MeterHandle,
+    pub(crate) place: Option<Place>,
     pub(crate) role: JudgeRole,
     pub(crate) model: String,
     pub(crate) usage: UsageHandle,
@@ -69,10 +90,10 @@ pub(crate) struct Metered<'a> {
 impl Drop for Metered<'_> {
     fn drop(&mut self) {
         let usage = self.usage.get();
-        if usage.attempts == 0 {
+        let Some(place) = self.place.take().filter(|_| usage.attempts > 0) else {
             return;
-        }
-        self.handle.meter.record(MeterRow {
+        };
+        let row = MeterRow {
             role: self.role,
             model: std::mem::take(&mut self.model),
             attempts: usage.attempts,
@@ -83,6 +104,7 @@ impl Drop for Metered<'_> {
             tokens_complete: usage.complete,
             owner: self.handle.owner.clone(),
             chat_id: self.handle.chat_id.clone(),
-        });
+        };
+        self.handle.meter.record(row, place);
     }
 }

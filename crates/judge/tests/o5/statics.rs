@@ -64,7 +64,10 @@ fn t02_one_module_two_dependencies() {
         .filter(|l| l.starts_with("svapna-"))
         .map(|l| l.split(' ').next().unwrap_or(""))
         .collect();
-    assert_eq!(workspace, ["svapna-policy", "svapna-provider"]);
+    assert_eq!(
+        workspace,
+        ["svapna-policy", "svapna-provider", "svapna-store"]
+    );
     let code = completion_sources();
     for name in [
         "ClassTable",

@@ -625,6 +625,8 @@ impl Connection {
             }
             method::RULES_LIST => crate::rules::list(&self.shared, params).await,
             method::RULES_ADD => crate::rules::add(&self.shared, params).await,
+            method::USAGE_GET => crate::usage::get(&self.shared, params).await,
+            method::USAGE_SET_LIMITS => crate::usage::set_limits(&self.shared, params).await,
             method::MODELS_SET => crate::models::set(&self.shared, params).await,
             method::DREAM_STATUS => crate::dreams::status(&self.shared, params),
             method::WINDOW_OPEN => crate::dreams::window_open(&self.shared, self.conn, params),
@@ -1070,9 +1072,14 @@ impl Connection {
         // P1.6 I4, I7, Q4: broadcasts reach this connection from now on; today's usage first.
         self.shared.chats.add_listener(self.conn, &self.outbox);
         let store = Arc::clone(&self.shared.store);
-        if let Ok(Some(usage)) =
-            tokio::task::spawn_blocking(move || crate::usage::usage_params(&store)).await
-        {
+        let usage = tokio::task::spawn_blocking(move || {
+            if crate::usage::waits_for_meter(&store) {
+                // b6 PR3: the tries every few seconds begin with the first window.
+                store.usage_changed();
+            }
+            crate::usage::usage_params(&store)
+        });
+        if let Ok(usage) = usage.await {
             self.notify(
                 method::USAGE_TOTALS,
                 serde_json::to_value(usage).unwrap_or(Value::Null),

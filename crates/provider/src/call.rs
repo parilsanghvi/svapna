@@ -5,6 +5,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 
+use svapna_store::{Looked, Pass};
 use tokio::sync::mpsc;
 
 use crate::decide::{Decide, DecideRequest};
@@ -19,14 +20,14 @@ pub trait Provider: Send + Sync {
     /// What `model` supports (I6), with any configured TPM override.
     fn capabilities(&self, model: &str) -> ModelCapabilities;
 
-    /// Starts one logical call; nothing runs until polled, and dropping the stream aborts it at once (I1).
-    fn call(&self, request: CallRequest) -> Call;
+    /// Starts one logical call with the pass of its place (b6 L6); nothing runs until polled, and dropping the stream aborts it at once (I1).
+    fn call(&self, request: CallRequest, pass: Pass) -> Call;
 
-    /// Starts one `decide` call (A2 C1); nothing runs until polled, and dropping the future aborts it at once.
-    fn decide(&self, request: DecideRequest) -> Decide;
+    /// Starts one `decide` call (A2 C1) with the pass of its place; nothing runs until polled, and dropping the future aborts it at once.
+    fn decide(&self, request: DecideRequest, pass: Pass) -> Decide;
 
     /// Counts a request's input, or estimates it when counting fails (D6 B2); an error means the call itself couldn't work either.
-    fn count(&self, request: CallRequest) -> Counted;
+    fn count(&self, request: CallRequest, looked: &Looked) -> Counted;
 
     /// The request's input by the provider's own estimate, without the network: what is held against the model's context size (Claude C1 N11).
     fn estimate(&self, request: &CallRequest) -> u64 {
@@ -53,6 +54,7 @@ pub struct Call {
 pub struct UsageHandle {
     usage: Arc<Mutex<Usage>>,
     sent: Arc<tokio::sync::Notify>,
+    pass: Arc<Option<Pass>>,
 }
 
 impl UsageHandle {
@@ -60,6 +62,15 @@ impl UsageHandle {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The handle of a call, whose place is marked as sent with its first request (b6 L6).
+    #[must_use]
+    pub fn of(pass: Pass) -> Self {
+        Self {
+            pass: Arc::new(Some(pass)),
+            ..Self::default()
+        }
     }
 
     /// The usage as it is now.
@@ -79,6 +90,9 @@ impl UsageHandle {
             usage.attempts
         };
         if attempts > 0 {
+            if let Some(pass) = self.pass.as_ref() {
+                pass.mark_sent();
+            }
             self.sent.notify_waiters();
         }
     }

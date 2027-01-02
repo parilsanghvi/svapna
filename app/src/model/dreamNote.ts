@@ -3,12 +3,14 @@ import type { DreamCost } from "../generated/DreamCost";
 import type { DreamNeed } from "../generated/DreamNeed";
 import type { DreamNote } from "../generated/DreamNote";
 import type { DreamNotesResult } from "../generated/DreamNotesResult";
+import type { DreamSize } from "../generated/DreamSize";
+import type { ProviderId } from "../generated/ProviderId";
 import type { MemoryScope } from "../generated/MemoryScope";
 import { DREAM_COPY, type DreamKey, counted, say } from "./dreamCopy";
 import { type Copy, type DreamPage, scopeOf } from "./dreams";
 import { type MemoryPage, formPage } from "./memory";
 import type { Words } from "./memoryCopy";
-import { providerOf } from "./models";
+import { PROVIDER_NAME, providerOf } from "./models";
 
 const LINES = 6;
 // NT1: this PC's clock may be a little behind the daemon's.
@@ -67,7 +69,8 @@ export type Target =
       page: MemoryPage;
       // The form's field the focus goes to.
       field: string | null;
-    };
+    }
+  | { to: "usage"; provider: ProviderId };
 
 export interface DreamLine {
   key: string;
@@ -217,6 +220,19 @@ const known = (key: string, other: DreamKey): DreamKey =>
 export const goneWords = (why: string, title: Fill): Words =>
   say(known(`NT2.gone.${why}`, "NT2.gone.other"), title);
 
+// b6 D5c, D5d, D8: a reason about a daily limit names its provider, and what a dream needs once that is known.
+export function limitWords(
+  key: string,
+  provider: ProviderId,
+  size: DreamSize | undefined,
+): Words {
+  const name = PROVIDER_NAME[provider];
+  const words = say(known(key, "NT2.notDone.other"), name);
+  return size === undefined
+    ? words
+    : [...words, " ", ...say("RU3.limitSize", size.needed, name, size.share)];
+}
+
 // What a night did by itself; `whole` keeps what is no longer true, for the night's own page.
 function nightLines(
   note: DreamNote,
@@ -285,12 +301,19 @@ function nightLines(
         ),
       ),
     ),
-    ...(note.notDone ?? []).map(({ why }, i) =>
-      line(
-        `notDone:${String(i)}`,
-        say(known(`NT2.notDone.${why}`, "NT2.notDone.other")),
-      ),
-    ),
+    ...(note.notDone ?? []).map(({ why, provider, size }, i): DreamLine => {
+      const at = `notDone:${String(i)}`;
+      return provider === undefined
+        ? line(at, say(known(`NT2.notDone.${why}`, "NT2.notDone.other")))
+        : {
+            ...line(at, limitWords(`NT2.notDone.${why}`, provider, size)),
+            action: {
+              label: "RU3.changeDailyLimit",
+              isQuiet: true,
+              target: { to: "usage", provider },
+            },
+          };
+    }),
   ];
 }
 

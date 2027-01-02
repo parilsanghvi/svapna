@@ -7,6 +7,7 @@ mod budget;
 mod caller;
 mod change;
 mod commit;
+mod daily;
 pub mod debate;
 mod desk;
 mod error;
@@ -61,6 +62,7 @@ pub use change::{
 pub use commit::Committed;
 #[cfg(feature = "test-support")]
 pub use commit::{MemoryChanges, Night};
+pub use daily::{Daily, log as log_daily};
 pub use error::{DreamError, Reason};
 pub use evening::{Dropped, Evening, Found, ended_days};
 #[cfg(feature = "test-support")]

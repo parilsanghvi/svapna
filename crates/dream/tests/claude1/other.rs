@@ -6,6 +6,7 @@ use svapna_provider::{
     Call, CallRequest, Counted, Decide, DecideRequest, Event, EventStream, FinishKind,
     ModelCapabilities, Provider,
 };
+use svapna_store::{Looked, Pass};
 use tokio::sync::mpsc;
 
 pub type Reword = fn(FinishKind) -> (&'static str, FinishKind);
@@ -17,8 +18,8 @@ impl Provider for Reworded {
         self.0.capabilities(model)
     }
 
-    fn call(&self, request: CallRequest) -> Call {
-        let Call { mut events, usage } = self.0.call(request);
+    fn call(&self, request: CallRequest, pass: Pass) -> Call {
+        let Call { mut events, usage } = self.0.call(request, pass);
         let (out, received) = mpsc::unbounded_channel();
         let reword = self.1;
         let driver = async move {
@@ -42,12 +43,12 @@ impl Provider for Reworded {
         }
     }
 
-    fn decide(&self, request: DecideRequest) -> Decide {
-        self.0.decide(request)
+    fn decide(&self, request: DecideRequest, pass: Pass) -> Decide {
+        self.0.decide(request, pass)
     }
 
-    fn count(&self, request: CallRequest) -> Counted {
-        self.0.count(request)
+    fn count(&self, request: CallRequest, looked: &Looked) -> Counted {
+        self.0.count(request, looked)
     }
 
     fn estimate(&self, request: &CallRequest) -> u64 {

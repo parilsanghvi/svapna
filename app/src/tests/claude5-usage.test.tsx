@@ -24,6 +24,7 @@ const GEMINI: ProviderUsage = {
   inputTokens: 2_300_000,
   cachedInputTokens: 1_100_000,
   outputTokens: 48_200,
+  room: "open",
 };
 const CLAUDE: ProviderUsage = {
   provider: "claude",
@@ -32,6 +33,7 @@ const CLAUDE: ProviderUsage = {
   cachedInputTokens: 510_000,
   cacheWriteTokens: 92_000,
   outputTokens: 12_400,
+  room: "open",
 };
 const ofGemini = {
   calls: "184",
@@ -51,9 +53,11 @@ const BOTH_C = c("use.claude", ofClaude);
 const ONE_G = BOTH_G.replace("Gemini ", "");
 
 const usage = () => document.querySelector<HTMLElement>(".statusbar .usage");
+// The numbers after the button's word (b6 G1).
 const parts = (): string[] => {
-  const all = [...(usage()?.children ?? [])].map(text);
-  return all.length > 0 ? all : usage() === null ? [] : [text(usage())];
+  const [word, ...all] = [...(usage()?.children ?? [])].map(text);
+  expect(word).toBe(usage() === null ? undefined : "Usage");
+  return all;
 };
 const say = (w: Win, providers: ProviderUsage[]) =>
   push(w, [note("usage.totals", { day: "2026-12-31", providers })]);

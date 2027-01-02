@@ -1,5 +1,6 @@
 // The sidebar of chats grouped by project and the status line with its notices (P1.6 S1, S2, S11, S12, C28; sidebar T1 to T5).
 import {
+  Fragment,
   memo,
   useCallback,
   useEffect,
@@ -8,7 +9,6 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ProviderId } from "../generated/ProviderId";
 import type { RulesStatusParams } from "../generated/RulesStatusParams";
 import { liveAsk } from "../model/chat";
 import {
@@ -19,15 +19,15 @@ import {
   RULES_COPY,
   SETTINGS_COPY,
   SIDEBAR_COPY,
-  providerUsageCopy,
 } from "../model/copy";
 import { escapedText } from "../model/escape";
 import { DREAM_COPY, counted } from "../model/dreamCopy";
 import { needsCount } from "../model/dreamNote";
 import { PAGE_COPY, SIGN_COPY, wordsText } from "../model/memoryCopy";
-import { PROVIDERS, PROVIDER_NAME, providerOf } from "../model/models";
+import { PROVIDERS, providerOf } from "../model/models";
 import { isWaiting } from "../model/review";
 import { SERVER_COPY } from "../model/serverCopy";
+import { USAGE_PAGE, providerUsageCopy, saysOfLimit } from "../model/usageCopy";
 import {
   type AppStore,
   type SidebarEntry,
@@ -848,20 +848,14 @@ export function StatusLine({
   const all = PROVIDERS.flatMap(
     (id) => usage?.providers.filter((p) => p.provider === id) ?? [],
   );
-  const used = all.some((p) => p.calls > 0)
-    ? all.filter((p) => p.calls > 0)
-    : all.slice(0, 1);
+  const told = all.filter((p) => p.calls > 0 || saysOfLimit(p));
+  const used = told.length > 0 ? told : all.slice(0, 1);
   const calls = used
     .toSorted(
       (a, b) =>
         Number(b.provider === provider) - Number(a.provider === provider),
     )
-    .map((p) =>
-      providerUsageCopy(
-        p,
-        used.length > 1 ? PROVIDER_NAME[p.provider as ProviderId] : null,
-      ),
-    );
+    .map((p) => providerUsageCopy(p, used.length > 1));
   const version =
     daemon === null ? null : `daemon ${daemon.daemonVersion.semver}`;
   const folder =
@@ -924,13 +918,28 @@ export function StatusLine({
             {version}
           </span>
         )}
-        {calls.length === 1 && <span className="usage">{calls[0]}</span>}
-        {calls.length > 1 && (
-          <span className="usage" title={narrow ? undefined : calls.join("\n")}>
+        {calls.length > 0 && (
+          <Button
+            kind="ghost"
+            className="usage"
+            aria-label={USAGE_PAGE.today(calls)}
+            title={narrow ? undefined : calls.join("\n")}
+            onClick={() => {
+              store.openUsage();
+            }}
+          >
+            <span className="usage-word">{USAGE_PAGE.title}</span>
             {calls.map((text) => (
-              <span key={text}>{text}</span>
+              <span key={text}>
+                {text.split(" \u00b7 ").map((piece, i) => (
+                  <Fragment key={piece}>
+                    {i > 0 && " "}
+                    <span>{i > 0 ? `\u00b7 ${piece}` : piece}</span>
+                  </Fragment>
+                ))}
+              </span>
             ))}
-          </span>
+          </Button>
         )}
         {folder !== null && (
           <span className="badge" title={narrow ? undefined : folder}>
@@ -982,7 +991,7 @@ export function StatusLine({
             }}
           >
             {warning.unreadable
-              ? "config.toml couldn't be read, so every setting uses its default."
+              ? `config.toml couldn't be read, so every setting uses its default. ${USAGE_PAGE.fileUnreadable}`
               : `Some settings in config.toml were invalid and use their defaults: ${warning.keys.join(", ")}.`}
           </Notice>
         )}

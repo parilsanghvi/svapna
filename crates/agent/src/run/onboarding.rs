@@ -201,6 +201,7 @@ impl Recorder {
                 message: message.to_owned(),
                 auth: None,
                 declined: None,
+                limit: None,
             },
             Map::new(),
             Some(ChatState::Stopped),
@@ -333,6 +334,10 @@ impl Loop {
                     .stop(StopReason::ContextLimit, copy::ONBOARDING_LIMIT.to_owned())
                     .await;
             }
+            let taken = match self.take_place().await? {
+                Ok(taken) => taken,
+                Err(why) => return self.limit_stop(&[], why).await,
+            };
             last |= tally.calls + 1 >= MAX_ONBOARDING_CALLS;
             if last && !is_told {
                 is_told = true;
@@ -350,7 +355,7 @@ impl Loop {
             }
             tally.calls += 1;
             tally.history_tokens = history_tokens;
-            let turn = self.ask_model(request).await?;
+            let turn = self.ask_model(request, taken).await?;
             let (errors, results, malformation) = match &turn.ending {
                 Ending::Cancelled => return self.user_stop(&turn.calls).await,
                 Ending::Moved => {
@@ -363,6 +368,7 @@ impl Loop {
                     (vec![malformed.clone()], results, Some(malformed))
                 }
                 Ending::Error(e) => return self.provider_stop(&turn.calls, e).await,
+                Ending::NoRoom(why) => return self.limit_stop(&turn.calls, *why).await,
                 Ending::Finished(..) => {
                     let results: Vec<Option<String>> = turn
                         .calls

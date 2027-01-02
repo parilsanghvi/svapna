@@ -11,8 +11,8 @@ use svapna_provider::clock::BoxFuture;
 use svapna_provider::sizes::text_tokens;
 use svapna_provider::{
     CallRequest, Clock, Event, Message, Part, Provider, ProviderError, RetryPolicy, Role, Usage,
-    provider_of,
 };
+use svapna_store::{NoRoom, Pass, Place};
 
 pub use crate::completion_input::{
     COMPLETION_INPUT_VERSION, COMPLETION_MESSAGE_CAP, COMPLETION_MESSAGES_TOTAL, CheckLayer,
@@ -45,23 +45,6 @@ pub const REASONS_CAP: usize = 1_000;
 /// The longest answer text kept for the call log (D3).
 pub const LOGGED_ANSWER_CAP: usize = 4_000;
 
-/// Whether the user's own daily quota leaves room for a call (K10).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum QuotaState {
-    /// It does, or no quota is set.
-    Open,
-    /// It is used up.
-    UsedUp,
-    /// It couldn't be read; the implementation writes the diagnostics line.
-    Unreadable,
-}
-
-/// The quota check the gate passes in, asked before every call (K10).
-pub trait CompletionQuota: Send + Sync {
-    /// The quota's state now for `provider`'s calls.
-    fn check(&self, provider: &str) -> BoxFuture<'_, QuotaState>;
-}
-
 /// Takes each provider call as it returns, before the next one starts (D3).
 pub trait CompletionCalls: Send {
     /// `call` has returned.
@@ -80,11 +63,15 @@ impl CompletionCalls for Vec<CompletionCall> {
 pub enum CompletionCause {
     /// A 429 the retry didn't clear.
     RateLimited,
-    /// A per-day 429, or the user's own quota.
+    /// A per-day 429.
     QuotaExhausted,
+    /// The user's own daily limit is reached; no call was made (b6 R7).
+    DailyLimit,
+    /// The user's own daily limit can't be kept; no call was made (b6 R7).
+    LimitUnreadable,
     /// No response within the deadline.
     Timeout,
-    /// A 5xx, a network failure, a cut stream or an unreadable quota.
+    /// A 5xx, a network failure, or a cut stream.
     Transient,
     /// The key is missing or rejected.
     AuthFailed,
@@ -103,6 +90,13 @@ pub enum CompletionCause {
 }
 
 impl CompletionCause {
+    const fn from_no_room(why: &NoRoom) -> Self {
+        match why {
+            NoRoom::Reached { .. } => Self::DailyLimit,
+            NoRoom::Unreadable(_) => Self::LimitUnreadable,
+        }
+    }
+
     const fn from_error(error: &ProviderError) -> Self {
         match error {
             ProviderError::RateLimited { .. } => Self::RateLimited,
@@ -435,13 +429,10 @@ impl CompletionJudge {
         task: &CompletionTask,
         diff: &CompletionDiff,
         meter: &MeterHandle,
-        quota: &dyn CompletionQuota,
     ) -> CompletionOutcome {
         let content = render_completion(task, diff);
         let mut calls = Vec::new();
-        let verdict = self
-            .judge_rendered(&content, meter, quota, &mut calls)
-            .await;
+        let verdict = self.judge_rendered(&content, meter, &mut calls).await;
         self.outcome(verdict, calls)
     }
 
@@ -450,10 +441,9 @@ impl CompletionJudge {
         &self,
         content: &str,
         meter: &MeterHandle,
-        quota: &dyn CompletionQuota,
         calls: &mut dyn CompletionCalls,
     ) -> CompletionVerdict {
-        self.ask(content, meter, quota, calls)
+        self.ask(content, meter, calls)
             .await
             .unwrap_or_else(|cause| CompletionVerdict::CouldNotRun { cause })
     }
@@ -468,12 +458,11 @@ impl CompletionJudge {
         text_tokens(least) > self.input_limit
     }
 
-    /// The call and its one re-ask (K6), each checked for size and quota first (K9, K10).
+    /// The call and its one re-ask (K6), each checked for size and for room first (K9, K10, b6 L5).
     async fn ask(
         &self,
         content: &str,
         meter: &MeterHandle,
-        quota: &dyn CompletionQuota,
         calls: &mut dyn CompletionCalls,
     ) -> Result<CompletionVerdict, CompletionCause> {
         if !self.is_ready {
@@ -485,21 +474,18 @@ impl CompletionJudge {
             if self.over_limit(bytes) {
                 return Err(CompletionCause::RequestTooLarge);
             }
-            match quota.check(provider_of(&self.model).as_str()).await {
-                QuotaState::Open => {}
-                QuotaState::UsedUp => return Err(CompletionCause::QuotaExhausted),
-                QuotaState::Unreadable => return Err(CompletionCause::Transient),
-            }
+            let taken = meter.place(&self.model, JudgeRole::CompletionJudge).await;
+            let (place, pass) = taken.map_err(|why| CompletionCause::from_no_room(&why))?;
             let request = self.request(messages.clone());
             if self.provider.counts_judged(&self.model) {
-                let counted = self.provider.count(request.clone()).await;
+                let counted = self.provider.count(request.clone(), &pass.looked()).await;
                 let input = counted.map_err(|error| CompletionCause::from_error(&error))?;
                 if input > self.input_limit {
                     return Err(CompletionCause::RequestTooLarge);
                 }
             }
             let answer = self
-                .call(request, re_ask, meter, calls)
+                .call(request, (place, pass), re_ask, meter, calls)
                 .await
                 .map_err(|error| CompletionCause::from_error(&error))?;
             if let Some(verdict) = parse(&answer.text) {
@@ -533,14 +519,16 @@ impl CompletionJudge {
     async fn call(
         &self,
         request: CallRequest,
+        (place, pass): (Place, Pass),
         re_ask: bool,
         meter: &MeterHandle,
         calls: &mut dyn CompletionCalls,
     ) -> Result<Answer, ProviderError> {
         let start = self.clock.now();
-        let mut call = self.provider.call(request);
+        let mut call = self.provider.call(request, pass);
         let metered = Metered {
             handle: meter,
+            place: Some(place),
             role: JudgeRole::CompletionJudge,
             model: self.model.clone(),
             usage: call.usage.clone(),

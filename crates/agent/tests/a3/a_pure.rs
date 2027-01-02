@@ -647,14 +647,14 @@ fn t49_offers() {
         ),
         (
             "judgeUnavailable, offer",
-            PromptStop::JudgeUnavailable { cause },
+            PromptStop::JudgeUnavailable { cause, limit: None },
             &plain,
             true,
             ASKO.to_vec(),
         ),
         (
             "judgeUnavailable, no offer",
-            PromptStop::JudgeUnavailable { cause },
+            PromptStop::JudgeUnavailable { cause, limit: None },
             &plain,
             false,
             AO.to_vec(),
@@ -877,6 +877,7 @@ fn t83_protocol_names() {
         (
             PromptStop::JudgeUnavailable {
                 cause: JudgeCause::RateLimited,
+                limit: None,
             },
             "judgeUnavailable",
         ),

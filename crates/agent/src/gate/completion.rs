@@ -6,15 +6,14 @@ use std::ops::ControlFlow;
 use serde_json::{Map, Value, json};
 use svapna_judge::{
     CheckLayer, CheckResult, CompletionCall, CompletionCallResult, CompletionCheck, CompletionDiff,
-    CompletionFile, CompletionJudge, CompletionOutcome, CompletionQuota, CompletionSpan,
-    CompletionTask, FileContent, QuotaState, render_completion,
+    CompletionFile, CompletionJudge, CompletionOutcome, CompletionSpan, CompletionTask,
+    FileContent, render_completion,
 };
 use svapna_policy::{Change, GuardResult, is_secret_path};
 use svapna_protocol::{
     CompletionCause, CompletionResult, CompletionSource, CompletionVerdict, GateLayer,
     GateLayerKind, GateLayerState, ProjectConfig, Secret, SpanOrigin, UserMessageSpan,
 };
-use svapna_provider::clock::BoxFuture;
 use svapna_provider::{ProviderId, provider_of};
 use svapna_store::{ChatId, Store, StoreError};
 
@@ -130,6 +129,8 @@ const fn wire_cause(cause: svapna_judge::CompletionCause) -> CompletionCause {
     match cause {
         Judge::RateLimited => CompletionCause::RateLimited,
         Judge::QuotaExhausted => CompletionCause::QuotaExhausted,
+        Judge::DailyLimit => CompletionCause::DailyLimit,
+        Judge::LimitUnreadable => CompletionCause::LimitUnreadable,
         Judge::Timeout => CompletionCause::Timeout,
         Judge::Transient => CompletionCause::Transient,
         Judge::AuthFailed => CompletionCause::AuthFailed,
@@ -200,16 +201,6 @@ pub(crate) fn drop_verdict(layers: &mut [GateLayer]) {
         .find(|l| l.layer == GateLayerKind::Completion)
     {
         *layer = completion_stopped();
-    }
-}
-
-/// The user's own daily quota (O5 K10): svapna has no setting for one yet, so there is always room.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct NoUserQuota;
-
-impl CompletionQuota for NoUserQuota {
-    fn check(&self, _provider: &str) -> BoxFuture<'_, QuotaState> {
-        Box::pin(std::future::ready(QuotaState::Open))
     }
 }
 

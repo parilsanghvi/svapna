@@ -293,8 +293,12 @@ describe("T-C5-22 after a switch the way on is there (C3, C4 S5)", () => {
     expect(s.fr.requests("chat.setModel")).toEqual([]);
   });
 
+  // What a stop by a daily limit offers is b6 R3's (b6-stops.test.tsx).
   const AFTER: Record<
-    Exclude<StopReason, "declined" | "authFailed">,
+    Exclude<
+      StopReason,
+      "declined" | "authFailed" | "dailyLimit" | "limitUnreadable"
+    >,
     boolean
   > = {
     quotaExhausted: true,

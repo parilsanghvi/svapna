@@ -7,8 +7,8 @@ use std::time::Duration;
 use serde_json::Value;
 use svapna_judge::{
     ClassTable, ConfigWarning, EvidenceRule, Judge, JudgeAction, JudgeConfig, JudgeInput,
-    JudgeOutcome, McpTool, Meter, MeterHandle, MeterRow, Pin, RuleMatch, Stage, TaskAllow,
-    UserMessage, Verdict,
+    JudgeOutcome, JudgeRole, McpTool, Meter, MeterHandle, MeterRow, Pin, RuleMatch, Stage,
+    TaskAllow, UserMessage, Verdict,
 };
 use svapna_policy::{CommandReport, ShellKind, ShellReport};
 use svapna_provider::clock::BoxFuture;
@@ -16,8 +16,9 @@ use svapna_provider::fake_provider::{FakeProvider, FakeRequest, FakeStep};
 use svapna_provider::{
     BodyStep, Clock, FakeExchange, FakeResponse, FakeTransport, Fixture, GeminiOptions,
     GeminiParts, GeminiProvider, HttpRequest, HttpResponse, Jitter, KeyEntry, KeyStore as _,
-    MemoryKeyStore, ModelCapabilities, Provider, TokioClock, Transport, TransportError,
+    MemoryKeyStore, ModelCapabilities, Provider, ProviderId, TokioClock, Transport, TransportError,
 };
+use svapna_store::{NoRoom, Pass, Place, unchecked_place_for_tests};
 
 pub const TASK: &str = "task-a2";
 pub const CHAT: &str = "chat-a2";
@@ -70,12 +71,22 @@ pub fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
-/// Records meter rows.
+/// Records meter rows, and which provider each call asked a place of.
 #[derive(Default)]
-pub struct Rows(Mutex<Vec<MeterRow>>);
+pub struct Rows(Mutex<Vec<MeterRow>>, Mutex<Vec<ProviderId>>);
 
 impl Meter for Rows {
-    fn record(&self, row: MeterRow) {
+    fn place(
+        &self,
+        provider: ProviderId,
+        _: JudgeRole,
+    ) -> BoxFuture<'_, Result<(Place, Pass), NoRoom>> {
+        let mut asked = self.1.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.push(provider);
+        Box::pin(std::future::ready(Ok(unchecked_place_for_tests())))
+    }
+
+    fn record(&self, row: MeterRow, _: Place) {
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -90,12 +101,22 @@ impl Rows {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
+
+    pub fn asked(&self) -> Vec<ProviderId> {
+        let asked = self.1.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.clone()
+    }
 }
 
 /// What the judge talks to: the fake provider, or the real Gemini client over the fake transport.
 pub enum Backend {
     Fp(Arc<FakeProvider>),
     Ft(FakeTransport, Arc<Mutex<Vec<f64>>>),
+}
+
+/// A pass that no check gave.
+pub fn pass() -> Pass {
+    unchecked_place_for_tests().1
 }
 
 /// One judge over a scripted backend, with a recording meter and the paused clock.
@@ -283,6 +304,8 @@ impl Jh {
         let bodies = self.bodies();
         let rows = self.rows();
         shared(&outcome, &bodies[bodies_before..], &rows[rows_before..]);
+        let asked = self.rows.asked().len();
+        assert!(asked >= rows.len(), "{asked} places for {rows:?}");
         outcome
     }
 

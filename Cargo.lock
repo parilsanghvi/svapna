@@ -4111,6 +4111,7 @@ dependencies = [
  "serde_json",
  "svapna-policy",
  "svapna-provider",
+ "svapna-store",
  "tokio",
  "toml_edit",
 ]
@@ -4127,6 +4128,7 @@ dependencies = [
  "svapna-policy",
  "svapna-protocol",
  "svapna-provider",
+ "svapna-store",
  "time",
  "tokio",
  "toml_edit",
@@ -4204,6 +4206,7 @@ dependencies = [
  "svapna-ipc",
  "svapna-protocol",
  "svapna-provider",
+ "svapna-store",
  "svapna-winsys",
  "tokio",
  "tracing",

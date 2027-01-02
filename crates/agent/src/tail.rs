@@ -360,8 +360,21 @@ impl Tail {
                 TaskRunState::Stopped,
                 Some(StopReason::UserStopped | StopReason::ContextLimit),
             )) if on(&self.model) != on(&self.ended_on) => Some(ResumeCause::Stopped),
+            _ if self.is_limit_stop() => Some(ResumeCause::Stopped),
             _ => None,
         }
+    }
+
+    /// Whether the latest run stopped at the user's own daily limit (b6 R1).
+    #[must_use]
+    pub const fn is_limit_stop(&self) -> bool {
+        matches!(
+            self.terminal,
+            Some((
+                TaskRunState::Stopped,
+                Some(StopReason::DailyLimit | StopReason::LimitUnreadable)
+            ))
+        )
     }
 
     /// Applies one stored record.

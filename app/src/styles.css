@@ -179,6 +179,11 @@ input[type="checkbox"] {
   overflow-wrap: anywhere;
 }
 
+.field textarea.is-number {
+  width: 12rem;
+  max-width: 100%;
+}
+
 .field input[type="number"] {
   width: calc(var(--space-6) * 4);
 }
@@ -894,6 +899,7 @@ input[type="checkbox"] {
 }
 
 .flush:focus-visible,
+.statusbar .usage:focus-visible,
 .flush-end:focus-visible,
 .memory-switch > :focus-visible {
   outline-offset: 1px;
@@ -1890,19 +1896,47 @@ input[type="checkbox"] {
   flex-shrink: 10000000000;
 }
 
-.status-line > .usage:has(> span) {
+.status-line > .usage {
   display: flex;
-  flex: 1;
+  flex: 1 10000000000 auto;
   flex-wrap: wrap;
   gap: 0 var(--space-4);
+  min-width: 5em;
   height: 1lh;
+  min-height: 0;
+  margin: 0;
+  padding-block: 0;
+  border: none;
   overflow: hidden;
+  color: inherit;
+  line-height: inherit;
+  text-align: start;
+}
+
+.usage-word {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .usage > span {
   max-width: 100%;
+  height: 1lh;
   overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+}
+
+/* NL5: a piece that doesn't fit goes whole, so no number is ever cut. */
+.usage > span:not(.usage-word)::before {
+  content: "\200b";
+}
+
+.usage > span > span {
+  white-space: nowrap;
+}
+
+/* Beside the button's word, which the line never breaks after. */
+.usage > .usage-word + span {
+  max-width: calc(100% - 5em);
 }
 
 .status-line > .version {
@@ -5512,4 +5546,116 @@ dialog.card h3 {
 .ts-rest-remove {
   color: var(--text);
   font-size: var(--text-base);
+}
+
+/* The Usage page (b6 G). */
+.usage-periods {
+  flex-wrap: wrap;
+  margin: 0 0 var(--space-3) calc(-1 * var(--space-3) - 1px);
+}
+
+.usage-page .settings-inner {
+  container-type: inline-size;
+}
+
+.usage-table {
+  width: 100%;
+  margin-bottom: var(--space-3);
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-table :is(th, td) {
+  padding: var(--space-1) 0 var(--space-1) var(--space-4);
+  font-weight: 400;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.usage-table th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.usage-table thead th {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.usage-table tfoot :is(th, td) {
+  border-top: 1px solid var(--border);
+  font-weight: 600;
+}
+
+.usage-stack {
+  display: none;
+  margin-bottom: var(--space-3);
+}
+
+.usage-pairs {
+  margin: 0 0 var(--space-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-pairs > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.usage-pairs dt {
+  color: var(--muted);
+}
+
+.usage-pairs dd {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.usage-job h4 {
+  margin: var(--space-2) 0 0;
+  font-size: inherit;
+}
+
+.usage-page .usage-limit > p {
+  margin-top: 0;
+}
+
+.usage-limits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-6);
+}
+
+.usage-limits > div {
+  flex: 1 1 20rem;
+  min-width: 0;
+}
+
+.usage-limits .clear {
+  margin-top: var(--space-1);
+}
+
+.usage-limits .field-warning {
+  color: var(--text);
+}
+
+@container (width < 45rem) {
+  .usage-table {
+    display: none;
+  }
+
+  .usage-stack {
+    display: block;
+  }
+}
+
+@container (width < 54rem) {
+  .usage-table.is-long {
+    display: none;
+  }
+
+  .usage-table.is-long + .usage-stack {
+    display: block;
+  }
 }

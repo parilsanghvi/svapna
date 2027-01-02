@@ -657,7 +657,7 @@ impl Grouping<'_> {
     /// Asks every call of a round; one that fails fails them all, so that nothing is matched against half of what is known (GR6).
     async fn ask(&self, caller: &mut Caller<'_>, round: &Round) -> Result<Answers, DreamError> {
         if !has_room(caller, round)? {
-            return Ok(Answers::Later(None));
+            return Ok(Answers::Later(caller.held()));
         }
         let mut good = Vec::new();
         for question in &round.questions {

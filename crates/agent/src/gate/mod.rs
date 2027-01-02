@@ -27,8 +27,8 @@ pub use completion::{
     completion_failed_text, completion_will_run,
 };
 pub(crate) use completion::{
-    Facts, NoInput, NoUserQuota, call_record, completion_failed_fields, completion_layer,
-    completion_stopped, drop_verdict, failed_reasons,
+    Facts, NoInput, call_record, completion_failed_fields, completion_layer, completion_stopped,
+    drop_verdict, failed_reasons,
 };
 pub use config_edits::{
     CONFIG_BASELINE_TYPE, CONFIG_EDITED_TYPE, CONFIG_HASH_FIELD, CONFIG_STATE_FIELD,

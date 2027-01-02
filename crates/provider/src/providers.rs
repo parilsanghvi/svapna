@@ -4,6 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use svapna_protocol::{ProviderId, Secret};
+use svapna_store::{Looked, Pass};
 use tokio::sync::mpsc;
 
 use crate::call::{Call, Counted, EventStream, Provider, UsageHandle};
@@ -156,31 +157,31 @@ impl Provider for Providers {
         )
     }
 
-    fn call(&self, request: CallRequest) -> Call {
+    fn call(&self, request: CallRequest, pass: Pass) -> Call {
         if let Some(client) = self.client(&request.model) {
-            return client.call(request);
+            return client.call(request, pass);
         }
         let (events, received) = mpsc::unbounded_channel();
         let _ = events.send(Event::Error(ProviderError::ModelNotFound));
         Call {
             events: EventStream::new(received, Box::pin(async move { drop(events) })),
-            usage: UsageHandle::new(),
+            usage: UsageHandle::of(pass),
         }
     }
 
-    fn decide(&self, request: DecideRequest) -> Decide {
+    fn decide(&self, request: DecideRequest, pass: Pass) -> Decide {
         match self.client(&request.model) {
-            Some(client) => client.decide(request),
+            Some(client) => client.decide(request, pass),
             None => Decide {
                 future: Box::pin(std::future::ready(Err(ProviderError::ModelNotFound))),
-                usage: UsageHandle::new(),
+                usage: UsageHandle::of(pass),
             },
         }
     }
 
-    fn count(&self, request: CallRequest) -> Counted {
+    fn count(&self, request: CallRequest, looked: &Looked) -> Counted {
         match self.client(&request.model) {
-            Some(client) => client.count(request),
+            Some(client) => client.count(request, looked),
             None => Box::pin(std::future::ready(Err(ProviderError::ModelNotFound))),
         }
     }

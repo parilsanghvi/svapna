@@ -312,6 +312,7 @@ describe("status line (S12, A12)", () => {
               inputTokens: 1200,
               cachedInputTokens: 200,
               outputTokens: 300,
+              room: "open",
             },
           ],
         },

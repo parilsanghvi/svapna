@@ -3,9 +3,11 @@
 use std::time::{Duration, SystemTime};
 
 use svapna_memory::Date;
-use svapna_store::Clock;
+use svapna_provider::ProviderId;
+use svapna_store::{Clock, NoDreamRoom, Unreadable};
 
 use crate::caller::Pause;
+use crate::daily::Daily;
 use crate::night::{DAY_BEGINS, NIGHT_BEGINS, is_day, next_local, night_of};
 
 /// How long everything has to hold before a run starts (S3).
@@ -13,6 +15,9 @@ const QUIET: Duration = Duration::from_mins(10);
 
 /// Input within this time means that the user is at the PC (P1).
 const AT_THE_PC: Duration = Duration::from_mins(1);
+
+/// The hour at which the day's count starts over (b6 W4).
+const MIDNIGHT: u64 = 0;
 
 /// The longest wait, so that a changed clock is noticed (S6).
 const LONGEST_WAIT: Duration = Duration::from_hours(1);
@@ -96,6 +101,8 @@ pub struct Facts {
     pub stopped: bool,
     /// Whether an open run was stopped, so that only its steps without a model are left (D10a SM1).
     pub finish: bool,
+    /// Why the day has no room for a dream under the user's own daily limit (b6 D5).
+    pub daily: Option<Daily>,
 }
 
 /// By which rule a run works.
@@ -128,6 +135,8 @@ pub enum Why {
     Provider,
     /// The cleaning after a chat delete.
     Purge,
+    /// The day's count of the user's own daily limit to start over (b6 D5).
+    DailyLimit,
 }
 
 /// Whether a run may start or go on now (I).
@@ -170,6 +179,12 @@ pub enum NowAnswer {
     MemoryHeld,
     /// Memory can't be used.
     MemoryUnavailable,
+    /// The user's own daily limit can't be kept (b6 D5c).
+    LimitUnreadable(ProviderId),
+    /// The user's own daily limit is too small for a dream: the tokens it needs and its share, once a request was measured (b6 D8).
+    LimitTooSmall(ProviderId, Option<(u64, u64)>),
+    /// The user's own daily limit leaves no room today (b6 D5c).
+    DailyLimit(ProviderId),
     /// Tonight's budget has ended.
     CapUsed,
     /// Dream state can't be used.
@@ -193,6 +208,12 @@ pub fn due(clock: &dyn Clock, facts: &Facts) -> Due {
     let wait = |why| Due::Wait { until: None, why };
     if let Err(why) = facts.allowed() {
         return wait(why);
+    }
+    if facts.waits_for_midnight() {
+        return Due::Wait {
+            until: Some(facts.next(clock, MIDNIGHT)),
+            why: Why::DailyLimit,
+        };
     }
     if facts.no_task.is_none() {
         return wait(Why::Task);
@@ -297,7 +318,8 @@ pub fn stay_awake(clock: &dyn Clock, facts: &Facts, working: bool) -> bool {
     let may = facts.keep_awake
         && facts.allowed().is_ok()
         && facts.no_task.is_some()
-        && facts.mains.is_some();
+        && facts.mains.is_some()
+        && (working || !facts.waits_for_midnight());
     if !may || working {
         return may;
     }
@@ -312,6 +334,11 @@ pub fn stay_awake(clock: &dyn Clock, facts: &Facts, working: bool) -> bool {
 /// What `/dream now` answers; the first reason that fits counts (N3).
 #[must_use]
 pub fn answer_now(facts: &Facts, working: bool, cap_used: bool, usable: bool) -> NowAnswer {
+    if let Some(Daily { provider, why, .. }) = facts.daily
+        && why == NoDreamRoom::Unreadable(Unreadable::File)
+    {
+        return NowAnswer::LimitUnreadable(provider);
+    }
     match facts.on {
         None => return NowAnswer::NotAnswered,
         Some(false) => return NowAnswer::Off,
@@ -329,6 +356,7 @@ pub fn answer_now(facts: &Facts, working: bool, cap_used: bool, usable: bool) ->
     match facts.memory {
         MemoryIs::Held => NowAnswer::MemoryHeld,
         MemoryIs::Unavailable => NowAnswer::MemoryUnavailable,
+        MemoryIs::Ok if let Some(no_room) = facts.no_day_room() => no_room,
         MemoryIs::Ok if cap_used => NowAnswer::CapUsed,
         MemoryIs::Ok if !usable => NowAnswer::DreamStateUnavailable,
         MemoryIs::Ok => NowAnswer::Started,
@@ -342,6 +370,21 @@ pub fn is_too_old(begun: SystemTime, now: SystemTime) -> bool {
 }
 
 impl Facts {
+    /// Whether the run has to wait for the next local midnight; one that was stopped asks no model (b6 D5).
+    fn waits_for_midnight(&self) -> bool {
+        let asks = self.wish || !self.finish;
+        asks && self.daily.is_some_and(|daily| daily.waits)
+    }
+
+    fn no_day_room(&self) -> Option<NowAnswer> {
+        let Daily { provider, why, .. } = self.daily?;
+        Some(match why {
+            NoDreamRoom::Unreadable(_) => NowAnswer::LimitUnreadable(provider),
+            NoDreamRoom::TooSmall { tokens } => NowAnswer::LimitTooSmall(provider, tokens),
+            NoDreamRoom::Share(_) | NoDreamRoom::Day(_) => NowAnswer::DailyLimit(provider),
+        })
+    }
+
     /// What must hold for any run, also for one the user asked for (S4, O4).
     fn allowed(&self) -> Result<(), Why> {
         if self.on != Some(true) {

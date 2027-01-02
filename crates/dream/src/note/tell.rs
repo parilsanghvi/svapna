@@ -47,7 +47,12 @@ impl Telling<'_> {
             open_needs: sorted(after.needs.iter().cloned()),
         };
         let last = self.before.first().map(|before| &before.note.not_done);
-        let is_said = |one: &NotDone| last.is_some_and(|last| last.contains(one));
+        let is_said = |one: &NotDone| {
+            last.is_some_and(|last| {
+                let mut last = last.iter();
+                last.any(|said| said.why.unmeasured() == one.why.unmeasured())
+            })
+        };
         let is_nothing = note.learned.is_empty()
             && note.checking.is_empty()
             && note.needs_you.is_empty()

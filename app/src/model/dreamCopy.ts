@@ -185,6 +185,13 @@ export const DREAM_COPY = {
   "RU3.fresh": "Start dreams fresh",
   "RU3.openChat": "Open the chat",
   "RU3.changeLimit": "Change the limit",
+  "RU3.changeDailyLimit": "Change daily limit",
+  "RU3.dailyLimit":
+    "Today's {0} limit leaves no room for a dream. It can run after midnight.",
+  "RU3.limitUnreadable": "svapna can't read your daily limit for {0}.",
+  "RU3.limitTooSmall": "Your daily limit for {0} is too small for a dream.",
+  "RU3.limitSize":
+    "A dream needs room for about {0} tokens, and a fifth of your {1} limit is {2}.",
   "RU6.title": "Start dreams fresh?",
   "RU6.goes":
     "This goes: what was being checked or noted, the scores, the nights, and what you rejected before it was a memory. That may come up once more.",
@@ -275,6 +282,13 @@ export const DREAM_COPY = {
   "NT2.notDone.declined": "Your provider declined several questions in a row.",
   "NT2.notDone.authFailed": "Your provider refused the API key.",
   "NT2.notDone.modelNotFound": "Your provider doesn't know the dream model.",
+  "NT2.notDone.dailyShare":
+    "Dreams reached their share of your daily limit for {0}.",
+  "NT2.notDone.dailyLimit": "Your daily limit for {0} was nearly used up.",
+  "NT2.notDone.limitUnreadable":
+    "svapna couldn't read your daily limit for {0}.",
+  "NT2.notDone.limitTooSmall":
+    "Your daily limit for {0} is too small for a dream.",
   "NT2.notDone.other": "Something was left undone.",
   "NT3.changed": "The text changed. Read it again.",
   "NT5.changed": "The text changed. Read it again.",

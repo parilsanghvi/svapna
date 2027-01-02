@@ -7,9 +7,11 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use svapna_memory::{Kind, NodeId, Scope};
-use svapna_store::{Clock, parse_rfc3339};
+use svapna_provider::ProviderId;
+use svapna_store::{Clock, NoDreamRoom, parse_rfc3339};
 
 use crate::change::Left;
+use crate::daily::Daily;
 use crate::night::{DAY_BEGINS, next_local, night_of};
 use crate::state::LedgerState;
 use crate::{DreamError, DreamState, RunEnd, RunId, RunSummary, text};
@@ -237,6 +239,31 @@ pub enum GoneWhy {
     ChatDeleted,
 }
 
+impl NotDoneWhy {
+    /// What a daily limit left undone (b6 D5d, D8).
+    #[must_use]
+    pub const fn of_daily(daily: &Daily) -> Self {
+        let provider = daily.provider;
+        match daily.why {
+            NoDreamRoom::Share(_) => Self::DailyShare { provider },
+            NoDreamRoom::Day(_) => Self::DailyLimit { provider },
+            NoDreamRoom::Unreadable(_) => Self::LimitUnreadable { provider },
+            NoDreamRoom::TooSmall { tokens: size } => Self::LimitTooSmall { provider, size },
+        }
+    }
+
+    /// The reason without what was measured, which alone isn't news (D10a NO3).
+    const fn unmeasured(self) -> Self {
+        match self {
+            Self::LimitTooSmall { provider, .. } => Self::LimitTooSmall {
+                provider,
+                size: None,
+            },
+            why => why,
+        }
+    }
+}
+
 impl GoneWhy {
     /// The word for an item that left the waiting list; none for one that is a memory now, which the note has already.
     const fn of(left: Left) -> Option<Self> {
@@ -270,6 +297,28 @@ pub struct NotDone {
 pub enum NotDoneWhy {
     /// The night's tokens were used up.
     Budget,
+    /// Dreams used their share of the user's own daily limit (b6 D5d).
+    DailyShare {
+        /// Whose.
+        provider: ProviderId,
+    },
+    /// The user's own daily limit was nearly used up (b6 D5d).
+    DailyLimit {
+        /// Whose.
+        provider: ProviderId,
+    },
+    /// The user's own daily limit couldn't be kept (b6 D5d).
+    LimitUnreadable {
+        /// Whose.
+        provider: ProviderId,
+    },
+    /// The user's own daily limit is too small for a dream (b6 D8).
+    LimitTooSmall {
+        /// Whose.
+        provider: ProviderId,
+        /// The tokens one request needs, and a fifth of the limit, once one was measured.
+        size: Option<(u64, u64)>,
+    },
     /// A part of a chat couldn't be read and is given up on (D4 RD6).
     PartSkipped,
     /// Memory was on hold when a dream wanted to work.

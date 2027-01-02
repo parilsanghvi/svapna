@@ -75,6 +75,7 @@ pub fn facts(now: &str) -> Facts {
         note_waits: false,
         stopped: false,
         finish: false,
+        daily: None,
     }
 }
 

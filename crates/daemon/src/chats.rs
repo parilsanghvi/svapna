@@ -1008,6 +1008,13 @@ impl ChatHub {
             .insert(conn, Arc::downgrade(outbox));
     }
 
+    /// Whether a handshaken connection is open.
+    pub fn has_listeners(&self) -> bool {
+        let listeners = self.listeners.lock();
+        let listeners = listeners.unwrap_or_else(PoisonError::into_inner);
+        listeners.values().any(|outbox| outbox.strong_count() > 0)
+    }
+
     /// Sends a latest-only notification to every handshaken connection.
     pub fn broadcast(&self, key: &str, name: &'static str, line: &str) {
         let outboxes: Vec<Arc<Outbox>> = self
@@ -2800,6 +2807,7 @@ fn store_unstarted(
         message: message.to_owned(),
         auth: None,
         declined: None,
+        limit: None,
     };
     append_and_publish(store, hub, chat, vec![event])?;
     store.set_chat_state(chat, ChatState::Stopped)?;
@@ -3785,6 +3793,7 @@ fn queued_stop_events(task_id: &str) -> Vec<ChatEvent> {
             message: USER_STOPPED.to_owned(),
             auth: None,
             declined: None,
+            limit: None,
         },
         ChatEvent::TaskState {
             task_id: task_id.to_owned(),

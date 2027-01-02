@@ -11,6 +11,7 @@ use svapna_provider::{
     Call, CallRequest, Counted, Decide, DecideRequest, EventStream, ModelCapabilities, Provider,
     ProviderError, UsageHandle,
 };
+use svapna_store::{Looked, Pass};
 
 /// Which stage may reach the network.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -42,7 +43,7 @@ impl Provider for Gate {
         self.inner.capabilities(model)
     }
 
-    fn call(&self, mut request: CallRequest) -> Call {
+    fn call(&self, mut request: CallRequest, pass: Pass) -> Call {
         if self.play == Play::Light {
             // A stream that ends at once: the judge reads it as a call that never answered.
             let (_, events) = tokio::sync::mpsc::unbounded_channel();
@@ -57,21 +58,21 @@ impl Provider for Gate {
         if self.flex {
             request.deadline = Some(FLEX_DEADLINE);
         }
-        self.inner.call(request)
+        self.inner.call(request, pass)
     }
 
-    fn decide(&self, request: DecideRequest) -> Decide {
+    fn decide(&self, request: DecideRequest, pass: Pass) -> Decide {
         if self.play == Play::Strong {
             return Decide {
                 future: Box::pin(std::future::ready(Err(ProviderError::Transient))),
                 usage: UsageHandle::new(),
             };
         }
-        self.inner.decide(request)
+        self.inner.decide(request, pass)
     }
 
-    fn count(&self, request: CallRequest) -> Counted {
-        self.inner.count(request)
+    fn count(&self, request: CallRequest, looked: &Looked) -> Counted {
+        self.inner.count(request, looked)
     }
 }
 

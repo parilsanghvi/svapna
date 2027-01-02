@@ -11,6 +11,7 @@ use crate::clock::parse_rfc3339;
 use crate::error::StoreError;
 use crate::fsx;
 use crate::layout::config_path;
+use crate::limits::{DAILY_LIMITS, DailyLimits, LimitsFile, field_of};
 use crate::store::Store;
 
 /// The default wake model (C2; P1.3 pins the exact version name).
@@ -135,6 +136,7 @@ pub struct Config {
     history_tokens: BTreeMap<String, u64>,
     gemini_input_tpm: BTreeMap<String, u64>,
     dreams: DreamSettings,
+    daily_limits: DailyLimits,
 }
 
 impl Default for Config {
@@ -149,6 +151,7 @@ impl Default for Config {
             history_tokens: BTreeMap::new(),
             gemini_input_tpm: BTreeMap::new(),
             dreams: DreamSettings::default(),
+            daily_limits: DailyLimits::default(),
         }
     }
 }
@@ -222,6 +225,12 @@ impl Config {
     #[must_use]
     pub fn dreams(&self) -> &DreamSettings {
         &self.dreams
+    }
+
+    /// `daily_limits` (b6 L1).
+    #[must_use]
+    pub const fn daily_limits(&self) -> &DailyLimits {
+        &self.daily_limits
     }
 }
 
@@ -305,7 +314,10 @@ pub fn load_config(path: &Path) -> LoadedConfig {
 
 fn load_inner(path: &Path) -> LoadedConfig {
     let unreadable = || LoadedConfig {
-        config: Config::default(),
+        config: Config {
+            daily_limits: DailyLimits::unreadable(LimitsFile::Unreadable),
+            ..Config::default()
+        },
         warnings: vec![ConfigWarning::Unreadable],
     };
     let text = match read_text(path) {
@@ -386,6 +398,7 @@ fn load_inner(path: &Path) -> LoadedConfig {
     if let Some(dreams) = table(root, "dreams", &mut warn) {
         config.dreams = dream_settings(dreams, &mut warn);
     }
+    config.daily_limits = daily_limits(root, &mut warn);
     if config.shell_timeout_seconds > config.shell_max_timeout_seconds {
         config.shell_timeout_seconds = config.shell_max_timeout_seconds;
         warnings.push(ConfigWarning::Clamped {
@@ -393,6 +406,17 @@ fn load_inner(path: &Path) -> LoadedConfig {
         });
     }
     LoadedConfig { config, warnings }
+}
+
+/// The limits of `daily_limits`; none without the table.
+fn daily_limits(root: &Table, warn: &mut impl FnMut(String)) -> DailyLimits {
+    if !root.contains_key(DAILY_LIMITS) {
+        return DailyLimits::default();
+    }
+    table(root, DAILY_LIMITS, warn).map_or_else(
+        || DailyLimits::unreadable(LimitsFile::NotATable),
+        |limits| DailyLimits::read(limits, warn),
+    )
 }
 
 /// A damaged value never switches dreams on, raises the cap or keeps the PC awake (V2.5 D6 O2).
@@ -627,6 +651,13 @@ fn check(key: &str, value: &ConfigValue) -> Result<(String, String), SetConfigEr
                 _ => Err(SetConfigError::WrongType { key: owned() }),
             };
         }
+        (DAILY_LIMITS, name) if *value == ConfigValue::Unset && field_of(name).is_some() => {
+            return Ok((table.to_owned(), name.to_owned()));
+        }
+        (DAILY_LIMITS, name) => match field_of(name) {
+            Some((_, unit)) => unit.range(),
+            None => return Err(SetConfigError::UnknownKey { key: owned() }),
+        },
         ("dreams", "nightly_tokens") => NIGHTLY_TOKENS_RANGE,
         ("agent", "layer1_retries") => 0..=10,
         ("shell", "timeout_seconds") => 1..=600,
@@ -672,6 +703,11 @@ pub fn set_config_values(
     path: &Path,
     values: &[(&str, ConfigValue)],
 ) -> Result<(), SetConfigError> {
+    edit_config(path, values).map(|_| ())
+}
+
+/// As [`set_config_values`], with the file's text as it was written.
+fn edit_config(path: &Path, values: &[(&str, ConfigValue)]) -> Result<String, SetConfigError> {
     let places = values.iter().map(|(key, value)| check(key, value));
     let places = places.collect::<Result<Vec<_>, _>>()?;
     let (bom, original) = match fsx::read_file(path).map_err(SetConfigError::Store)? {
@@ -708,7 +744,8 @@ pub fn set_config_values(
         bytes.extend_from_slice(UTF8_BOM);
     }
     bytes.extend_from_slice(edited.as_bytes());
-    fsx::write_whole_file(path, &bytes).map_err(SetConfigError::Store)
+    fsx::write_whole_file(path, &bytes).map_err(SetConfigError::Store)?;
+    Ok(edited)
 }
 
 /// Puts one value into its table; fails with the name of what is in the way.
@@ -847,5 +884,18 @@ impl Store {
     pub fn set_config_values(&self, values: &[(&str, ConfigValue)]) -> Result<(), SetConfigError> {
         let _one = self.config_lock.lock();
         set_config_values(&config_path(self.root()), values)
+    }
+
+    /// Writes limits, and lets the whole table hold as it then stands in the file (b6 L8).
+    pub(crate) fn write_limits(
+        &self,
+        values: &[(&str, ConfigValue)],
+    ) -> Result<(), SetConfigError> {
+        let _one = self.config_lock.lock();
+        let text = edit_config(&config_path(self.root()), values)?;
+        let doc = text.parse::<DocumentMut>();
+        let doc = doc.map_err(|_| SetConfigError::Unreadable)?;
+        self.set_daily_limits(daily_limits(doc.as_table(), &mut |_| {}));
+        Ok(())
     }
 }

@@ -14,7 +14,7 @@ use svapna_provider::{
 
 use crate::cl::{MESSAGES, Reply, counted, plain, says};
 use crate::door::{Ant, FREE, Folder, S, ant_exe, ask, at_home};
-use crate::p13::{self, H, last, leak, respond, text_of};
+use crate::p13::{self, H, last, leak, looked, pass, respond, text_of};
 use crate::rig::{R, claude_key, entry, simple};
 
 const CHILD: &str = "C6SIGN_CHILD";
@@ -139,7 +139,7 @@ async fn c6_t31_the_same_request_but_for_its_header() {
     with_key.count(simple()).await.expect("a count");
     let s = S::new(script());
     s.ask().await;
-    s.client.count(simple()).await.expect("a count");
+    s.client.count(simple(), &looked()).await.expect("a count");
     let seen = |cl: &crate::cl::Cl| -> Vec<_> {
         cl.seen()
             .into_iter()
@@ -225,7 +225,10 @@ async fn c6_t33_a_redirect_is_the_end() {
         );
         assert!(end, "{status}: {events:?}");
         assert!(!format!("{events:?}").contains("other.test"));
-        s.client.count(simple()).await.expect("the estimate");
+        s.client
+            .count(simple(), &looked())
+            .await
+            .expect("the estimate");
         assert_eq!(s.door.paid().len(), 2, "{status}: nothing went on");
         s.check();
     }
@@ -241,7 +244,7 @@ async fn c6_t33_geminis_requests_have_no_token() {
         if s.cl.left() == 0 {
             s.cl.push(says("Here."));
         }
-        let events = providers.call(request).events.collect().await;
+        let events = providers.call(request, pass()).events.collect().await;
         assert!(
             matches!(last(&events), Event::Finished { .. }),
             "{events:?}"

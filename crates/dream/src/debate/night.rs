@@ -240,7 +240,7 @@ impl Debating<'_> {
             },
         };
         if !debate.has_room(caller)? {
-            return Ok(Ended::Later(None));
+            return Ok(Ended::Later(caller.held()));
         }
         debate.hold(caller).await
     }

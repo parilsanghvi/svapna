@@ -15,8 +15,8 @@ pub use classes::{ClassTable, ClassTableError, ClassVerdict, HarmClass, LightSet
 pub use completion::{
     CheckLayer, CheckResult, CompletionCall, CompletionCallResult, CompletionCalls,
     CompletionCause, CompletionCheck, CompletionDiff, CompletionFile, CompletionJudge,
-    CompletionOutcome, CompletionQuota, CompletionSpan, CompletionTask, CompletionVerdict,
-    FileContent, QuotaState, SpanOrigin, render_completion,
+    CompletionOutcome, CompletionSpan, CompletionTask, CompletionVerdict, FileContent, SpanOrigin,
+    render_completion,
 };
 pub use config::{
     ConfigWarning, DEFAULT_JUDGE_LIGHT, DEFAULT_JUDGE_STRONG, JudgeConfig, LIGHT_OFF, is_measured,

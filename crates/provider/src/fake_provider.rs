@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use serde_json::Value;
+use svapna_store::{Looked, Pass};
 use tokio::sync::mpsc;
 
 use crate::call::{Call, Counted, EventStream, Provider, UsageHandle};
@@ -352,12 +353,12 @@ impl Provider for FakeProvider {
             .unwrap_or_else(|| model::capabilities(model))
     }
 
-    fn call(&self, request: CallRequest) -> Call {
+    fn call(&self, request: CallRequest, pass: Pass) -> Call {
         let body = serde_json::to_vec(&request::request_body(&request)).unwrap_or_default();
         let deadline = request.deadline;
         let what = format!("call, model {}", request.model);
         let step = self.take(FakeRequest::Call { request, body }, &what);
-        let usage = UsageHandle::new();
+        let usage = UsageHandle::of(pass);
         let (tx, rx) = mpsc::unbounded_channel();
         let clock = Arc::clone(&self.clock);
         let handle = usage.clone();
@@ -437,7 +438,7 @@ impl Provider for FakeProvider {
         }
     }
 
-    fn count(&self, request: CallRequest) -> Counted {
+    fn count(&self, request: CallRequest, _looked: &Looked) -> Counted {
         let own = self.lock().measures.count.clone();
         let counted = own.map_or_else(
             || {
@@ -459,8 +460,8 @@ impl Provider for FakeProvider {
         self.lock().measures.counts_judged
     }
 
-    fn decide(&self, request: DecideRequest) -> Decide {
-        let usage = UsageHandle::new();
+    fn decide(&self, request: DecideRequest, pass: Pass) -> Decide {
+        let usage = UsageHandle::of(pass);
         let body = decide::decide_body(&request).unwrap_or_default();
         let precheck = if self.capabilities(&request.model).decide {
             decide::check_request(&request)

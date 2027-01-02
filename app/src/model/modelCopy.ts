@@ -90,6 +90,7 @@ export const WAY_COPY = {
   replaceKey: "Replace key",
   continue: "Continue",
   tryAgain: "Try again",
+  changeLimit: "Change daily limit",
 };
 
 const THEN: Record<ModelJob, (provider: string) => string> = {

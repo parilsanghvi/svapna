@@ -2,6 +2,7 @@
 import type { DreamActivity } from "./DreamActivity";
 import type { DreamStep } from "./DreamStep";
 import type { DreamWhy } from "./DreamWhy";
+import type { ProviderId } from "./ProviderId";
 
 /**
  * What a dream does now: result of `dream.status`, and params of the notification of the same name (D6 N5).
@@ -15,6 +16,10 @@ state: DreamActivity,
  * What it waits for, when waiting or paused.
  */
 why?: DreamWhy, 
+/**
+ * With `dailyLimit`: whose (b6 PR4).
+ */
+provider?: ProviderId, 
 /**
  * The step, while it runs.
  */

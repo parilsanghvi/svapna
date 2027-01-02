@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::permission::PermissionReason;
+use crate::provider::ProviderId;
 
 /// The risk notice's version; raised by one whenever its text changes materially (A3 M2, A4 N4).
 pub const AUTO_NOTICE_VERSION: u32 = 2;
@@ -68,8 +69,12 @@ pub enum AutoStage {
 pub enum JudgeCause {
     /// A rate limit one retry didn't clear.
     RateLimited,
-    /// A per-day limit, or svapna's own quota stop.
+    /// The provider's per-day limit.
     QuotaExhausted,
+    /// The user's own daily limit is reached (b6 R6).
+    DailyLimit,
+    /// The user's own daily limit can't be kept (b6 R6).
+    LimitUnreadable,
     /// No answer in time.
     Timeout,
     /// An outage.
@@ -104,6 +109,8 @@ impl JudgeCause {
             self,
             Self::RateLimited
                 | Self::QuotaExhausted
+                | Self::DailyLimit
+                | Self::LimitUnreadable
                 | Self::Timeout
                 | Self::Transient
                 | Self::AuthFailed
@@ -172,6 +179,10 @@ pub enum PromptStop {
     JudgeUnavailable {
         /// Why.
         cause: JudgeCause,
+        /// Whose daily limit, for its two causes (b6 R6).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        limit: Option<ProviderId>,
     },
     /// Auto acts like Ask for a lasting cause (D4).
     Degraded {

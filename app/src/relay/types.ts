@@ -113,6 +113,8 @@ export const ALLOWED_METHODS = [
   "dream.report",
   "dream.startFresh",
   "chat.deletePreview",
+  "usage.get",
+  "usage.setLimits",
 ] as const;
 
 export type AllowedMethod = (typeof ALLOWED_METHODS)[number];

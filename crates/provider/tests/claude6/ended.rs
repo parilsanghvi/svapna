@@ -9,7 +9,7 @@ use svapna_provider::{AuthCause, Event, Provider as _, ProviderError};
 
 use crate::cl::says;
 use crate::door::{Ant, S, ant_exe, at_home};
-use crate::p13::{Capture, last, text_of};
+use crate::p13::{Capture, last, looked, pass, text_of};
 use crate::rig::simple;
 
 const REJECTED: Event = Event::Error(ProviderError::AuthFailed {
@@ -63,7 +63,7 @@ async fn c6_t35_no_sign_in() {
         assert_eq!(s.sign_in.ready().await, Err(Trouble::NotSignedIn), "{row}");
         let events = s.ask().await;
         assert_eq!(last(&events), &REJECTED, "{row}");
-        let counted = s.client.count(simple()).await;
+        let counted = s.client.count(simple(), &looked()).await;
         assert!(counted.is_err(), "{row}: {counted:?}");
         assert!(s.door.sent().is_empty(), "{row}: something was sent");
         is_ended(s.sign_in.trouble(), row);
@@ -111,7 +111,7 @@ async fn c6_t35_refused_once() {
     let s = S::new([says("Here.")]);
     s.sign_in.ready().await.expect("signed in");
     s.door.refuse(s.ant.token(1));
-    let call = s.client.call(simple());
+    let call = s.client.call(simple(), pass());
     let usage = call.usage.clone();
     let events = call.events.collect().await;
     assert_eq!(text_of(&events), "Here.");
