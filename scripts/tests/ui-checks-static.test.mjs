@@ -340,7 +340,9 @@ test("U4-45 the step comes after the caches' go-ahead and stops the run", () => 
       )
         ? []
         : ["a failed step doesn't stop the run"]),
-      ...(/if \(Select-Step \$plan 'ui'[\s\S]*?\n\}\n/.exec(ci)?.[0].includes("-KeepGoing")
+      ...(/if \(Select-Step \$plan 'ui'[\s\S]*?\n\}\n/
+        .exec(ci)?.[0]
+        .includes("-KeepGoing")
         ? ["the browser checks keep going after a failure"]
         : []),
     ];
@@ -355,7 +357,9 @@ test("U4-45 the step comes after the caches' go-ahead and stops the run", () => 
   holds(rule, [
     [
       "a step before the go-ahead",
-      moved("if ($Mode -eq 'full' -and $Machine -le 1 -and $env:GITHUB_OUTPUT)"),
+      moved(
+        "if ($Mode -eq 'full' -and $Machine -le 1 -and $env:GITHUB_OUTPUT)",
+      ),
       /comes before/,
     ],
     [
@@ -376,8 +380,8 @@ test("U4-45 the step comes after the caches' go-ahead and stops the run", () => 
       "a failed step that keeps going",
       plant(
         CI,
-        "        Stop-Ci \"step failed (exit code $code): $Name\"",
-        "        Write-Host \"step failed (exit code $code): $Name\"",
+        '        Stop-Ci "step failed (exit code $code): $Name"',
+        '        Write-Host "step failed (exit code $code): $Name"',
       ),
       /a failed step doesn't stop the run/,
     ],

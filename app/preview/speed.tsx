@@ -280,6 +280,7 @@ class SpeedRelay implements Relay {
   pickFolder = () => Promise.resolve(null);
   openUrl = () => Promise.resolve();
   notifyWaiting = () => Promise.resolve();
+  holdClose = () => Promise.resolve();
 }
 
 const root = document.getElementById("root");

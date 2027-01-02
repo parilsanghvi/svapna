@@ -173,11 +173,11 @@ async fn t26_the_declarations() {
         .collect();
     let now: Vec<Value> = theirs
         .iter()
-        .filter(|d| d["name"] != "finish_task")
+        .filter(|d| d["name"] != "finish_task" && d["name"] != "propose_plan")
         .map(|d| json!([d["name"], d["description"], d["parametersJsonSchema"]]))
         .collect();
     assert_eq!(now, gold);
-    assert_eq!(theirs.len(), gold.len() + 1);
+    assert_eq!(theirs.len(), gold.len() + 2);
 }
 
 /// T-O7-27 (R4, N2): a tool outside the four fails layer 1 before anything of its turn runs.
@@ -259,7 +259,7 @@ async fn t28_unknown_in_a_plain_chat() {
     assert_eq!(
         ran.results(),
         [error(
-            "unknown tool \"propose_project_config\": the tools are read_file, list, search, edit_file, write_file, run_shell and finish_task"
+            "unknown tool \"propose_project_config\": the tools are read_file, list, search, edit_file, write_file, run_shell, finish_task and propose_plan"
         )]
     );
     assert!(ran.proposals().is_empty());

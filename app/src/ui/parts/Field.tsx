@@ -46,6 +46,7 @@ export function TextField({
   label,
   hideLabel = false,
   oneLine = true,
+  rows = 5,
   value,
   error,
   count,
@@ -62,6 +63,7 @@ export function TextField({
   label: string;
   hideLabel?: boolean;
   oneLine?: boolean;
+  rows?: number;
   value: string;
   error: ReactNode;
   count?: string;
@@ -98,7 +100,7 @@ export function TextField({
         ref={boxRef}
         id={id}
         className={oneLine ? "one-line" : undefined}
-        rows={oneLine ? 1 : 5}
+        rows={oneLine ? 1 : rows}
         value={value}
         spellCheck={!oneLine}
         autoComplete="off"

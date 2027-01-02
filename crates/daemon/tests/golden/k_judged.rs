@@ -342,10 +342,10 @@ async fn t41_wrong_arguments() {
         rows.push((vec!["--judge", "--max-dollars", given], amount(given)));
         rows.push((vec!["--proof", "--max-dollars", given], amount(given)));
     }
-    let needs = "--max-dollars needs --judge or --proof";
+    let needs = "--max-dollars needs --live, --judge or --proof";
     rows.push((vec!["--max-dollars", "2"], needs.to_owned()));
     let both = ["--live", "--max-tokens", "5", "--max-dollars", "2"];
-    rows.push((both.to_vec(), needs.to_owned()));
+    rows.push((both.to_vec(), "--live takes one limit, not two".to_owned()));
     for (args, wanted) in rows {
         let ended = run(&args, &place.world(nobody.clone())).await;
         assert_eq!(ended.end.code(), 2, "{args:?}");

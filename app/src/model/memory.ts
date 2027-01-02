@@ -1,4 +1,5 @@
 // The Memory page's state, and what a screen works out from memory's answers (M5 PG, LD, TR, ND, HC).
+import type { ChangesOf } from "./changes";
 import type { DiffEntry } from "../generated/DiffEntry";
 import type { MemoryCodeRef } from "../generated/MemoryCodeRef";
 import type { MemoryChatNotice } from "../generated/MemoryChatNotice";
@@ -102,6 +103,12 @@ export type MemoryOrigin =
   | { kind: "form" }
   | { kind: "start" }
   | { kind: "servers"; projectId: string; origin: MemoryOrigin }
+  | {
+      kind: "changes";
+      chatId: string;
+      of: ChangesOf;
+      place: ChatPlace | null;
+    }
   | { kind: "dreams"; left: DreamsLeft }
   | { kind: "memory"; left: MemoryLeft };
 

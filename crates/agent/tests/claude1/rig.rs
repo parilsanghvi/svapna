@@ -194,6 +194,7 @@ impl Rig {
                 model: Some(model.to_owned()),
                 layer1_retries: 2,
                 budgets: self.budgets,
+                history_tokens: std::collections::BTreeMap::new(),
             },
             history: ChatHistory::from_records(&self.messages_of(&chat)),
             cancel: Arc::clone(&cancel),

@@ -23,6 +23,7 @@ export const ALLOWED_METHODS = [
   "chat.delete",
   "chat.setMode",
   "chat.setModel",
+  "chat.setThinkingLevel",
   "models.set",
   "chat.rename",
   "permission.answer",
@@ -45,8 +46,11 @@ export const ALLOWED_METHODS = [
   "task.bringBack",
   "chat.moveBranch",
   "gate.answer",
+  "plan.accept",
   "review.answer",
   "review.diff",
+  "task.changes",
+  "task.diff",
   "provider.hasKey",
   "provider.removeKey",
   "autoNotice.acknowledge",
@@ -158,12 +162,21 @@ export interface FolderDroppedItem {
   slow: boolean;
 }
 
+// b4 NT4: the window was asked to close while notes weren't sent.
+export interface CloseHeldItem {
+  kind: "closeHeld";
+}
+
+// b4 NT4: the next close asks first, or closes as ever, or the window closes now.
+export type HoldClose = "hold" | "free" | "close";
+
 export type BatchItem =
   | ConnectionItem
   | NotificationItem
   | WaitingClickedItem
   | FolderDragItem
-  | FolderDroppedItem;
+  | FolderDroppedItem
+  | CloseHeldItem;
 
 export interface EventBatch {
   batchId: number;
@@ -199,6 +212,7 @@ export interface Relay {
   openUrl(url: string): Promise<void>;
   // A4 W1, W2: Rust shows one notification per id, never while the window is focused.
   notifyWaiting(pendingAskId: string): Promise<void>;
+  holdClose(hold: HoldClose): Promise<void>;
 }
 
 export function isRelayError(e: unknown): e is RelayError {

@@ -917,9 +917,17 @@ const STORED_ONLY: &[(&str, &[&str])] = &[
     ),
     (
         "gateStarted",
-        &["configHash", "gateRetries", "escalation", "startedAt"],
+        &[
+            "configHash",
+            "gateRetries",
+            "escalation",
+            "startedAt",
+            "tree",
+            "filesChanged",
+        ],
     ),
     ("gateCardAnswered", &["at"]),
+    ("planProposed", &["callId"]),
     ("autoVerdict", &["actionKey", "summary"]),
     ("userMessage", &["queueId"]),
     ("userMessage", &["author"]),

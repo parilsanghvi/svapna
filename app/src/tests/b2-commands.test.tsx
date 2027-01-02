@@ -155,17 +155,17 @@ describe("T-B2-18 the list of commands (PA9, PA2)", () => {
     [
       "no task, in Ask",
       () => win({ chats: [chatOf("c1", 9)] }),
-      ["/accept-edits", "/auto"],
+      ["/plan", "/accept-edits", "/auto"],
     ],
     [
       "Auto not on offer",
       () => win({ chats: [chatOf("c1", 9)], availability: "off" }),
-      ["/accept-edits"],
+      ["/plan", "/accept-edits"],
     ],
     [
       "an open task, in Accept edits",
       () => withTask({ mode: "acceptEdits" }),
-      ["/done", "/ask", "/auto"],
+      ["/done", "/plan", "/ask", "/auto"],
     ],
   ])("%s", async (_, make, more) => {
     await make();

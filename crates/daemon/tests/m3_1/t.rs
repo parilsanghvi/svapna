@@ -15,8 +15,8 @@ pub const OUT: &str = "svapna's memory is not available right now. Carry on with
 pub const OPEN_FULL: &str = include_str!("../../../memory/tests/golden/open_full.txt");
 pub const OPEN_BARE: &str = include_str!("../../../memory/tests/golden/open_bare.txt");
 
-/// The seven tools every task has.
-pub const TOOLS: [&str; 7] = [
+/// The eight tools every task has.
+pub const TOOLS: [&str; 8] = [
     "read_file",
     "list",
     "search",
@@ -24,6 +24,7 @@ pub const TOOLS: [&str; 7] = [
     "write_file",
     "run_shell",
     "finish_task",
+    "propose_plan",
 ];
 
 /// `memory_open` of this id.

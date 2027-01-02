@@ -213,8 +213,10 @@ pub enum InvalidParamsReason {
     RulesUnreadable,
     /// `review.answer`: Bring back at `inspect` without every flagged section, or the diff, opened (O6 A2).
     SectionsNotOpened,
-    /// `review.diff`: the path is not one the card's change lists (O6 P4).
+    /// `review.diff`, `task.diff`: the path is not one the change lists (O6 P4, b4 DM2).
     UnknownPath,
+    /// `task.changes`, `task.diff`: the task has no commit, and no gate card that waits holds its tree (b4 DM4).
+    NoChange,
     /// `provider.setKey`: an admin key or a login token (Claude C3 K3).
     NotAnApiKey,
     /// `provider.setKey`: a Claude key given for Gemini (Claude C3 K3).
@@ -223,6 +225,8 @@ pub enum InvalidParamsReason {
     NotAClaudeKey,
     /// `chat.setModel`, `models.set`: neither offered here nor the model the chat was created on (Claude C4 S1, J1).
     UnknownModel,
+    /// `chat.setThinkingLevel`: the chat's model doesn't have this level (TH5).
+    UnsupportedLevel,
     /// `models.set`: no such job (Claude C4 J1).
     UnknownJob,
     /// `models.set`: this svapna doesn't let the model's provider do the job yet (Claude C4 J1).

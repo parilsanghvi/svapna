@@ -374,7 +374,11 @@ model: string,
 /**
  * The one before; absent when the chat had none.
  */
-before?: string | null, } | { "type": "autoCheckOff", 
+before?: string | null, } | { "type": "thinkingLevelChanged", 
+/**
+ * The level, by the provider's name for it; null when the chat follows each model's default again.
+ */
+level: string | null, } | { "type": "autoCheckOff", 
 /**
  * Why: `notReady` or `notMeasured`.
  */
@@ -474,7 +478,11 @@ allowance: number,
 /**
  * Whether a plan is above the card; absent unless the project asks for one.
  */
-plan?: GatePlan | null, } | { "type": "gateCardAnswered", 
+plan?: GatePlan | null, 
+/**
+ * How many files the tree its checks ran on changes; absent on a card from before that tree was stored (b4 DM4).
+ */
+filesChanged?: number | null, } | { "type": "gateCardAnswered", 
 /**
  * The card.
  */
@@ -482,7 +490,27 @@ cardId: string,
 /**
  * The answer.
  */
-answer: GateCardAnswer, } | { "type": "taskFinished", 
+answer: GateCardAnswer, } | { "type": "planProposed", 
+/**
+ * The task.
+ */
+taskId: string, 
+/**
+ * The plan.
+ */
+planId: string, 
+/**
+ * Its text, in Markdown.
+ */
+text: string, } | { "type": "planAccepted", 
+/**
+ * The plan.
+ */
+planId: string, 
+/**
+ * The chat's new mode.
+ */
+mode: ChatMode, } | { "type": "taskFinished", 
 /**
  * The task.
  */

@@ -350,6 +350,7 @@ function Changes({
 const WHY: Record<OutsideWhy, ServerKey> = {
   readOnly: "why.readOnly",
   auto: "why.auto",
+  plan: "why.plan",
   rulesUnreadable: "why.rulesBad",
   rulesHeld: "why.rulesHeld",
   alwaysAsk: "why.always",

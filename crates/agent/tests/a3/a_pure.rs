@@ -832,7 +832,8 @@ fn t83_protocol_names() {
         round_trip(&PermissionReason::UnpinnedRun),
         json!("unpinnedRun")
     );
-    assert!(serde_json::from_value::<ChatMode>(json!("plan")).is_err());
+    assert_eq!(round_trip(&ChatMode::Plan), json!("plan"), "b7 MD1");
+    assert!(serde_json::from_value::<ChatMode>(json!("Plan")).is_err());
     let class = AutoClass {
         id: "machineState".to_owned(),
         label: "Machine state".to_owned(),

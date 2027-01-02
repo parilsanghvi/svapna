@@ -43,13 +43,34 @@ const PROMPT_V8: [(&str, &str); 3] = [
 /// What a request that is no chat's has had since then (gemini-v1-store.md CW1).
 const NO_WRITES: &str = r#""cacheControl":{"mode":"OFF"},"#;
 
-/// A request evened out, without `NO_WRITES` and with version 7's three lines put back: hashes of the whole, of the system text and of the tools, and the rest as it is.
+/// The request without `propose_plan`, which every chat declares since Plan mode (b7 PL1).
+fn without_plan_tool(text: String) -> String {
+    const LIST: &str = "\"functionDeclarations\":[";
+    let mut at = text.find(LIST).map_or(text.len(), |at| at + LIST.len());
+    loop {
+        let mut items = serde_json::Deserializer::from_str(&text[at..]).into_iter::<Value>();
+        let Some(Ok(item)) = items.next() else {
+            return text;
+        };
+        let end = at + items.byte_offset();
+        if item["name"] == "propose_plan" {
+            return format!("{}{}", &text[..at - 1], &text[end..]);
+        }
+        if !text[end..].starts_with(',') {
+            return text;
+        }
+        at = end + 1;
+    }
+}
+
+/// A request evened out, without `NO_WRITES` and the tool of Plan mode, and with version 7's three lines put back: hashes of the whole, of the system text and of the tools, and the rest as it is.
 fn sent(even: &Even, req: &Req) -> Value {
     let whole = even.out(&String::from_utf8_lossy(&req.raw));
     let whole = whole.replacen(NO_WRITES, "", 1);
     let whole = PROMPT_V8
         .iter()
         .fold(whole, |text, (old, new)| text.replace(new, old));
+    let whole = without_plan_tool(whole);
     let mut body: Value = serde_json::from_str(&whole).expect("still JSON");
     let part = |v: Option<Value>| v.map(|v| sha(&v.to_string()));
     let fields = body.as_object_mut().expect("a body");

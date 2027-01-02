@@ -2,6 +2,7 @@
 
 mod auto;
 mod catch_up;
+mod changes;
 mod chat;
 mod dream;
 mod envelope;
@@ -13,6 +14,7 @@ mod models;
 mod nights;
 mod pending;
 mod permission;
+mod plan;
 mod project;
 mod project_config;
 mod provider;
@@ -33,6 +35,7 @@ pub use catch_up::{
     BranchAt, BranchChangedData, CatchUpSkipReason, CatchUpTotals, ChatMove, ChatMoveBranchParams,
     ChatMoveBranchResult, LeftOut,
 };
+pub use changes::{HiddenWhy, TaskChange, TaskChangesParams, TaskChangesResult, TaskDiffParams};
 pub use chat::{
     BringBackChoice, BringBackClash, BringBackClashKind, BringBackHeldReason, BringBackKeep,
     ChatCancelParams, ChatCancelResult, ChatCreateParams, ChatCreateResult, ChatEvent,
@@ -96,8 +99,8 @@ pub use memory::{
     MemoryWrittenMany, MemoryWrittenOne,
 };
 pub use models::{
-    ChatSetModelParams, ChatSetModelResult, JobModel, JobModels, ModelJob, ModelsSetParams,
-    ModelsSetResult,
+    ChatSetModelParams, ChatSetModelResult, ChatSetThinkingLevelParams, ChatSetThinkingLevelResult,
+    JobModel, JobModels, ModelJob, ModelThinking, ModelsSetParams, ModelsSetResult,
 };
 pub use nights::{
     ChatDeletePreviewParams, ChatDeletePreviewResult, ChatGoes, ChatMemory, ChatStays, ChatWaiting,
@@ -132,6 +135,7 @@ pub use permission::{
     RulesListParams, RulesListResult, RulesRemoveParams, RulesRemoveResult, RulesState,
     RulesStatusParams,
 };
+pub use plan::{PlanAcceptParams, PlanAcceptResult};
 pub use project::{
     ANSWER_NEW_PROJECT, ConfigWarningParams, FolderGitState, InvalidParamsData,
     InvalidParamsReason, ProjectAnswerParams, ProjectAnswerResult, ProjectAskParams,
@@ -176,8 +180,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 24 since a chat says which model it is on, and what Claude noted, declined or lacked (#307).
-pub const PROTOCOL_VERSION: u32 = 24;
+/// The protocol version, raised on any incompatible wire change: 26 since a chat can be in Plan mode (b7).
+pub const PROTOCOL_VERSION: u32 = 27;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -266,6 +270,8 @@ pub mod method {
     pub const CHAT_SET_MODE: &str = "chat.setMode";
     /// Changes a chat's model from its next request on (Claude C4 S1).
     pub const CHAT_SET_MODEL: &str = "chat.setModel";
+    /// Changes how hard a chat's model thinks, from its next request on (TH5).
+    pub const CHAT_SET_THINKING_LEVEL: &str = "chat.setThinkingLevel";
     /// Changes the model of a job of svapna (Claude C4 J1).
     pub const MODELS_SET: &str = "models.set";
     /// The notification of the model each job uses now (Claude C4 J5).
@@ -308,10 +314,16 @@ pub mod method {
     pub const CHAT_MOVE_BRANCH: &str = "chat.moveBranch";
     /// Answers a pending gate card (O3 P4).
     pub const GATE_ANSWER: &str = "gate.answer";
+    /// Accepts a chat's waiting plan (b7 PL5).
+    pub const PLAN_ACCEPT: &str = "plan.accept";
     /// Answers a pending review card (O6 P3).
     pub const REVIEW_ANSWER: &str = "review.answer";
     /// One path's diff over a pending review card's change (O6 P4).
     pub const REVIEW_DIFF: &str = "review.diff";
+    /// The files one finished or held task changed (b4 DM1).
+    pub const TASK_CHANGES: &str = "task.changes";
+    /// One path's diff over that change (b4 DM2).
+    pub const TASK_DIFF: &str = "task.diff";
     /// Acknowledges a project's Auto risk notice (A3 M5).
     pub const AUTO_NOTICE_ACKNOWLEDGE: &str = "autoNotice.acknowledge";
     /// The notification of a project's acknowledged notice version (A3 M5).

@@ -115,6 +115,9 @@ function problemsOf(s: AppState): Map<string, Problem> {
   for (const [card, a] of Object.entries(s.gateAnswers)) {
     add(`gate:${card}`, a.error);
   }
+  for (const [plan, a] of Object.entries(s.planAnswers)) {
+    add(`plan:${plan}`, a.error);
+  }
   for (const [card, a] of Object.entries(s.reviewAnswers)) {
     add(`review:${card}`, a.error);
   }

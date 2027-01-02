@@ -54,7 +54,7 @@ pub use delete::{
 pub(crate) use fsops::same_path;
 pub use install::InstallServices;
 pub(crate) use patches::changed_text;
-pub use patches::review_diff;
+pub use patches::{HiddenByRules, TaskSpan, review_diff, task_changes, task_diff};
 pub use prepare::{
     MAX_ATTEMPTS, PrepareRequest, Prepared, ReadConfig, clone_check, init_repo, prepare,
     prepare_clone,

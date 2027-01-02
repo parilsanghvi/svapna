@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::{GateChange, GatePathStatus, ReviewLevel};
+use crate::{GateChange, GatePathStatus, HiddenWhy, ReviewLevel};
 
 /// A row of the review floor's table, in its order (O6 F2, O2 I12).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
@@ -221,6 +221,9 @@ pub struct ReviewDiffResult {
     pub binary: bool,
     /// Whether the path has a secret file's name, whose text comes only with `reveal`.
     pub secret: bool,
+    /// Why the text comes only with `reveal`, a secret file's name included; absent when it always comes (b4 CV9).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden: Option<HiddenWhy>,
     /// Whether the text was cut.
     pub cut: bool,
 }

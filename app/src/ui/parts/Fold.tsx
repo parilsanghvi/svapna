@@ -14,9 +14,11 @@ import { fadeIn } from "./motion";
 // B2 FC2: find reads a row with every detail open.
 export const AllOpen = createContext(false);
 
-export function useDetail(): [boolean, (open: boolean) => void] {
+export function useDetail(
+  first: () => boolean = () => false,
+): [boolean, (open: boolean) => void] {
   const isAllOpen = useContext(AllOpen);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(first);
   return [isAllOpen || open, setOpen];
 }
 
@@ -24,6 +26,7 @@ export function Fold({
   line,
   open,
   inline = false,
+  wide = false,
   onToggle,
   between,
   children,
@@ -31,6 +34,8 @@ export function Fold({
   line: ReactNode;
   open: boolean;
   inline?: boolean;
+  // A whole row: the line's first part, and its second at the end.
+  wide?: boolean;
   onToggle: () => void;
   between?: ReactNode;
   children?: ReactNode;
@@ -47,7 +52,7 @@ export function Fold({
     <>
       <Button
         kind="ghost"
-        className={inline ? "fold inline" : "fold"}
+        className={`fold${inline ? " inline" : ""}${wide ? " wide" : ""}`}
         aria-expanded={open}
         onClick={onToggle}
       >

@@ -26,6 +26,35 @@ pub struct ChatSetModelResult {
     pub new_chats_keep_theirs: Option<bool>,
 }
 
+/// Params of `chat.setThinkingLevel` (TH5, b5 TL2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct ChatSetThinkingLevelParams {
+    /// The chat.
+    pub chat_id: String,
+    /// A level the chat's model has now; its default takes the pick back.
+    pub level: String,
+}
+
+/// Result of `chat.setThinkingLevel`: the empty object `{}`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ChatSetThinkingLevelResult {}
+
+/// How hard one model can think (b5 TL7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ModelThinking {
+    /// The model.
+    pub model: String,
+    /// Its levels, lowest first.
+    pub levels: Vec<String>,
+    /// The one it uses without a pick.
+    pub default_level: String,
+}
+
 /// A job of svapna that has a model of its own (Claude C4 J1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

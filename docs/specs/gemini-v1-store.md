@@ -63,7 +63,7 @@ All seven GK1 items passed on `v1` with `gemini-helium`, so GV1 stands; the resu
 
 From 12 January 2027 Google charges 1.25 times the input price for input it writes into its cache, on all Gemini 4 models, `gemini-helium` included. Reading stays at 0.05 times. Nothing is cached below 4,096 input tokens. A request can switch new writes off; reading goes on.
 
-- **CW1** A `streamGenerateContent` body carries `"cacheControl": {"mode": "OFF"}` at the top level unless its `CacheUse` is `Conversation`. So dreams, Auto's strong check and the check at a task's end pay for no write. The field goes to every Gemini model if the live check below finds that the oldest ones take it, otherwise to names that begin with `gemini-4` or `gemini-helium`. The golden test's own judge isn't covered: it builds its requests itself, and they stay far below 4,096 tokens.
+- **CW1** A `streamGenerateContent` body carries `"cacheControl": {"mode": "OFF"}` at the top level unless its `CacheUse` is `Conversation`. So dreams, Auto's strong check and the check at a task's end pay for no write. The field goes to every Gemini model (live check below). The golden test's own judge isn't covered: it builds its requests itself, and they stay far below 4,096 tokens.
 - **CW2** The agent loop says `Conversation` for Gemini too, as it does for Claude. Gemini reads only the word, not the places. A chat's requests are byte for byte what they were.
 - **CW3** The `countTokens` body carries no `cacheControl`.
 - **CW4** No Claude request changes. The Decisions API has no caching and gets no field.
@@ -80,4 +80,6 @@ Why `FixedInstructions` counts as no conversation here: the strong check's instr
 - **CW-A5** The strong check's instruction is below 4,096 tokens by the repo's estimate.
 - **CW-A6** The end look's cost and its estimate in advance count 1,000 fresh input tokens of a Gemini 4 chat as 1,875,000 billionths of a dollar.
 
-**Live check before the merge,** four tiny calls with svapna's own body on the stream path: `gemini-helium` on flex, `gemini-4-hydrogen`, a Gemini 3 model, and the oldest model v1 offers. They show that the field is accepted. After 12 January a few calls above 4,096 tokens, each with a text of its own, show on the bill that it works.
+**Live check before the merge, 2 Jan 2027:** passed. Calls with the same body a dream sends (instruction, schema, output limit, `store: false`, `cacheControl`) on the v1 stream path were answered by `gemini-helium` on flex, `gemini-4-hydrogen`, `gemini-3.5-flash`, `gemini-3.1-flash-lite` (the oldest Gemini model this key may call) and `gemma-4-31b-it`. So the field goes to every model. `gemini-2.5-flash` and `gemini-2.5-pro` are listed but closed to new users (404), so an older account's use of them is unchecked.
+
+After 12 January a few calls above 4,096 tokens, each with a text of its own, show on the bill that it works.

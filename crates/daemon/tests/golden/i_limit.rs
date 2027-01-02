@@ -1,19 +1,25 @@
-//! A live run on the wire alone: its limit in tokens and in money, and what it records when no whole answer comes (T-D11-26, 28, 41).
+//! A live run on the wire alone: its limit in tokens and in money, and what it records when no whole answer comes (T-D11-26, 28, 41, 45 to 48).
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
 use svapna_daemon_lib::provider::{HttpRequest, HttpResponse, Transport, TransportError};
 use svapna_protocol::Secret;
+use svapna_provider::ResponseBody;
 use svapna_provider::clock::BoxFuture;
+use tokio::time::Instant;
 
+use crate::args::{self, Most, USAGE, Wish};
+use crate::judge;
 use crate::mini;
-use crate::recording::{Answer, Used};
+use crate::recording::{Answer, FILE, Used};
 use crate::report::{End, grouped};
-use crate::rig::{Place, label, last, run, said};
+use crate::rig::{Nobody, Place, label, last, run, said};
+use crate::run::World;
 use crate::stub::Stub;
-use crate::tongue::Tongue;
+use crate::tongue::{Tongue, is_count};
 use crate::wire::{self, Limit, Price, Wire};
 
 /// What comes back for one question.
@@ -379,4 +385,338 @@ async fn t26_the_judge_counts() {
         );
         assert_eq!(last(&ended), wanted);
     }
+}
+
+/// Answers each question in the tongue it was put in.
+struct Either;
+
+impl Transport for Either {
+    fn send(
+        &self,
+        request: HttpRequest,
+    ) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
+        let tongue = Tongue::of(&request.path);
+        let said = if is_count(&request.path) {
+            tongue.count(Some(1_000))
+        } else {
+            tongue.stream(&Answer {
+                text: "{}".to_owned(),
+                finish: "STOP".to_owned(),
+                used: Used {
+                    input: 1_000,
+                    output: 500,
+                },
+            })
+        };
+        Box::pin(async move { Ok(wire::respond(200, said)) })
+    }
+}
+
+/// Counts a question for this model and asks it; whether the run goes on.
+async fn put_to(wire: &Wire, model: &str) -> bool {
+    let (count, send, counted, body) = if model.starts_with("claude") {
+        let counted = json!({ "model": model, "messages": contents(1) });
+        let mut body = counted.clone();
+        body["max_tokens"] = json!(1_000);
+        body["stream"] = json!(true);
+        let (count, send) = ("/v1/messages/count_tokens", "/v1/messages");
+        (count.to_owned(), send.to_owned(), counted, body)
+    } else {
+        let counted = json!({ "generateContentRequest": { "contents": contents(1) } });
+        let body = json!({
+            "contents": contents(1), "generationConfig": { "maxOutputTokens": 1_000 },
+        });
+        let path = format!("/v1beta/models/{model}");
+        let count = format!("{path}:countTokens");
+        let send = format!("{path}:streamGenerateContent?alt=sse");
+        (count, send, counted, body)
+    };
+    let at = |path: String, body: &Value| HttpRequest {
+        path,
+        ..request("", body)
+    };
+    if wire.send(at(count, &counted)).await.is_ok()
+        && let Ok(mut response) = wire.send(at(send, &body)).await
+    {
+        while let Ok(Some(_)) = response.body.next_chunk().await {}
+    }
+    wire.halted().is_none()
+}
+
+const TWO_PRICES: Price = |model| {
+    Some(if model == judge::MODEL {
+        (2.5, 12.0)
+    } else {
+        (1.0, 9.0)
+    })
+};
+const A_DEARER_DREAM: Price = |model| {
+    Some(if model == judge::MODEL {
+        (2.5, 12.0)
+    } else {
+        (1.0, 9.001)
+    })
+};
+const A_DEARER_GRADER: Price = |model| {
+    Some(if model == judge::MODEL {
+        (2.5, 12.001)
+    } else {
+        (1.0, 9.0)
+    })
+};
+
+#[tokio::test]
+async fn t45_each_model_counts_at_its_own_price() {
+    for dream in ["gemini-helium", "claude-sonnet-5-6"] {
+        let wire = Wire::live(
+            Arc::new(Either),
+            Limit::Cents(1, TWO_PRICES),
+            label(),
+            Vec::new(),
+        );
+        assert!(put_to(&wire, dream).await, "{dream}: {:?}", wire.halted());
+
+        let limit = Limit::Cents(1, A_DEARER_DREAM);
+        let wire = Wire::live(Arc::new(Either), limit, label(), Vec::new());
+        assert!(!put_to(&wire, dream).await, "{dream}");
+        assert_eq!(wire.used(), 0, "{dream}");
+        let why = "stopped at the limit, $0.00 of $0.01 used".to_owned();
+        assert_eq!(wire.halted(), Some(End::NoResult(why)), "{dream}");
+
+        let wire = Wire::live(
+            Arc::new(Either),
+            Limit::Cents(2, TWO_PRICES),
+            label(),
+            Vec::new(),
+        );
+        assert!(put_to(&wire, dream).await, "{dream}");
+        assert!(
+            put_to(&wire, judge::MODEL).await,
+            "{dream}: {:?}",
+            wire.halted()
+        );
+        assert_eq!(wire.used(), 3_000, "{dream}");
+
+        let limit = Limit::Cents(2, A_DEARER_GRADER);
+        let wire = Wire::live(Arc::new(Either), limit, label(), Vec::new());
+        assert!(put_to(&wire, dream).await, "{dream}");
+        assert!(!put_to(&wire, judge::MODEL).await, "{dream}");
+        assert_eq!(wire.used(), 1_500, "{dream}");
+        let why = "stopped at the limit, $0.01 of $0.02 used".to_owned();
+        assert_eq!(wire.halted(), Some(End::NoResult(why)), "{dream}");
+    }
+}
+
+#[test]
+fn t46_one_limit_of_the_two() {
+    let read = |args: &[&str]| {
+        let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+        args::read(&args)
+    };
+    let most = Most::Cents(1_200);
+    let wanted = Ok(Wish::Live { most });
+    assert_eq!(read(&["--live", "--max-dollars", "12"]), wanted);
+    assert_eq!(read(&["--max-dollars", "12", "--live"]), wanted);
+    let (tokens, dollars) = (["--max-tokens", "1000000"], ["--max-dollars", "12"]);
+    let two = Err(format!("--live takes one limit, not two; {USAGE}"));
+    for (first, second) in [(tokens, dollars), (dollars, tokens)] {
+        let args = [&["--live"][..], &first[..], &second[..]].concat();
+        assert_eq!(read(&args), two, "{args:?}");
+    }
+    let none = format!("--live needs --max-tokens or --max-dollars; {USAGE}");
+    assert_eq!(read(&["--live"]), Err(none));
+    let alone = format!("--max-dollars needs --live, --judge or --proof; {USAGE}");
+    assert_eq!(read(&dollars), Err(alone));
+}
+
+/// How one try of a count fails.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NoCount {
+    Status(u16),
+    NoConnection,
+    BreaksOff,
+    Silence,
+    CutShort,
+}
+
+struct BreaksOff;
+
+impl ResponseBody for BreaksOff {
+    fn next_chunk(&mut self) -> BoxFuture<'_, Result<Option<Vec<u8>>, TransportError>> {
+        Box::pin(async { Err(TransportError::Io) })
+    }
+}
+
+/// Fails the counts it was told to, and hands on all else.
+struct Counting {
+    fails: Mutex<VecDeque<NoCount>>,
+    tried: Mutex<Vec<Instant>>,
+    then: Arc<dyn Transport>,
+}
+
+impl Counting {
+    fn new(fails: &[NoCount], then: Arc<dyn Transport>) -> Arc<Self> {
+        Arc::new(Self {
+            fails: Mutex::new(fails.iter().copied().collect()),
+            tried: Mutex::default(),
+            then,
+        })
+    }
+
+    fn tries(&self) -> usize {
+        self.tried
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+    }
+
+    /// The whole seconds between one count and the next.
+    fn gaps(&self) -> Vec<u64> {
+        let tried = self.tried.lock().unwrap_or_else(PoisonError::into_inner);
+        tried
+            .windows(2)
+            .map(|two| (two[1] - two[0]).as_secs())
+            .collect()
+    }
+}
+
+impl Transport for Counting {
+    fn send(
+        &self,
+        request: HttpRequest,
+    ) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
+        if !is_count(&request.path) {
+            return self.then.send(request);
+        }
+        let mut tried = self.tried.lock().unwrap_or_else(PoisonError::into_inner);
+        tried.push(Instant::now());
+        let mut fails = self.fails.lock().unwrap_or_else(PoisonError::into_inner);
+        let response = match fails.pop_front() {
+            None => return self.then.send(request),
+            Some(NoCount::Status(status)) => Ok(wire::respond(status, String::new())),
+            Some(NoCount::NoConnection) => Err(TransportError::Connect),
+            Some(NoCount::BreaksOff) => Ok(HttpResponse {
+                status: 200,
+                headers: Vec::new(),
+                body: Box::new(BreaksOff),
+            }),
+            Some(NoCount::Silence) => return Box::pin(std::future::pending()),
+            Some(NoCount::CutShort) => Ok(wire::respond(200, "{\"totalTok".to_owned())),
+        };
+        Box::pin(async move { response })
+    }
+}
+
+/// The waits of 2, 10 and 30 seconds, each after the 30 seconds that a silent try took.
+fn waited(fails: &[NoCount]) -> Vec<u64> {
+    let each = fails.iter().zip([2, 10, 30]);
+    each.map(|(fail, wait)| wait + if *fail == NoCount::Silence { 30 } else { 0 })
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn t47_a_count_that_got_no_answer_is_made_again() {
+    let calm = wire(&Provider::new(1_000, Vec::new()), 9_000);
+    assert!(ask(&calm, 0, 8_000).await);
+    let (full, gone) = (NoCount::Status(503), NoCount::NoConnection);
+    let rows: [&[NoCount]; 15] = [
+        &[full],
+        &[full, full],
+        &[full, full, full],
+        &[NoCount::Status(408)],
+        &[NoCount::Status(409)],
+        &[NoCount::Status(200)],
+        &[NoCount::CutShort],
+        &[NoCount::Status(429)],
+        &[NoCount::Status(500)],
+        &[NoCount::Status(599)],
+        &[gone],
+        &[NoCount::BreaksOff],
+        &[NoCount::Silence],
+        &[NoCount::Silence, NoCount::Silence, NoCount::Silence],
+        &[gone, NoCount::BreaksOff, full],
+    ];
+    for fails in rows {
+        let provider = Provider::new(1_000, Vec::new());
+        let counting = Counting::new(fails, provider.clone());
+        // Exactly room for the question, so a failed count that took anything would stop it.
+        let limit = Limit::Tokens(9_000);
+        let live = Wire::live(counting.clone(), limit, label(), Vec::new());
+        assert!(ask(&live, 0, 8_000).await, "{fails:?}: {:?}", live.halted());
+        assert_eq!(counting.tries(), fails.len() + 1, "{fails:?}");
+        assert_eq!(counting.gaps(), waited(fails), "{fails:?}");
+        assert_eq!((provider.asked(), live.used()), (1, 1_500), "{fails:?}");
+        assert_eq!(live.calls(), calm.calls(), "{fails:?}");
+
+        let again = Wire::recorded(live.calls(), label(), Vec::new());
+        assert!(ask(&again, 0, 8_000).await, "{fails:?}");
+        again.finish();
+        assert_eq!(again.halted(), None, "{fails:?}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn t48_a_count_that_stays_failed_ends_the_run() {
+    let (full, gone) = (NoCount::Status(503), NoCount::NoConnection);
+    let rows: [(&[NoCount], usize, &str); 14] = [
+        (&[NoCount::Status(400)], 1, "status 400"),
+        (&[NoCount::Status(401)], 1, "status 401"),
+        (&[NoCount::Status(403)], 1, "status 403"),
+        (&[NoCount::Status(404)], 1, "status 404"),
+        (&[full, NoCount::Status(403)], 2, "status 403"),
+        (&[full; 4], 4, "status 503"),
+        (&[full; 6], 4, "status 503"),
+        (&[gone; 4], 4, "no answer"),
+        (&[NoCount::BreaksOff; 4], 4, "no answer"),
+        (&[NoCount::Silence; 4], 4, "no answer"),
+        (&[full, full, full, gone], 4, "no answer"),
+        (&[NoCount::Status(409); 4], 4, "status 409"),
+        (&[NoCount::Status(200); 4], 4, "no answer"),
+        (&[NoCount::CutShort; 4], 4, "no answer"),
+    ];
+    for (fails, tries, why) in rows {
+        let provider = Provider::new(1_000, Vec::new());
+        let counting = Counting::new(fails, provider.clone());
+        let limit = Limit::Tokens(100_000);
+        let live = Wire::live(counting.clone(), limit, label(), Vec::new());
+        assert!(!ask(&live, 0, 8_000).await, "{fails:?}");
+        assert_eq!(counting.tries(), tries, "{fails:?}");
+        assert_eq!(counting.gaps(), waited(fails)[..tries - 1], "{fails:?}");
+        assert_eq!((provider.asked(), live.used()), (0, 0), "{fails:?}");
+        assert!(live.calls().is_empty(), "{fails:?}");
+        let wanted = End::NoResult(format!("tokens couldn't be counted: {why}"));
+        assert_eq!(live.halted(), Some(wanted), "{fails:?}");
+    }
+}
+
+/// The whole tool: the amount is said before the first count, and the last recording stays.
+#[tokio::test(start_paused = true)]
+async fn t48_a_run_that_could_not_count() {
+    let place = Place::new("t48");
+    mini::bare().write(&place.golden());
+    let folder = place.golden().join("recording");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    std::fs::write(folder.join(FILE), "the last one").expect("a recording");
+    let fails = [NoCount::Status(503); 4];
+    let counting = Counting::new(&fails, Arc::new(Nobody::default()));
+    let heard: Arc<Mutex<Vec<(String, usize)>>> = Arc::default();
+    let (tried, ears) = (counting.clone(), heard.clone());
+    let world = World {
+        say: Arc::new(move |line: &str| {
+            let own = (line.to_owned(), tried.tries());
+            let mut heard = ears.lock().unwrap_or_else(PoisonError::into_inner);
+            heard.push(own);
+        }),
+        ..place.world(counting.clone())
+    };
+    let ended = run(&["--live", "--max-dollars", "12"], &world).await;
+    let wanted = [
+        "at most $12.00",
+        "no result: tokens couldn't be counted: status 503. Nothing was replaced.",
+    ];
+    assert_eq!(ended.report, wanted);
+    assert_eq!((ended.end.code(), counting.tries()), (3, 4));
+    let heard = heard.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    assert_eq!(heard[0], (wanted[0].to_owned(), 0));
+    assert_eq!(place.bytes(), b"the last one");
 }
