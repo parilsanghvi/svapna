@@ -1,5 +1,6 @@
 //! One client connection: framing, the handshake and every method; its outbox drains between messages, so an answer precedes events queued meanwhile (G3, P1).
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,8 +20,8 @@ use svapna_protocol::{
 };
 use svapna_provider::keychain::{WrongKey, check_key, validate_key};
 use svapna_store::{
-    AnswerError, Ask, Config, GitStatus, Planned, ProjectResolver, Resolution, ResolveError, Store,
-    StoreError,
+    AnswerError, Ask, ChatId, Config, GitStatus, Planned, ProjectResolver, Resolution,
+    ResolveError, Store, StoreError,
 };
 use tokio::io::AsyncWriteExt;
 use tokio::io::{ReadHalf, WriteHalf};
@@ -29,7 +30,7 @@ use tokio::sync::watch;
 use tokio::task::{JoinError, JoinSet};
 
 use crate::auto::NewChatKind;
-use crate::chats::{self, Accepted, ChatError, ChatHub, Sent, TaskAction, Turn};
+use crate::chats::{self, Accepted, ChatError, ChatHub, Deleting, Sent, TaskAction, Turn};
 use crate::outbox::Outbox;
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 
@@ -189,6 +190,7 @@ pub async fn serve(shared: Arc<Shared>, pipe: NamedPipeServer, conn: u64, pid: O
         memory_calls: crate::memory::MemoryCalls::default(),
         opening: JoinSet::new(),
         waiting: JoinSet::new(),
+        held: VecDeque::new(),
         readings: crate::finding::Readings::default(),
         changes: crate::changes::Line::default(),
     };
@@ -265,11 +267,34 @@ struct Connection {
     memory_calls: crate::memory::MemoryCalls,
     /// The sends whose new task waits for memory (M3 PN4).
     opening: JoinSet<Opening>,
-    /// The waiting list's methods running for this connection, which may wait for a dream (V2.5 D9).
+    /// The waiting list's methods running for this connection, which may wait for a dream (V2.5 D9), and its deletes of chats.
     waiting: JoinSet<Waiting>,
+    /// The requests about a chat that is being deleted, in order.
+    held: VecDeque<Held>,
     /// This window's `chat.find` and `chat.search` that go on (b2 FC7, SE4).
     readings: crate::finding::Readings,
     changes: crate::changes::Line,
+}
+
+/// A request that waits until its chat's delete is over, and its mark that somebody wants the chat.
+struct Held {
+    chat: ChatId,
+    message: Message,
+    wanted: Option<chats::Wanted>,
+}
+
+/// The requests about a chat that don't show that somebody wants it, beside those of its notices.
+const LEAVES_IT: [&str; 4] = [
+    method::CHAT_DELETE,
+    method::CHAT_DELETE_PREVIEW,
+    method::CHAT_UNSUBSCRIBE,
+    method::CHAT_CANCEL,
+];
+
+/// Waits until the delete that one of these requests waits for is over.
+async fn one_is_free(hub: &ChatHub, held: &VecDeque<Held>) {
+    hub.wait_until(|| held.iter().any(|one| !hub.is_going(&one.chat)))
+        .await;
 }
 
 /// A method that ran beside the connection's loop: its request's id, its name and what came of it.
@@ -305,6 +330,13 @@ impl Connection {
                 Some(Ok((id, name, outcome))) = self.waiting.join_next() => {
                     self.drain_outbox().await;
                     self.reply_chat(id, name, outcome).await;
+                    if self.write_failed {
+                        return "pipe error";
+                    }
+                    continue;
+                }
+                () = one_is_free(&self.shared.chats, &self.held), if !self.held.is_empty() => {
+                    self.take_held().await;
                     if self.write_failed {
                         return "pipe error";
                     }
@@ -436,6 +468,9 @@ impl Connection {
 
     /// After the handshake (W1, K8, K10, P1).
     async fn handle_ready(&mut self, message: Message) -> Flow {
+        let Some(message) = self.hold(message) else {
+            return Flow::Continue;
+        };
         match message {
             Message::Batch => {
                 self.reply_error(None, None, ErrorCode::InvalidRequest)
@@ -488,10 +523,7 @@ impl Connection {
                 }
                 method::PROVIDER_HAS_KEY => self.has_key(id, params).await,
                 method::PROVIDER_REMOVE_KEY => self.remove_key(id, params).await,
-                method::CHAT_DELETE => {
-                    let outcome = chats::delete(&self.shared, self.conn, params.as_ref()).await;
-                    self.reply_chat(id, method::CHAT_DELETE, outcome).await;
-                }
+                method::CHAT_DELETE => self.chat_delete(id, params).await,
                 method::PERMISSION_ANSWER => {
                     let outcome = chats::permission_answer(&self.shared, params.as_ref()).await;
                     self.reply_chat(id, method::PERMISSION_ANSWER, outcome)
@@ -683,6 +715,58 @@ impl Connection {
         let outcome = chats::gate_answer(&shared, self.conn, &self.outbox, params.as_ref()).await;
         self.drain_outbox().await;
         self.accepted(id, method::GATE_ANSWER, outcome).await;
+    }
+
+    /// `chat.delete`: the chat is claimed here, in the order of the requests, and the rest runs beside the connection.
+    async fn chat_delete(&mut self, id: RequestId, params: Option<Value>) {
+        let name = method::CHAT_DELETE;
+        match chats::delete(&self.shared, self.conn, params.as_ref()).await {
+            Ok(Deleting::Over(result)) => self.reply_chat(id, name, Ok(result)).await,
+            Ok(Deleting::GoesOn(rest)) => {
+                let rest = async move { rest.await.unwrap_or(Err(ChatError::Internal)) };
+                self.waiting.spawn(async move { (id, name, rest.await) });
+            }
+            Err(e) => self.reply_chat(id, name, Err(e)).await,
+        }
+    }
+
+    /// Puts a request about a chat that is being deleted aside until that is over, in order, or gives it back.
+    fn hold(&mut self, message: Message) -> Option<Message> {
+        let chat = match &message {
+            Message::Request { params, .. } => chats::chat_id_param(params.as_ref()).ok(),
+            _ => None,
+        };
+        let is_held = |chat: &ChatId| {
+            self.shared.chats.is_going(chat) || self.held.iter().any(|one| one.chat == *chat)
+        };
+        match chat.filter(is_held) {
+            Some(chat) => {
+                let leaves =
+                    |name: &str| LEAVES_IT.contains(&name) || crate::memory::is_method(name);
+                let wants = matches!(&message, Message::Request { method, .. } if !leaves(method));
+                let wanted = wants.then(|| self.shared.chats.want(&chat));
+                self.held.push_back(Held {
+                    chat,
+                    message,
+                    wanted,
+                });
+                None
+            }
+            None => Some(message),
+        }
+    }
+
+    /// Takes up the requests whose chat is gone or stays by now.
+    async fn take_held(&mut self) {
+        let held = std::mem::take(&mut self.held).into_iter();
+        let hub = &self.shared.chats;
+        let (waits, free) = held.partition(|one| hub.is_going(&one.chat));
+        self.held = waits;
+        let free: VecDeque<_> = free;
+        for one in free {
+            let _ = self.handle_ready(one.message).await;
+            drop(one.wanted);
+        }
     }
 
     /// `plan.accept` (b7 PL5): the events it stored, its answer, then the run.

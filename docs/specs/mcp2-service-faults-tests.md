@@ -87,7 +87,7 @@ More words for these cases:
 - Setup for a to f: calls 1 and 2 run at the same time on one connection of OLD, each with a stream of its own, both held.
 - Rows:
   - (a) BARE(null) in stream 1, then the result in stream 2.
-  - (b) In stream 1 an error with the number of call 2; then the result of call 1 in stream 1.
+  - (b) In stream 1 an error with the number of call 2; then the result of call 1 in stream 1 and that of call 2 in stream 2.
   - (c) In stream 1 an error with the number of a request that was answered long ago, and one with the number 999999, which svapna never used; then both results.
   - (d) Call 1 is answered with plain JSON and status 200: an error with the number of call 2. Then the result of call 2.
   - (e) BARE(null) in the stream with which svapna listens for messages, which belongs to no request; then both results.
@@ -95,8 +95,7 @@ More words for these cases:
   - (g) One call, as JSON and as a stream that arrives in small pieces, a result of 2 MB: its text holds `"error"` and a whole JSON-RPC error with `"id":null` at its start, middle and end; its data has a field `error` with `code` and `message`; and the answer's `id` stands behind the result. In the stream a log message comes first, which has no id and holds an `error` in its data.
 - Expect:
   - a: call 1 fails with MAYHAVE, call 2 has its result.
-  - b: call 2 fails with that error, without MAYHAVE, and call 1 has its result.
-  - c and e: both have their results. svapna can't tell a number it never used from one of its own, so it ignores both.
+  - b, c and e: both have their results. svapna ignores an error in a stream that names another number (changed on 2 Jan: the library ends a stream at any error, so the stream's own call would lose its result).
   - d: call 1 fails at once with MAYHAVE, call 2 has its result.
   - f: call 1 has its result, call 2 fails with MAYHAVE, and the third call gets its own result and not the late one of call 2.
   - g: the result arrives whole, compared by length and hash, and is no fault.
@@ -158,7 +157,7 @@ More words for these cases:
 1. A 404 to a session is S6, whatever its body says (60 a).
 2. A request with a session that is refused with 400, or with a plain JSON error that names no request, also ends the connection for later uses, and isn't sent again; code -32603 keeps it (60 b to f, 61 h and i).
 3. MAYHAVE stays for every call whose error names no request svapna could have made; an error with the right id, also as a text, goes without it, with status 500 too (60, 63, 65).
-4. In a stream, an error with the number of another open call ends that call; a number already answered or never used is ignored (65 b, c).
+4. In a stream, an error with another number is ignored, whether another open call has it, one that was answered, or none (65 b, c).
 5. As plain JSON, an error ends the request it answers, not the one it names (65 d).
 6. An id-less error and then a good answer in one stream: the error wins, and the late answer is dropped (65 f).
 7. Only a 404 to a message svapna sent with POST counts for S6 (62 d).

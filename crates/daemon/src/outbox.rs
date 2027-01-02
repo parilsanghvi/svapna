@@ -147,6 +147,35 @@ impl Outbox {
         Ok(())
     }
 
+    /// As [`Outbox::push_latest`], but a queued one with the same key stays: it was broadcast after `line` was made.
+    /// # Errors
+    /// [`PushError::Closed`] once the connection is gone.
+    pub fn push_unless_queued(
+        &self,
+        key: String,
+        method: &'static str,
+        line: String,
+    ) -> Result<(), PushError> {
+        let mut state = self.lock();
+        if state.closed {
+            return Err(PushError::Closed);
+        }
+        let is_same = |q: &Queued| q.key.as_deref() == Some(key.as_str());
+        if state.queue.iter().any(is_same) {
+            return Ok(());
+        }
+        state.push(Queued {
+            method,
+            id: None,
+            line,
+            sub: 0,
+            key: Some(key),
+        });
+        drop(state);
+        self.ready.notify_one();
+        Ok(())
+    }
+
     /// The most events and bytes this queue ever held at once (W12).
     #[cfg(feature = "test-support")]
     #[must_use]

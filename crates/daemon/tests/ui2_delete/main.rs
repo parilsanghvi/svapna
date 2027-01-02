@@ -8,7 +8,12 @@
 
 mod a_order;
 mod b_old_entry;
+#[expect(dead_code, reason = "the memory daemon tests use the rest")]
+#[path = "../m3_1/c.rs"]
+mod c;
 mod c_held;
+mod d_beside;
+mod e_asked;
 #[expect(
     dead_code,
     reason = "the proposals and repositories are shared with the agent's O7 tests"
@@ -50,3 +55,7 @@ mod support;
 )]
 #[path = "../ui2_unused/u.rs"]
 mod u;
+/// What the pipe client takes from its own target.
+mod w {
+    pub const HANG: std::time::Duration = std::time::Duration::from_secs(60);
+}

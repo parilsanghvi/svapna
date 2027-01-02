@@ -204,7 +204,8 @@ async fn t51_a_list_that_arrives_too_late() {
             release.set();
         };
         let (late, ()) = tokio::join!(reading, changing);
-        assert!(late.is_err(), "{row}: it ended with its entry: {late:?}");
+        // A changed entry is read as it is now (S8).
+        assert_eq!(late.is_ok(), row == "changed", "{row}: {late:?}");
         let files = w.list_files().len();
         if row == "changed" {
             let state = w.state(&id).expect("the new one's");

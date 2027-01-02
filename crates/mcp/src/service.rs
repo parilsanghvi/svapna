@@ -342,9 +342,12 @@ impl ServiceClient {
             }
             StreamableHttpPostResponse::Sse(events, session) => {
                 let me = self.clone();
-                let events = events.map(move |event| match &asked {
-                    Some(asked) => event.map(|event| claimed(event, asked)),
-                    None => event,
+                let events = events.filter_map(move |event| {
+                    let event = match (&asked, event) {
+                        (Some(asked), Ok(event)) => claimed(event, asked).map(Ok),
+                        (_, event) => Some(event),
+                    };
+                    std::future::ready(event)
                 });
                 let events = events.inspect(move |event| match event {
                     Ok(event) if drops_tools => {
@@ -393,8 +396,8 @@ pub(crate) fn is_nameless(error: &ErrorData) -> bool {
     error.data.as_ref().and_then(serde_json::Value::as_str) == Some(NAMELESS)
 }
 
-/// An event whose error names no request of svapna's, as an answer to the one it came for (S7); any other as it is.
-fn claimed(mut event: Sse, asked: &Asked) -> Sse {
+/// An event of a request's stream (S7): an error that names no request answers this one, and one that names another is left out, since the library would take it for the end of the stream.
+fn claimed(mut event: Sse, asked: &Asked) -> Option<Sse> {
     #[derive(serde::Deserialize)]
     struct Head {
         error: Option<serde::de::IgnoredAny>,
@@ -402,16 +405,17 @@ fn claimed(mut event: Sse, asked: &Asked) -> Sse {
     let data = event.data.as_deref().unwrap_or_default();
     let is_error = data.contains("\"error\"")
         && serde_json::from_str::<Head>(data).is_ok_and(|head| head.error.is_some());
-    if is_error
-        && let Ok(ServerJsonRpcMessage::Error(mut error)) = serde_json::from_str(data)
-        && !error.id.as_ref().is_some_and(is_of_svapna)
-    {
+    if is_error && let Ok(ServerJsonRpcMessage::Error(mut error)) = serde_json::from_str(data) {
+        if let Some(id) = error.id.as_ref().filter(|id| is_of_svapna(id)) {
+            let is_ours = id.to_string() == asked.id.to_string();
+            return is_ours.then_some(event);
+        }
         asked.claim(&mut error, true);
         if let Ok(data) = serde_json::to_string(&ServerJsonRpcMessage::Error(error)) {
             event.data = Some(data);
         }
     }
-    event
+    Some(event)
 }
 
 /// svapna's requests have numbers, which some services give back as text.

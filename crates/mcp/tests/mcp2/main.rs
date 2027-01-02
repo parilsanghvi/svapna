@@ -1,4 +1,4 @@
-//! MCP2 tests of the connections to tool servers (T-MCP2-NN), written by the test agent from mcp2-connecting-tests.md: `ToolConnections` with a made-up program and a made-up service on this PC; never the internet, a real key, Windows' key store or the real home.
+//! MCP2 tests of the connections to tool servers (T-MCP2-NN), written by the test agent from mcp2-connecting-tests.md and mcp2-service-faults-tests.md: `ToolConnections` with a made-up program and a made-up service on this PC; never the internet, a real key, Windows' key store or the real home.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_push_string,
@@ -49,6 +49,7 @@ mod j_alone;
 mod k_older;
 mod l_headers;
 mod m_shared;
+mod n_faults;
 mod p_browser;
 mod p_find;
 mod p_kept;

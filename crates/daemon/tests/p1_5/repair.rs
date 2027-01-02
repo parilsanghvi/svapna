@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::h::*;
+use crate::rewrite::{rewrite, without_marks, without_the_stop};
 
 fn s(v: &[&str]) -> Vec<String> {
     v.iter().map(|x| (*x).to_owned()).collect()
@@ -305,6 +306,42 @@ async fn t40_cut_during_a_stop() {
             cutoff(),
             "before the marker: an ordinary cut-off"
         );
+    }
+}
+
+/// T-431-03 d and i, and 04 (i426-repairs-tests.md): a search or an answer that the user stopped, with no other trace of the Stop than its own record, also from an earlier version.
+#[tokio::test]
+async fn t431_03_no_other_trace_of_the_stop() {
+    for (r, kind) in [
+        (ref_rs("t431e").await, "toolResult"),
+        (ref_rt("t431e").await, "messageEnded"),
+    ] {
+        let recs = r.records();
+        let first = recs.iter().rposition(|x| x["type"] == "cancelRequested");
+        let after = first.expect("cancelRequested");
+        let trace = recs[after..].iter().position(|x| x["type"] == kind);
+        let trace = after + trace.expect("its own record") + 1;
+        for k in trace..=recs.len() {
+            for has_mark in [true, false] {
+                let home = cut(&r, k, Usage::Dropped, false);
+                rewrite(&home.path, &r.chat, |all| {
+                    without_the_stop(all);
+                    if !has_mark {
+                        without_marks(all);
+                    }
+                });
+                let d = start_seed(home, &r, &Opts::default());
+                repaired(&d).await;
+                let after = d.messages(&r.chat);
+                let at = format!("{kind} at {k}, mark: {has_mark}");
+                assert_eq!(briefs(&after[after.len() - 2..]), user_end(), "{at}");
+                let d = restart(d, &Opts::default()).await;
+                repaired(&d).await;
+                assert_eq!(d.messages(&r.chat), after, "{at}: a second start");
+                assert!(d.tt.requests().is_empty(), "{at}: a model call");
+                let _ = stop(d).await;
+            }
+        }
     }
 }
 

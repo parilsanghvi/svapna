@@ -1,4 +1,4 @@
-//! MCP2 and MCP6 daemon tests (T-MCP2-38 to 40, T-MCP6-37 to 42), written by the test agent from mcp2-connecting-tests.md and mcp6-sign-in-tests.md: what windows are told of a server's tools and its sign-in, with an in-process daemon and made-up services on this PC; never the internet, a real key, Windows' key store or the real home.
+//! MCP2 and MCP6 daemon tests (T-MCP2-38 to 40 and 66 to 68, T-MCP6-37 to 42), written by the test agent from mcp2-connecting-tests.md, mcp2-service-faults-tests.md and mcp6-sign-in-tests.md: what windows are told of a server's tools and its sign-in, with an in-process daemon and made-up services on this PC; never the internet, a real key, Windows' key store or the real home.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_collect,
@@ -69,5 +69,6 @@ mod sweep;
 #[path = "../mcp5/w.rs"]
 mod w;
 
+mod hanging;
 mod readings;
 mod sign_in;

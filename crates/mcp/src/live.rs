@@ -6,12 +6,14 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, SystemTime};
 
+use futures_util::FutureExt as _;
+use futures_util::future::{BoxFuture, Shared};
 use serde_json::{Map, Value};
 use svapna_protocol::{
     Secret, ToolServerConnection, ToolServerFailure, ToolServerSignIn, ToolServerView,
 };
 use svapna_store::{ProjectId, rfc3339_utc};
-use tokio::sync::{Mutex as AsyncMutex, OnceCell, watch};
+use tokio::sync::{Mutex as AsyncMutex, watch};
 use tokio::time::Instant;
 
 use crate::book::{ReadyServer, ReadySetup, ToolServerBook};
@@ -27,7 +29,7 @@ use crate::tools::ToolList;
 pub(crate) const MAX_MESSAGE_BYTES: usize = 8 * 1024 * 1024;
 
 /// One reading of a service's list, and what came of it.
-type Reading = OnceCell<Result<(), Fault>>;
+type Reading = Shared<BoxFuture<'static, Result<(), Fault>>>;
 
 /// Told of a server whose saved list or failure is new.
 pub type ListListener = Arc<dyn Fn(&str) + Send + Sync>;
@@ -268,7 +270,7 @@ pub struct ToolConnections {
     /// The entries whose list is being read for the first time.
     first_readings: Mutex<HashSet<String>>,
     /// The readings for a page that are going on, by server and entry.
-    readings: Mutex<HashMap<(String, String), Arc<Reading>>>,
+    readings: Mutex<HashMap<(String, String), Reading>>,
     listener: Mutex<Option<ListListener>>,
 }
 
@@ -524,23 +526,25 @@ impl ToolConnections {
         }
         // After Save both the window and the daemon ask, so whoever comes second waits for the same reading.
         let key = (entry.server_id.clone(), entry.fingerprint.clone());
-        let reading = Arc::clone(lock(&self.readings).entry(key.clone()).or_default());
-        let (me, at) = (Arc::clone(self), project.clone());
-        // In a task of its own, so that its connection is closed also when the window that asked is gone.
-        let begin = async move { me.read_for_page(&at, entry).await };
-        let read = reading.get_or_init(|| async {
-            let read = tokio::spawn(begin).await;
-            read.unwrap_or(Err(Fault::Stopped))
-        });
-        let read = read.await.clone();
-        let mut readings = lock(&self.readings);
-        if readings
-            .get(&key)
-            .is_some_and(|now| Arc::ptr_eq(now, &reading))
-        {
-            readings.remove(&key);
-        }
-        Ok((key.1, read))
+        let (me, at, of) = (Arc::clone(self), project.clone(), key.clone());
+        let reading = {
+            let mut readings = lock(&self.readings);
+            let begin = || {
+                // In a task of its own, so that it goes on when the window that asked is gone.
+                let task = tokio::spawn(async move {
+                    let read = me.read_for_page(&at, entry).await;
+                    lock(&me.readings).remove(&of);
+                    read
+                });
+                let read = async move { task.await.unwrap_or(Err(Fault::Stopped)) };
+                read.boxed().shared()
+            };
+            let going = readings.get(&key).filter(|one| one.peek().is_none());
+            let reading = going.cloned().unwrap_or_else(begin);
+            readings.insert(key.clone(), reading.clone());
+            reading
+        };
+        Ok((key.1, reading.await))
     }
 
     async fn read_for_page(
