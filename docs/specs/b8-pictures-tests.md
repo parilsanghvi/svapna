@@ -139,9 +139,9 @@ Tags [U] [S] [F] [C] [B] [R], **Plant**, the rules for every case, the helpers a
 - Runs: [F].
 
 **T-PC-20 Taking it out of the box never harms a sent one**
-- Promise 3. Covers ST6, WA1. Do: the connection drops after `chat.send` was stored and before its answer, so the box still holds text and pictures. Then press the x on one; press Send again. Also: the connection ends while the daemon is storing the message. Also: take out of the box a copy made by "Use again".
-- Expect: the chat shows the message once. `chat.dropPicture` is refused for a sent or queued picture, and `chat.deletePicture` for one that isn't sent. Neither the x nor the end of the connection deletes a file that a record names. The second Send is refused with a reason and stores nothing. The copy's original stays.
-- Plant: taking out deletes the file by its id without looking at the records.
+- Promise 3. Covers ST6, WA1. Do: the connection drops after `chat.send` was stored and before its answer, so the box still holds text and pictures. Then press the x on one; press Send again. Also: the connection ends while the daemon is storing the message. Also: take out of the box a copy made by "Use again". Further rows [B]: `chat.send` and `chat.queue`, each stored and not stored, with the error coming before, during and after the new connection; Enter at once after it; more words typed meanwhile; another chat on screen; the queue gave the message back meanwhile.
+- Expect: the chat shows the message once. `chat.dropPicture` is refused for a sent or queued picture, and `chat.deletePicture` for one that isn't sent. Neither the x nor the end of the connection deletes a file that a record names. The second Send stores nothing. The copy's original stays. A message that was stored leaves the box by itself once the window knows, and words typed since stay. One that wasn't stored stays in the box with text and pictures, and Send works again.
+- Plants: taking out deletes the file by its id without looking at the records; the window never looks whether the message arrived; it takes every message for arrived.
 - Runs: [F] and [B].
 
 **T-PC-21 Deleting the chat**
@@ -152,7 +152,7 @@ Tags [U] [S] [F] [C] [B] [R], **Plant**, the rules for every case, the helpers a
 
 **T-PC-22 Deleting one picture**
 - Promises 2 and 3. Covers ST8, CO2. Rows: an older message; the running task on GM, and on CL with reasoning stored; during a request; twice, from A and B; the file held open for 20 seconds, for 7 minutes and until the next start (FC); a cut between the two steps; the file replaced by a link; a picture of which "Use again" made a copy; the chat on BLIND.
-- Expect: one question that says that what was sent can't be called back; No changes nothing. After Yes one event `pictureDeleted { id, number }` with its own `seq` is stored, in both windows and after a replay. The file is gone, the message shows "Picture 2, deleted", and every later request has `[picture 2, left out: deleted by the user]` in its place. The event itself is in no request, and no older picture comes back. On CL there is at most one refusal and one repeat (C3 R3). After a cut the next start removes the file. Held: tried again after 1, 5 and 30 seconds, then every 5 minutes, and the window says so until `pictureFileGone { id }` comes, which is in no record. A window that opens while the file is held says so too, from `chat.get`; one that opens later doesn't. Of a link only the link goes. The copy stays.
+- Expect: one question that says that what was sent can't be called back; "Keep it" goes back to the large picture and changes nothing; Escape closes the whole dialog, deletes nothing, and focus goes back to the picture. After Yes one event `pictureDeleted { id, number }` with its own `seq` is stored, in both windows and after a replay. The file is gone, the message shows "Picture 2, deleted", and every later request has `[picture 2, left out: deleted by the user]` in its place. The event itself is in no request, and no older picture comes back. On CL there is at most one refusal and one repeat (C3 R3). After a cut the next start removes the file. Held: tried again after 1, 5 and 30 seconds, then every 5 minutes, and the window says so until `pictureFileGone { id }` comes, which is in no record. A window that opens while the file is held says so too, from `chat.get`; one that opens later doesn't. Of a link only the link goes. The copy stays.
 - Plant: the file stays because a record still names it.
 - Runs: [F] and [C].
 
@@ -261,7 +261,7 @@ Tags [U] [S] [F] [C] [B] [R], **Plant**, the rules for every case, the helpers a
 
 **T-PC-40 The box**
 - Covers WI1, WI3, WI7, SE1. Do: paste three with the daemon slow; press Enter at once; take out the second by mouse and the third by Backspace; visit another chat; fail a send; send.
-- Expect: each shows that it is being read, with an x and no number. The number stands there once the daemon has answered. Enter does nothing until all are taken in, and nothing goes out later by itself. Backspace in the text never removes a picture. SE1's sentence stands there word for word while a picture is in the box, and only then. After a failure everything is still there.
+- Expect: each shows that it is being read, with an x and no number. The number stands there once the daemon has answered. Meanwhile the line under the box says "Reading a picture."; it shows after 1 second, under reduced motion at once. Enter does nothing until all are taken in, and nothing goes out later by itself. Backspace in the text never removes a picture. SE1's sentence stands there word for word while a picture is in the box, and only then. After a failure everything is still there.
 - Runs: [B].
 
 **T-PC-41 In the chat**
@@ -281,8 +281,8 @@ Tags [U] [S] [F] [C] [B] [R], **Plant**, the rules for every case, the helpers a
 - Runs: [B].
 
 **T-PC-44 The worst case**
-- Covers WI6. Do: 720x480 at double text size, five pictures, 20 lines, three queued messages, a run going, SE1's line and a refusal at once, in light, dark and high contrast.
-- Expect: box, Send or Stop and the model's name are visible. The x of each picture can be reached. Nothing scrolls sideways.
+- Covers WI1, WI6, MG8. Do: 720x480 at double and at normal text size, five pictures, 20 lines, three queued messages, a run going, SE1's line and a refusal at once, in light, dark and high contrast. Also, in both sizes: one picture; one with a model that can't read pictures; one without words; 17 pictures that came back after a Stop, and the same while a run goes.
+- Expect: box, Send or Stop and the model's name are visible. The x of each picture can be reached, by mouse and by keyboard. Nothing scrolls sideways. In the worst case at least a line of the chat stays in view. With one picture the chat keeps 180 pixels. In a low chat (double text) the picture stands beside the text, a line that stops Send takes the place of SE1's, and a long row of pictures scrolls; otherwise the picture stands above the text and both lines show. With 17, Send is off until 12 are taken out.
 - Runs: [B].
 
 ## Must nots and live

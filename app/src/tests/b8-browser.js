@@ -1,6 +1,8 @@
 // The browser part of b8-pictures-tests.md for ui-shots.mjs: T-PC-41 to 44, in the `pictures` states of the preview.
 const SIZES = [14, 28];
 const MOST_HIGH = 160;
+// What the worst case leaves of the chat at least, a line and its gap.
+const LEAST_CHAT = 32;
 const RUNS = 200;
 const shape = (width, height, number) => ({
   id: `shape-${width}-${height}-${number}`,
@@ -85,26 +87,19 @@ function largeNow(name) {
       `${name}: ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`,
     );
   }
-  const [is, want] = [r.width / r.height, img.naturalWidth / img.naturalHeight];
+  const [is, want] = [
+    img.clientWidth / img.clientHeight,
+    img.naturalWidth / img.naturalHeight,
+  ];
   if (Math.abs(is / want - 1) > 0.05) {
     wrong.push(`${name}: pulled out of shape, ${is} not ${want}`);
   }
   return wrong;
 }
 
-// T-PC-41 (WI2, WI3): large by mouse and by keyboard while a run goes; Escape closes it alone and the focus goes back.
-async function large(page) {
-  const wrong = [];
-  const asked = [];
-  page.on("console", (m) => {
-    if (m.type() === "debug") {
-      asked.push(m.text());
-    }
-  });
-  await push(page, [
-    said("u31", "A wide one and a tall one.", [WIDE, TALL]),
-    { type: "taskState", taskId: "t2", state: "running" },
-  ]);
+// A run goes in the chat; its Stop.
+async function runs(page) {
+  await push(page, [{ type: "taskState", taskId: "t2", state: "running" }]);
   await page.evaluate(() =>
     globalThis.pushToApp("chat.stateChanged", {
       chatId: "c1",
@@ -117,6 +112,20 @@ async function large(page) {
   );
   const stop = page.getByRole("button", { name: "Stop", exact: true });
   await stop.waitFor();
+  return stop;
+}
+
+// T-PC-41 (WI2, WI3): large by mouse and by keyboard while a run goes; Escape closes it alone and the focus goes back.
+async function large(page) {
+  const wrong = [];
+  const asked = [];
+  page.on("console", (m) => {
+    if (m.type() === "debug") {
+      asked.push(m.text());
+    }
+  });
+  await push(page, [said("u31", "A wide one and a tall one.", [WIDE, TALL])]);
+  const stop = await runs(page);
   for (const picture of [WIDE, TALL]) {
     const name = nameOf(picture);
     await loaded(page, name);
@@ -148,9 +157,11 @@ async function large(page) {
   return wrong;
 }
 
-// T-PC-41 (WI3): the keyboard alone opens a picture, uses it again and deletes it.
+// T-PC-41 (WI3): the keyboard alone opens a picture, uses it again and gets to the delete; both answers are in view, Keep it goes back to the large view, and Escape closes it all with nothing deleted.
 async function byKeys(page) {
   const wrong = [];
+  const asked = [];
+  page.on("console", (m) => asked.push(m.text()));
   const button = page.locator(".sent-picture").first();
   const tabTo = async (name) => {
     for (let i = 0; i < 6; i += 1) {
@@ -173,9 +184,36 @@ async function byKeys(page) {
   await page.keyboard.press("Enter");
   await tabTo("Delete picture");
   await page.keyboard.press("Enter");
-  await page.getByText("Delete this picture?").waitFor();
+  const question = page.getByText("Delete this picture?");
+  const dialog = page.locator("dialog[open]");
+  await question.waitFor();
+  wrong.push(
+    ...(await dialog.evaluate((root) =>
+      ["Keep it", "Delete picture"].flatMap((name) =>
+        globalThis.seen(globalThis.byName(name, root), name),
+      ),
+    )),
+  );
+  await tabTo("Keep it");
+  await page.keyboard.press("Enter");
+  await question.waitFor({ state: "detached" });
+  if (!(await dialog.isVisible())) {
+    wrong.push("Keep it closed the large view");
+  }
+  await tabTo("Delete picture");
+  await page.keyboard.press("Enter");
+  await question.waitFor();
   await page.keyboard.press("Escape");
-  await page.getByText("Delete this picture?").waitFor({ state: "detached" });
+  await dialog.waitFor({ state: "detached" });
+  const isBack = await button.evaluate(
+    (el) => el === globalThis.document.activeElement,
+  );
+  if (!isBack) {
+    wrong.push("after Escape in the question the focus isn't back");
+  }
+  if (asked.some((a) => a.includes("chat.deletePicture"))) {
+    wrong.push("Escape or Keep it deleted the picture");
+  }
   return wrong;
 }
 
@@ -254,11 +292,12 @@ async function manyPage(page, hasPictures) {
   return { its, asked };
 }
 
-// T-PC-42 (WI4): a chat with 200 pictures opens as fast as its twin without, the best of three within 10%; a busy machine gets more tries.
+// T-PC-42 (WI4): a chat with 200 pictures opens as fast as its twin without, the best of three within 10%; a busy machine gets more tries, for a minute.
 async function opensAsFast(page) {
   const sides = [await manyPage(page, true), await manyPage(page, false)];
   const best = [Infinity, Infinity];
-  for (let round = 0; round < 15; round += 1) {
+  const end = Date.now() + 60_000;
+  for (let round = 0; Date.now() < end; round += 1) {
     for (const [i, { its }] of sides.entries()) {
       await its.bringToFront();
       best[i] = Math.min(best[i], await its.evaluate(opening, LAST));
@@ -500,6 +539,10 @@ async function worstHolds(page) {
     names,
     lines: [WARNING, refusal],
   });
+  const { chat } = await page.evaluate(roomNow);
+  if (chat < LEAST_CHAT) {
+    wrong.push(`${chat} px left for the chat`);
+  }
   const outs = page.locator(".box-picture .picture-out");
   const numbers = () => page.locator(".picture-number").allTextContents();
   const all = await numbers();
@@ -529,12 +572,148 @@ async function worstHolds(page) {
   return wrong;
 }
 
-// T-PC-44, T-PC-40 (WI6, MG8, SE1): Send, the model's name and the lines under the box are in view with a picture in it.
-const sendHolds = (line) => (page) =>
-  page.evaluate(boxShows, {
+// Runs in the page: how the chat, the pictures in the box, the text and the lines under it share the room.
+function roomNow() {
+  const { document, getComputedStyle } = globalThis;
+  const isShown = (selector) => {
+    const el = document.querySelector(selector);
+    return (
+      el !== null &&
+      el.getClientRects().length > 0 &&
+      getComputedStyle(el).opacity === "1"
+    );
+  };
+  const [chat, row, text] = [".rows", ".box-pictures", ".composer-text"].map(
+    (selector) => document.querySelector(selector).getBoundingClientRect(),
+  );
+  return {
+    chat: chat.height,
+    isBeside:
+      row.right <= text.left && row.top < text.bottom && text.top < row.bottom,
+    isAbove: row.bottom <= text.top,
+    isWarned: isShown(".picture-warning"),
+  };
+}
+
+// T-PC-44, T-PC-40 (WI1, WI6, MG8, SE1): Send, the model's name and the lines are in view. In a low chat the picture stands beside the text, the chat keeps 180 px, and the warning makes room for a line that stops Send.
+const sendHolds = (isLow, line) => async (page) => {
+  const isWarned = !isLow || line === undefined;
+  const wrong = await page.evaluate(boxShows, {
     names: [".composer textarea", "Send", ".composer .model"],
-    lines: [WARNING, ...(line === undefined ? [] : [line])],
+    lines: [
+      ...(isWarned ? [WARNING] : []),
+      ...(line === undefined ? [] : [line]),
+    ],
   });
+  const now = await page.evaluate(roomNow);
+  if (Math.round(now.chat) < 180) {
+    wrong.push(`${now.chat} px left for the chat`);
+  }
+  if (isLow ? !now.isBeside : !now.isAbove) {
+    wrong.push(`the picture isn't ${isLow ? "beside" : "above"} the text`);
+  }
+  if (now.isWarned !== isWarned) {
+    wrong.push(`the warning is ${now.isWarned ? "shown" : "hidden"}`);
+  }
+  return wrong;
+};
+
+// T-PC-44 (WI1, WI6): of 17 pictures each x is reached by mouse and by keyboard, the row scrolls down in a low chat and never sideways, Send stays in view and is on again with five.
+const manyReached = (isLow) => async (page) => {
+  const wrong = [];
+  const outs = page.locator(".box-picture .picture-out");
+  const count = await outs.count();
+  if (count !== 17) {
+    wrong.push(`${count} pictures in the box`);
+  }
+  const seen = (el) => globalThis.seen(el, el.getAttribute("aria-label"));
+  for (let i = 0; i < count; i += 1) {
+    await outs.nth(i).scrollIntoViewIfNeeded();
+    wrong.push(...(await outs.nth(i).evaluate(seen)));
+  }
+  await page.locator(".box-picture").first().focus();
+  for (let i = 0; i < count; i += 1) {
+    await page.keyboard.press("Tab");
+    wrong.push(...(await outs.nth(i).evaluate(seen)));
+    const isOn = await outs
+      .nth(i)
+      .evaluate((el) => el === globalThis.document.activeElement);
+    if (!isOn) {
+      wrong.push(`Tab doesn't reach the x of picture ${i + 1}`);
+    }
+    await page.keyboard.press("Tab");
+  }
+  const row = await page.locator(".box-pictures").evaluate((el) => ({
+    isScrolled: el.scrollHeight > el.clientHeight,
+    isWide: el.scrollWidth > el.clientWidth,
+  }));
+  if (row.isScrolled !== isLow || row.isWide) {
+    wrong.push(`the row: ${JSON.stringify(row)}`);
+  }
+  wrong.push(
+    ...(await page.evaluate(boxShows, {
+      names: [".composer textarea", "Send", ".composer .model"],
+      lines: ["A message takes at most 5 pictures. Take 12 pictures out."],
+    })),
+  );
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  for (let i = count; i > 5; i -= 1) {
+    if (await send.isEnabled()) {
+      wrong.push(`Send is on with ${i}`);
+    }
+    await outs.last().click();
+  }
+  if (!(await send.isEnabled())) {
+    wrong.push("Send is off with five");
+  }
+  return wrong;
+};
+
+// T-PC-44 (WI6): the same while a run goes, with Stop.
+async function manyWithStop(page) {
+  await runs(page);
+  const wrong = await page.evaluate(boxShows, {
+    names: [".composer textarea", "Stop", ".composer .model"],
+    lines: [],
+  });
+  const { chat } = await page.evaluate(roomNow);
+  if (chat < LEAST_CHAT) {
+    wrong.push(`${chat} px left for the chat`);
+  }
+  return wrong;
+}
+
+// T-PC-40 (WI1): "Reading a picture." stands there once a second is over, and at once under reduced motion.
+const readingShows = (isStill) => async (page) => {
+  const line = page.locator(".picture-reading");
+  const wrong = [];
+  const text = (await line.textContent()).trim();
+  if (text !== "Reading a picture.") {
+    wrong.push(`the line is "${text}"`);
+  }
+  const seen = await line.evaluate((el) => {
+    const [motion] = el.getAnimations();
+    const now = () => globalThis.getComputedStyle(el).opacity;
+    if (motion === undefined) {
+      return ["no delay", now()];
+    }
+    motion.pause();
+    return [0, 999, 1000].map((at) => {
+      motion.currentTime = at;
+      return now();
+    });
+  });
+  const want = isStill ? "no delay,1" : "0,0,1";
+  if (seen.join() !== want) {
+    wrong.push(`seen: ${seen.join()}, not ${want}`);
+  }
+  return wrong.concat(
+    await page.evaluate(boxShows, {
+      names: [".composer textarea", "Send", ".composer .model"],
+      lines: [text],
+    }),
+  );
+};
 
 const LOOKS = {
   light: { scheme: "light" },
@@ -573,9 +752,10 @@ export const PICTURE_SHOTS = [
     Object.entries(LOOKS).flatMap(([look, how]) =>
       Object.entries({
         "pictures-worst": worstHolds,
-        pictures: sendHolds(),
-        "pictures-blind": sendHolds(BLIND),
-        "pictures-words": sendHolds(NO_WORDS),
+        "pictures-many": manyReached(px === 28),
+        pictures: sendHolds(px === 28),
+        "pictures-blind": sendHolds(px === 28, BLIND),
+        "pictures-words": sendHolds(px === 28, NO_WORDS),
       }).map(([s, steps]) => ({
         name: `b8-44-${s}-${px}-${look}`,
         s,
@@ -586,5 +766,20 @@ export const PICTURE_SHOTS = [
         steps,
       })),
     ),
+  ),
+  ...SIZES.flatMap((px) =>
+    Object.entries({
+      "b8-40-reading": ["pictures-reading", readingShows(false)],
+      "b8-40-reading-still": ["pictures-reading", readingShows(true)],
+      "b8-44-many-stop": ["pictures-many", manyWithStop],
+    }).map(([name, [s, steps]]) => ({
+      name: `${name}-${px}`,
+      s,
+      w: 720,
+      h: 480,
+      rootFont: `${px}px`,
+      reducedMotion: name.endsWith("still") ? "reduce" : "no-preference",
+      steps,
+    })),
   ),
 ];

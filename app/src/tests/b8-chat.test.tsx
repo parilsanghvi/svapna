@@ -134,9 +134,8 @@ describe("T-PC-22 deleting one picture (ST8)", () => {
     expect(dialog()?.textContent).not.toContain(ASK);
     await clicked(buttonOf(dialog(), "Delete picture"));
     await pressed(must(dialog()), "Escape");
-    expect(dialog()?.textContent).not.toContain(ASK);
-    await pressed(must(dialog()), "Escape");
     expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(inChat()[0]);
     expect(s.fr.requests("chat.deletePicture")).toEqual([]);
     expect(inChat()).toHaveLength(2);
   });

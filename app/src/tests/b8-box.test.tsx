@@ -17,6 +17,7 @@ import {
   inChat,
   jpgFile,
   noteText,
+  readingText,
   open8,
   outOf,
   pasteClip,
@@ -32,7 +33,6 @@ import {
   backspace,
   chatInfo,
   composer,
-  disconnected,
   edit,
   openChat,
   paste,
@@ -306,6 +306,8 @@ describe("T-PC-40 the box (WI1, WI3, WI7, SE1)", () => {
     }
     expect(s.fr.requests("chat.addPicture")).toHaveLength(1);
     expect(sendButton().disabled).toBe(true);
+    expect(readingText()).toBe("Reading a picture.");
+    expect(noteText()).toBe(WARNING);
     await enter();
     held.resolve(d.add(d.world("c1"), btoa("png:a")));
     await calm();
@@ -314,6 +316,7 @@ describe("T-PC-40 the box (WI1, WI3, WI7, SE1)", () => {
     );
     expect(went(s.fr)).toEqual([]);
     expect(sendButton().disabled).toBe(false);
+    expect(readingText()).toBeUndefined();
     await enter();
     expect(went(s.fr)).toHaveLength(1);
     expect(boxed()).toHaveLength(0);
@@ -404,7 +407,6 @@ describe("T-PC-40 the box (WI1, WI3, WI7, SE1)", () => {
   test.each([
     ["the daemon refuses", rpcError(-32602, "picturesFull")],
     ["an error inside", rpcError(-32603)],
-    ["no connection", disconnected()],
   ])("a send fails, %s: all of it stays (WI7)", async (_, error) => {
     const { s, d } = await open8();
     type(composer(), "look");

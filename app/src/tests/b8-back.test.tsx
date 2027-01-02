@@ -3,7 +3,8 @@
 import { act } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
-import { must } from "./a4-fixtures";
+import type { UserMessageSpan } from "../generated/UserMessageSpan";
+import { CONNECTED, must } from "./a4-fixtures";
 import {
   type B8,
   CANT_READ,
@@ -35,6 +36,7 @@ import {
 import {
   chatInfo,
   composer,
+  disconnected,
   ev,
   openChat,
   push,
@@ -390,7 +392,9 @@ describe("T-PC-19 the connection or the daemon goes (ST6, WA1)", () => {
 
 describe("T-PC-20 taking it out never harms a sent one (ST6, WA1)", () => {
   // The daemon stored the message, and the connection ended before its answer.
-  async function lost(): Promise<B8> {
+  async function lost(
+    meanwhile: (b: B8) => Promise<void> = () => Promise.resolve(),
+  ): Promise<B8> {
     const b = await open8();
     type(composer(), "look");
     await pasteFiles(pngFile("a"), pngFile("b"));
@@ -409,6 +413,7 @@ describe("T-PC-20 taking it out never harms a sent one (ST6, WA1)", () => {
     };
     await enter();
     await cutOff(b);
+    await meanwhile(b);
     await comeBack(b);
     return b;
   }
@@ -428,6 +433,139 @@ describe("T-PC-20 taking it out never harms a sent one (ST6, WA1)", () => {
 
   test("Send pressed again stores no second message", async () => {
     const b = await lost();
+    await enter();
+    expect(messages(b)).toHaveLength(1);
+  });
+
+  // What a message meets on its way, and when the window hears that its answer is lost.
+  const WAYS = (["chat.send", "chat.queue"] as const).flatMap((method) =>
+    (["stored", "not stored"] as const).flatMap((what) =>
+      (["before", "during", "after"] as const).map(
+        (when) => [method, what, when] as const,
+      ),
+    ),
+  );
+
+  test.each(WAYS)(
+    "%s was %s, its error comes %s the new connection: one message, and nothing lost",
+    async (method, what, when) => {
+      const b = await open8();
+      if (method === "chat.queue") {
+        await push(b.s, [stateChanged("c1", "running", 0)]);
+      }
+      const w = b.d.world("c1");
+      // While a run goes, Stop stands in Send's place.
+      const isOff = () => b.s.store.pictureStop("c1") !== null;
+      type(composer(), "look");
+      await pasteFiles(pngFile("a"), jpgFile("b"));
+      const held = b.s.fr.hold(method);
+      await enter();
+      if (what === "stored") {
+        const ids = [...w.drafts];
+        const pictures = ids.map((id) => must(w.files.get(id)).picture);
+        const spans: UserMessageSpan[] = [{ text: "look", origin: "typed" }];
+        w.drafts.clear();
+        if (method === "chat.send") {
+          b.d.say("c1", spans, pictures);
+        } else {
+          w.pending.push({ queueId: "q9", spans, pictures });
+        }
+      }
+      const fails = async () => {
+        held.reject(disconnected());
+        await calm();
+      };
+      if (when === "before") {
+        b.d.drop();
+        await fails();
+      }
+      await cutOff(b);
+      if (when === "during") {
+        await fails();
+      }
+      expect(composer().value).toBe("look");
+      expect(boxed()).toHaveLength(2);
+      expect(method === "chat.queue" || sendButton().disabled).toBe(true);
+      b.d.isUp = true;
+      await push(b.s, [CONNECTED]);
+      if (what === "stored") {
+        await enter();
+      }
+      await calm();
+      if (when === "after") {
+        await fails();
+      }
+      await calm();
+      const stored = () =>
+        messages(b).length + w.pending.length + w.returned.length;
+      if (what === "stored") {
+        expect(boxed()).toHaveLength(0);
+        expect(composer().value).toBe("");
+        expect(errorText()).toBeUndefined();
+      } else {
+        expect(composer().value).toBe("look");
+        expect(boxNames()).toHaveLength(2);
+        expect(isOff()).toBe(false);
+        expect(stored()).toBe(0);
+      }
+      await enter();
+      expect(stored()).toBe(1);
+      expect(boxed()).toHaveLength(0);
+      const [only] = [...messages(b), ...w.pending];
+      expect(only).toMatchObject({ pictures: [{}, {}] });
+      expect(w.drafts.size).toBe(0);
+    },
+  );
+
+  test("words typed after the connection was lost stay, without the pictures that went", async () => {
+    const b = await open8();
+    type(composer(), "look");
+    await pasteFiles(pngFile("a"));
+    const w = b.d.world("c1");
+    const held = b.s.fr.hold("chat.send");
+    await enter();
+    const pictures = [...w.drafts].map((id) => must(w.files.get(id)).picture);
+    w.drafts.clear();
+    b.d.say("c1", [{ text: "look", origin: "typed" }], pictures);
+    held.reject(disconnected());
+    await cutOff(b);
+    type(composer(), ", and this too");
+    await comeBack(b);
+    expect(boxed()).toHaveLength(0);
+    expect(composer().value).toBe("look, and this too");
+    await enter();
+    expect(messages(b)).toHaveLength(2);
+  });
+
+  test("another chat is on screen when the connection comes back: still one message", async () => {
+    const b = await lost((of) => openChat(of.s, "c2"));
+    await openChat(b.s, "c1");
+    await calm();
+    expect(boxed()).toHaveLength(0);
+    expect(composer().value).toBe("");
+    await enter();
+    expect(messages(b)).toHaveLength(1);
+  });
+
+  test("the queue gave it back meanwhile: it is in the box once", async () => {
+    const b = await open8();
+    await push(b.s, [stateChanged("c1", "running", 0)]);
+    type(composer(), "look");
+    await pasteFiles(pngFile("a"));
+    const w = b.d.world("c1");
+    const held = b.s.fr.hold("chat.queue");
+    await enter();
+    const pictures = [...w.drafts].map((id) => must(w.files.get(id)).picture);
+    w.drafts.clear();
+    const spans: UserMessageSpan[] = [{ text: "look", origin: "typed" }];
+    w.returned.push({ queueId: "q9", spans, pictures });
+    held.reject(disconnected());
+    await cutOff(b);
+    await comeBack(b);
+    await calm();
+    expect(boxed()).toHaveLength(1);
+    expect(composer().value).toBe("look");
+    expect(w.returned).toHaveLength(0);
     await enter();
     expect(messages(b)).toHaveLength(1);
   });
@@ -453,7 +591,7 @@ describe("T-PC-33 a model that can't read pictures (MG8)", () => {
     expect(sendButton().disabled).toBe(false);
     await pasteFiles(pngFile());
     expect(stopText()).toBe(CANT_READ);
-    expect(noteText()).toBe(`${CANT_READ} ${WARNING}`);
+    expect(noteText()).toBe(WARNING);
     expect(sendButton().disabled).toBe(true);
     await enter();
     expect(went(b.s.fr)).toEqual([]);

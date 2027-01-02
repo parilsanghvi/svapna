@@ -5,6 +5,7 @@ import type { ChatPictureResult } from "../src/generated/ChatPictureResult";
 import type { JobModel } from "../src/generated/JobModel";
 import type { JobModels } from "../src/generated/JobModels";
 import type { QueuedMessage } from "../src/generated/QueuedMessage";
+import type { DraftPicture } from "../src/model/draft";
 import type { AppStore } from "../src/model/store";
 
 export const isPictures = (scenario: string): boolean =>
@@ -133,6 +134,18 @@ const refused = (reason: string): Error =>
 
 // What the daemon would answer about pictures; anything else is undefined.
 export class PictureWorld {
+  // A picture that is never read to its end.
+  constructor(private readonly isSlow: boolean) {}
+
+  // As many as a Stop can give back, more than one message takes (b8 ST5).
+  many(count: number): DraftPicture[] {
+    return Array.from({ length: count }, (_, i) => {
+      const of = { ...picture(i + 30, 800, 600), id: `many${String(i)}` };
+      const bytes = { type: of.type, data: this.fileOf(of) };
+      return { key: -1 - i, isReady: true, picture: of, bytes };
+    });
+  }
+
   private added = 0;
   private readonly files = new Map<string, string>();
   private readonly known = new Map(
@@ -150,6 +163,9 @@ export class PictureWorld {
   request(method: string, params: object): Promise<unknown> | undefined {
     const { pictureId = "" } = params as { pictureId?: string };
     if (method === "chat.addPicture") {
+      if (this.isSlow) {
+        return new Promise(() => undefined);
+      }
       const [width, height] = ADDED[this.added % ADDED.length] ?? [800, 600];
       this.added++;
       const made = picture(this.added + 20, width, height);
@@ -184,6 +200,7 @@ const file = (): File => new File([new Uint8Array([1])], "x.png");
 export function setUpPictures(
   scenario: string,
   store: AppStore,
+  world: PictureWorld,
   queue: (pending: QueuedMessage[]) => void,
 ): void {
   const write = (text: string) => {
@@ -191,6 +208,12 @@ export function setUpPictures(
   };
   if (scenario === "pictures" || scenario === "pictures-blind") {
     store.addPictures("c1", [file()]);
+    write("And this is how it looks on a phone.");
+  } else if (scenario === "pictures-many") {
+    store.draft("c1").setPictures(world.many(17));
+    write("All of these came back.");
+  } else if (scenario === "pictures-reading") {
+    store.addPictures("c1", [file(), file()]);
     write("And this is how it looks on a phone.");
   } else if (scenario === "pictures-words") {
     store.addPictures("c1", [file()]);

@@ -30,6 +30,12 @@ export const STATES: Record<string, State> = {
       ".box-picture:first-child",
     ],
   },
+  "pictures-reading": {
+    show: [".composer textarea", "Send", ".box-picture:first-child"],
+  },
+  "pictures-many": {
+    show: [".composer textarea", "Send", ".box-picture:first-child"],
+  },
   "pictures-large": { show: ["Close", "Use again", "Delete picture"] },
   "pictures-delete": { show: ["Delete picture", "Keep it"] },
   rename: { show: [".composer textarea"], wide: [".chat-rename input"] },

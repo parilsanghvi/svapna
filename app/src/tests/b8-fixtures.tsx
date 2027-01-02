@@ -433,8 +433,10 @@ export const outOf = (li: Element | undefined): HTMLButtonElement =>
   must(must(li).querySelector<HTMLButtonElement>(".picture-out"));
 export const sendButton = (): HTMLButtonElement =>
   must(document.querySelector<HTMLButtonElement>("button.send"));
-export const noteText = (): string | undefined =>
-  document.querySelector(".picture-note")?.textContent.trim();
+const lineOf = (name: string): string | undefined =>
+  document.querySelector(`.picture-note > .${name}`)?.textContent.trim();
+export const noteText = (): string | undefined => lineOf("picture-warning");
+export const readingText = (): string | undefined => lineOf("picture-reading");
 export const stopText = (): string | undefined =>
   document.querySelector(".picture-stop")?.textContent;
 export const errorText = (): string | undefined =>

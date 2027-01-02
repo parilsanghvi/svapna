@@ -2554,7 +2554,7 @@ const root = document.getElementById("root");
 if (root === null) {
   throw new Error("preview/index.html has no #root element");
 }
-const pictures = new PictureWorld();
+const pictures = new PictureWorld(scenario === "pictures-reading");
 const relay = new MockRelay();
 const world = new MemoryWorld(scenario, (method, params) => {
   relay.push([note(method, params)]);
@@ -2703,7 +2703,7 @@ if (scenario === "newest") {
 }
 if (isPictures(scenario)) {
   soon(300, () => {
-    setUpPictures(scenario, store, (pending) => {
+    setUpPictures(scenario, store, pictures, (pending) => {
       const queued = { chatId: "c1", pending, returned: [], notice: null };
       relay.push([note("chat.queueChanged", queued)]);
     });
