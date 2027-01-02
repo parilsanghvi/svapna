@@ -243,7 +243,7 @@ async fn t121_k2_stop_returns_queue() {
     assert_eq!(d.tt.model_requests().len(), 3);
 }
 
-/// T-P1.6-121 (a) (C13, P1.4 C5): a tool result that pushes the history over its budget stops with `contextLimit`; the pending entry is returned.
+/// T-P1.6-121 (a) (C13, P1.4 C5; b5 BM4 keeps one result to a tenth of it): tool results that push the history over its budget stop it with `contextLimit`; the pending entry is returned.
 #[tokio::test]
 async fn t121_context_limit_returns_queue() {
     let f = F0::new("p16t121c");
@@ -256,8 +256,11 @@ async fn t121_context_limit_returns_queue() {
     let chat = d.create(&mut c, &f.repo).await;
     let g = gate();
     d.tt.push(
-        turn(&[call("read_file", &json!({ "path": "big.txt" }))], "STOP")
-            .with_step(0, Step::Gate(g.clone())),
+        turn(
+            &vec![call("read_file", &json!({ "path": "big.txt" })); 20],
+            "STOP",
+        )
+        .with_step(0, Step::Gate(g.clone())),
     );
     let _ = d.send(&mut c, &chat, "hi").await;
     wait_record(&d, &chat, "messageStarted", WAIT).await;
