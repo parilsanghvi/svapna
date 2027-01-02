@@ -895,6 +895,9 @@ impl Store {
         if fs::symlink_metadata(&pictures).is_ok_and(|found| found.is_dir()) {
             for entry in fs::read_dir(&pictures).map_err(|e| StoreError::io(&pictures, e))? {
                 let entry = entry.map_err(|e| StoreError::io(&pictures, e))?;
+                if !entry.file_type().is_ok_and(|t| t.is_file()) {
+                    continue;
+                }
                 Self::check_one_deletable(id, entry.path())?;
             }
         }

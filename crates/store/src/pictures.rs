@@ -74,6 +74,14 @@ fn hold(dir: &Path) -> io::Result<HeldFolder> {
     Ok(folder)
 }
 
+/// Deletes a picture's file, or the link that stands in its place.
+fn remove_one(path: &Path) -> io::Result<()> {
+    fs::remove_file(path).or_else(|error| match error.kind() {
+        io::ErrorKind::NotFound => Err(error),
+        _ => fs::remove_dir(path).map_err(|_| error),
+    })
+}
+
 impl Store {
     /// Puts a picture's file on the disk (ST3).
     /// # Errors
@@ -142,7 +150,7 @@ impl Store {
             return Ok(());
         };
         let path = dir.join(name);
-        match hold(&dir).and_then(|_folder| fs::remove_file(&path)) {
+        match hold(&dir).and_then(|_folder| remove_one(&path)) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => {
                 Err(StoreError::io(&path, error))
             }
@@ -170,7 +178,7 @@ impl Store {
                 Some(id) => !named.contains(id),
                 None => is_temp_name(name),
             };
-            if is_left_over && let Err(error) = fs::remove_file(entry.path()) {
+            if is_left_over && let Err(error) = remove_one(&entry.path()) {
                 tracing::warn!(%chat, file = name, %error, "a picture that no message names couldn't be deleted");
                 left.extend(id_of(name).map(str::to_owned));
             }
