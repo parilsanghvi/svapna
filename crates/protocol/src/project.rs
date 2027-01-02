@@ -213,8 +213,10 @@ pub enum InvalidParamsReason {
     RulesUnreadable,
     /// `review.answer`: Bring back at `inspect` without every flagged section, or the diff, opened (O6 A2).
     SectionsNotOpened,
-    /// `review.diff`: the path is not one the card's change lists (O6 P4).
+    /// `review.diff`, `task.diff`: the path is not one the change lists (O6 P4, b4 DM2).
     UnknownPath,
+    /// `task.changes`, `task.diff`: the task has no commit, and no gate card that waits holds its tree (b4 DM4).
+    NoChange,
     /// `provider.setKey`: an admin key or a login token (Claude C3 K3).
     NotAnApiKey,
     /// `provider.setKey`: a Claude key given for Gemini (Claude C3 K3).

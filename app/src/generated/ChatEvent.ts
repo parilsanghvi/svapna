@@ -474,7 +474,11 @@ allowance: number,
 /**
  * Whether a plan is above the card; absent unless the project asks for one.
  */
-plan?: GatePlan | null, } | { "type": "gateCardAnswered", 
+plan?: GatePlan | null, 
+/**
+ * How many files the tree its checks ran on changes; absent on a card from before that tree was stored (b4 DM4).
+ */
+filesChanged?: number | null, } | { "type": "gateCardAnswered", 
 /**
  * The card.
  */

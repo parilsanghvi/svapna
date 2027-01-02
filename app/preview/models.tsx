@@ -686,6 +686,10 @@ class ModelsRelay implements Relay {
     this.push([{ kind: "connection", state: "reconnecting", detail: null }]);
   }
 
+  holdClose(): Promise<void> {
+    return Promise.resolve();
+  }
+
   daemonRequest(method: AllowedMethod, params: object): Promise<unknown> {
     const answer = scene?.answers?.[method];
     if (answer !== undefined) {

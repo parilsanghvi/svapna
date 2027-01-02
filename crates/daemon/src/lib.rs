@@ -1,6 +1,7 @@
 //! The svapna daemon (P1.1 to P1.4); the binary only prepares home and the log and calls [`run`], so tests can start one in-process (P1.3 F1, V18).
 
 mod auto;
+mod changes;
 mod chats;
 mod checks;
 mod conn;

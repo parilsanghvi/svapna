@@ -2,6 +2,7 @@
 
 mod auto;
 mod catch_up;
+mod changes;
 mod chat;
 mod dream;
 mod envelope;
@@ -33,6 +34,7 @@ pub use catch_up::{
     BranchAt, BranchChangedData, CatchUpSkipReason, CatchUpTotals, ChatMove, ChatMoveBranchParams,
     ChatMoveBranchResult, LeftOut,
 };
+pub use changes::{HiddenWhy, TaskChange, TaskChangesParams, TaskChangesResult, TaskDiffParams};
 pub use chat::{
     BringBackChoice, BringBackClash, BringBackClashKind, BringBackHeldReason, BringBackKeep,
     ChatCancelParams, ChatCancelResult, ChatCreateParams, ChatCreateResult, ChatEvent,
@@ -176,8 +178,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 24 since a chat says which model it is on, and what Claude noted, declined or lacked (#307).
-pub const PROTOCOL_VERSION: u32 = 24;
+/// The protocol version, raised on any incompatible wire change: 25 since the app asks for what a task changed (b4); 24 is the Claude models.
+pub const PROTOCOL_VERSION: u32 = 25;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -312,6 +314,10 @@ pub mod method {
     pub const REVIEW_ANSWER: &str = "review.answer";
     /// One path's diff over a pending review card's change (O6 P4).
     pub const REVIEW_DIFF: &str = "review.diff";
+    /// The files one finished or held task changed (b4 DM1).
+    pub const TASK_CHANGES: &str = "task.changes";
+    /// One path's diff over that change (b4 DM2).
+    pub const TASK_DIFF: &str = "task.diff";
     /// Acknowledges a project's Auto risk notice (A3 M5).
     pub const AUTO_NOTICE_ACKNOWLEDGE: &str = "autoNotice.acknowledge";
     /// The notification of a project's acknowledged notice version (A3 M5).

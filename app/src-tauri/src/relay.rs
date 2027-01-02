@@ -22,7 +22,7 @@ use tokio::sync::mpsc;
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// The only methods `daemon_request` forwards (A2, P2.6 L1, P2.8 A2, O1 P7, O6 P8, O7 P6, O9 RW4, M4 WT5, V2.5 D9 E4).
-pub const ALLOWED_METHODS: [&str; 105] = [
+pub const ALLOWED_METHODS: [&str; 107] = [
     method::PROJECT_RESOLVE,
     method::PROJECT_ANSWER,
     method::CHAT_CREATE,
@@ -67,6 +67,8 @@ pub const ALLOWED_METHODS: [&str; 105] = [
     method::GATE_ANSWER,
     method::REVIEW_ANSWER,
     method::REVIEW_DIFF,
+    method::TASK_CHANGES,
+    method::TASK_DIFF,
     method::PROVIDER_HAS_KEY,
     method::PROVIDER_REMOVE_KEY,
     method::AUTO_NOTICE_ACKNOWLEDGE,
@@ -370,6 +372,7 @@ struct State {
     quitting: bool,
     clicked: Option<String>,
     drag: Option<bool>,
+    close_held: bool,
     dropped: Option<Dropped>,
     drops: u64,
 }
@@ -486,6 +489,7 @@ impl Relay {
                 quitting: false,
                 clicked: None,
                 drag: None,
+                close_held: false,
                 dropped: None,
                 drops: 0,
             }),
@@ -556,6 +560,9 @@ impl Relay {
             if let Some(over) = st.drag.take() {
                 items.push(json!({ "kind": "folderDrag", "over": over }));
             }
+            if std::mem::take(&mut st.close_held) {
+                items.push(json!({ "kind": "closeHeld" }));
+            }
             if let Some(dropped) = st.dropped.take() {
                 let (path, slow) = match dropped {
                     Dropped::Folder(path) => (Some(path), false),
@@ -622,6 +629,12 @@ impl Relay {
     /// Something is dragged over the window, or no longer (B1 DR3, DR5).
     pub fn folder_drag(&self, over: bool) {
         self.lock().drag = Some(over);
+        self.flush();
+    }
+
+    /// The window was asked to close while the page has notes that weren't sent (b4 NT4).
+    pub fn close_held(&self) {
+        self.lock().close_held = true;
         self.flush();
     }
 

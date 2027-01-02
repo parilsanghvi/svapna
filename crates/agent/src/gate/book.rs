@@ -15,9 +15,27 @@ const GATE_RETRIES: &str = "gateRetries";
 const ESCALATION: &str = "escalation";
 const STARTED_AT: &str = "startedAt";
 const ANSWERED_AT: &str = "at";
+const TREE: &str = "tree";
+const FILES_CHANGED: &str = "filesChanged";
 
-/// The stored-only fields of a `gateStarted` record (D2, and D5's `startedAt`).
-pub(crate) const STARTED_FIELDS: [&str; 4] = [CONFIG_HASH, GATE_RETRIES, ESCALATION, STARTED_AT];
+/// The stored-only fields of a `gateStarted` record (D2, D5's `startedAt`, and b4 DM1's tree).
+pub(crate) const STARTED_FIELDS: [&str; 6] = [
+    CONFIG_HASH,
+    GATE_RETRIES,
+    ESCALATION,
+    STARTED_AT,
+    TREE,
+    FILES_CHANGED,
+];
+
+/// The tree a run's checks start on, and how many files it changes (b4 DM1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldTree {
+    /// The tree's id.
+    pub id: String,
+    /// The files that differ from the task's start.
+    pub files: u32,
+}
 
 /// The stored-only field of a `gateCardAnswered` record (D5's `at`).
 pub(crate) const ANSWERED_FIELDS: [&str; 1] = [ANSWERED_AT];
@@ -35,12 +53,15 @@ pub(crate) fn started_fields(
     retries: i64,
     escalation: Escalation,
     at: &str,
+    tree: &HeldTree,
 ) -> Map<String, Value> {
     let mut out = Map::new();
     out.insert(CONFIG_HASH.to_owned(), json!(config_hash));
     out.insert(GATE_RETRIES.to_owned(), json!(retries));
     out.insert(ESCALATION.to_owned(), json!(escalation));
     out.insert(STARTED_AT.to_owned(), json!(at));
+    out.insert(TREE.to_owned(), json!(tree.id));
+    out.insert(FILES_CHANGED.to_owned(), json!(tree.files));
     out
 }
 
@@ -83,6 +104,8 @@ pub struct GateRun {
     pub retries: i64,
     /// The config's `escalation`.
     pub escalation: Escalation,
+    /// The tree its checks started on; `None` for a run stored before b4.
+    pub tree: Option<HeldTree>,
     /// How it ended; `None` while it runs.
     pub end: Option<GateEnd>,
 }
@@ -158,6 +181,13 @@ impl GateBook {
                         .cloned()
                         .and_then(|v| serde_json::from_value(v).ok())
                         .unwrap_or_default(),
+                    tree: text(TREE).and_then(|id| {
+                        let files = record.get(FILES_CHANGED).and_then(Value::as_u64)?;
+                        Some(HeldTree {
+                            id: id.to_owned(),
+                            files: u32::try_from(files).ok()?,
+                        })
+                    }),
                     end: None,
                 });
             }
@@ -301,6 +331,13 @@ impl GateBook {
         Some((self.task.as_deref()?, self.pending.as_deref()?))
     }
 
+    /// The tree of the task a waiting card holds (b4 DM1).
+    #[must_use]
+    pub fn held_tree(&self, task_id: &str) -> Option<&HeldTree> {
+        self.pending_card().filter(|(task, _)| *task == task_id)?;
+        self.runs.last()?.tree.as_ref()
+    }
+
     /// Whether the last run's failure asks for a plan that was never asked for (E5).
     #[must_use]
     pub fn plan_wanted(&self) -> bool {
@@ -331,6 +368,11 @@ impl GateBook {
             failed_runs: self.failed_runs(task_id),
             allowance: self.allowance(task_id).unwrap_or(0),
             plan,
+            files_changed: self
+                .runs(task_id)
+                .last()
+                .and_then(|r| r.tree.as_ref())
+                .map(|t| t.files),
         }
     }
 

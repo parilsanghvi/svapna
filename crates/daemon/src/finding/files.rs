@@ -30,10 +30,12 @@ const MOST_SHOWN: usize = 8;
 
 /// Where a chat's files are: its private copy, or the user's folder until that is there (AT6).
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Place {
-    project: ProjectId,
-    root: PathBuf,
-    start: String,
+pub struct Place {
+    pub project: ProjectId,
+    /// The folder the user picked.
+    pub folder: PathBuf,
+    pub root: PathBuf,
+    pub start: String,
 }
 
 #[derive(Debug)]
@@ -91,6 +93,7 @@ impl Listings {
     }
 
     /// Lists at most `most` files from now on (test-only).
+    #[cfg(feature = "test-support")]
     pub fn set_most(&self, most: usize) {
         self.most.store(most, Ordering::SeqCst);
     }
@@ -120,12 +123,13 @@ impl Listings {
     }
 }
 
-fn place_of(shared: &Shared, chat: &ChatId) -> Result<Place, ChatError> {
+pub fn place_of(shared: &Shared, chat: &ChatId) -> Result<Place, ChatError> {
     let meta = shared.store.chat_meta(chat)?;
     let folder = PathBuf::from(&meta.folder);
     let ws = workspaces::run_workspace(&shared.store, chat, &meta.project_id, &folder);
     Ok(Place {
         project: meta.project_id,
+        folder,
         root: ws.root,
         start: ws.start,
     })

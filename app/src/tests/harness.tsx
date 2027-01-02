@@ -22,6 +22,7 @@ import type {
   ConnectionItem,
   DaemonStatus,
   EventBatch,
+  HoldClose,
   Relay,
   RelayError,
 } from "../relay/types";
@@ -339,6 +340,11 @@ export class FakeRelay implements Relay {
     return Promise.resolve();
   }
 
+  holdClose(hold: HoldClose): Promise<void> {
+    this.calls.push({ cmd: "hold_close", params: { hold } });
+    return Promise.resolve();
+  }
+
   notifyWaiting(pendingAskId: string): Promise<void> {
     this.calls.push({ cmd: "notify_waiting", params: { pendingAskId } });
     return Promise.resolve();
@@ -387,6 +393,7 @@ export const KNOWN_COMMANDS = [
   "pick_folder",
   "open_url",
   "notify_waiting",
+  "hold_close",
 ];
 
 // Lets pending promise chains run (relay answers, store awaits) inside act.

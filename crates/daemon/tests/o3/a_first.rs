@@ -28,6 +28,7 @@ async fn t41_one_passing_check_closes_the_task() {
             json!({
                 "v": 1, "seq": seq, "storedAt": "T", "type": "gateStarted", "taskId": task, "run": 1, "callId": call,
                 "configHash": hash, "gateRetries": 2, "escalation": "ask", "startedAt": "T",
+                "tree": g.seams.judged()[0].tree, "filesChanged": 1,
             }),
             json!({
                 "v": 1, "seq": seq + 1, "storedAt": "T", "type": "gateProgress", "taskId": task, "run": 1,
