@@ -4623,7 +4623,7 @@ dialog.card h3 {
 }
 
 .change-line[data-at],
-.change-lines .note :is(button, textarea) {
+.change-lines .note * {
   scroll-margin: 6rem 0 var(--space-3);
 }
 
