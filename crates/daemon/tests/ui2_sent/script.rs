@@ -40,6 +40,9 @@ const PROMPT_V8: [(&str, &str); 3] = [
     ),
 ];
 
+/// What a request that is no chat's has had since then (gemini-v1-store.md CW1).
+const NO_WRITES: &str = r#""cacheControl":{"mode":"OFF"},"#;
+
 /// The request without `propose_plan`, which every chat declares since Plan mode (b7 PL1).
 fn without_plan_tool(text: String) -> String {
     const LIST: &str = "\"functionDeclarations\":[";
@@ -60,9 +63,10 @@ fn without_plan_tool(text: String) -> String {
     }
 }
 
-/// A request evened out, with version 7's three lines put back and without the tool of Plan mode: hashes of the whole, of the system text and of the tools, and the rest as it is.
+/// A request evened out, without `NO_WRITES` and the tool of Plan mode, and with version 7's three lines put back: hashes of the whole, of the system text and of the tools, and the rest as it is.
 fn sent(even: &Even, req: &Req) -> Value {
     let whole = even.out(&String::from_utf8_lossy(&req.raw));
+    let whole = whole.replacen(NO_WRITES, "", 1);
     let whole = PROMPT_V8
         .iter()
         .fold(whole, |text, (old, new)| text.replace(new, old));
@@ -215,6 +219,10 @@ async fn script() -> String {
     an_onboarding(&j, &mut even).await;
     let (_count, counted) = a_count(&mut even).await;
     let requests = j.d.tt.requests();
+    let is_off = |r: &&Req| r.body.get("cacheControl").is_some();
+    let off: Vec<&Req> = requests.iter().chain(&counted).filter(is_off).collect();
+    assert_eq!(off.len(), 1, "one request writes nothing to the cache");
+    assert_eq!(off[0].raw, j.asked()[0].raw, "the completion judge's");
     let mut all: Vec<Value> = requests
         .iter()
         .chain(&counted)

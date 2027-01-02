@@ -29,6 +29,7 @@ fn prefix_rule(reqs: &[Req], what: &str) {
         };
         assert_eq!(strip(a), strip(b), "{what}: C3 fields");
         assert_eq!(a["store"], json!(false), "{what}: GS1: no store false");
+        assert!(a.get("cacheControl").is_none(), "{what}: T-CW-05");
         let (ca, cb) = (
             a["contents"].as_array().cloned().unwrap_or_default(),
             b["contents"].as_array().cloned().unwrap_or_default(),

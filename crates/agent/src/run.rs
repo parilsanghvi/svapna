@@ -1697,9 +1697,14 @@ impl Loop {
     fn options(&self) -> CallOptions {
         let history = &self.rec.history;
         let current_task = history.place_of(self.task_start);
+        let cache = CacheUse::Conversation {
+            previous_task: history.place_of(self.previous_start),
+            current_task,
+        };
         if provider_of(&self.model) != ProviderId::Claude {
             return CallOptions {
                 signed_from: Some(current_task),
+                cache,
                 ..CallOptions::default()
             };
         }
@@ -1708,10 +1713,7 @@ impl Loop {
         CallOptions {
             reasoning_from: current_task.max(refused.unwrap_or(0)),
             notes: !sink.are_notes_refused(&self.model),
-            cache: CacheUse::Conversation {
-                previous_task: history.place_of(self.previous_start),
-                current_task,
-            },
+            cache,
             ..CallOptions::default()
         }
     }
