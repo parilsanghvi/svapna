@@ -602,6 +602,4 @@ Files are under `crates/`. Tests are named after the case (`t430_01_…`) unless
 
 Existing tests that had to change, because a request for a chat under delete now waits: U2-67 (`ui2_delete/c_held.rs`) and T-POL3-76, 77 (`pol3/e_race.rs`) let go of the delete while the request waits. T-POL3-76 deletes by hand and expects `unknownChat` alone; T-POL3-77 takes either winner; U2-67 expects `unknownChat` only once the record is gone. T-M4-136 (`m4/s_static.rs`) follows the list of secrets to `workspaces.rs`.
 
-By a run of `parts.rs` alone at commit 406228d, one test of T-432-14 doesn't hold: `t14_other_logins_in_an_argument`.
-
 Two tests showed gaps that are repaired now: `t05_beside_one_that_cant_be_read` (T-432-05) and `t426_08_by_hand_beside_an_unused_one` (T-426-08 a).
