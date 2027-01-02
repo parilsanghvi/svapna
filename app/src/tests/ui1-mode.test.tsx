@@ -38,6 +38,8 @@ import {
 
 useA4Env();
 
+const PLAN =
+  "Plan: reads and proposes a plan first. Refuses file edits, and asks before every command.";
 const MO1 =
   "Ask: asks before it changes files or runs a command, unless a rule of yours allows it.";
 const MO2 =
@@ -132,7 +134,7 @@ describe("U1-28 the mode menu's items (MO4)", () => {
       await click(ind());
       nothingSent(s.fr);
       expect(modeItems().map((b) => b.textContent)).toEqual(
-        auto ? [MO1, MO2, MO3] : [MO1, MO2],
+        auto ? [PLAN, MO1, MO2, MO3] : [PLAN, MO1, MO2],
       );
       expect(checkedItems()).toEqual([label]);
       expect(document.activeElement).toBe(item(label));
@@ -211,7 +213,12 @@ describe("U1-29 choosing a mode (MO4)", () => {
     const s = await one("ask");
     await click(ind());
     await push(s, [conn("reconnecting")]);
-    expect(modeItems().map((b) => b.disabled)).toEqual([true, true, true]);
+    expect(modeItems().map((b) => b.disabled)).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
     await click(item("Accept edits"));
     await click(item("Auto"));
     await push(s, [CONNECTED]);
@@ -359,9 +366,9 @@ describe("U1-77 a chat in Auto while Auto isn't offered (MO4, MO6)", () => {
     expect(indText()).toBe(label);
     expect(ind().title).not.toContain("Click here");
     await click(ind());
-    expect(modeItems().map((b) => b.textContent)).toEqual([MO1, MO2]);
+    expect(modeItems().map((b) => b.textContent)).toEqual([PLAN, MO1, MO2]);
     expect(checkedItems()).toEqual([]);
-    expect(document.activeElement).toBe(item("Ask"));
+    expect(document.activeElement).toBe(item("Plan"));
     expect(document.body.textContent).not.toContain(MO4);
     await click(item("Ask"));
     expect(modes(s.fr)).toEqual(["ask"]);

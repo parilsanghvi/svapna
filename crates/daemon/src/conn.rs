@@ -192,6 +192,7 @@ pub async fn serve(shared: Arc<Shared>, pipe: NamedPipeServer, conn: u64, pid: O
         waiting: JoinSet::new(),
         held: VecDeque::new(),
         readings: crate::finding::Readings::default(),
+        changes: crate::changes::Line::default(),
     };
     let reason = if *shutdown.borrow_and_update() {
         "daemon shutting down"
@@ -272,6 +273,7 @@ struct Connection {
     held: VecDeque<Held>,
     /// This window's `chat.find` and `chat.search` that go on (b2 FC7, SE4).
     readings: crate::finding::Readings,
+    changes: crate::changes::Line,
 }
 
 /// A request that waits until its chat's delete is over, and its mark that somebody wants the chat.
@@ -527,11 +529,9 @@ impl Connection {
                     self.reply_chat(id, method::PERMISSION_ANSWER, outcome)
                         .await;
                 }
-                method::CHAT_SET_MODE => {
-                    let outcome = chats::set_mode(&self.shared, params.as_ref()).await;
-                    self.reply_chat(id, method::CHAT_SET_MODE, outcome).await;
-                }
+                method::CHAT_SET_MODE => self.set_mode(id, params).await,
                 method::CHAT_SET_MODEL => self.set_model(id, params).await,
+                method::CHAT_SET_THINKING_LEVEL => self.set_thinking_level(id, params).await,
                 method::CHAT_RENAME => self.rename(id, params).await,
                 method::RULES_REMOVE => {
                     let outcome = chats::rules_remove(&self.shared, params.as_ref()).await;
@@ -566,14 +566,26 @@ impl Connection {
         Flow::Continue
     }
 
+    async fn set_mode(&mut self, id: RequestId, params: Option<Value>) {
+        let outcome = chats::set_mode(&self.shared, params.as_ref()).await;
+        self.reply_chat(id, method::CHAT_SET_MODE, outcome).await;
+    }
+
     async fn set_model(&mut self, id: RequestId, params: Option<Value>) {
         let outcome = chats::set_model(&self.shared, params.as_ref()).await;
         self.reply_chat(id, method::CHAT_SET_MODEL, outcome).await;
     }
 
-    /// `autoNotice.acknowledge` and `permission.scriptText` (A3 M5, S8), `chat.moveBranch` (catch-up M1), `review.answer` and `review.diff` (O6 P3, P4), then the project's methods.
+    async fn set_thinking_level(&mut self, id: RequestId, params: Option<Value>) {
+        let outcome = chats::set_thinking_level(&self.shared, params.as_ref()).await;
+        self.reply_chat(id, method::CHAT_SET_THINKING_LEVEL, outcome)
+            .await;
+    }
+
+    /// `autoNotice.acknowledge` and `permission.scriptText` (A3 M5, S8), `chat.moveBranch` (catch-up M1), `review.answer` and `review.diff` (O6 P3, P4), `plan.accept` (b7 PL5), then the project's methods.
     async fn auto_method(&mut self, id: RequestId, method: &str, params: Option<Value>) {
         match method {
+            method::PLAN_ACCEPT => self.plan_accept(id, params).await,
             method::AUTO_NOTICE_ACKNOWLEDGE => {
                 let outcome = crate::auto::acknowledge(&self.shared, params.as_ref()).await;
                 self.reply_chat(id, method::AUTO_NOTICE_ACKNOWLEDGE, outcome)
@@ -602,7 +614,7 @@ impl Connection {
         }
     }
 
-    /// `projectConfig.get`, `set` and `acknowledge` (O1 P1 to P3), `rules.list` and `rules.add` (O9 RW1, RW2), `dream.*` and `window.open` (V2.5 D6), `toolServers.*` (V2.6 MCP1), then the waiting list's (V2.5 D9), find, search and files (b2) and `memory.*` (M4 SV2), all answered later; any other method is not found.
+    /// `projectConfig.get`, `set` and `acknowledge` (O1 P1 to P3), `rules.list` and `rules.add` (O9 RW1, RW2), `dream.*` and `window.open` (V2.5 D6), `toolServers.*` (V2.6 MCP1), then the waiting list's (V2.5 D9), find, search and files (b2), a task's changes (b4) and `memory.*` (M4 SV2), all answered later; any other method is not found.
     async fn project_method(&mut self, id: RequestId, method: &str, params: Option<Value>) {
         let params = params.as_ref();
         let outcome = match method {
@@ -634,6 +646,12 @@ impl Connection {
                 method,
                 params,
             ) =>
+            {
+                self.waiting.spawn(async move { (id, name, run.await) });
+                return;
+            }
+            _ if let Some((name, run)) =
+                crate::changes::start(&self.shared, &mut self.changes, method, params) =>
             {
                 self.waiting.spawn(async move { (id, name, run.await) });
                 return;
@@ -735,6 +753,14 @@ impl Connection {
             let _ = self.handle_ready(one.message).await;
             drop(one.wanted);
         }
+    }
+
+    /// `plan.accept` (b7 PL5): the events it stored, its answer, then the run.
+    async fn plan_accept(&mut self, id: RequestId, params: Option<Value>) {
+        let shared = Arc::clone(&self.shared);
+        let outcome = chats::plan_accept(&shared, self.conn, &self.outbox, params.as_ref()).await;
+        self.drain_outbox().await;
+        self.accepted(id, method::PLAN_ACCEPT, outcome).await;
     }
 
     /// `chat.send` (P1.4 M2, G3): the answer, then the `userMessage` event, then the loop.

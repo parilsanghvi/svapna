@@ -398,6 +398,7 @@ async function openFile(name: string, path: string): Promise<HTMLLIElement> {
 function under(row: Element): string {
   return text(row)
     .slice(text(head(row)).length)
+    .replace(/^\s*Open in Changes/, "")
     .trim();
 }
 
@@ -1037,7 +1038,7 @@ describe("V4: sections and diffs", () => {
     });
     const row = await openFile(ONLY, "src/a.ts");
     expect(under(row)).toBe(FAILED);
-    expect(row.querySelectorAll("button")).toHaveLength(1);
+    expect(row.querySelectorAll("button")).toHaveLength(2);
     ok = true;
     await push(s, [conn("reconnecting")]);
     await push(s, [UP, stateChangedR("c3", "idle", lastSeq(s))]);

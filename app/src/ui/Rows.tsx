@@ -20,8 +20,10 @@ import {
   pendingReview,
   runStart,
   waitingGate,
+  waitingPlan,
 } from "../model/chat";
-import { type DisplayRow, displayRows } from "../model/fold";
+import type { AnswerFiles } from "../model/fileNames";
+import { type DisplayRow, answerFiles, displayRows } from "../model/fold";
 import { appKeyOf } from "../model/keys";
 import { datesAbove } from "../model/times";
 import {
@@ -52,6 +54,7 @@ import { FindBar } from "./find/FindBar";
 import { useFadeArrivedRows, useLiveSpan } from "./arrivals";
 import { fallbackFocus } from "./Cards";
 import { folderName } from "./Chrome";
+import { PlanCard } from "./PlanCard";
 import { GateCard } from "./Gate";
 import { NotedRow } from "./dreams/Noted";
 import { Helped, TaskNotice } from "./memory/Helped";
@@ -450,6 +453,7 @@ const RowView = memo(function RowView({
   live,
   afterAnswer,
   copy,
+  files,
   asNote,
   isLeft,
   ways,
@@ -463,6 +467,7 @@ const RowView = memo(function RowView({
   isLeft: boolean;
   ways: Ways | undefined;
   copy: boolean;
+  files: AnswerFiles | null;
   chatId: string;
   store: AppStore;
 }) {
@@ -505,6 +510,8 @@ const RowView = memo(function RowView({
               text={row.text}
               done={row.done}
               onLink={store.openUrl}
+              files={files}
+              onFile={store.openNamed}
             />
           </div>
           {copy && <CopyButton text={row.text} />}
@@ -543,6 +550,8 @@ const RowView = memo(function RowView({
       return <ProposalRow row={row} store={store} chatId={chatId} />;
     case "gateCard":
       return <GateCard row={row} store={store} chatId={chatId} />;
+    case "planCard":
+      return <PlanCard row={row} store={store} chatId={chatId} />;
     case "reviewCard":
       return <ReviewCard row={row} store={store} chatId={chatId} />;
     case "ask":
@@ -559,17 +568,25 @@ const Closing = memo(function Closing({
   text,
   at,
   copy,
+  files,
   store,
 }: {
   text: string;
   at: string | undefined;
   copy: boolean;
+  files: AnswerFiles | null;
   store: AppStore;
 }) {
   return (
     <div className="answer">
       <div className="row model">
-        <MarkdownText text={text} done onLink={store.openUrl} />
+        <MarkdownText
+          text={text}
+          done
+          onLink={store.openUrl}
+          files={files}
+          onFile={store.openNamed}
+        />
       </div>
       {copy && <CopyButton text={text} />}
       <RowTime at={at} onHover />
@@ -582,6 +599,7 @@ function ShownRow({
   shown,
   live,
   copy,
+  files,
   chatId,
   stopId,
   store,
@@ -590,6 +608,7 @@ function ShownRow({
   shown: DisplayRow;
   live: boolean;
   copy: boolean;
+  files: AnswerFiles | null;
   chatId: string;
   stopId: string;
   store: AppStore;
@@ -606,7 +625,13 @@ function ShownRow({
       );
     case "closing":
       return (
-        <Closing text={shown.text} at={shown.at} copy={copy} store={store} />
+        <Closing
+          text={shown.text}
+          at={shown.at}
+          copy={copy}
+          files={files}
+          store={store}
+        />
       );
     case "helped":
       return (
@@ -627,6 +652,7 @@ function ShownRow({
           live={live}
           afterAnswer={shown.afterAnswer === true}
           copy={copy}
+          files={files}
           asNote={shown.asNote === true}
           isLeft={shown.isLeft === true}
           ways={shown.ways}
@@ -773,12 +799,21 @@ function lineFor(row: Row): readonly [string, string] {
       return WAITING_LINE.gate;
     case "reviewCard":
       return WAITING_LINE.review;
+    case "planCard":
+      return WAITING_LINE.plan;
     default:
       return row.kind === "ask" && row.offer === "init"
         ? WAITING_LINE.init
         : WAITING_LINE.permission;
   }
 }
+
+// A card that is read from its title takes the focus there.
+const startOf = (card: HTMLElement): HTMLElement =>
+  card.querySelector<HTMLElement>("[data-card-start]") ?? card;
+
+const isReadFromTop = (row: Row): boolean =>
+  row.kind === "reviewCard" || row.kind === "planCard";
 
 function isHeldEnd(row: Row): boolean {
   return (
@@ -894,6 +929,7 @@ export function ChatRows({
     liveAsk(view),
     waitingGate(view),
     running ? null : review,
+    waitingPlan(view, running),
   ].filter((r) => r !== null);
   const [hiddenId, setHiddenId] = useState<string | null>(null);
   // pol4 JN1: what stood at the end when the reader was last there.
@@ -938,7 +974,7 @@ export function ChatRows({
       const el = cardEl(focusCard.current);
       if (el !== null) {
         focusCard.current = null;
-        el.focus({ preventScroll: true });
+        startOf(el).focus({ preventScroll: true });
       }
     }
   };
@@ -980,7 +1016,7 @@ export function ChatRows({
     focusCard.current = byKey ? row.id : null;
     showTop.current = row.id;
     virtualizer.scrollToIndex(at, {
-      align: row.kind === "reviewCard" ? "start" : "center",
+      align: isReadFromTop(row) ? "start" : "center",
     });
     look();
   };
@@ -1061,7 +1097,7 @@ export function ChatRows({
     if (at >= 0) {
       showTop.current = waitingCard.id;
       virtualizer.scrollToIndex(at, {
-        align: waitingCard.kind === "reviewCard" ? "start" : "center",
+        align: isReadFromTop(waitingCard) ? "start" : "center",
       });
       store.revealed();
     }
@@ -1124,6 +1160,10 @@ export function ChatRows({
       left -= 1;
       if ((top !== null && top === last) || left === 0) {
         link?.focus();
+        // b4 CV7: the link may be gone meanwhile.
+        if (link === undefined && place.key.startsWith("change:")) {
+          store.focusMessageBox();
+        }
         store.placed();
         return;
       }
@@ -1161,7 +1201,9 @@ export function ChatRows({
         frame = requestAnimationFrame(settle);
         return;
       }
-      el?.focus();
+      if (el !== undefined) {
+        startOf(el).focus();
+      }
       store.wentToRow();
     };
     settle();
@@ -1170,11 +1212,13 @@ export function ChatRows({
     };
   }, [wanted, items, store, virtualizer]);
   const lastSeq = view?.lastSeq ?? 0;
+  const links = answerFiles(view?.rows ?? NO_ROWS);
   const drawn = (shown: DisplayRow, live: boolean, copy: boolean) => (
     <ShownRow
       shown={shown}
       live={live}
       copy={copy}
+      files={links?.key === shown.key ? links : null}
       chatId={chatId}
       stopId={stopId ?? ""}
       store={store}

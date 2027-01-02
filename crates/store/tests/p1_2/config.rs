@@ -345,3 +345,50 @@ fn t117_set_config_value_rules() {
     let created = read_str(&p2);
     assert_eq!(created.trim(), "[models]\nreviewer = \"r\"", "{created}");
 }
+
+/// T-B5-10 (b5 BM2): a model's own line for the history; a bad line is named and left out, and the others count.
+#[test]
+fn b5_t10_a_history_for_each_model() {
+    let lines = |general: &str, own: &str| {
+        load(&format!(
+            "[context.budget_tokens]\n{general}\n[context.history_tokens]\n{own}\n"
+        ))
+    };
+    let own = |c: &LoadedConfig| -> Vec<(String, u64)> {
+        let all = c.config.history_tokens().iter();
+        all.map(|(model, tokens)| (model.clone(), *tokens))
+            .collect()
+    };
+    let of = |model: &str, tokens: u64| (model.to_owned(), tokens);
+
+    let none = load("");
+    assert_eq!(own(&none), []);
+    assert_eq!(none.config.context_budgets().history, 200_000);
+
+    let both = lines("history = 90000", "\"claude-opus-5-6\" = 400000");
+    assert!(both.warnings.is_empty(), "{:?}", both.warnings);
+    assert_eq!(both.config.context_budgets().history, 90_000);
+    assert_eq!(own(&both), [of("claude-opus-5-6", 400_000)]);
+
+    for tokens in [16_000, 2_000_000] {
+        let c = lines("", &format!("unlisted = {tokens}"));
+        assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+        assert_eq!(own(&c), [of("unlisted", tokens)]);
+    }
+    for bad in ["15999", "2000001", "-1", "1.5", "\"x\""] {
+        for (general, history) in [("history = 90000", 90_000), ("", 200_000)] {
+            let c = lines(general, &format!("m-1 = {bad}"));
+            assert_eq!(keys(&c), ["context.history_tokens.\"m-1\""], "{bad}");
+            assert!(own(&c).is_empty(), "{bad}");
+            assert_eq!(c.config.context_budgets().history, history, "{bad}");
+        }
+    }
+    let mixed = lines("", "a = 5\nb = 50000\nc = true");
+    let named = ["a", "c"].map(|model| format!("context.history_tokens.\"{model}\""));
+    assert_eq!(keys(&mixed), named);
+    assert_eq!(own(&mixed), [of("b", 50_000)]);
+
+    let flat = load("[context]\nhistory_tokens = 5\n");
+    assert_eq!(keys(&flat), ["context.history_tokens"]);
+    assert_eq!(own(&flat), []);
+}

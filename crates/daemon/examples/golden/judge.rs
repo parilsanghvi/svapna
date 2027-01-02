@@ -10,7 +10,7 @@ use svapna_daemon_lib::provider::{HttpRequest, Transport as _};
 use svapna_protocol::Secret;
 
 use crate::matching::LED;
-use crate::recording::Pair;
+use crate::recording::{Answer, Pair};
 use crate::report::End;
 use crate::set::hex;
 use crate::tongue::Tongue;
@@ -31,6 +31,8 @@ const WAITS: [Duration; 4] = [
     Duration::from_secs(60),
     Duration::ZERO,
 ];
+/// The longest one answer may take, before it is asked for again.
+const PATIENCE: Duration = Duration::from_mins(2);
 
 /// Pairs with known answers, which a live run asks first: the place, the two sentences, and the answer.
 pub const CONTROL: [(&str, &str, &str, bool); 26] = [
@@ -332,6 +334,19 @@ impl Judge {
     }
 }
 
+/// The whole answer; none when it was refused or broke off.
+async fn read(wire: &Wire, asked: HttpRequest) -> Option<Answer> {
+    let mut response = wire.send(asked).await.ok()?;
+    if response.status != 200 {
+        return None;
+    }
+    let mut got = Vec::new();
+    while let Some(chunk) = response.body.next_chunk().await.ok()? {
+        got.extend(chunk);
+    }
+    Tongue::Gemini.whole(&got)
+}
+
 /// One call, counted first; none for an answer that isn't one.
 async fn put(wire: &Wire, key: &Secret, two: &Two<'_>) -> Result<Option<bool>, End> {
     let body = body(two);
@@ -356,25 +371,16 @@ async fn put(wire: &Wire, key: &Secret, two: &Two<'_>) -> Result<Option<bool>, E
         let count = wire.send(request("countTokens", &counted)).await;
         count.map_err(|_| halted())?;
         let asked = request("streamGenerateContent?alt=sse", &body);
-        let sent = wire.send(asked).await;
+        let read = tokio::time::timeout(PATIENCE, read(wire, asked)).await;
         if wire.halted().is_some() {
             return Err(halted());
         }
         // A provider that is full or down for a moment doesn't cost a whole run.
-        let Ok(mut response) = sent else {
+        let Ok(Some(answer)) = read else {
             tokio::time::sleep(wait).await;
             continue;
         };
-        if response.status != 200 {
-            tokio::time::sleep(wait).await;
-            continue;
-        }
-        let mut got = Vec::new();
-        while let Some(chunk) = response.body.next_chunk().await.map_err(|_| halted())? {
-            got.extend(chunk);
-        }
-        let answer = Tongue::Gemini.whole(&got);
-        let said: Option<Value> = answer.and_then(|own| serde_json::from_str(&own.text).ok());
+        let said: Option<Value> = serde_json::from_str(&answer.text).ok();
         return Ok(said.and_then(|said| said[field(two)].as_bool()));
     }
     Err(halted())

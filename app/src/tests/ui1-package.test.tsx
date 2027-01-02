@@ -460,9 +460,9 @@ describe("U1-74 no new reach (N6)", () => {
     await outOfView();
     labelled("svapna is waiting for your permission. Show it");
     await click(must(document.querySelector(".composer button.mode")));
-    expect(modeItems()).toHaveLength(3);
+    expect(modeItems()).toHaveLength(4);
     expect(await timers()).toBe(plain);
-    expect(modeItems()).toHaveLength(3);
+    expect(modeItems()).toHaveLength(4);
   });
 
   test("the draft form adds no timer", async () => {

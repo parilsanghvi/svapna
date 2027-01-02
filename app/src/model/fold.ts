@@ -1,13 +1,14 @@
 // TR1: the display rows built from a view's rows in their own step: runs of tool calls as tool groups (TF1 to TF6), finish summaries as closing messages (TC1, TC2).
 import { type AskRow, type Row, isOutsideTool } from "./chat";
 import { TOOL_GROUP_COPY } from "./copy";
+import { type AnswerFiles, namedFiles } from "./fileNames";
 import { type Ways, providerOf } from "./models";
 import type { UndoState } from "./store";
 
 export type Undos = Readonly<Record<string, UndoState>>;
 
 type ToolRow = Extract<Row, { kind: "tool" }>;
-type TaskEndRow = Extract<Row, { kind: "taskEnd" }>;
+export type TaskEndRow = Extract<Row, { kind: "taskEnd" }>;
 
 export interface ToolGroup {
   id: string;
@@ -72,6 +73,8 @@ const BY_CALL: Partial<Record<string, "searched" | "ran">> = {
 };
 
 const FINISH_TASK = "finish_task";
+
+const closingKey = (row: TaskEndRow) => `closing:${row.id}`;
 
 function pathOf(row: ToolRow): string {
   const path = row.args.path;
@@ -193,6 +196,12 @@ function plain(row: Row, inGroup: boolean, afterAnswer = false): DisplayRow {
     ...(afterAnswer && { afterAnswer }),
   };
 }
+
+// b7 CD1: the plan's own card says it all.
+const isShownPlan = (row: Row): boolean =>
+  row.kind === "tool" &&
+  row.name === "propose_plan" &&
+  (row.outcome === null || row.outcome === "ok");
 
 const isNote = (row: Row | undefined): boolean =>
   row?.kind === "agentNote" || row?.kind === "text";
@@ -352,6 +361,54 @@ function closingOf(
     : null;
 }
 
+// b4 CV1: what the agent said when it finished the task, whether the chat shows it or not.
+export function summaryOf(rows: Row[], taskId: string): string | null {
+  const end = rows.findIndex(
+    (row) => row.kind === "taskEnd" && row.taskId === taskId,
+  );
+  const summary = answerOf(rows, Math.max(end, 0)).finish?.args.summary;
+  return typeof summary === "string" ? summary : null;
+}
+
+const answerLinks = new WeakMap<TaskEndRow, AnswerFiles | null>();
+
+// b4 FN2: the last answer of the newest finished task, when its files are known; the same object while the task's row is the same.
+export function answerFiles(rows: Row[]): AnswerFiles | null {
+  const end = rows.findLastIndex((row) => row.kind === "taskEnd");
+  const row = rows[end];
+  if (row?.kind !== "taskEnd") {
+    return null;
+  }
+  const known = answerLinks.get(row);
+  const links = known === undefined ? linksOf(rows, end, row) : known;
+  answerLinks.set(row, links);
+  return links;
+}
+
+function linksOf(
+  rows: Row[],
+  end: number,
+  row: TaskEndRow,
+): AnswerFiles | null {
+  if (row.commit === null) {
+    return null;
+  }
+  const paths = namedFiles(row);
+  if (paths.size === 0) {
+    return null;
+  }
+  const { taskId } = row;
+  if (closingOf(rows, end) !== null) {
+    return { key: closingKey(row), row: row.id, taskId, paths };
+  }
+  const answer = rows
+    .slice(taskStart(rows, end), end)
+    .findLast((one) => one.kind === "text" && one.text.trim() !== "");
+  return answer === undefined
+    ? null
+    : { key: answer.id, row: answer.id, taskId, paths };
+}
+
 const BEFORE_TASK: ReadonlySet<Row["kind"]> = new Set([
   "pickedUp",
   "notPickedUp",
@@ -461,7 +518,9 @@ export function displayRows(
 ): DisplayRow[] {
   const small = remarks(stored, around.model);
   const rows = inOrder(stored).filter(
-    (row) => !(row.kind === "text" && small.has(row) && row.text.trim() === ""),
+    (row) =>
+      !(row.kind === "text" && small.has(row) && row.text.trim() === "") &&
+      !isShownPlan(row),
   );
   const joins = (row: Row) => row.kind === "agentNote" || small.has(row);
   const out: DisplayRow[] = [];
@@ -510,7 +569,7 @@ export function displayRows(
         if (closing !== null) {
           out.push({
             kind: "closing",
-            key: `closing:${row.id}`,
+            key: closingKey(row),
             rowId: row.id,
             ...closing,
           });

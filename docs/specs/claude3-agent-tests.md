@@ -69,10 +69,10 @@ In this package a chat's model can't be changed yet from the outside (C4). Where
 - Runs: [C].
 
 **T-C3-11 Only a Claude key**
-- Promise 1. Covers C3-A2, M1 and the plan's "One key is enough" (Q1). Setup: an empty home, only KEY-C, no config.toml.
+- Promise 1. Covers C3-A2, M1 and the plan's "One key is enough" (Q1). Setup: an empty home, only KEY-C, no config.toml, a build in which SONNET is measured (C6 M1). The project has no completion criteria (T-C3-18 has the end check).
 - Do: first reading of the project, a chat with three tasks and tool calls, in Ask, then in Auto. After all that, store KEY-G too and create one more chat (T-C3-46 has the other rows).
-- Expect: the chat's model is SONNET (START-MODEL). NET-G is empty from start to end. The last chat starts on SONNET too: a second key moves nobody (Q59). In Auto each command that svapna's rules don't settle asks, the end check says it couldn't run, dreams wait.
-- Plant: an unset `models.wake` means HELIUM whatever keys there are.
+- Expect: the chat's model is SONNET (START-MODEL). NET-G is empty from start to end. The last chat starts on SONNET too: a second key moves nobody (Q59). In Auto a new file in the copy needs no check and no card. A command that svapna's rules don't settle is checked once, by SONNET, and runs without a card when SONNET allows it; the chat isn't told of a missing check. Dreams wait.
+- Plant: an unset `models.wake` means HELIUM whatever keys there are; Auto's check goes to HELIUM, or asks, because there is no Gemini key.
 - Runs: [F].
 
 **T-C3-12 The model of a chat comes from its records**

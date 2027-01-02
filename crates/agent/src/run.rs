@@ -22,6 +22,7 @@ use svapna_protocol::{
     ResumeCause, RetryingReason, Secret, StopReason, TaskActionResult, TaskClosedAs, TaskClosedBy,
     TaskRunState, ToolResultOutcome,
 };
+use svapna_provider::levels::level_of;
 use svapna_provider::{
     AttemptErrorKind, AttemptFailure, CacheUse, CallOptions, CallRequest, Clock, Event, FinishKind,
     Provider, ProviderError, RetryReason, ToolOutcome, Usage, provider_of,
@@ -47,7 +48,8 @@ use crate::rules::RulesBook;
 use crate::shell::{AgentJob, Shell};
 use crate::tail::mark_stop;
 use crate::task::{self, CloseError, CloseKind};
-use crate::tools::{self, FINISH_TASK, finish_task};
+use crate::tools::propose_plan::plan_text;
+use crate::tools::{self, FINISH_TASK, PROPOSE_PLAN, finish_task};
 use crate::workspace::{TakenTree, WorkspaceEnv, WorkspaceError};
 
 use escalate::Escalated;
@@ -100,6 +102,12 @@ pub trait EventSink: Send + Sync {
 
     /// The model the user changed the chat to, as it changes; `None` in it while the chat has the model it was created on (Claude C4 S2).
     fn model_watch(&self, chat_id: &ChatId) -> Option<watch::Receiver<Option<String>>> {
+        let _ = chat_id;
+        None
+    }
+
+    /// The thinking level the user picked for the chat, as it changes; `None` in it while there is no pick (TH6).
+    fn thinking_watch(&self, chat_id: &ChatId) -> Option<watch::Receiver<Option<String>>> {
         let _ = chat_id;
         None
     }
@@ -221,6 +229,8 @@ pub struct OpenAsk {
     pub offers: Vec<PermissionAnswer>,
     /// The chat's mode when the prompt was raised (A3 P10).
     pub mode: ChatMode,
+    /// Whether only allow once and deny are taken from the moment the chat is in Plan (b7 MD4).
+    pub narrows_in_plan: bool,
 }
 
 /// The first valid answer to a prompt, with where its method result goes once the call is judged again (P2.4 A3).
@@ -352,6 +362,19 @@ pub struct RunSettings {
     pub layer1_retries: u32,
     /// `context.budget_tokens.*`.
     pub budgets: ContextBudgets,
+    /// The history's budget for a model that has its own (b5 BM2).
+    pub history_tokens: BTreeMap<String, u64>,
+}
+
+impl RunSettings {
+    /// The budgets of a request to `model` (b5 BM5).
+    fn budgets_of(&self, model: &str) -> ContextBudgets {
+        let own = self.history_tokens.get(model).copied();
+        ContextBudgets {
+            history: own.unwrap_or(self.budgets.history),
+            ..self.budgets
+        }
+    }
 }
 
 /// Which loop a run takes.
@@ -594,6 +617,14 @@ async fn model_left(watch: &mut Option<watch::Receiver<Option<String>>>, from: &
     }
 }
 
+/// What became of a plan the model proposed (b7 PL2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Proposed {
+    Stored,
+    LeftPlan,
+    Stopped,
+}
+
 /// The text so far of each part of a model message.
 type TextParts = BTreeMap<usize, String>;
 
@@ -771,6 +802,51 @@ impl Recorder {
         }
         self.sync_book();
         Ok(Some(seq))
+    }
+
+    /// Stores a plan, if the chat is still in Plan and no Stop was accepted, in one step with that look (b7 PL2).
+    async fn propose(&mut self, call: &TurnCall, text: &str) -> Result<Proposed, Fault> {
+        let event = ChatEvent::PlanProposed {
+            task_id: self.task_id.clone(),
+            plan_id: new_message_id(),
+            text: text.to_owned(),
+        };
+        let mut stored_only = Map::new();
+        let call_id = Value::from(call.call_id.clone());
+        stored_only.insert(crate::plan::CALL_FIELD.to_owned(), call_id);
+        let (store, sink) = (Arc::clone(&self.store), Arc::clone(&self.sink));
+        let (chat, cancel) = (self.chat_id.clone(), Arc::clone(&self.cancel));
+        let stored = blocking(move || {
+            let lock = sink.write_lock(&chat);
+            let _guard = lock
+                .as_ref()
+                .map(|l| l.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+            if cancel.is_cancelled() {
+                return Ok(Err(Proposed::Stopped));
+            }
+            if sink.mode(&chat) != ChatMode::Plan {
+                return Ok(Err(Proposed::LeftPlan));
+            }
+            let mut body = record_body(&event, stored_only);
+            let stored = store.append_message_quiet(&chat, &body)?;
+            sink.publish(&chat, &stored, &event);
+            body.insert("seq".to_owned(), Value::from(stored.seq));
+            Ok(Ok(body))
+        })
+        .await
+        .ok_or(Fault)?;
+        let stored = stored.map_err(|e: StoreError| {
+            tracing::error!(chat = %self.chat_id, error = %e, "a plan could not be stored; the run stops");
+            Fault
+        })?;
+        Ok(match stored {
+            Ok(body) => {
+                self.history.apply(&body);
+                self.sync_book();
+                Proposed::Stored
+            }
+            Err(end) => end,
+        })
     }
 
     /// Stores one queued message as its own user message record with its `queueId`, then publishes it (P1.6 Q3, Q5).
@@ -1082,6 +1158,8 @@ struct Loop {
     model: String,
     /// The model the user changed the chat to, as it changes (Claude C4 S2).
     picked: Option<watch::Receiver<Option<String>>>,
+    /// As `picked`, for the thinking level (TH6).
+    picked_level: Option<watch::Receiver<Option<String>>>,
     cancel: Arc<CancelToken>,
     resume: Option<ResumeCause>,
     tool_hook: Option<ToolHook>,
@@ -1115,6 +1193,15 @@ impl Loop {
 
     fn picked_model(&self) -> Option<String> {
         self.picked.as_ref().and_then(|rx| rx.borrow().clone())
+    }
+
+    /// The thinking level of the next request (TH6, b5 TL1).
+    fn level(&self) -> Option<String> {
+        let pick = self.picked_level.as_ref().map_or_else(
+            || self.rec.history.tail().thinking.clone(),
+            |rx| rx.borrow().clone(),
+        );
+        level_of(&self.model, pick.as_deref()).map(str::to_owned)
     }
 
     /// Whether the user changed the chat's model since the last [`Self::take_model`].
@@ -1205,7 +1292,8 @@ impl Loop {
             }
             let started_at = self.rec.now_rfc3339();
             let mut turn = self.model_call(request.clone(), message_id.take()).await?;
-            self.account(&turn, started_at).await;
+            let level = request.thinking_level.as_deref();
+            self.account(&turn, started_at, level).await;
             let is_refused = self.drops_refused(&turn, &mut request);
             if self.is_moved() && turn.failed_early() {
                 turn.ending = Ending::Moved;
@@ -1477,7 +1565,7 @@ impl Loop {
     }
 
     /// The meter row, the `modelCall` log record and the diagnostics line of one call (L5, L6, H3).
-    async fn account(&self, turn: &Turn, started_at: String) {
+    async fn account(&self, turn: &Turn, started_at: String, level: Option<&str>) {
         let usage = &turn.usage;
         let ended_with = match &turn.ending {
             Ending::Finished(reason, _) => reason.clone(),
@@ -1512,6 +1600,7 @@ impl Loop {
                 "messageId": turn.message_id,
                 "model": self.model,
                 "modelVersion": usage.model_version,
+                "thinkingLevel": level,
                 "attempts": usage.attempts,
                 "usage": {
                     "inputTokens": usage.input_tokens,
@@ -1593,7 +1682,7 @@ impl Loop {
             tools: declarations.to_vec(),
             retry: svapna_provider::RetryPolicy::Standard,
             deadline: None,
-            thinking_level: None,
+            thinking_level: self.level(),
             no_tool_calls: false,
             options: self.options(),
         }
@@ -2140,6 +2229,59 @@ impl Loop {
         Ok(None)
     }
 
+    /// Whether the chat is in Plan now (b7 MD4).
+    fn is_in_plan(&self) -> bool {
+        self.rec.sink.mode(&self.rec.chat_id) == ChatMode::Plan
+    }
+
+    /// Tells the model that Plan began or ended, if the last note says otherwise (b7 PL1).
+    async fn tell_plan(&mut self) -> Result<(), Fault> {
+        let is_plan = self.is_in_plan();
+        if is_plan == self.rec.history.tail().is_plan_told {
+            return Ok(());
+        }
+        let (text, kind) = if is_plan {
+            (crate::plan::BEGAN_NOTE, HarnessNoteKind::PlanBegan)
+        } else {
+            (crate::plan::ENDED_NOTE, HarnessNoteKind::PlanEnded)
+        };
+        let note = ChatEvent::HarnessNote {
+            task_id: self.rec.task_id.clone(),
+            text: text.to_owned(),
+            kind: Some(kind),
+        };
+        self.rec.put(note, Map::new()).await.map(|_| ())
+    }
+
+    /// The turn's last valid plan, stored, and a result for each of its calls (b7 PL2); `LeftPlan` when there is none to store.
+    async fn propose(&mut self, calls: &[TurnCall]) -> Result<Proposed, Fault> {
+        let plans = calls.iter().rev().filter(|c| c.name == PROPOSE_PLAN);
+        let mut valid = plans.filter_map(|c| Some((c, plan_text(&c.args).ok()?)));
+        let Some((chosen, text)) = valid.next().filter(|_| self.is_in_plan()) else {
+            return Ok(Proposed::LeftPlan);
+        };
+        let proposed = self.rec.propose(chosen, text).await?;
+        if proposed != Proposed::Stored {
+            return Ok(proposed);
+        }
+        for call in calls {
+            if call.call_id != chosen.call_id {
+                self.rec
+                    .not_run(call, crate::plan::NOT_RUN.to_owned())
+                    .await?;
+                continue;
+            }
+            let shown = ToolOutcome::Ok {
+                output: Value::from(crate::plan::SHOWN),
+            };
+            let display = crate::plan::SHOWN.to_owned();
+            self.rec
+                .result(call, ToolResultOutcome::Ok, &shown, display)
+                .await?;
+        }
+        Ok(proposed)
+    }
+
     /// K2's stop after the third identical failure, with `notRun` for the turn's later calls.
     async fn repeated_stop(
         &mut self,
@@ -2274,9 +2416,12 @@ impl Loop {
         let mut repeat = RepeatGuard::default();
         // P1.6 Q5: the run's start and every finished tool turn are boundaries; a re-ask is not.
         let mut at_boundary = true;
+        // b7 PL3: the messages that go in instead of the wait for a plan.
+        let mut instead = None;
         let prompt = self.system_prompt.clone();
-        let budgets = self.settings.budgets;
+        let settings = self.settings.clone();
         let over = |request: &CallRequest| {
+            let budgets = settings.budgets_of(&request.model);
             check_budgets(&prompt, &slots, request, &budgets, None).is_err()
         };
         loop {
@@ -2287,13 +2432,16 @@ impl Loop {
                 return self.no_model().await;
             }
             // O3 E3 to E5, E9: past the allowance only the user's messages go on.
-            let mut taken = None;
-            if self.rec.history.gate().card_due(&self.rec.task_id) {
+            let mut taken = instead.take();
+            if taken.is_none() && self.rec.history.gate().card_due(&self.rec.task_id) {
                 match self.escalate(&system, &declarations, &over).await? {
                     Escalated::Ended(outcome) => return Ok(outcome),
                     Escalated::Queued(entries) => taken = Some(entries),
                 }
                 repeat = RepeatGuard::default();
+            }
+            if at_boundary || taken.is_some() {
+                self.tell_plan().await?;
             }
             let context_tokens = self.provider.capabilities(&self.model).context_tokens;
             let mut request = self.request(&system, &declarations);
@@ -2386,6 +2534,21 @@ impl Loop {
                 continue;
             }
             reasks = 0;
+            match self.propose(&turn.calls).await? {
+                Proposed::LeftPlan => {}
+                Proposed::Stopped => return self.user_stop(&turn.calls).await,
+                Proposed::Stored => {
+                    instead = self.take_queued();
+                    if instead.is_some() {
+                        at_boundary = true;
+                        continue;
+                    }
+                    if !self.rec.task_state(TaskRunState::Waiting, None).await? {
+                        return self.rec.user_stopped().await;
+                    }
+                    return Ok(RunOutcome::Waiting);
+                }
+            }
             // P2.5 F2: `finish_task` closes only if every earlier call of its turn ended `ok`.
             let mut turn_ok = true;
             // L2: the turn's calls, one after another, in the model's order.
@@ -2486,7 +2649,6 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
     };
     let (task_start, previous_start, start_memory) =
         starts_of(Arc::clone(&store), chat_id.clone(), task_id.clone()).await;
-    let picked = sink.model_watch(&chat_id);
     let rec = Recorder {
         store: Arc::clone(&store),
         sink,
@@ -2506,9 +2668,10 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
             .map(|tools| Arc::clone(&tools.connections)),
     };
     let mut agent = Loop {
+        picked: rec.sink.model_watch(&chat_id),
+        picked_level: rec.sink.thinking_watch(&chat_id),
         rec,
         model: settings.model.clone().unwrap_or_default(),
-        picked,
         cancel,
         resume,
         tool_hook,
@@ -2530,7 +2693,9 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
     };
     let outcome = match mode {
         RunMode::Chat => Box::pin(agent.run()).await,
-        RunMode::Onboarding { prompt_version } => agent.run_onboarding(prompt_version).await,
+        RunMode::Onboarding { prompt_version } => {
+            Box::pin(agent.run_onboarding(prompt_version)).await
+        }
     }
     .unwrap_or(RunOutcome::Failed);
     // A store failure leaves the run cut off for the next repair (P1.5 R2, H38); `stopped` until then.

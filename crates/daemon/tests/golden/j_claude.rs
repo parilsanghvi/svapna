@@ -13,7 +13,7 @@ use svapna_dream::helping::short_hash;
 use svapna_protocol::Secret;
 use svapna_provider::clock::BoxFuture;
 
-use crate::args::{self, USAGE, Wish};
+use crate::args::{self, Most, USAGE, Wish};
 use crate::judge;
 use crate::mini;
 use crate::recording::{Answer, Call, Recording, Used};
@@ -443,7 +443,12 @@ fn c8_t31_which_model_a_run_is_for() {
         assert_eq!(own(args), Ok(wanted), "{args:?}");
     }
     let (_, rest) = own(&["--live", "--model", SONNET, "--max-tokens", "5"]).expect("a model");
-    assert_eq!(args::read(&rest), Ok(Wish::Live { most: 5 }));
+    assert_eq!(
+        args::read(&rest),
+        Ok(Wish::Live {
+            most: Most::Tokens(5)
+        })
+    );
     for bad in [
         &["--model"][..],
         &["--live", "--model"],

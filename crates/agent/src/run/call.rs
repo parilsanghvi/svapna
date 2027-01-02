@@ -14,8 +14,8 @@ use svapna_policy::{
 };
 use svapna_protocol::{
     AutoClass, AutoDegraded, AutoOutcome, AutoStage, BlockEntry, ChatEvent, ChatMode, JudgeCause,
-    OutsideLine, PermissionAnswer, PermissionAnswerResult, PromptStop, ReadOnlyReason, RulesState,
-    ScriptPin, ScriptView, ToolResultOutcome, Unheld,
+    OutsideLine, PermissionAnswer, PermissionAnswerResult, PermissionReason, PromptStop,
+    ReadOnlyReason, RulesState, ScriptPin, ScriptView, ToolResultOutcome, Unheld,
 };
 use svapna_provider::ToolOutcome;
 use tokio::sync::{oneshot, watch};
@@ -28,14 +28,16 @@ use crate::auto::scripts::{self, Hasher, Predicate, RunFile, ViewSources};
 use crate::auto::{self, EngineCall, Resolved, StoreMeter};
 use crate::gate;
 use crate::permit::{self, INIT_DECLINED, TARGET_CHANGED, USER_DENIED};
+use crate::plan;
 use crate::rules::RulesView;
 use crate::shell::{self, HeldKeys, RunRequest, Timeout};
 use crate::tools::files::Target;
 use crate::tools::outside_tools::{CALL_TOOL, FIND_TOOL};
 use crate::tools::paths::{PathError, RefusedEntry, Sandbox, is_secret_path};
+use crate::tools::propose_plan::plan_text;
 use crate::tools::{
-    self, EDIT_FILE, LIST, MEMORY_APPLIED, MEMORY_OPEN, READ_FILE, RUN_SHELL, SEARCH, ToolContext,
-    ToolRun, WRITE_FILE, edit, write,
+    self, EDIT_FILE, LIST, MEMORY_APPLIED, MEMORY_OPEN, PROPOSE_PLAN, READ_FILE, RUN_SHELL, SEARCH,
+    ToolContext, ToolRun, WRITE_FILE, edit, write,
 };
 use crate::workspace::scripts::ScriptGit;
 
@@ -88,6 +90,8 @@ struct Plan {
     context: Context,
     _held: Vec<RunFile>,
     login_off: bool,
+    /// Whether the user allowed this very call.
+    is_answered: bool,
 }
 
 impl Plan {
@@ -97,6 +101,7 @@ impl Plan {
             context: judged.context,
             _held: judged.files,
             login_off,
+            is_answered: false,
         }
     }
 }
@@ -124,8 +129,8 @@ struct PromptSpec {
     offers: Vec<PermissionAnswer>,
     /// The mode P5 judges the answer in.
     mode: Mode,
-    /// Raised while the chat is in Auto.
-    in_auto: bool,
+    /// The chat's mode when it was raised.
+    raised_in: ChatMode,
     key: String,
     /// G3's flag.
     git: bool,
@@ -267,10 +272,34 @@ async fn mode_left(watch: Option<watch::Receiver<ChatMode>>, from: ChatMode) {
     }
 }
 
+/// Resolves once the chat is in Plan (b7 MD4); never when nothing reports changes.
+async fn plan_began(watch: Option<watch::Receiver<ChatMode>>) {
+    let Some(mut rx) = watch else {
+        return std::future::pending().await;
+    };
+    if rx.wait_for(|mode| *mode == ChatMode::Plan).await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
+/// How a wait for an answer ended.
+enum Waited {
+    Answer(AnswerRequest),
+    /// The chat turned to Plan, which answers a file edit's prompt (b7 MD4).
+    Plan,
+    Nothing,
+}
+
+/// What a call gets that Plan refuses (b7 MD2).
+fn refused_in_plan(name: &str) -> Done {
+    failure(name, plan::REFUSED, "refused")
+}
+
 /// How an init offer ended (N2).
 enum Init {
     Ready(RunWorkspace),
     Declined,
+    Refused,
     Failed(String),
     Stopped,
 }
@@ -289,7 +318,11 @@ pub(super) fn model_copy(run: &ToolRun) -> ToolOutcome {
 
 /// The tools a read-only chat never runs (N1).
 fn writes(name: &str) -> bool {
-    matches!(name, EDIT_FILE | WRITE_FILE | RUN_SHELL)
+    is_edit(name) || name == RUN_SHELL
+}
+
+fn is_edit(name: &str) -> bool {
+    matches!(name, EDIT_FILE | WRITE_FILE)
 }
 
 pub(super) fn failure(name: &str, text: &str, what: &str) -> Done {
@@ -515,6 +548,8 @@ impl Loop {
         let started_at = self.rec.now_rfc3339();
         let started = self.clock.now();
         let done = match call.name.as_str() {
+            PROPOSE_PLAN => Some(self.unstored_plan(call)),
+            name if self.is_in_plan() && !plan::may_run(name) => Some(refused_in_plan(name)),
             MEMORY_OPEN | MEMORY_APPLIED => Box::pin(self.memory_call(call)).await,
             FIND_TOOL => Box::pin(self.find_outside(call)).await?,
             CALL_TOOL => Box::pin(self.call_outside(call)).await?,
@@ -575,6 +610,13 @@ impl Loop {
             .await
     }
 
+    /// What a `propose_plan` gets that stored no plan (b7 PL1, PL2).
+    fn unstored_plan(&self, call: &TurnCall) -> Done {
+        let why = plan_text(&call.args).err().filter(|_| self.is_in_plan());
+        let why = why.unwrap_or_else(|| plan::NOT_IN_PLAN.to_owned());
+        failure(&call.name, &why, "no plan")
+    }
+
     /// Checks of the arguments alone, before any verdict: edit and write sizes and texts (T2, T3), and a command that could never run (L7).
     fn argument_error(&self, call: &TurnCall) -> Option<Done> {
         let value = Value::Object(call.args.clone());
@@ -622,6 +664,7 @@ impl Loop {
                     Init::Declined => {
                         return Ok(Some(failure(&name, INIT_DECLINED, "read-only")));
                     }
+                    Init::Refused => return Ok(Some(refused_in_plan(&name))),
                     Init::Failed(message) => {
                         return Ok(Some(failure(&name, &message, "failed")));
                     }
@@ -639,10 +682,16 @@ impl Loop {
                 "invalid call",
             )));
         };
-        let plan = match self.decide(call, &action).await? {
-            Decided::Run(plan) => plan,
-            Decided::Done(done) => return Ok(Some(*done)),
-            Decided::Stopped => return Ok(None),
+        let plan = loop {
+            match self.decide(call, &action).await? {
+                // b7 MD4: the chat may have turned to Plan since this was decided.
+                Decided::Run(plan)
+                    if self.is_in_plan()
+                        && (is_edit(&name) || name == RUN_SHELL && !plan.is_answered) => {}
+                Decided::Run(plan) => break plan,
+                Decided::Done(done) => return Ok(Some(*done)),
+                Decided::Stopped => return Ok(None),
+            }
         };
         let mut done = self.execute(call, &plan).await;
         drop(plan);
@@ -813,6 +862,10 @@ impl Loop {
         loop {
             let chat = self.rec.chat_id.clone();
             let chat_mode = self.rec.sink.mode(&chat);
+            let in_plan = chat_mode == ChatMode::Plan;
+            if in_plan && is_edit(&call.name) {
+                return Ok(Decided::Done(Box::new(refused_in_plan(&call.name))));
+            }
             let in_auto = chat_mode == ChatMode::Auto;
             let causes = if in_auto {
                 self.degraded().await
@@ -851,11 +904,16 @@ impl Loop {
             let verdict = judged.verdict.clone();
             let offer = Self::offer_for(&call.name, &verdict, &judged.context).is_some();
             let git = in_auto && auto::git_named(action, &report);
+            let asks_in_plan = in_plan && call.name == RUN_SHELL;
             let spec = |stop: Option<PromptStop>| PromptSpec {
-                offers: auto::offers(stop.as_ref(), &verdict, offer, table),
+                offers: if asks_in_plan {
+                    vec![PermissionAnswer::AllowOnce, PermissionAnswer::Deny]
+                } else {
+                    auto::offers(stop.as_ref(), &verdict, offer, table)
+                },
                 stop,
                 mode,
-                in_auto,
+                raised_in: chat_mode,
                 key: key.clone(),
                 git,
                 g2: false,
@@ -868,6 +926,8 @@ impl Loop {
             let code_line = in_auto.then(|| AutoLine::new(code_step, &key, &verdict.evidence));
             let decision = match verdict.decision {
                 Decision::Judge if !live => Decision::Ask,
+                // b7 MD3: no allow rule lets a command run in Plan.
+                Decision::Allow if asks_in_plan => Decision::Ask,
                 d => d,
             };
             if decision == Decision::Deny {
@@ -1010,7 +1070,7 @@ impl Loop {
                 () = mode_left(watch, chat_mode) => None,
                 outcome = judging => Some(outcome),
             };
-            let Some(outcome) = outcome else {
+            let Some(outcome) = outcome.filter(|_| !self.is_in_plan()) else {
                 continue;
             };
             self.log_judge_calls(call, &input, &outcome).await;
@@ -1180,7 +1240,7 @@ impl Loop {
             offers: auto::offers(Some(&stop), &verdict, offer, table),
             stop: Some(stop),
             mode: Mode::Ask,
-            in_auto: true,
+            raised_in: ChatMode::Auto,
             key: key.to_owned(),
             git,
             g2: false,
@@ -1276,6 +1336,33 @@ impl Loop {
         }
     }
 
+    /// As [`Self::wait_answer`], for a file edit's prompt, which a switch to Plan answers (b7 MD4).
+    async fn wait_edit_answer(&self, rx: oneshot::Receiver<AnswerRequest>) -> Waited {
+        let watch = self.rec.sink.mode_watch(&self.rec.chat_id);
+        tokio::select! {
+            biased;
+            () = self.cancel.cancelled() => Waited::Nothing,
+            () = plan_began(watch) => Waited::Plan,
+            answer = rx => answer.map_or(Waited::Nothing, Waited::Answer),
+        }
+    }
+
+    async fn wait_for(&self, name: &str, rx: oneshot::Receiver<AnswerRequest>) -> Waited {
+        if is_edit(name) {
+            return self.wait_edit_answer(rx).await;
+        }
+        let answer = self.wait_answer(rx).await;
+        answer.map_or(Waited::Nothing, Waited::Answer)
+    }
+
+    /// Folds a file edit's prompt that the switch to Plan answered (b7 MD4).
+    async fn fold_ask(&mut self, ask_id: &str) -> Result<(), Fault> {
+        let event = ChatEvent::PermissionCancelled {
+            ask_id: ask_id.to_owned(),
+        };
+        self.end_ask(event, ask_id).await
+    }
+
     /// Stores the record that ends a prompt, then lets the daemon drop it (A2, A3, A4).
     pub(super) async fn end_ask(&mut self, event: ChatEvent, ask_id: &str) -> Result<(), Fault> {
         let seq = self.rec.put(event, Map::new()).await?;
@@ -1293,9 +1380,15 @@ impl Loop {
         ask_id: &str,
         offers: Vec<PermissionAnswer>,
     ) -> Result<Option<oneshot::Receiver<AnswerRequest>>, Fault> {
+        let narrows_in_plan = matches!(
+            &event,
+            ChatEvent::PermissionAsked { tool, gate_check: None, .. }
+                if matches!(tool.as_str(), RUN_SHELL | CALL_TOOL)
+        );
         let Some(rx) = self.rec.sink.open_ask(
             &self.rec.chat_id,
             OpenAsk {
+                narrows_in_plan,
                 ask_id: ask_id.to_owned(),
                 always_allow: offers.contains(&PermissionAnswer::AlwaysAllow),
                 offers,
@@ -1461,7 +1554,7 @@ impl Loop {
             .get("description")
             .and_then(Value::as_str)
             .map(str::to_owned);
-        let (views, shown) = if spec.in_auto {
+        let (views, shown) = if spec.raised_in == ChatMode::Auto {
             let paths = unpinned_paths(&judged.verdict);
             self.script_views(paths, judged.files, judged.context.workspace)
                 .await
@@ -1474,7 +1567,14 @@ impl Loop {
             call_id: call.call_id.clone(),
             tool: name.clone(),
             summary,
-            reasons: permit::reason_kinds(&verdict),
+            reasons: if spec.raised_in == ChatMode::Plan && name == RUN_SHELL {
+                let asks = permit::ask_kinds(&verdict).into_iter();
+                std::iter::once(PermissionReason::PlanMode)
+                    .chain(asks)
+                    .collect()
+            } else {
+                permit::reason_kinds(&verdict)
+            },
             description,
             always_allow: offer.as_ref().map(ToString::to_string),
             offers: spec.offers.clone(),
@@ -1494,8 +1594,13 @@ impl Loop {
                 .run,
             ));
         };
-        let Some(request) = self.wait_answer(rx).await else {
-            return self.unanswered(&name, &ask_id).await;
+        let request = match self.wait_for(&name, rx).await {
+            Waited::Answer(request) => request,
+            Waited::Plan => {
+                self.fold_ask(&ask_id).await?;
+                return Ok(Asked::Fail(refused_in_plan(&name).run));
+            }
+            Waited::Nothing => return self.unanswered(&name, &ask_id).await,
         };
         let answer = request.answer;
         let finish = |rule_saved: Option<bool>| PermissionAnswerResult { rule_saved };
@@ -1504,8 +1609,8 @@ impl Loop {
             spec.stop,
             Some(PromptStop::DeniedInTask {} | PromptStop::BlockedInTask {})
         );
-        let key =
-            (spec.in_auto || c6 || answer == PermissionAnswer::Deny).then(|| spec.key.clone());
+        let key = (spec.raised_in == ChatMode::Auto || c6 || answer == PermissionAnswer::Deny)
+            .then(|| spec.key.clone());
         let answered =
             |rule_id: Option<String>, pins: Option<Vec<ScriptPin>>| ChatEvent::PermissionAnswered {
                 ask_id: ask_id.clone(),
@@ -1519,7 +1624,7 @@ impl Loop {
             let _ = request.reply.send(finish(None));
             return Ok(Asked::Fail(failure(&name, USER_DENIED, "denied").run));
         }
-        let mode = if spec.in_auto {
+        let mode = if spec.raised_in == ChatMode::Auto {
             spec.mode
         } else {
             match self.rec.sink.mode(&self.rec.chat_id) {
@@ -1590,8 +1695,10 @@ impl Loop {
         }
         let g2 = spec.g2 && answer == PermissionAnswer::AllowOnce;
         let auto_now = self.rec.sink.mode(&self.rec.chat_id) == ChatMode::Auto;
-        let login_off = !g2 && (spec.in_auto || auto_now);
-        Ok(Asked::Run(Box::new(Plan::of(again, login_off))))
+        let login_off = !g2 && (spec.raised_in == ChatMode::Auto || auto_now);
+        let mut plan = Plan::of(again, login_off);
+        plan.is_answered = true;
+        Ok(Asked::Run(Box::new(plan)))
     }
 
     /// O3 W3: an allowed write to the project's config is a task fact, stored before the action runs.
@@ -1658,11 +1765,20 @@ impl Loop {
                 "no one can answer the offer to initialise git here".to_owned(),
             ));
         };
-        let Some(request) = self.wait_answer(rx).await else {
-            return Ok(match self.unanswered(&call.name, &ask_id).await? {
-                Asked::Stopped => Init::Stopped,
-                _ => Init::Failed("the offer to initialise git ended without an answer".to_owned()),
-            });
+        let request = match self.wait_for(&call.name, rx).await {
+            Waited::Answer(request) => request,
+            Waited::Plan => {
+                self.fold_ask(&ask_id).await?;
+                return Ok(Init::Refused);
+            }
+            Waited::Nothing => {
+                return Ok(match self.unanswered(&call.name, &ask_id).await? {
+                    Asked::Stopped => Init::Stopped,
+                    _ => Init::Failed(
+                        "the offer to initialise git ended without an answer".to_owned(),
+                    ),
+                });
+            }
         };
         let answer = request.answer;
         self.end_ask(

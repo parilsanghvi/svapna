@@ -58,7 +58,7 @@ fn t08_t09_finish_task() {
     assert!(!d.parameters.to_string().contains("null"));
 }
 
-/// T-O0P-10 (OQ7): the same tools in the same order, and every other declaration byte for byte as before.
+/// T-O0P-10 (OQ7): the same tools in the same order, with b7 PL1's `propose_plan` after them, and every other declaration byte for byte as before.
 #[test]
 fn t10_the_others_unchanged() {
     let all = declarations();
@@ -72,12 +72,13 @@ fn t10_the_others_unchanged() {
             "edit_file",
             "write_file",
             "run_shell",
-            "finish_task"
+            "finish_task",
+            "propose_plan"
         ]
     );
     let now: Vec<String> = all
         .iter()
-        .filter(|d| d.name != "finish_task")
+        .filter(|d| !["finish_task", "propose_plan"].contains(&d.name.as_str()))
         .map(|d| json!([d.name, d.description, d.parameters]).to_string())
         .collect();
     let before: Vec<&str> = BEFORE.lines().collect();

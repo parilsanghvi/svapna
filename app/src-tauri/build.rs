@@ -15,6 +15,7 @@ const COMMANDS: &[&str] = &[
     "pick_folder",
     "open_url",
     "notify_waiting",
+    "hold_close",
 ];
 
 const TEST_SEAM_COMMANDS: &[&str] = &[
@@ -29,6 +30,7 @@ const TEST_SEAM_COMMANDS: &[&str] = &[
     "pick_folder",
     "open_url",
     "notify_waiting",
+    "hold_close",
     "test_drop_connection",
 ];
 

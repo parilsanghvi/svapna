@@ -9,6 +9,7 @@ pub mod gate;
 pub mod history;
 pub mod memory;
 pub mod permit;
+pub mod plan;
 pub mod project_config;
 pub mod prompt;
 pub mod records;

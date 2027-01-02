@@ -1,0 +1,67 @@
+{
+  "real": [
+    {
+      "model": "gemini-helium",
+      "levels": ["minimal", "low", "medium", "high", "xhigh"],
+      "defaultLevel": "high"
+    },
+    {
+      "model": "gemini-4-hydrogen",
+      "levels": ["low", "medium", "high", "xhigh"],
+      "defaultLevel": "high"
+    },
+    {
+      "model": "claude-opus-5-6",
+      "levels": ["low", "medium", "high", "xhigh", "max"],
+      "defaultLevel": "medium"
+    },
+    {
+      "model": "claude-sonnet-5-6",
+      "levels": ["low", "medium", "high", "xhigh", "max"],
+      "defaultLevel": "medium"
+    },
+    {
+      "model": "claude-haiku-5-5",
+      "levels": ["low", "medium", "high", "xhigh", "max"],
+      "defaultLevel": "medium"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "levels": ["low", "medium", "high", "xhigh", "max"],
+      "defaultLevel": "high"
+    }
+  ],
+  "made": [
+    { "model": "made-two", "levels": ["low", "high"], "defaultLevel": "low" },
+    { "model": "made-high", "levels": ["high", "max"], "defaultLevel": "max" },
+    { "model": "made-mixed", "levels": ["high", "low"], "defaultLevel": "high" }
+  ],
+  "rows": [
+    { "model": "gemini-helium", "pick": null, "level": "high" },
+    { "model": "gemini-helium", "pick": "minimal", "level": "minimal" },
+    { "model": "gemini-helium", "pick": "xhigh", "level": "xhigh" },
+    { "model": "gemini-helium", "pick": "max", "level": "xhigh" },
+    { "model": "gemini-helium", "pick": "turbo", "level": "high" },
+    { "model": "gemini-helium", "pick": "", "level": "high" },
+    { "model": "gemini-4-hydrogen", "pick": "minimal", "level": "high" },
+    { "model": "gemini-4-hydrogen", "pick": "max", "level": "xhigh" },
+    { "model": "claude-opus-5-6", "pick": null, "level": "medium" },
+    { "model": "claude-opus-5-6", "pick": "minimal", "level": "medium" },
+    { "model": "claude-opus-5-6", "pick": "max", "level": "max" },
+    { "model": "claude-sonnet-5-6", "pick": null, "level": "medium" },
+    { "model": "claude-sonnet-5-6", "pick": "max", "level": "max" },
+    { "model": "claude-sonnet-5-6", "pick": "HIGH", "level": "medium" },
+    { "model": "claude-haiku-5-5", "pick": "minimal", "level": "medium" },
+    { "model": "claude-haiku-5-5", "pick": "max", "level": "max" },
+    { "model": "claude-fable-5-2", "pick": null, "level": "high" },
+    { "model": "claude-fable-5-2", "pick": "minimal", "level": "high" },
+    { "model": "made-two", "pick": "medium", "level": "low" },
+    { "model": "made-two", "pick": "xhigh", "level": "high" },
+    { "model": "made-two", "pick": "minimal", "level": "low" },
+    { "model": "made-high", "pick": "medium", "level": "max" },
+    { "model": "made-mixed", "pick": "medium", "level": "low" },
+    { "model": "gemini-9-unlisted", "pick": null, "level": null },
+    { "model": "gemini-9-unlisted", "pick": "high", "level": null },
+    { "model": "claude-unknown-9", "pick": "high", "level": null }
+  ]
+}

@@ -15,6 +15,8 @@ pub enum ChatMode {
     AcceptEdits,
     /// The agent acts without asking within code limits and a model judge (A3 M1).
     Auto,
+    /// The agent reads and proposes a plan: file edits are refused, and every command asks (b7 MD1).
+    Plan,
 }
 
 /// One kind of reason behind a verdict (P2.1 V1), as a prompt lists it.
@@ -60,6 +62,8 @@ pub enum PermissionReason {
     AutoJudge,
     /// A run of a file neither in the starting snapshot nor pinned (A1 O3).
     UnpinnedRun,
+    /// The chat is in Plan, where every command asks (b7 MD3).
+    PlanMode,
 }
 
 /// The user's answer to a prompt (P2.4 A3).

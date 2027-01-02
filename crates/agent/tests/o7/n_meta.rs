@@ -62,6 +62,7 @@ fn t01_the_scanners() {
         "permissionAsked",
         "permissionAnswered",
         "modeChanged",
+        "thinkingLevelChanged",
     ] {
         assert!(scan::num(&[json!({ "type": kind })]).is_err(), "{kind}");
     }

@@ -19,7 +19,7 @@ use svapna_winsys::fsinfo;
 
 pub(crate) use book::{ANSWERED_FIELDS, STARTED_FIELDS, started_fields};
 pub use book::{
-    GateBook, GateCard, GateEnd, GatePass, GateRun, answered_fields, denied_layers,
+    GateBook, GateCard, GateEnd, GatePass, GateRun, HeldTree, answered_fields, denied_layers,
     mark_done_answer, mirror, task_gate,
 };
 pub use completion::{

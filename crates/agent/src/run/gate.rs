@@ -141,7 +141,7 @@ impl Loop {
         }
         let cancel = Arc::new(CancelToken::new());
         let run = self
-            .start_gate(call, &config, view.hash.as_deref(), &cancel)
+            .start_gate(call, &config, view.hash.as_deref(), &before.tree, &cancel)
             .await?;
         let mut going = Running {
             run,
@@ -194,6 +194,7 @@ impl Loop {
         call: &TurnCall,
         config: &ProjectConfig,
         hash: Option<&str>,
+        tree: &TakenTree,
         cancel: &Arc<CancelToken>,
     ) -> Result<u32, Fault> {
         let run = self.rec.history.gate().next_run(&self.rec.task_id);
@@ -205,6 +206,10 @@ impl Loop {
             config.gate_retries,
             config.escalation,
             &self.rec.now_rfc3339(),
+            &gate::HeldTree {
+                id: tree.tree().to_owned(),
+                files: u32::try_from(tree.changes.len()).unwrap_or(u32::MAX),
+            },
         );
         self.rec
             .put(
