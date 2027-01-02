@@ -8,6 +8,7 @@ import type { BringBackHeldReason } from "../generated/BringBackHeldReason";
 import type { CatchUpSkipReason } from "../generated/CatchUpSkipReason";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatMode } from "../generated/ChatMode";
+import type { ChatPicture } from "../generated/ChatPicture";
 import type { DeclineStop } from "../generated/DeclineStop";
 import type { GateCardAnswer } from "../generated/GateCardAnswer";
 import type { GateChange } from "../generated/GateChange";
@@ -48,6 +49,9 @@ import type { JsonValue } from "../generated/serde_json/JsonValue";
 import { GATE_COPY, type GateProgress, ONBOARDING_COPY } from "./copy";
 import { END_CHECK_NOT_READY, checkOffCopy } from "./modelCopy";
 
+// b8 ST8: a picture of a message; its entry stays when it is deleted.
+export type SentPicture = ChatPicture & { isDeleted?: true };
+
 // `at` is when it was stored, or when an answer began; absent for older events (UI-2 TM1).
 export type Row = RowBody & { at?: string };
 
@@ -56,6 +60,7 @@ type RowBody =
       kind: "user";
       id: string;
       spans: UserMessageSpan[];
+      pictures?: SentPicture[];
       startsTask: boolean;
       taskId: string | null;
     }
@@ -366,6 +371,9 @@ export interface ChatView {
   folderLine: string | null;
   pickedUp: boolean;
   justMoved: boolean;
+  // The row of each picture, and the deleted ones whose file is still there (b8 ST8).
+  pictureRows: Record<string, string>;
+  picturesHeld: Record<string, true>;
 }
 
 export function emptyView(chatId: string): ChatView {
@@ -395,6 +403,8 @@ export function emptyView(chatId: string): ChatView {
     folderLine: null,
     pickedUp: false,
     justMoved: false,
+    pictureRows: {},
+    picturesHeld: {},
   };
 }
 
@@ -599,14 +609,38 @@ function applyBody(
   const id = `s${String(seq)}`;
   const v = { ...view, lastSeq: seq };
   switch (event.type) {
-    case "userMessage":
-      return push({ ...endPlans(endCards(v, null)), gate: null }, id, {
+    case "userMessage": {
+      const pictures = event.pictures ?? [];
+      const rows = pictures.map((p) => [p.id, id] as const);
+      const pictureRows = { ...v.pictureRows, ...Object.fromEntries(rows) };
+      const ended = { ...endPlans(endCards(v, null)), gate: null, pictureRows };
+      return push(ended, id, {
         kind: "user",
         id,
         spans: event.spans,
+        ...(pictures.length > 0 ? { pictures } : {}),
         startsTask: false,
         taskId: null,
       });
+    }
+    case "pictureDeleted": {
+      const held =
+        v.replayTo !== null && seq > v.replayTo
+          ? { picturesHeld: { ...v.picturesHeld, [event.id]: true as const } }
+          : {};
+      return update({ ...v, ...held }, v.pictureRows[event.id] ?? "", (row) =>
+        row.kind === "user" && row.pictures !== undefined
+          ? {
+              ...row,
+              pictures: row.pictures.map((p) =>
+                p.id === event.id ? { ...p, isDeleted: true } : p,
+              ),
+            }
+          : row,
+      );
+    }
+    case "pictureFileGone":
+      return view;
     case "textDelta": {
       const key = `t:${event.messageId}:${String(event.partIndex)}`;
       if (placeOf(v, key) === undefined) {

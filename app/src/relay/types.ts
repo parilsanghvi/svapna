@@ -1,4 +1,5 @@
 // The window's only way to the daemon: the relay's commands (P1.6 A2). A fake relay for tests implements this interface.
+import type { ChatAddPictureResult } from "../generated/ChatAddPictureResult";
 import type { ConfigWarningParams } from "../generated/ConfigWarningParams";
 import type { HelloResult } from "../generated/HelloResult";
 import type { UsageTotalsParams } from "../generated/UsageTotalsParams";
@@ -113,6 +114,10 @@ export const ALLOWED_METHODS = [
   "dream.report",
   "dream.startFresh",
   "chat.deletePreview",
+  "chat.addPicture",
+  "chat.dropPicture",
+  "chat.deletePicture",
+  "chat.picture",
 ] as const;
 
 export type AllowedMethod = (typeof ALLOWED_METHODS)[number];
@@ -162,6 +167,17 @@ export interface FolderDroppedItem {
   slow: boolean;
 }
 
+// b8 IN3: dropped or picked files by a token, without a path; each of them can be added once.
+export interface PictureSet {
+  token: number;
+  count: number;
+}
+
+export interface PicturesDroppedItem {
+  kind: "picturesDropped";
+  set: PictureSet;
+}
+
 // b4 NT4: the window was asked to close while notes weren't sent.
 export interface CloseHeldItem {
   kind: "closeHeld";
@@ -176,6 +192,7 @@ export type BatchItem =
   | WaitingClickedItem
   | FolderDragItem
   | FolderDroppedItem
+  | PicturesDroppedItem
   | CloseHeldItem;
 
 export interface EventBatch {
@@ -213,6 +230,12 @@ export interface Relay {
   // A4 W1, W2: Rust shows one notification per id, never while the window is focused.
   notifyWaiting(pendingAskId: string): Promise<void>;
   holdClose(hold: HoldClose): Promise<void>;
+  pickPictures(): Promise<PictureSet | null>;
+  addDroppedPicture(
+    token: number,
+    index: number,
+    chatId: string,
+  ): Promise<ChatAddPictureResult>;
 }
 
 export function isRelayError(e: unknown): e is RelayError {

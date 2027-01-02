@@ -281,6 +281,8 @@ class SpeedRelay implements Relay {
   openUrl = () => Promise.resolve();
   notifyWaiting = () => Promise.resolve();
   holdClose = () => Promise.resolve();
+  pickPictures = () => Promise.resolve(null);
+  addDroppedPicture = () => Promise.reject(new Error("no pictures here"));
 }
 
 const root = document.getElementById("root");

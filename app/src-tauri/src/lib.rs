@@ -1,6 +1,7 @@
 //! The svapna desktop app: a thin relay to the daemon (P1.6 A1 to A9) and the window it serves.
 
 pub mod hold;
+pub mod pictures;
 pub mod relay;
 
 use std::path::{Path, PathBuf};
@@ -25,7 +26,7 @@ use tauri::{
 use tauri_plugin_notification::NotificationExt;
 
 /// The window commands, the only ones the window may call (A2, A4); `build.rs` declares the same list.
-pub const COMMANDS: [&str; 12] = [
+pub const COMMANDS: [&str; 14] = [
     "daemon_request",
     "set_key",
     "daemon_status",
@@ -38,6 +39,8 @@ pub const COMMANDS: [&str; 12] = [
     "open_url",
     "notify_waiting",
     "hold_close",
+    "pick_pictures",
+    "add_dropped_picture",
 ];
 
 const MAIN_WINDOW: &str = "main";
@@ -115,6 +118,19 @@ impl Dialogs for NativeDialogs {
                 .pick_folder()
                 .await
                 .map(|f| f.path().display().to_string())
+        })
+    }
+
+    fn pick_pictures(&self) -> BoxFuture<'_, Vec<PathBuf>> {
+        let mut dialog = rfd::AsyncFileDialog::new()
+            .set_title("Add pictures to the message")
+            .add_filter("Pictures", &["png", "jpg", "jpeg"]);
+        if let Some(window) = self.window() {
+            dialog = dialog.set_parent(&window);
+        }
+        Box::pin(async move {
+            let files = dialog.pick_files().await.unwrap_or_default();
+            files.iter().map(|f| f.path().to_owned()).collect()
         })
     }
 }
@@ -311,6 +327,21 @@ fn hold_close(closing: State<'_, Arc<CloseHold>>, window: WebviewWindow, hold: H
     }
 }
 
+#[tauri::command]
+async fn pick_pictures(relay: State<'_, Arc<Relay>>) -> Result<Option<Value>, RelayError> {
+    Ok(relay.pick_pictures().await)
+}
+
+#[tauri::command]
+async fn add_dropped_picture(
+    relay: State<'_, Arc<Relay>>,
+    token: u64,
+    index: usize,
+    chat_id: String,
+) -> Result<Value, RelayError> {
+    relay.add_dropped_picture(token, index, &chat_id).await
+}
+
 #[cfg(feature = "test-seam")]
 #[tauri::command]
 #[expect(
@@ -371,7 +402,7 @@ fn on_drag(event: &DragDropEvent, relay: &Arc<Relay>) {
             let (paths, relay) = (paths.clone(), Arc::clone(relay));
             tauri::async_runtime::spawn(async move {
                 relay
-                    .folder_dropped(move || relay::dropped_folder(&paths))
+                    .folder_dropped(move || relay::what_dropped(paths))
                     .await;
             });
         }
@@ -455,6 +486,8 @@ pub fn run() {
             open_url,
             notify_waiting,
             hold_close,
+            pick_pictures,
+            add_dropped_picture,
             #[cfg(feature = "test-seam")]
             test_drop_connection,
         ])

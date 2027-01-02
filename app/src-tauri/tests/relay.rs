@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use svapna_app_lib::relay::{
-    BoxFuture, Clock, Connector, Dialogs, EventSink, Opener, QuitOutcome, Relay, RelayParts,
+    BoxFuture, Clock, Connector, Dialogs, EventSink, Found, Opener, QuitOutcome, Relay, RelayParts,
     dropped_folder,
 };
 use svapna_daemon_lib::provider::{KeyStore as _, MemoryKeyStore, TokioClock};
@@ -196,6 +196,10 @@ impl Dialogs for TestDialogs {
     fn pick_folder(&self) -> BoxFuture<'_, Option<String>> {
         let f = lock(&self.folder).clone();
         Box::pin(async move { f })
+    }
+
+    fn pick_pictures(&self) -> BoxFuture<'_, Vec<PathBuf>> {
+        Box::pin(async { Vec::new() })
     }
 }
 
@@ -2620,9 +2624,11 @@ async fn t_b1_34_the_drags_events() {
     until("over", || drops(&r.sink) == [over(true)]).await;
     r.relay.folder_drag(false);
     until("left", || drops(&r.sink).len() == 2).await;
-    r.relay.folder_dropped(|| Some(r"C:\work".to_owned())).await;
+    r.relay
+        .folder_dropped(|| Found::Folder(r"C:\work".to_owned()))
+        .await;
     until("a folder", || drops(&r.sink).len() == 3).await;
-    r.relay.folder_dropped(|| None).await;
+    r.relay.folder_dropped(|| Found::Other).await;
     until("no folder", || drops(&r.sink).len() == 4).await;
     let told = [
         over(true),
@@ -2637,8 +2643,10 @@ async fn t_b1_34_the_drags_events() {
     for on in [true, false, true, false] {
         held.relay.folder_drag(on);
     }
-    held.relay.folder_dropped(|| None).await;
-    held.relay.folder_dropped(|| Some("C:\\b".to_owned())).await;
+    held.relay.folder_dropped(|| Found::Other).await;
+    held.relay
+        .folder_dropped(|| Found::Folder("C:\\b".to_owned()))
+        .await;
     assert_eq!(drops(&held.sink), Vec::<Value>::new());
     let first = lock(&held.sink.batches)[0]["batchId"].as_u64().expect("id");
     held.relay.ack(first);
@@ -2688,7 +2696,7 @@ async fn t_b1_45_a_folder_that_does_not_answer() {
     let check = tokio::spawn(async move {
         let late = move || {
             let _ = wait.recv();
-            Some(r"\\silent\share".to_owned())
+            Found::Folder(r"\\silent\share".to_owned())
         };
         relay.folder_dropped(late).await;
     });
@@ -2723,13 +2731,13 @@ async fn t_b1_46_only_the_latest_drop_counts() {
         let first = tokio::spawn(async move {
             let late = move || {
                 let _ = wait.recv();
-                Some(r"C:\first".to_owned())
+                Found::Folder(r"C:\first".to_owned())
             };
             relay.folder_dropped(late).await;
         });
         until("the first check runs", || clock.sleeping()).await;
         r.relay
-            .folder_dropped(|| Some(r"C:\second".to_owned()))
+            .folder_dropped(|| Found::Folder(r"C:\second".to_owned()))
             .await;
         let second = [dropped(Some(r"C:\second"), false)];
         until("the second", || drops(&r.sink) == second).await;

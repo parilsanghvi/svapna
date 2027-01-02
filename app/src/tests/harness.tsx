@@ -7,6 +7,7 @@ import {
   screen,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, vi } from "vitest";
+import type { ChatAddPictureResult } from "../generated/ChatAddPictureResult";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatInfo } from "../generated/ChatInfo";
 import type { ChatState } from "../generated/ChatState";
@@ -24,6 +25,7 @@ import type {
   DaemonStatus,
   EventBatch,
   HoldClose,
+  PictureSet,
   Relay,
   RelayError,
 } from "../relay/types";
@@ -352,6 +354,21 @@ export class FakeRelay implements Relay {
   notifyWaiting(pendingAskId: string): Promise<void> {
     this.calls.push({ cmd: "notify_waiting", params: { pendingAskId } });
     return Promise.resolve();
+  }
+
+  pickPictures(): Promise<PictureSet | null> {
+    this.calls.push({ cmd: "pick_pictures" });
+    return Promise.resolve(null);
+  }
+
+  addDroppedPicture(
+    token: number,
+    index: number,
+    chatId: string,
+  ): Promise<ChatAddPictureResult> {
+    const params = { token, index, chatId };
+    this.calls.push({ cmd: "add_dropped_picture", params });
+    return Promise.reject(rpcError(-32602, "notAPicture"));
   }
 }
 

@@ -1805,6 +1805,153 @@ input[type="checkbox"] {
   color: var(--danger);
 }
 
+.box-pictures {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-4);
+  margin: 0;
+  padding: 0;
+}
+
+.box-picture {
+  position: relative;
+  box-sizing: border-box;
+  width: 48px;
+  height: 48px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.box-picture > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: inherit;
+}
+
+.box-picture.reading {
+  border-style: dashed;
+  border-color: var(--border-field);
+}
+
+.box-picture.reading > img {
+  opacity: 0.4;
+}
+
+.picture-number {
+  position: absolute;
+  left: var(--space-0-5);
+  bottom: var(--space-0-5);
+  min-width: 1lh;
+  padding: 0 var(--space-1);
+  font-size: 11px;
+  line-height: 14px;
+  text-align: center;
+  color: var(--bg);
+  background: var(--text);
+  border-radius: var(--radius-sm);
+}
+
+.composer .picture-out {
+  position: absolute;
+  top: calc(var(--hit-min) / -2 + 2px);
+  right: calc(var(--hit-min) / -2 + 2px);
+  display: grid;
+  place-items: center;
+  width: var(--hit-min);
+  height: var(--hit-min);
+  padding: 0;
+  background: transparent;
+  border: none;
+}
+
+.composer .picture-out > .icon {
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  padding: 2px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-field);
+  border-radius: 50%;
+}
+
+.composer .picture-out:hover:enabled > .icon {
+  background: var(--selected);
+}
+
+.picture-note {
+  margin: 0;
+  padding: var(--space-1) var(--space-0-5) 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.picture-stop {
+  color: var(--text);
+}
+
+.queued-pictures {
+  flex: none;
+}
+
+.sent-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-1) 0 var(--space-2);
+  white-space: normal;
+}
+
+.sent-pictures > button.sent-picture {
+  display: block;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: var(--hit-min);
+  min-height: var(--hit-min);
+  padding: 0;
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  opacity: 1;
+}
+
+.sent-picture > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.picture-gone {
+  width: 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* The note would only flash when the file goes at once. */
+.picture-held {
+  animation: show-late 1s step-end;
+}
+
+.card:has(> .large-picture) {
+  box-sizing: border-box;
+  width: fit-content;
+  min-width: min(var(--card-width), 90%);
+  max-width: 94%;
+}
+
+.large-picture > img {
+  display: block;
+  max-width: 100%;
+  max-height: max(8rem, calc(100vh - 13rem));
+  margin: 0 auto var(--space-3);
+}
+
 .composer-error {
   color: var(--danger);
   font-size: var(--text-xs);

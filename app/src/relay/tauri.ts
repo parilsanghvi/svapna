@@ -1,10 +1,12 @@
 // The Tauri implementation of the relay interface: commands through invoke, events through one Channel (P1.6 A2, A3).
 import { Channel, invoke } from "@tauri-apps/api/core";
+import type { ChatAddPictureResult } from "../generated/ChatAddPictureResult";
 import type {
   AllowedMethod,
   DaemonStatus,
   EventBatch,
   HoldClose,
+  PictureSet,
   Relay,
 } from "./types";
 
@@ -36,5 +38,12 @@ export function tauriRelay(): Relay {
       ),
     holdClose: (hold: HoldClose) =>
       invoke<undefined>("hold_close", { hold }).then(() => undefined),
+    pickPictures: () => invoke<PictureSet | null>("pick_pictures"),
+    addDroppedPicture: (token: number, index: number, chatId: string) =>
+      invoke<ChatAddPictureResult>("add_dropped_picture", {
+        token,
+        index,
+        chatId,
+      }),
   };
 }

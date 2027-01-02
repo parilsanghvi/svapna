@@ -22,6 +22,8 @@ tauri-build = { version = "2.8.0", features = [] }
 test-seam = []
 
 [dependencies]
+# A dropped picture on its way to the daemon (b8 WA1).
+base64 = "0.23.1"
 # Opens http(s) links and the diagnostics log with the system's default handler (P1.6 A5, A2).
 open = "5.4.5"
 # The native folder picker and confirmations, run in Rust (P1.6 A2, A6).

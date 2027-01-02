@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import type { BringBackClash } from "../src/generated/BringBackClash";
 import type { ChatEvent } from "../src/generated/ChatEvent";
 import type { ChatDeletePreviewResult } from "../src/generated/ChatDeletePreviewResult";
+import type { ChatSubscribeResult } from "../src/generated/ChatSubscribeResult";
 import type { ChatSearchResult } from "../src/generated/ChatSearchResult";
 import type { FoundLine } from "../src/generated/FoundLine";
 import type { ChatInfo } from "../src/generated/ChatInfo";
@@ -35,6 +36,13 @@ import {
 import { soon, tellWhenReady } from "./ready";
 import { STATES } from "./states";
 import { planEvents } from "./plan";
+import {
+  HELD_PICTURES,
+  PictureWorld,
+  isPictures,
+  pictureEvents,
+  setUpPictures,
+} from "./pictures";
 import { DreamWorld, dreamChats, dreamEvents, isDreams } from "./dreams";
 import { MemoryWorld, isMemory, memoryChats, memoryTasks } from "./memory";
 
@@ -128,6 +136,7 @@ const busy =
     "status-long",
     "long-content",
     "stage1-running",
+    "pictures-worst",
   ].includes(scenario) || scenario.startsWith("ask-tall");
 const NOTES_IN = {
   "changes-note": 1,
@@ -1427,6 +1436,9 @@ function events(): ChatEvent[] {
   if (inFolder) {
     return folderEvents(scenario);
   }
+  if (isPictures(scenario)) {
+    return pictureEvents(scenario);
+  }
   if (scenario.startsWith("clash-")) {
     return clashEvents();
   }
@@ -2054,6 +2066,10 @@ class MockRelay implements Relay {
     if (isMemory(scenario) && method.startsWith("memory.")) {
       return world.request(method, params);
     }
+    const pictured = pictures.request(method, params);
+    if (pictured !== undefined) {
+      return pictured;
+    }
     const dreamt = dreams?.request(method, params);
     if (dreamt !== undefined) {
       return dreamt;
@@ -2064,6 +2080,7 @@ class MockRelay implements Relay {
           chats,
           autoAvailability: "on",
           shell: "gitBash",
+          pictureModels: scenario === "pictures-blind" ? [] : ["gemini-helium"],
         });
       case "provider.hasKey":
         return Promise.resolve({ hasKey: scenario !== "key" });
@@ -2199,7 +2216,7 @@ class MockRelay implements Relay {
   }: {
     chatId: string;
     afterSeq?: number;
-  }): { lastSeq: number } {
+  }): ChatSubscribeResult {
     if (chatId !== (onboarding ? "ob" : "c1")) {
       return { lastSeq: 0 };
     }
@@ -2322,7 +2339,10 @@ class MockRelay implements Relay {
           : []),
       ]);
     });
-    return { lastSeq: list.length };
+    return {
+      lastSeq: list.length,
+      ...(scenario === "pictures-kinds" ? { picturesHeld: HELD_PICTURES } : {}),
+    };
   }
 
   setKey(): Promise<void> {
@@ -2450,6 +2470,12 @@ class MockRelay implements Relay {
   holdClose(): Promise<void> {
     return Promise.resolve();
   }
+  pickPictures(): Promise<null> {
+    return Promise.resolve(null);
+  }
+  addDroppedPicture(): Promise<never> {
+    return Promise.reject(new Error("no pictures here"));
+  }
   notifyWaiting(): Promise<void> {
     return Promise.resolve();
   }
@@ -2526,6 +2552,7 @@ const root = document.getElementById("root");
 if (root === null) {
   throw new Error("preview/index.html has no #root element");
 }
+const pictures = new PictureWorld();
 const relay = new MockRelay();
 const world = new MemoryWorld(scenario, (method, params) => {
   relay.push([note(method, params)]);
@@ -2670,6 +2697,26 @@ if (scenario === "newest") {
         },
       ]);
     }, 200);
+  });
+}
+if (isPictures(scenario)) {
+  soon(300, () => {
+    setUpPictures(scenario, store, (pending) => {
+      const queued = { chatId: "c1", pending, returned: [], notice: null };
+      relay.push([note("chat.queueChanged", queued)]);
+    });
+  });
+}
+if (["pictures-large", "pictures-delete"].includes(scenario)) {
+  soon(900, () => {
+    document.querySelector<HTMLElement>(".sent-picture")?.click();
+  });
+}
+if (scenario === "pictures-delete") {
+  soon(1100, () => {
+    document
+      .querySelector<HTMLElement>("dialog .actions button:last-child")
+      ?.click();
   });
 }
 if (scenario === "rename") {

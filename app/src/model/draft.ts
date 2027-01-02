@@ -1,4 +1,6 @@
 // The composer's span model (P1.6 S6, C17 to C20): typed and pasted text tracked apart, long pastes as chips by position.
+import type { ChatPicture } from "../generated/ChatPicture";
+import type { ChatPictureResult } from "../generated/ChatPictureResult";
 import type { SpanOrigin } from "../generated/SpanOrigin";
 import type { UserMessageSpan } from "../generated/UserMessageSpan";
 
@@ -24,6 +26,14 @@ export function isLongPaste(text: string): boolean {
 export type Segment =
   | { kind: "text"; text: string; origin: SpanOrigin }
   | { kind: "chip"; text: string; label: string };
+
+// A picture in the message box; `bytes` are the cleaned ones, kept to add it again after a new connection (b8 ST6).
+export interface DraftPicture {
+  key: number;
+  isReady: boolean;
+  picture: ChatPicture | null;
+  bytes: ChatPictureResult | null;
+}
 
 export interface DraftSnapshot {
   segments: readonly Segment[];
@@ -63,6 +73,7 @@ function normalize(segments: Segment[]): Segment[] {
 export class Draft {
   private segments: Segment[] = [];
   private nextChip = 1;
+  private pictures: readonly DraftPicture[] = [];
   private filled: string | null = null;
   private readonly undo: { before: DraftSnapshot; after: DraftSnapshot }[] = [];
   private readonly redo: { before: DraftSnapshot; after: DraftSnapshot }[] = [];
@@ -323,14 +334,44 @@ export class Draft {
     return this.segments.every((s) => s.text.trim() === "");
   }
 
+  // No text and no picture.
   isEmpty(): boolean {
-    return this.segments.length === 0;
+    return this.segments.length === 0 && this.pictures.length === 0;
+  }
+
+  getPictures(): readonly DraftPicture[] {
+    return this.pictures;
+  }
+
+  holds(key: number): boolean {
+    return this.pictures.some((p) => p.key === key);
+  }
+
+  setPictures(pictures: readonly DraftPicture[]): void {
+    if (pictures.length > 0 || this.pictures.length > 0) {
+      this.pictures = pictures;
+      this.changed();
+    }
+  }
+
+  putPicture(key: number, as: Omit<DraftPicture, "key">): void {
+    if (this.holds(key)) {
+      this.setPictures(
+        this.pictures.map((p) => (p.key === key ? { ...as, key } : p)),
+      );
+    }
+  }
+
+  dropPicture(key: number): void {
+    if (this.holds(key)) {
+      this.setPictures(this.pictures.filter((p) => p.key !== key));
+    }
   }
 
   // Restored or pulled-back spans go after the draft, each entry after a newline when the draft is not empty (Q7, C17).
   appendRestored(spans: readonly UserMessageSpan[]): void {
     const added: Segment[] = [];
-    if (!this.isEmpty()) {
+    if (this.segments.length > 0) {
       added.push({ kind: "text", text: "\n", origin: "pasted" });
     }
     this.add([...added, ...this.segmentsOf(spans)]);
@@ -376,7 +417,7 @@ export class Draft {
     this.changed();
   }
 
-  // After a successful send: empty, and chip numbers start again from 1 (S6, C19).
+  // After a successful send: no text, and chip numbers start again from 1 (S6, C19).
   clear(): void {
     this.segments = [];
     this.nextChip = 1;

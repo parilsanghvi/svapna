@@ -274,7 +274,7 @@ function StartScreen({ store, focus }: { store: AppStore; focus: boolean }) {
 }
 
 // B1 DR3, DR4: seen while a drop would count; a dialog that opens meanwhile ends it.
-function DropLayer({ onEnd }: { onEnd: () => void }) {
+function DropLayer({ text, onEnd }: { text: string; onEnd: () => void }) {
   const end = useRef(onEnd);
   end.current = onEnd;
   useEffect(() => {
@@ -294,7 +294,7 @@ function DropLayer({ onEnd }: { onEnd: () => void }) {
   }, []);
   return (
     <div className="drop-layer" aria-hidden="true" onPointerMove={onEnd}>
-      <p>{DROP_COPY.layer}</p>
+      <p>{text}</p>
     </div>
   );
 }
@@ -314,6 +314,7 @@ export function App({ store }: { store: AppStore }) {
   const banner = useAppState(store, (s) => s.banner);
   const deleteNotice = useAppState(store, (s) => s.deleteNotice);
   const dragged = useAppState(store, (s) => s.folderDrag);
+  const takesPictures = useAppState(store, () => store.pictureChat() !== null);
 
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const view = useAppState(store, (s) =>
@@ -425,6 +426,7 @@ export function App({ store }: { store: AppStore }) {
       <Announcer store={store} />
       {dragged && connection === "connected" && (
         <DropLayer
+          text={takesPictures ? DROP_COPY.layerPictures : DROP_COPY.layer}
           onEnd={() => {
             store.endDrag();
           }}
