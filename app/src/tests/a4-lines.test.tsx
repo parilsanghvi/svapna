@@ -713,6 +713,10 @@ describe("Protocol and must-nots", () => {
       [
         ...D10B_METHODS,
         "autoNotice.acknowledge",
+        "chat.addPicture",
+        "chat.deletePicture",
+        "chat.dropPicture",
+        "chat.picture",
         "chat.files",
         "chat.find",
         "chat.moveBranch",

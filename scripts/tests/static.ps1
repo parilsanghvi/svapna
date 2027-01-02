@@ -4382,6 +4382,8 @@ $a2Commands = @('daemon_request', 'set_key', 'daemon_status', 'attach_events', '
 $a2Commands += 'notify_waiting'
 # B4 NT4: the page says whether the window's next close asks first.
 $a2Commands += 'hold_close'
+# b8 IN1, IN3: the dialog for pictures, and one dropped or picked file on its way to the daemon.
+$a2Commands += 'pick_pictures', 'add_dropped_picture'
 
 function Get-QuotedList([string]$Text, [string]$Pattern) {
     $m = [regex]::Match($Text, $Pattern)
@@ -4419,7 +4421,7 @@ Test-Case 'T-P1.6-96' 'the window is granted exactly the relay commands; CSP as 
     $seam = (Read-Text 'app/src-tauri/test-seam-capability.json') | ConvertFrom-Json
     if ((@($seam.permissions) -join ',') -ne 'allow-test-drop-connection') { "test-seam capability grants $(@($seam.permissions) -join ', ')" }
     $csp = $conf.app.security.csp
-    $expect = [ordered]@{ 'default-src' = "'self'"; 'script-src' = "'self'"; 'object-src' = "'none'"; 'base-uri' = "'none'"; 'frame-ancestors' = "'none'"; 'form-action' = "'none'"; 'connect-src' = 'http://ipc.localhost http://tauri.localhost' }
+    $expect = [ordered]@{ 'default-src' = "'self'"; 'script-src' = "'self'"; 'object-src' = "'none'"; 'base-uri' = "'none'"; 'frame-ancestors' = "'none'"; 'form-action' = "'none'"; 'connect-src' = 'http://ipc.localhost http://tauri.localhost'; 'img-src' = "'self' blob:" }
     foreach ($k in $expect.Keys) {
         $v = $csp.PSObject.Properties[$k]
         $got = if ($null -ne $v) { "$($v.Value)" } else { '' }
@@ -4442,7 +4444,7 @@ Test-Case 'T-P1.6-172' 'no raw HTML paths in the frontend; markdown with raw HTM
     foreach ($d in (Get-NpmDeps 'dependencies')) { if ($d.Name -in @('rehype-raw', 'rehype-react')) { "raw HTML renderer dependency: $($d.Name)" } }
 }
 
-Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plugin APIs; both allow-lists hold P2.6 L1, the two from O6, the two from O9, M4''s 28, catch-up''s chat.moveBranch, D10b''s 26, MCP1''s seven, pol6''s chat.rename, B2''s four, Claude''s three, B4''s two and B7''s plan.accept (N2, A2, A7; P2.6 L1; O6 P8; O9 L3, RW4; M4 WT5; catch-up M1; V2.5 D10b; V2.6 MCP1; Claude C3 K2, C4 S1, J1)' {
+Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plugin APIs; both allow-lists hold P2.6 L1, the two from O6, the two from O9, M4''s 28, catch-up''s chat.moveBranch, D10b''s 26, MCP1''s seven, pol6''s chat.rename, B2''s four, Claude''s three, B4''s two, B7''s plan.accept and b8''s four (N2, A2, A7; P2.6 L1; O6 P8; O9 L3, RW4; M4 WT5; catch-up M1; V2.5 D10b; V2.6 MCP1; Claude C3 K2, C4 S1, J1)' {
     foreach ($f in (Get-AppSources)) {
         $t = Read-Text $f
         foreach ($m in [regex]::Matches($t, 'invoke(<[^>]*>)?\(\s*"([^"]+)"')) {
@@ -4453,7 +4455,7 @@ Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plu
         if ($t -match '"chat\.get"') { "${f}: names chat.get (A7)" }
         if ($t -match '"daemon\.shutdown"|"provider\.setKey"') { "${f}: names a method outside the allow-list" }
     }
-    # P1.6 A2's list plus P2.6 L1 (the card slice's two, then the rest of the package's six), then P2.8 A2, then A3 M5 and S8, then O1 P7, then O3 P8, then O6 P8, then O9 L3 and RW4, then M4 WT5 (PR1's nine, then PR2's 17, then PR3's two), then catch-up M1, then V2.5 D10b (the 26 of D6, D9 and D10a), then V2.6 MCP1 (the seven for tool servers), then B2 (find, search and files), then Claude C3 K2 and C4 S1, J1 (the keys and the models), then B4 (a task's changes), then B7 PL5 (plan.accept), then B5 TL2 (chat.setThinkingLevel); a later package adds its methods here.
+    # P1.6 A2's list plus P2.6 L1 (the card slice's two, then the rest of the package's six), then P2.8 A2, then A3 M5 and S8, then O1 P7, then O3 P8, then O6 P8, then O9 L3 and RW4, then M4 WT5 (PR1's nine, then PR2's 17, then PR3's two), then catch-up M1, then V2.5 D10b (the 26 of D6, D9 and D10a), then V2.6 MCP1 (the seven for tool servers), then B2 (find, search and files), then Claude C3 K2 and C4 S1, J1 (the keys and the models), then B4 (a task's changes), then B7 PL5 (plan.accept), then B5 TL2 (chat.setThinkingLevel), then b8 WA1, WA2 and ST8 (the four for pictures); a later package adds its methods here.
     $l1 = @(
         'chat.cancel', 'chat.create', 'chat.list', 'chat.queue', 'chat.resume', 'chat.send', 'chat.subscribe', 'chat.toolResult', 'chat.unqueue', 'chat.unsubscribe', 'project.answer', 'project.resolve', 'provider.hasKey'
         'permission.answer', 'rules.remove'
@@ -4478,6 +4480,7 @@ Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plu
         'toolServers.acceptChange', 'toolServers.add', 'toolServers.edit', 'toolServers.list', 'toolServers.putBack', 'toolServers.refresh', 'toolServers.remove', 'toolServers.setOn', 'toolServers.tools'
         'chat.setModel', 'models.set', 'provider.removeKey'
         'chat.setThinkingLevel'
+        'chat.addPicture', 'chat.dropPicture', 'chat.deletePicture', 'chat.picture'
     )
     $want = @($l1 | Sort-Object)
     $types = Read-Text 'app/src/relay/types.ts'
