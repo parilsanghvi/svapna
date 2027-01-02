@@ -281,11 +281,10 @@ struct Held {
     wanted: Option<chats::Wanted>,
 }
 
-/// The requests about a chat that don't show that somebody wants it; the window asks for the notices by itself.
-const LEAVES_IT: [&str; 5] = [
+/// The requests about a chat that don't show that somebody wants it, beside those of its notices.
+const LEAVES_IT: [&str; 4] = [
     method::CHAT_DELETE,
     method::CHAT_DELETE_PREVIEW,
-    method::MEMORY_CHAT_NOTICES,
     method::CHAT_UNSUBSCRIBE,
     method::CHAT_CANCEL,
 ];
@@ -710,7 +709,9 @@ impl Connection {
         };
         match chat.filter(is_held) {
             Some(chat) => {
-                let wants = matches!(&message, Message::Request { method, .. } if !LEAVES_IT.contains(&method.as_str()));
+                let leaves =
+                    |name: &str| LEAVES_IT.contains(&name) || crate::memory::is_method(name);
+                let wants = matches!(&message, Message::Request { method, .. } if !leaves(method));
                 let wanted = wants.then(|| self.shared.chats.want(&chat));
                 self.held.push_back(Held {
                     chat,
