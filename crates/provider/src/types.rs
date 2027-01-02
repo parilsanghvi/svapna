@@ -211,7 +211,7 @@ impl Tier {
     }
 }
 
-/// Settings most calls leave alone (D6 PV1); the default changes nothing.
+/// Settings most calls leave alone (D6 PV1); the default asks for nothing more, and on Gemini for no cache writes (GV CW1).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CallOptions {
     /// The tier asked for; the standard one isn't sent.
@@ -234,7 +234,7 @@ pub struct CallOptions {
     pub cache: CacheUse,
 }
 
-/// What of a request comes again in the next one, for a provider that keeps only what it is told to (Claude C2 Q12).
+/// What of a request comes again in the next one: Claude keeps only what it is told to (Claude C2 Q12), Gemini keeps nothing unless it is a conversation (GV CW1).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum CacheUse {
     /// Nothing.

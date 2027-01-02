@@ -202,6 +202,9 @@ impl Sound {
         let beside = beside_calls(&records, start);
         for request in &requests {
             leaks(request, &CLAUDES)?;
+            if request.get("cacheControl").is_some() {
+                return Err(format!("a chat without cache writes: {request}"));
+            }
             if let Some(why) = refusal(request) {
                 return Err(format!("Gemini refuses: {why}\n{request}"));
             }

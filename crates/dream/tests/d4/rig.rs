@@ -125,6 +125,7 @@ pub struct Sent {
 
 impl Sent {
     fn of(body: Value) -> Self {
+        assert_eq!(body["cacheControl"], json!({ "mode": "OFF" }), "T-CW-09");
         let text = body["contents"][0]["parts"][0]["text"].as_str();
         let text = text.expect("one text").to_owned();
         let system = body["systemInstruction"]["parts"][0]["text"].as_str();

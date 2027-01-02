@@ -462,7 +462,7 @@ async fn t14_decide_usage() {
     assert!(!usage.complete);
 }
 
-/// T-A2-16 (provider half) and T-A2-01: the body is G2's shape, keys in order, and nothing else.
+/// T-A2-16 (provider half), T-A2-01 and T-CW-11: the body is G2's shape, keys in order, and nothing else.
 #[tokio::test(start_paused = true)]
 async fn t16_request_body_shape() {
     let h = Dh::new(vec![respond(RECORDED)]);
@@ -496,6 +496,7 @@ async fn t16_request_body_shape() {
         "temperature",
         "tools",
         "systemInstruction",
+        "cacheControl",
         "models/",
     ] {
         assert!(!text.contains(banned), "{banned}");

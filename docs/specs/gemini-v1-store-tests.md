@@ -222,3 +222,134 @@ Findings (code against spec):
 
 1. **GS3: `docs/versions.md` has no row for `store`.** `gv16_store_recorded` fails until a row naming `store`, with its source link and date, is added.
 2. **GK-A1: GK1 is not yet run.** `gv25_gk1_recorded` is ignored until then; the prefix is `/v1/` before GK1 has passed, which GV1 allows only if GK1 passes.
+
+## Cache writes (CW1 to CW7, CW-A1 to CW-A6)
+
+Test agent, 2 Jan 2027, issue 436. Written from the section "Cache writes (CW)" of `docs/specs/gemini-v1-store.md`, with C2 Q12, A2 S5, D6 C3 to C6 and D5 DB2, before reading any code of the change. Case ids are T-CW-01 to T-CW-15. Layers are as above, and **[J]** is a judge test with the scripted provider.
+
+- **OFF(r)**: BODY(r)'s top-level `cacheControl` equals `{"mode":"OFF"}` exactly (an object with this one key, the word in capitals), and the raw body bytes contain the key `"cacheControl"` exactly once.
+- **ON(r)**: no `cacheControl` key at any depth of BODY(r). The field is left out, not sent with another mode.
+- **USE**: the request's `CacheUse`: `Once` (the default), `FixedInstructions` or `Conversation`.
+
+### The field (CW1, CW3)
+
+**T-CW-01 The field follows the use**
+- Verifies: CW1, CW-A1, GS1.
+- Pre: [P]. The same request (system instruction, user, tool turn, two tools) three times, with USE a row each; `Conversation` once with empty places and once with places set.
+- Expected: `Once` and `FixedInstructions`: OFF and STORE. `Conversation`: ON and STORE, with the same bytes whatever the places say. With `cacheControl` removed, all four bodies are equal. A request that says nothing counts as `Once`.
+- Auto: yes, [P].
+
+**T-CW-02 No model is left out by its name**
+- Verifies: CW1, CW-A1.
+- Pre: [P]. `gemini-helium`, `gemini-4-hydrogen`, `gemini-3-flash`, `gemini-2.5-flash` and a name svapna can't know, each with `Once` and with `Conversation`.
+- Expected: `Once` OFF, `Conversation` ON, for every name. If the live check finds that an old model refuses the field, the rows of names that begin with neither `gemini-4` nor `gemini-helium` become ON for `Once` too, and nothing else changes.
+- Auto: yes, [P].
+
+**T-CW-03 Every attempt of a call is the same**
+- Verifies: CW1, CW-A1 ("in a retry"), P1.5 C3.
+- Pre: [P]. 429 twice then an answer, and 503 then an answer, each with `Once` and with `Conversation`.
+- Expected: every attempt's body is byte-identical to the first; OFF on all of a `Once` call, ON on all of a `Conversation` call.
+- Auto: yes, [P].
+
+**T-CW-04 countTokens never carries it**
+- Verifies: CW3, CW-A4, GS2.
+- Pre: [P]. A count before the send (TPM set) and one after an input-token 429, each with the three uses.
+- Expected: no `cacheControl` at any depth of the count's body, also inside `generateContentRequest`. The wrapper still holds every other top-level field of the stream body but `store`, with equal values. The count's bytes are the same for the three uses.
+- Auto: yes, [P].
+
+### Who sends what (CW-A1)
+
+**T-CW-05 Every step of a chat on Gemini lacks the field**
+- Verifies: CW2, CW-A1. The case that matters most: a chat that carries the field costs two to three times as much and shows no error.
+- Pre: [D] or the agent loop's own tests. One chat with: a first step, a step after a tool call, one after two parallel calls, a second task, a step that is sent again after a 503, a resumed chat after a restart, and a chat that began on Claude and goes on with Gemini.
+- Expected: ON for every request to `:streamGenerateContent` of the chat, and USE is `Conversation` in every request the loop builds, whatever the provider. C3 holds as before. The case fails if it saw fewer requests than the run has steps.
+- Auto: yes.
+
+**T-CW-06 A chat's bytes are what they were**
+- Verifies: CW2, GN1.
+- Pre: [P]. A chat request as the loop builds it, its expected body written out in the test.
+- Expected: TOP holds exactly the fields from before the change, and the raw bytes equal the written ones.
+- Auto: yes, [P].
+
+**T-CW-07 The strong check and its second ask carry it**
+- Verifies: CW1, CW-A1, A2 S5.
+- Pre: [J]. A first answer that can't be read, then a good one; the body is the one the provider makes of the judge's request.
+- Expected: two requests, neither with USE `Conversation`, both OFF. The system instruction and the settings of both are byte-identical (S5).
+- Auto: yes.
+
+**T-CW-08 The check at a task's end and its second ask carry it**
+- Verifies: CW1, CW-A1.
+- Pre: [J]. As T-CW-07, with the completion check.
+- Expected: two requests, neither with USE `Conversation`, both OFF.
+- Auto: yes.
+
+**T-CW-09 Every question of a dream carries it**
+- Verifies: CW1, CW-A1, D6 C3.
+- Pre: [P] for the body, with and without the flex tier; the caller's own tests for the request. The questions: reading, grouping, advocate, skeptic, validator, compare and bench.
+- Expected: OFF for each, on flex and on the standard tier, also in the request that C5 sends again without the tier. `serviceTier` and the answer's schema are as before. No question of a dream can say `Conversation`.
+- Auto: yes.
+
+### What must not change (CW4, CW5)
+
+**T-CW-10 Claude's requests don't change**
+- Verifies: CW4, CW-A2, C2 Q12.
+- Pre: [P]. The Claude bodies for the three uses, with a system prompt, tools and a history.
+- Expected: no `cacheControl` key in any; `cache_control` stands exactly where Q12 puts it: up to four marks for `conversation`, one for fixed instructions, none for once. The existing tests that compare whole bodies pass with their expectations unchanged. A chat that changes from Gemini to Claude has the same places as one that was on Claude all along.
+- Auto: yes, [P] and the agent loop's tests.
+
+**T-CW-11 The Decisions API gets no field**
+- Verifies: CW4, H4.
+- Pre: the light check's request.
+- Expected: no `cacheControl` at any depth; the list of its fields is as before.
+- Auto: yes.
+
+**T-CW-12 The recorded golden run replays**
+- Verifies: CW5, CW-A3, D11 RU1, D11-A1, D11-A2.
+- Pre: the recording in the repo, unchanged; and the comparison itself on bodies written in the test.
+- Expected: the replay passes, and no file of the recording changed on this branch. The comparison takes out the field and the flex tier and nothing else: a body with the field equals the same body without it; two bodies that differ by one byte elsewhere still differ; the same words quoted inside a message stay.
+- Auto: yes. The replay test exists.
+
+### Numbers (CW6, CW-A5, CW-A6)
+
+**T-CW-13 The strong check's instruction stays too short to be cached**
+- Verifies: CW-A5, A2 S5.
+- Pre: the shipped instruction.
+- Expected: below 4,096 tokens by the repo's estimate, and above 0. When this fails, `FixedInstructions` has to be looked at again.
+- Auto: yes.
+
+**T-CW-14 The end look prices fresh input as written**
+- Verifies: CW6, CW-A6, EL14.
+- Pre: the end look's cost of a call, and its estimate before a call.
+- Expected: 1,000 fresh input tokens of a Gemini 4 chat cost 1,875,000 billionths of a dollar in both. Tokens read from the cache and output tokens cost what they did. 1,000 input tokens of which 400 were cached: 600 at the written price, 400 at the cached one. Claude's prices don't change.
+- Auto: yes.
+
+**T-CW-15 No setting, and the fact recorded**
+- Verifies: CW6, GS3.
+- Pre: [S] + [R].
+- Expected: `docs/versions.md` has a row naming `cacheControl` with a source link and a date. [R] no config key, protocol field or UI control for it; the prices of the dreams question are unchanged.
+- Auto: [S] for the row; [R] for the rest.
+
+CW7 is a reason and has no case: nothing in svapna's requests changes for it. That a debate's calls carry the field is in T-CW-09.
+
+### Automation of T-CW
+
+Written after reading the code. Most cases are rows or lines in tests that were there.
+
+| Case | Where |
+| --- | --- |
+| 01, 02 | provider `p1_3/gv.rs` `cw01_the_field_follows_the_use`, `cw02_for_every_model` |
+| 03, 04 | `gv.rs` `gv12_every_attempt`, `gv13_count_has_no_store`, now for each use; `p1_3/dream.rs` `d6_t29_the_count`; dream `d6/calls.rs` `t38_the_request` |
+| 05 | agent `claude4/steps.rs` `cw05_every_step_of_a_chat_may_write_to_the_cache`; `claude4/sound.rs` holds it for every Gemini request of that target; the daemon's C3 helpers (`p1_4/support.rs`, `p1_5/h.rs`, `p2_4/a_tools.rs`) for theirs; daemon `ui2_sent`, where of a whole script (chat, plan, restart, onboarding, count) only the completion check has the field |
+| 06 | `p1_3/dream.rs` `d6_t38_other_callers_send_the_same_bytes`, `gv.rs` `gv10_no_other_field`; daemon `ui2_sent` against its recording |
+| 07, 13 | judge `a2/strong.rs` `t58_stable_prefix` |
+| 08 | judge `o5/call.rs` `t20_golden_request`, `t21_stable_prefix` |
+| 09 | `p1_3/dream.rs` `d6_t38_a_dreams_body`; dream `d6/calls.rs`, and `Sent::of` in `d4/rig.rs` (reading, blame, probe) and `d5/rig.rs` (grouping, three speakers, check, compare, both) for every question those targets ask; daemon `golden/h_live.rs` `t28_a_run_at_full_price` for a whole run; "can't say `Conversation`": `d6/statics.rs` lets only a chat and the strong check name a use, and the dream's caller names none [R] |
+| 10 | the existing tests of `claude2` and `claude4`, unchanged: their stand-in refuses a field that isn't Claude's |
+| 11 | provider `a2/decide.rs` `t16_request_body_shape` |
+| 12 | daemon `golden/e_replay.rs` `cw12_no_cache_writes_alone_is_nothing`; the replay is `golden/g_real.rs` `t18_the_recording_still_fits`, unchanged |
+| 14 | daemon `look/b_list.rs` `t30_a_prices`, `t30_b_cost_of_counts`; the estimate is `MOST` in `look/h.rs`; `look/c_stops.rs` `t31_e` for the free count |
+| 15 | provider `p1_3/statics.rs` `cw15_cache_writes_recorded` |
+
+Expectations that the change made wrong: the bodies in `d6_t38_other_callers_send_the_same_bytes` and `t20_golden_request`, the field lists of `gv10` and `t58`, `gv13`'s comparison with the stream body, the raw bodies in `t28_a_run_at_full_price`, the completion check's request in `ui2_sent` (its recording is unchanged, the field is taken out first), and the input price in `look`.
+
+The golden tool's own judge builds its request itself and has no field. CW1 is about svapna's calls, and its requests are far below 4,096 tokens, so no case asks for it.
