@@ -255,5 +255,10 @@ fn part(part: &Part, gemini_ids: &HashMap<&str, Value>) -> Option<Value> {
             obj.insert("functionResponse".to_owned(), Value::Object(response));
             Value::Object(obj)
         }
+        Part::Picture {
+            media_type, data, ..
+        } => json!({
+            "inlineData": { "mimeType": media_type.name(), "data": data.as_str() },
+        }),
     })
 }

@@ -92,7 +92,7 @@ fn u54_the_store_owns_it() {
     let spans: Vec<_> = spans.expect("spans");
     let got = home
         .store
-        .record_queued_user_message(&id, "m1", Some("q1"), &spans);
+        .record_queued_user_message(&id, "m1", Some("q1"), &spans, &[]);
     assert_eq!(got.expect("append"), stored(6, now));
     home.store.record_user_message(&id, &spans).expect("append");
     let last = lines_of(&home, &id).pop().expect("a line");

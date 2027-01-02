@@ -5,7 +5,7 @@ use std::sync::PoisonError;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use svapna_protocol::UserMessageSpan;
+use svapna_protocol::{ChatPicture, UserMessageSpan};
 
 use crate::chat::whole_file_json;
 use crate::error::StoreError;
@@ -23,6 +23,9 @@ pub struct QueueEntry {
     pub queue_id: String,
     /// The spans.
     pub spans: Vec<UserMessageSpan>,
+    /// Its pictures, in order (b8 ST5).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<ChatPicture>,
 }
 
 /// A chat's queue: entries waiting for a boundary, and entries a stop returned (Q2, Q7).

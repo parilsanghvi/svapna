@@ -26,6 +26,8 @@ test-support = ["svapna-agent/test-support", "svapna-dream/test-support", "svapn
 test-seam = ["svapna-provider/test-seam"]
 
 [dependencies]
+# Pictures come and go through the pipe as base64 (b8 PC WA1, WA2).
+base64 = "0.23.1"
 getrandom = "0.4.4"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
@@ -38,6 +40,8 @@ svapna-judge = { path = "../judge" }
 # The outside tool servers and their keys (V2.6 MCP1).
 svapna-mcp = { path = "../mcp" }
 svapna-memory = { path = "../memory" }
+# Cleans the pictures a user adds (b8 PC IN4 to IN6).
+svapna-pictures = { path = "../pictures" }
 svapna-protocol = { path = "../protocol" }
 svapna-policy = { path = "../policy" }
 svapna-provider = { path = "../provider" }

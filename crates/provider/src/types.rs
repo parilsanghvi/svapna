@@ -1,11 +1,13 @@
 //! The normalised format shared by every provider (I2 to I4, I7, I8, E1).
 
+use std::borrow::Cow;
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-pub use svapna_protocol::AuthCause;
+pub use svapna_protocol::{AuthCause, PictureType};
 
 /// Who a message is from (I2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,6 +70,44 @@ pub enum Part {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         provider: Option<Value>,
     },
+    /// A picture of a user message (b8 MG1).
+    Picture {
+        /// svapna's id for it.
+        id: String,
+        /// PNG or JPEG.
+        media_type: PictureType,
+        /// Its width in pixels.
+        width: u32,
+        /// Its height in pixels.
+        height: u32,
+        /// Its bytes, which are never part of a record (PN3).
+        #[serde(skip)]
+        data: PictureData,
+    },
+}
+
+/// A picture's bytes in base64; never in a log (b8 PN3).
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct PictureData(Arc<str>);
+
+impl PictureData {
+    /// Of bytes already in base64.
+    #[must_use]
+    pub fn new(base64: impl Into<Arc<str>>) -> Self {
+        Self(base64.into())
+    }
+
+    /// The bytes, in base64.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for PictureData {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "PictureData({} characters)", self.0.len())
+    }
 }
 
 /// What a tool call produced (I2).
@@ -129,6 +169,27 @@ pub enum Tier {
     Standard,
     /// Half the price, slower, and refused when the provider is full.
     Flex,
+}
+
+impl CallRequest {
+    fn has_pictures(&self) -> bool {
+        let mut parts = self.messages.iter().flat_map(|message| &message.parts);
+        parts.any(|part| matches!(part, Part::Picture { .. }))
+    }
+
+    /// The request with its text alone, every message in its place: what is counted as text (b8 CO2, CO3).
+    #[must_use]
+    pub fn without_pictures(&self) -> Cow<'_, Self> {
+        if !self.has_pictures() {
+            return Cow::Borrowed(self);
+        }
+        let mut text = self.clone();
+        for message in &mut text.messages {
+            let is_text = |part: &Part| !matches!(part, Part::Picture { .. });
+            message.parts.retain(is_text);
+        }
+        Cow::Owned(text)
+    }
 }
 
 impl Tier {

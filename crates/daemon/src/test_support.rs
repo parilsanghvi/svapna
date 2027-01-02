@@ -55,6 +55,8 @@ pub struct TestOptions {
     pub claude: Option<Arc<dyn Transport>>,
     /// What this build lets Claude's models do (Claude C3 J5); as the product when absent.
     pub models: Option<crate::ModelSeams>,
+    /// What cleans a picture, for how long, and the models that read one (b8); as the product when absent.
+    pub pictures: Option<crate::PictureSeams>,
 }
 
 impl std::fmt::Debug for TestOptions {
@@ -309,6 +311,7 @@ impl TestDaemon {
             auto,
             claude: claude_transport,
             models,
+            pictures,
         } = options;
         let clones_root =
             clones_root.unwrap_or_else(|| home.join(svapna_agent::workspace::CLONES_FOLDER));
@@ -345,6 +348,8 @@ impl TestDaemon {
         if let Some(claude) = claude {
             providers = providers.with_claude(claude);
         }
+        let pictures = pictures.unwrap_or_default();
+        let providers = providers.with_picture_models(pictures.models);
         let services = Services {
             provider: providers,
             clock: parts.clock,
@@ -361,6 +366,7 @@ impl TestDaemon {
             memory,
             dreams,
             models: models.unwrap_or_default(),
+            pictures,
         };
         let (listener, shared) = make_shared(bound, services, shutdown);
         let task = tokio::spawn({

@@ -46,7 +46,7 @@ fn named(part: &Part) -> String {
         } => "reasoning".to_owned(),
         Part::Text { text, .. } => format!("text of {}", text.len()),
         Part::ToolCall { name, args, .. } => format!("{name} {}", args["path"]),
-        Part::ToolResult { .. } => "?".to_owned(),
+        Part::ToolResult { .. } | Part::Picture { .. } => "?".to_owned(),
     }
 }
 
@@ -167,7 +167,7 @@ async fn t44_the_recorded_answers() {
                     assert_eq!(own["id"], block["id"], "{name}");
                     assert_eq!(own["caller"], json!({ "type": "direct" }), "{name}");
                 }
-                Part::ToolResult { .. } => panic!("{name}: a result"),
+                Part::ToolResult { .. } | Part::Picture { .. } => panic!("{name}: {part:?}"),
             }
         }
         if name.starts_with("format-") {

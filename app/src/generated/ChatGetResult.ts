@@ -17,6 +17,10 @@ export type ChatGetResult = {
  */
 events: Array<StoredChatEvent>, 
 /**
+ * The ids of deleted pictures whose file another program still holds (b8 ST8).
+ */
+picturesHeld?: Array<string>, 
+/**
  * The chat's id.
  */
 chatId: string, 

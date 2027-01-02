@@ -223,6 +223,28 @@ pub enum InvalidParamsReason {
     WrongProvider,
     /// `provider.setKey`: not a Claude key, given for Claude (Claude C3 K3).
     NotAClaudeKey,
+    /// A picture method, `chat.send` or `chat.queue`: the chat has no such picture, or it may not be used here (b8 WA1).
+    UnknownPicture,
+    /// `chat.send`, `chat.queue`: over five pictures in one message (b8 IN2).
+    TooManyPictures,
+    /// The task, or the message that would open one, holds as many pictures as it can (b8 MG6).
+    PicturesFull,
+    /// `chat.send`, `chat.queue`: the chat's model can't read pictures (b8 MG8).
+    PicturesUnsupported,
+    /// `chat.addPicture`: neither a PNG nor a JPEG (b8 IN2).
+    NotAPicture,
+    /// `chat.addPicture`: the file is over 10 MB (b8 IN2).
+    PictureTooManyBytes,
+    /// `chat.addPicture`: too many pixels (b8 IN2).
+    PictureTooManyPixels,
+    /// `chat.addPicture`: the file is broken or cut (b8 IN4).
+    PictureUnreadable,
+    /// `chat.addPicture`: still over 2 MB when made smaller (b8 IN6).
+    PictureStaysTooLarge,
+    /// `chat.addPicture`: reading it took over 10 seconds (b8 IN7).
+    PictureTooSlow,
+    /// `chat.addPicture`: a picture never stopped being read, so pictures are off until svapna starts anew (b8 IN7).
+    PicturesOff,
     /// `chat.setModel`, `models.set`: neither offered here nor the model the chat was created on (Claude C4 S1, J1).
     UnknownModel,
     /// `chat.setThinkingLevel`: the chat's model doesn't have this level (TH5).

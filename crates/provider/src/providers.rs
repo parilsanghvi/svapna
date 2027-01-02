@@ -45,6 +45,8 @@ pub struct Providers {
     claude: Option<Arc<dyn Provider>>,
     /// Where Claude's key is kept.
     claude_key: Option<(Arc<dyn KeyStore>, KeyEntry)>,
+    /// Models taken to read pictures before the table says so (b8 MG10).
+    picture_models: &'static [&'static str],
 }
 
 impl fmt::Debug for Providers {
@@ -64,7 +66,15 @@ impl Providers {
             gemini,
             claude: None,
             claude_key: None,
+            picture_models: &[],
         }
+    }
+
+    /// The same, with these models taken to read pictures: for tests, and the live check that the table waits for (b8 MG10).
+    #[must_use]
+    pub const fn with_picture_models(mut self, models: &'static [&'static str]) -> Self {
+        self.picture_models = models;
+        self
     }
 
     /// The same with a client for Claude's models that keeps no key in svapna's store.
@@ -147,13 +157,15 @@ impl Providers {
 
 impl Provider for Providers {
     fn capabilities(&self, model: &str) -> ModelCapabilities {
-        self.client(model).map_or(
+        let mut supports = self.client(model).map_or(
             ModelCapabilities {
                 flex: false,
                 ..UNKNOWN_MODEL
             },
             |client| client.capabilities(model),
-        )
+        );
+        supports.images |= self.picture_models.contains(&model);
+        supports
     }
 
     fn call(&self, request: CallRequest) -> Call {

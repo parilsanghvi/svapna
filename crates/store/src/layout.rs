@@ -48,6 +48,12 @@ pub fn deleted_path(root: &Path, chat: &ChatId) -> PathBuf {
     chat_dir(root, chat).join(DELETED_FILE)
 }
 
+/// `chats\<chatId>\pictures\`: the pictures of its messages (b8 ST1).
+#[must_use]
+pub fn pictures_dir(root: &Path, chat: &ChatId) -> PathBuf {
+    chat_dir(root, chat).join(PICTURES_DIR)
+}
+
 /// `chats\<chatId>\queue.json`: messages queued mid-answer (P1.6 Q2).
 #[must_use]
 pub fn queue_path(root: &Path, chat: &ChatId) -> PathBuf {
@@ -351,5 +357,6 @@ pub const PREFERENCES_SUFFIX: &str = ".preferences.json";
 pub(crate) const FOLDERS_FILE: &str = "folders.json";
 pub(crate) const DELETED_FILE: &str = "deleted.json";
 pub(crate) const QUEUE_FILE: &str = "queue.json";
+pub(crate) const PICTURES_DIR: &str = "pictures";
 pub(crate) const WORKSPACE_FILE: &str = "workspace.json";
 pub(crate) const WORKSPACE_INDEX_FILE: &str = "workspace.index";

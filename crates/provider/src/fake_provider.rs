@@ -10,7 +10,7 @@ use tokio::sync::mpsc;
 use crate::call::{Call, Counted, EventStream, Provider, UsageHandle};
 use crate::clock::Clock;
 use crate::decide::{self, Decide, DecideAnswer, DecideRequest, DecideResponse};
-use crate::gemini::{estimate_tokens, model, request, response};
+use crate::gemini::{model, request, response};
 use crate::sizes::request_tokens;
 use crate::types::{
     AttemptFailure, CallRequest, Event, FinishKind, ModelCapabilities, Part, ProviderError, Usage,
@@ -402,7 +402,7 @@ impl Provider for FakeProvider {
                                 args,
                                 provider,
                             }),
-                            Part::ToolResult { .. } => {}
+                            Part::ToolResult { .. } | Part::Picture { .. } => {}
                         }
                     }
                     let mut final_usage = chat.usage;
@@ -439,13 +439,7 @@ impl Provider for FakeProvider {
 
     fn count(&self, request: CallRequest) -> Counted {
         let own = self.lock().measures.count.clone();
-        let counted = own.map_or_else(
-            || {
-                let body = serde_json::to_vec(&request::request_body(&request));
-                Ok(estimate_tokens(body.unwrap_or_default().len()))
-            },
-            |count| count(&request),
-        );
+        let counted = own.map_or_else(|| Ok(request_tokens(&request)), |count| count(&request));
         self.lock().measures.counted.push(request);
         Box::pin(std::future::ready(counted))
     }

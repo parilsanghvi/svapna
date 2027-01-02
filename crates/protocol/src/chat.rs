@@ -16,6 +16,7 @@ use crate::gate::{
 };
 use crate::models::{JobModels, ModelThinking};
 use crate::permission::{ChatMode, PermissionAnswer, PermissionReason};
+use crate::pictures::ChatPicture;
 use crate::project_config::{ProjectConfigProposal, ReviewLevel};
 use crate::provider::{AuthStop, DeclineStop, ProviderId};
 use crate::review::{ReviewAnswer, ReviewCardTask, ReviewReason, ReviewSection, TaskReview};
@@ -51,6 +52,10 @@ pub struct ChatSendParams {
     pub chat_id: String,
     /// The user's message, as spans. A client cannot set `author` (S23).
     pub message: Vec<UserMessageSpan>,
+    /// The ids of its pictures, in order (b8 WA1).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub pictures: Vec<String>,
 }
 
 /// Result of `chat.send` (M2).
@@ -207,6 +212,10 @@ pub struct ChatListResult {
     /// The thinking levels of every model a chat here uses or may use (b5 TL7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking: Option<Vec<ModelThinking>>,
+    /// Those of the same models that read pictures (b8 MG8).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub picture_models: Vec<String>,
 }
 
 /// Params of `chat.get` (M3).
@@ -243,6 +252,10 @@ pub struct ChatGetResult {
     pub chat: ChatInfo,
     /// Every stored event, in `seq` order.
     pub events: Vec<StoredChatEvent>,
+    /// The ids of deleted pictures whose file another program still holds (b8 ST8).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub pictures_held: Vec<String>,
 }
 
 /// Who a started message is from (M5); user messages are `userMessage` events.
@@ -543,6 +556,10 @@ pub struct QueuedMessage {
     pub queue_id: String,
     /// The spans exactly as composed.
     pub spans: Vec<UserMessageSpan>,
+    /// Its pictures, in order (b8 ST5).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<ChatPicture>>")]
+    pub pictures: Vec<ChatPicture>,
 }
 
 /// Params of `chat.queue` (P1.6 Q1).
@@ -554,6 +571,10 @@ pub struct ChatQueueParams {
     pub chat_id: String,
     /// The message, validated like `chat.send`'s.
     pub spans: Vec<UserMessageSpan>,
+    /// The ids of its pictures, in order (b8 WA1).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub pictures: Vec<String>,
 }
 
 /// Result of `chat.queue` (P1.6 Q1).
@@ -585,6 +606,10 @@ pub struct ChatUnqueueParams {
 pub struct ChatUnqueueResult {
     /// The removed entry's spans.
     pub spans: Vec<UserMessageSpan>,
+    /// Its pictures, which belong to the window that took it from now on (b8 ST5).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<ChatPicture>>")]
+    pub pictures: Vec<ChatPicture>,
 }
 
 /// Params of the `chat.queueChanged` notification (P1.6 Q4, Q2).
@@ -734,6 +759,10 @@ pub enum ChatEvent {
         message_id: String,
         /// The spans exactly as stored.
         spans: Vec<UserMessageSpan>,
+        /// Its pictures, in order (b8 ST2).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[ts(optional, as = "Option<Vec<ChatPicture>>")]
+        pictures: Vec<ChatPicture>,
     },
     /// A model message started.
     MessageStarted {
@@ -980,6 +1009,18 @@ pub enum ChatEvent {
         /// The one before; absent when the chat had none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         before: Option<String>,
+    },
+    /// The user deleted a picture; its file goes after this is stored (b8 ST8).
+    PictureDeleted {
+        /// The picture.
+        id: String,
+        /// Its number in the chat.
+        number: u32,
+    },
+    /// A deleted picture's file is gone now; never stored (b8 ST8).
+    PictureFileGone {
+        /// The picture.
+        id: String,
     },
     /// The user picked how hard the chat's model thinks; no request tells of it (TH5, b5 TL2).
     ThinkingLevelChanged {

@@ -12,6 +12,7 @@ mod jsonl;
 pub mod layout;
 pub mod memory_state;
 mod model_state;
+mod pictures;
 mod project;
 mod queue;
 #[cfg(feature = "test-support")]
@@ -43,6 +44,7 @@ pub use git::{GitLocatorInputs, git_candidates, locate_git};
 pub use ids::{ChatId, IdKind, InvalidId, ProjectId, Provider, RunId, is_lowercase_uuid};
 pub use jsonl::{JsonlLine, SCHEMA_VERSION, Streamed, Tail, append_lines, read_lines, torn_path};
 pub use model_state::{KeptDreams, KeptModels, read_kept_models, write_kept_models};
+pub use pictures::{new_picture_id, picture_hash};
 pub use project::{
     AnswerError, Ask, Candidate, GitStatus, NEW_PROJECT_CHOICE, Owner, Planned, Project,
     ProjectResolver, Resolution, ResolveError, Unwritten, canonical_path,

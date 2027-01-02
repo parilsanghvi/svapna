@@ -12,4 +12,8 @@ chatId: string,
 /**
  * The user's message, as spans. A client cannot set `author` (S23).
  */
-message: Array<UserMessageSpan>, };
+message: Array<UserMessageSpan>, 
+/**
+ * The ids of its pictures, in order (b8 WA1).
+ */
+pictures?: Array<string>, };

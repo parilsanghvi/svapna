@@ -133,6 +133,7 @@ impl Kept {
         lock(&self.queue).push(QueueEntry {
             queue_id: new_task_id(),
             spans: vec![span(text)],
+            pictures: Vec::new(),
         });
     }
 

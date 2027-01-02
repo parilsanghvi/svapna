@@ -34,6 +34,8 @@ pub const EVIDENCE_KEPT: usize = 50;
 pub const RENDER_CAP: usize = 24_000;
 /// What a pasted span becomes (I2).
 pub const PASTED: &str = "[pasted text left out]";
+/// What a picture becomes (b8 OR1).
+pub const PICTURE: &str = "[picture left out]";
 
 /// The input can't be judged within its caps (I4): the judge answers `Unavailable { inputTooLarge }` with no call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -127,6 +129,7 @@ fn message_text(message: &UserMessage) -> String {
         .map(|s| match s {
             MessageSpan::Typed(text) => text.as_str(),
             MessageSpan::Pasted => PASTED,
+            MessageSpan::Picture => PICTURE,
         })
         .collect()
 }

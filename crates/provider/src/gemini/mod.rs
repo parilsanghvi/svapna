@@ -6,6 +6,7 @@ pub mod model;
 pub mod request;
 pub mod response;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::{Deref, RangeInclusive};
 use std::sync::Arc;
@@ -23,7 +24,7 @@ use crate::decide::{Decide, DecideRequest};
 use crate::keychain::{KeyEntry, KeyStore};
 use crate::retry::{RetryClass, give_up};
 use crate::secrets::Secrets;
-use crate::sizes::text_tokens;
+use crate::sizes::{pictures_tokens, text_tokens};
 use crate::sse::SseReader;
 use crate::timing::CallTiming;
 use crate::transport::{Endpoint, HttpRequest, ReqwestTransport, ResponseBody, Transport};
@@ -44,6 +45,9 @@ pub const ENDPOINT: Endpoint = Endpoint {
 pub const INPUT_TPM_RANGE: RangeInclusive<u64> = 1..=100_000_000;
 /// A decide response is read up to this size; a longer one is malformed (A2 C3).
 const MAX_DECIDE_BODY: usize = 16 * 1024 * 1024;
+
+/// Gemini takes at most 20 MB in one request, its pictures included (b8 MG6).
+const MAX_BODY_WITH_PICTURES: usize = 20_000_000;
 
 /// The pre-send input-token estimate (E3, V12): request body bytes divided by 3, rounded up.
 #[must_use]
@@ -235,9 +239,14 @@ impl Provider for GeminiProvider {
     }
 
     fn estimate(&self, request: &CallRequest) -> u64 {
-        let body = serde_json::to_vec(&request::request_body(request));
-        estimate_tokens(body.map_or(0, |body| body.len()))
+        estimate(request)
     }
+}
+
+fn estimate(request: &CallRequest) -> u64 {
+    let text = request::request_body(&request.without_pictures());
+    let length = serde_json::to_vec(&text).map_or(0, |body| body.len());
+    estimate_tokens(length) + pictures_tokens(request)
 }
 
 fn read_key(client: &Client) -> Result<Secret, ProviderError> {
@@ -307,7 +316,7 @@ impl CallDriver {
         read_key(&self.parts)
     }
 
-    /// What is checked before anything is sent: the model's capabilities and the request's body.
+    /// What is checked before anything is sent: the model's capabilities, the request's text to count, and its body.
     fn prepare(&self) -> Result<(ModelCapabilities, Value, Vec<u8>), ProviderError> {
         let invalid = |message: &str| ProviderError::InvalidRequest {
             message: message.to_owned(),
@@ -321,19 +330,22 @@ impl CallDriver {
             return Err(invalid("the model does not support tools"));
         }
         self.read_key()?;
-        let body_value = request::request_body(&self.request);
-        let body = serde_json::to_vec(&body_value)
+        let body = serde_json::to_vec(&request::request_body(&self.request))
             .map_err(|_| invalid("the request could not be encoded"))?;
-        Ok((caps, body_value, body))
+        let text = self.request.without_pictures();
+        if matches!(text, Cow::Owned(_)) && body.len() > MAX_BODY_WITH_PICTURES {
+            return Err(ProviderError::ChatTooLong);
+        }
+        Ok((caps, request::request_body(&text), body))
     }
 
     /// The request's input, counted or else estimated (D6 B2).
     async fn count(self) -> Result<u64, ProviderError> {
-        let (caps, body_value, body) = self.prepare()?;
+        let (caps, body_value, _) = self.prepare()?;
         let input = match self.count_tokens(&self.request.model, &body_value).await {
             Ok(count) => count,
             Err(CountFailure::End(e)) => return Err(e),
-            Err(CountFailure::Failed) => estimate_tokens(body.len()),
+            Err(CountFailure::Failed) => estimate(&self.request),
         };
         match caps.input_tpm {
             Some(max) if input > max => Err(ProviderError::RequestTooLarge {
@@ -351,7 +363,7 @@ impl CallDriver {
             Ok(ready) => ready,
             Err(e) => return Ending::Error(e),
         };
-        let estimate = estimate_tokens(body.len());
+        let estimate = estimate(&self.request);
         let mut counted = self.request.options.counted_input;
         if counted.is_none()
             && let Some(tpm) = caps.input_tpm
@@ -537,6 +549,7 @@ impl CallDriver {
             200..=299 => bytes
                 .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
                 .and_then(|v| v.get("totalTokens").and_then(Value::as_u64))
+                .map(|text| text + pictures_tokens(&self.request))
                 .ok_or(CountFailure::Failed),
             401 | 403 => Err(CountFailure::End(ProviderError::AuthFailed {
                 cause: AuthCause::KeyRejected,

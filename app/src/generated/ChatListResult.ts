@@ -28,4 +28,8 @@ models?: JobModels | null,
 /**
  * The thinking levels of every model a chat here uses or may use (b5 TL7).
  */
-thinking?: Array<ModelThinking> | null, };
+thinking?: Array<ModelThinking> | null, 
+/**
+ * Those of the same models that read pictures (b8 MG8).
+ */
+pictureModels?: Array<string>, };

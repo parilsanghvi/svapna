@@ -14,15 +14,18 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::{Map, Value, json};
 use svapna_policy::Engine;
 use svapna_protocol::{
-    AuthCause, AuthStop, AutoDegraded, ChatEvent, ChatMode, DeclineStop, HarnessNoteKind,
-    MessageRole, OutsideLine, PermissionAnswer, PermissionAnswerResult, ProviderId, ReadOnlyReason,
-    ResumeCause, RetryingReason, Secret, StopReason, TaskActionResult, TaskClosedAs, TaskClosedBy,
-    TaskRunState, ToolResultOutcome,
+    AuthCause, AuthStop, AutoDegraded, ChatEvent, ChatMode, ChatPicture, DeclineStop,
+    HarnessNoteKind, MessageRole, OutsideLine, PermissionAnswer, PermissionAnswerResult,
+    ProviderId, ReadOnlyReason, ResumeCause, RetryingReason, Secret, StopReason, TaskActionResult,
+    TaskClosedAs, TaskClosedBy, TaskRunState, ToolResultOutcome,
 };
 use svapna_provider::levels::level_of;
+use svapna_provider::types::PictureData;
 use svapna_provider::{
     AttemptErrorKind, AttemptFailure, CacheUse, CallOptions, CallRequest, Clock, Event, FinishKind,
     Provider, ProviderError, RetryReason, ToolOutcome, Usage, provider_of,
@@ -39,6 +42,7 @@ use crate::copy;
 use crate::gate as gates;
 use crate::history::ChatHistory;
 use crate::memory::{self, FinishedMemory, RunMemory, RunView, StartMemory};
+use crate::pictures::PicturesRead;
 use crate::project_config::{ProjectConfigBook, project_config_summary};
 use crate::records::{
     DECLINED, FINISH_KIND_FIELD, MODEL_COPY_FIELD, MODEL_FIELD, MODEL_LEFT, PROVIDER_FIELD,
@@ -131,6 +135,12 @@ pub trait EventSink: Send + Sync {
     /// This model refused that setting.
     fn notes_refused(&self, model: &str) {
         let _ = model;
+    }
+
+    /// The ids of the chat's pictures that the user deleted (b8 ST8).
+    fn deleted_pictures(&self, chat_id: &ChatId) -> Vec<String> {
+        let _ = chat_id;
+        Vec::new()
     }
 
     /// Whether the user has stored a key for this provider.
@@ -864,10 +874,12 @@ impl Recorder {
                 &message_id,
                 Some(&entry.queue_id),
                 &entry.spans,
+                &entry.pictures,
             )?;
             let event = ChatEvent::UserMessage {
                 message_id,
                 spans: entry.spans,
+                pictures: entry.pictures,
             };
             let mut stored_only = Map::new();
             stored_only.insert(QUEUE_ID_FIELD.to_owned(), Value::String(entry.queue_id));
@@ -1181,6 +1193,8 @@ struct Loop {
     memory_view: Option<Box<RunView>>,
     /// The outside tool servers the task began with, by id (V2.6 MCP3 T3).
     outside_ids: Vec<String>,
+    /// The pictures of the next request (b8 MG3).
+    pictures: PicturesRead,
 }
 
 impl Loop {
@@ -1688,7 +1702,56 @@ impl Loop {
 
     /// A history as the model called gets it.
     fn messages_of(&self, history: &ChatHistory) -> Vec<svapna_provider::Message> {
-        history.messages_for(provider_of(&self.model), self.task_start)
+        history.messages_for(provider_of(&self.model), self.task_start, &self.pictures)
+    }
+
+    /// The history as it would be with `entries` recorded after it (P1.6 C13).
+    fn history_with(&self, entries: &[QueueEntry]) -> ChatHistory {
+        let mut preview = self.rec.history.clone();
+        for entry in entries {
+            let event = ChatEvent::UserMessage {
+                message_id: String::new(),
+                spans: entry.spans.clone(),
+                pictures: entry.pictures.clone(),
+            };
+            preview.apply(&record_body(&event, Map::new()));
+        }
+        preview
+    }
+
+    /// Reads the pictures the next request needs; they are let go before its answer is waited for (b8 MG3).
+    async fn read_pictures(&mut self, entries: &[QueueEntry]) {
+        if !self.rec.history.pictures().is_empty() {
+            for id in self.rec.sink.deleted_pictures(&self.rec.chat_id) {
+                self.rec.history.picture_deleted(&id);
+            }
+        }
+        let has_new = entries.iter().any(|entry| !entry.pictures.is_empty());
+        let preview = has_new.then(|| self.history_with(entries));
+        let history = preview.as_ref().unwrap_or(&self.rec.history);
+        let held: Vec<ChatPicture> = history.pictures().held().cloned().collect();
+        let mut read = std::mem::take(&mut self.pictures.data);
+        read.retain(|id, _| held.iter().any(|picture| picture.id == *id));
+        let missing: Vec<ChatPicture> = held
+            .into_iter()
+            .filter(|picture| !read.contains_key(&picture.id))
+            .collect();
+        if !missing.is_empty() {
+            let store = Arc::clone(&self.rec.store);
+            let chat = self.rec.chat_id.clone();
+            let now = blocking(move || {
+                let read = |picture: ChatPicture| {
+                    let bytes = store.read_picture(&chat, &picture)?;
+                    Some((picture.id, PictureData::new(STANDARD.encode(bytes))))
+                };
+                missing.into_iter().filter_map(read).collect::<Vec<_>>()
+            });
+            read.extend(now.await.unwrap_or_default());
+        }
+        self.pictures = PicturesRead {
+            is_model_able: self.provider.capabilities(&self.model).images,
+            data: read,
+        };
     }
 
     /// What Claude is told of its own reasoning, its notes and what comes again (Claude C3 R1, R3, T1), and Gemini of the calls it didn't make (Claude C4 H4).
@@ -1725,15 +1788,7 @@ impl Loop {
 
     /// The conversation as it would be with `entries` recorded after it (P1.6 C13).
     fn messages_with(&self, entries: &[QueueEntry]) -> Vec<svapna_provider::Message> {
-        let mut preview = self.rec.history.clone();
-        for entry in entries {
-            let event = ChatEvent::UserMessage {
-                message_id: String::new(),
-                spans: entry.spans.clone(),
-            };
-            preview.apply(&record_body(&event, Map::new()));
-        }
-        self.messages_of(&preview)
+        self.messages_of(&self.history_with(entries))
     }
 
     /// Records the taken queued messages, in order, then lets the queue file drop them (P1.6 Q3, Q5).
@@ -2438,6 +2493,7 @@ impl Loop {
                 self.tell_plan().await?;
             }
             let context_tokens = self.provider.capabilities(&self.model).context_tokens;
+            self.read_pictures(&[]).await;
             let mut request = self.request(&system, &declarations);
             // C5, H9, H10: over budget stops before any call.
             if over(&request) {
@@ -2460,6 +2516,7 @@ impl Loop {
                 return self.too_long().await;
             }
             if let Some(entries) = taken {
+                self.read_pictures(&entries).await;
                 request.messages = self.messages_with(&entries);
                 if over(&request) || !self.fits(&request, context_tokens).await {
                     self.rec.sink.restore_queued(&self.rec.chat_id, entries);
@@ -2472,6 +2529,7 @@ impl Loop {
                 request = self.request(&system, &declarations);
             }
             at_boundary = false;
+            self.pictures.data.clear();
             let turn = self.ask_model(request).await?;
             // Layer 1 (V1, V2, G5): every call of the turn is checked first.
             let failure = match &turn.ending {
@@ -2684,6 +2742,7 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         memory,
         start_memory,
         outside_ids: Vec::new(),
+        pictures: PicturesRead::default(),
     };
     let outcome = match mode {
         RunMode::Chat => Box::pin(agent.run()).await,

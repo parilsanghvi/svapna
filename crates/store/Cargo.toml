@@ -16,6 +16,8 @@ test-support = []
 getrandom = "0.4.4"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+# A stored picture is the same bytes as it was (b8 ST9).
+sha2 = "0.11.3"
 svapna-ipc = { path = "../ipc" }
 svapna-protocol = { path = "../protocol" }
 svapna-winsys = { path = "../winsys" }
