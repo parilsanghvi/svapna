@@ -902,7 +902,7 @@ async function insideTheBox(page) {
   return wrong;
 }
 
-// UI-1 MO4 (U1-28): the menu lies above the mode button and inside the window.
+// UI-1 MO4 (U1-28): the menu lies above the mode button and inside the window, and holds every mode.
 async function menuAbove(page) {
   await page.locator(".composer button.mode").click();
   await page.waitForTimeout(200);
@@ -913,6 +913,7 @@ async function menuAbove(page) {
       .querySelector(".composer button.mode")
       .getBoundingClientRect();
     const items = [...menu.querySelectorAll("[role=menuitemradio]")];
+    const names = items.map((i) => i.querySelector("strong")?.textContent);
     const hidden = items.filter((i) => {
       const x = i.getBoundingClientRect();
       return !i.contains(
@@ -929,7 +930,9 @@ async function menuAbove(page) {
       r.bottom <= window.innerHeight
         ? []
         : [`menu is outside the window: ${JSON.stringify(r)}`]),
-      ...(items.length === 3 ? [] : [`${items.length} items`]),
+      ...(names.join(" ") === "Plan: Ask: Accept edits: Auto:"
+        ? []
+        : [`the modes are ${names.join(" ")}`]),
       ...hidden.map((i) => `covered: ${i.textContent}`),
     ];
   });
