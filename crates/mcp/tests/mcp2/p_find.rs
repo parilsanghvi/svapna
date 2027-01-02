@@ -801,6 +801,9 @@ async fn s56_forgotten() {
             "a sign-out" => {
                 p.sign(&site, &id).await;
                 p.sign_out(&id).await;
+                // FA hears of it in the background.
+                p.wait("the goodbye", || site.fa.count(Door::Goodbye) == 1)
+                    .await;
             }
             _ => {}
         }
