@@ -18,6 +18,8 @@ import type { ChatFilesResult } from "../generated/ChatFilesResult";
 import type { ChatFindResult } from "../generated/ChatFindResult";
 import type { ChatSearchResult } from "../generated/ChatSearchResult";
 import type { FoundLine } from "../generated/FoundLine";
+import type { ChatFullness } from "../generated/ChatFullness";
+import type { ChatFullnessParams } from "../generated/ChatFullnessParams";
 import type { ChatInfo } from "../generated/ChatInfo";
 import type { ChatListResult } from "../generated/ChatListResult";
 import type { ChatQueueChangedParams } from "../generated/ChatQueueChangedParams";
@@ -464,6 +466,8 @@ export interface AppState {
   autoAvailability: AutoAvailability;
   noticeAcks: Record<string, number | null>;
   degraded: Record<string, readonly string[]>;
+  // By chat, from 60 percent on (B5 FL3).
+  fullness: Record<string, ChatFullness | null>;
   autoNotice: AutoNoticeState | null;
   autoSkip: Record<string, true>;
   scriptTexts: Record<string, ScriptText>;
@@ -557,6 +561,7 @@ const initial: AppState = {
   autoAvailability: "off",
   noticeAcks: {},
   degraded: {},
+  fullness: {},
   autoNotice: null,
   autoSkip: {},
   scriptTexts: {},
@@ -1200,6 +1205,9 @@ export class AppStore {
         available === "dev" || available === "on" ? available : "off";
       const noticeAcks = { ...this.state.noticeAcks };
       const degraded = { ...this.state.degraded };
+      const fullness = Object.fromEntries(
+        list.chats.map((info) => [info.chatId, info.fullness ?? null]),
+      );
       for (const info of list.chats) {
         noticeAcks[info.projectId] = info.autoNoticeVersion;
         degraded[info.chatId] = info.autoDegraded;
@@ -1282,6 +1290,7 @@ export class AppStore {
         autoAvailability,
         noticeAcks,
         degraded,
+        fullness,
         shell: list.shell ?? null,
       });
       this.picks.onList(list.chats, list.models, list.thinking);
@@ -1381,6 +1390,13 @@ export class AppStore {
         const p = params as ChatAutoDegradedParams;
         this.set({
           degraded: { ...this.state.degraded, [p.chatId]: p.causes },
+        });
+        return;
+      }
+      case "chat.fullness": {
+        const p = params as ChatFullnessParams;
+        this.set({
+          fullness: { ...this.state.fullness, [p.chatId]: p.fullness },
         });
         return;
       }

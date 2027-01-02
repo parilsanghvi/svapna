@@ -483,11 +483,14 @@ async fn t32_the_history_budget() {
     assert_eq!(budget(20_000, Some(10_000_000)), 20_000);
     assert_eq!(budget(200_000, Some(100)), 0);
 
-    let bigs: Vec<(String, usize)> = (0..6).map(|i| (format!("big{i}.txt"), 36_000)).collect();
+    let bigs: Vec<(String, usize)> = (0..12).map(|i| (format!("big{i}.txt"), 36_000)).collect();
     let named: Vec<(&str, usize)> = bigs.iter().map(|(n, b)| (n.as_str(), *b)).collect();
     let w = small("t32", &named);
     let script = || -> Vec<Reply> {
-        let mut s: Vec<Reply> = bigs.iter().map(|(n, _)| one(rf(n))).collect();
+        let pairs = bigs.chunks(2);
+        let mut s: Vec<Reply> = pairs
+            .map(|two| calls([rf(&two[0].0), rf(&two[1].0)]))
+            .collect();
         s.push(one(pr(pv())));
         s
     };
@@ -518,7 +521,12 @@ async fn t32_the_history_budget() {
         assert!(he(last) <= line + 1_000);
         counts.push(shown(&ran));
     }
-    assert_eq!(counts, [3, 3, 3, 1, 1]);
+    assert_eq!(counts[..3], [3, 3, 3]);
+    // b5 BM4: each result is a tenth of these budgets, so more of them fit.
+    assert!(
+        counts[3..].iter().all(|n| (4..12).contains(n)),
+        "{counts:?}"
+    );
 
     let opts = Opts {
         spare: true,
@@ -627,7 +635,7 @@ async fn t34_inside_a_turn() {
 /// T-O7-34 (R8): the replacement at its exact edge, measured on the bytes the run sends.
 #[tokio::test]
 async fn t34_the_edge() {
-    let w = small("t34edge", &[("mid.txt", 12_000)]);
+    let w = small("t34edge", &[("mid.txt", 1_900)]);
     let script = || vec![one(rf("f1.txt")), one(rf("mid.txt")), one(pr(pv()))];
     let probe = w.ob(script()).await;
     let needed = he(&with_note(&probe.seen.requests[2]));

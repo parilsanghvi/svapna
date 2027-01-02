@@ -58,6 +58,10 @@ pub fn stored_only_fields(record_type: &str) -> &'static [&'static str] {
         "reviewCard" => &[crate::workspace::review::RISKY_PATHS_FIELD],
         "harnessNote" => &crate::workspace::NOTE_FIELDS,
         "planProposed" => &[crate::plan::CALL_FIELD],
+        "historySummarised" => &[
+            crate::summary::WORDS_FIELD,
+            crate::summary::TASK_START_FIELD,
+        ],
         REMEMBERED_TYPE => &[REMEMBERED_TASK_FIELD],
         _ => &[],
     }

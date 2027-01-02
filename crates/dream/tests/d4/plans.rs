@@ -40,3 +40,32 @@ fn t12_only_the_users_words() {
     let want = [typed("Make it retry."), typed("And the tests.")];
     assert_eq!(said.collect::<Vec<_>>(), want);
 }
+
+/// T-B5-28 (b5 SU11): a summary of older messages is nobody's words to a dream, and what it stands for is still read.
+#[test]
+fn b5_t28_not_the_summary() {
+    let made = json!({ "type": "historySummarised", "taskId": THIS, "upToSeq": 3, "text": ZEBRA, "model": "gemini-helium", "wordsTokens": 10_000, "taskStart": 1 });
+    let script = Script::new()
+        .typed("Make it retry.")
+        .agent("I read the client.")
+        .raw(json!({ "type": "summaryStarted", "taskId": THIS }))
+        .raw(made)
+        .typed("And the tests.")
+        .agent("Done.")
+        .close();
+    let pc = Pc::new("b5t28");
+    let id = script.write(&pc);
+    let chat = script.read(&pc, &id).expect("a chat as svapna writes it");
+    let words: Vec<String> = chat
+        .messages
+        .iter()
+        .map(|m| match &m.said {
+            Said::User(spans) => spans.iter().map(|span| span.text.as_str()).collect(),
+            Said::Agent(text) => format!("{text:?}"),
+        })
+        .collect();
+    assert!(words.iter().all(|w| !w.contains("ZEBRA")), "{words:?}");
+    for typed in ["Make it retry.", "And the tests."] {
+        assert!(words.iter().any(|w| w == typed), "{typed}: {words:?}");
+    }
+}

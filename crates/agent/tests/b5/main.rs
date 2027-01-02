@@ -1,4 +1,4 @@
-//! B5 agent tests (T-B5-NN), written by the test agent from b5-long-chats-tests.md: the thinking level of each request and budgets per model, with both providers' clients over stand-ins; no network and no real key.
+//! B5 agent tests (T-B5-NN), written by the test agent from b5-long-chats-tests.md: the thinking level of each request, budgets per model, and summaries of long chats, with both providers' clients over stand-ins; no network and no real key.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_push_string,
@@ -26,6 +26,14 @@ mod schema;
 #[path = "../claude3/turns.rs"]
 mod turns;
 
+mod book;
 mod long;
 
 mod a_levels;
+mod b_cut;
+mod c_rebuild;
+mod d_words;
+mod e_request;
+mod f_loop;
+mod g_models;
+mod h_results;

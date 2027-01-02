@@ -647,7 +647,9 @@ impl Tail {
                 return;
             }
             "autoCheckOff" => self.is_check_off_told = true,
-            "permissionRuleUndone" => return,
+            "permissionRuleUndone" | "summaryStarted" | "summaryFailed" | "historySummarised" => {
+                return;
+            }
             _ => {}
         }
         self.last_type = Some(kind);

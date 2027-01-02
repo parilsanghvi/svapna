@@ -35,6 +35,7 @@ use crate::tools::files::Target;
 use crate::tools::outside_tools::{CALL_TOOL, FIND_TOOL};
 use crate::tools::paths::{PathError, RefusedEntry, Sandbox, is_secret_path};
 use crate::tools::propose_plan::plan_text;
+use crate::tools::text::both_ends;
 use crate::tools::{
     self, EDIT_FILE, LIST, MEMORY_APPLIED, MEMORY_OPEN, PROPOSE_PLAN, READ_FILE, RUN_SHELL, SEARCH,
     ToolContext, ToolRun, WRITE_FILE, edit, write,
@@ -519,7 +520,9 @@ impl Loop {
         self.log_decision(call, Decision::Allow, &judged.verdict, None)
             .await;
         let ctx = ToolContext {
-            sandbox: sandbox.with_entry_rule(refused_entry(Arc::clone(&self.services), judged)),
+            sandbox: sandbox
+                .with_entry_rule(refused_entry(Arc::clone(&self.services), judged))
+                .with_result_tokens(self.result_tokens()),
             global_excludes: self.global_excludes.clone(),
         };
         let stop = self.stop_check();
@@ -1852,13 +1855,14 @@ impl Loop {
         let done = match name.as_str() {
             READ_FILE | LIST | SEARCH => {
                 let excludes = self.global_excludes.clone();
+                let most = self.result_tokens();
                 blocking(move || {
                     let sandbox = match read_sandbox(&name, judged.as_deref(), inside, &ws, &home) {
                         Ok(sandbox) => sandbox,
                         Err(run) => return Done::of(run),
                     };
                     let ctx = ToolContext {
-                        sandbox,
+                        sandbox: sandbox.with_result_tokens(most),
                         global_excludes: excludes,
                     };
                     Done::of(tools::run_with_stop(&ctx, &name, &args, &stop))
@@ -1953,6 +1957,7 @@ impl Loop {
             .unwrap_or_default()
             .to_owned();
         let requested = call.args.get("timeoutSeconds").and_then(Value::as_u64);
+        let most = self.result_tokens() * 3;
         blocking(move || {
             let mut started = Map::new();
             started.insert("type".to_owned(), Value::from("started"));
@@ -1990,7 +1995,7 @@ impl Loop {
             Done {
                 run: ToolRun {
                     ok: ran.ok,
-                    model_text: ran.model_text,
+                    model_text: both_ends(&ran.model_text, most),
                     full_text: ran.log_text,
                     display: ran.display,
                 },

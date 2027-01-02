@@ -362,11 +362,12 @@ fn b5_t10_a_history_for_each_model() {
     let of = |model: &str, tokens: u64| (model.to_owned(), tokens);
 
     let none = load("");
-    assert_eq!(own(&none), []);
+    assert!(own(&none).is_empty() && !none.config.is_history_set());
     assert_eq!(none.config.context_budgets().history, 200_000);
 
     let both = lines("history = 90000", "\"claude-opus-5-6\" = 400000");
     assert!(both.warnings.is_empty(), "{:?}", both.warnings);
+    assert!(both.config.is_history_set());
     assert_eq!(both.config.context_budgets().history, 90_000);
     assert_eq!(own(&both), [of("claude-opus-5-6", 400_000)]);
 

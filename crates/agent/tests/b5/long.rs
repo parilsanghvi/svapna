@@ -4,14 +4,22 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
 use svapna_agent::CancelToken;
+use svapna_agent::summary::REQUEST_NOTE;
 
 use crate::cl::{self, answer, read, thinking};
-use crate::gemini;
 use crate::gm;
 use crate::rig::{Chat, Ran, Rig, With};
+use crate::{gemini, turns};
 
-/// The history's budget of these chats: a step with one file is a little over a tenth of it.
+/// The history's budget of these chats: a step with one file is a little over a tenth of it, and a summary comes at 30,000.
 pub const B: u64 = 40_000;
+/// The files that take a new chat past three quarters.
+pub const FIRST: usize = 8;
+/// The files that do it again after a short summary.
+pub const NEXT: usize = 7;
+/// What only a summary's message has.
+pub const HEAD: &str = "## Summary, written by the model";
+
 /// The lines of a file, each 105 bytes as read and 120 in a request: the most one result takes here, about 4,100 estimated tokens with its call.
 const LINES: usize = 100;
 /// A line's characters that take two bytes in a request.
@@ -83,7 +91,7 @@ impl Long {
         }
     }
 
-    /// `model` answers with this text.
+    /// `model` answers with this text, which is a summary if it is asked for one.
     pub fn says(&self, model: &str, text: &str) {
         if is_claude(model) {
             self.rig.push([cl::says(text)]);
@@ -110,9 +118,60 @@ impl Long {
         all
     }
 
+    /// How many requests asked for a summary.
+    pub fn asked(&self) -> usize {
+        let all = self.to_gemini().into_iter().chain(self.rig.bodies());
+        all.filter(asks).count()
+    }
+
     pub fn stored(&self, kind: &str) -> Vec<Value> {
         self.rig.stored(&self.chat, kind)
     }
+
+    /// The summaries made, by their models.
+    pub fn made(&self) -> Vec<String> {
+        let all = self.stored("historySummarised");
+        let models = all.iter().map(|record| record["model"].as_str());
+        models.map(|m| m.expect("a model").to_owned()).collect()
+    }
+
+    /// Every scripted answer was asked for; Claude refused nothing but reasoning from before a summary, at most once for each.
+    pub fn done(&self) {
+        let refused = self.rig.cl.refused();
+        let is_bound = |why: &String| why.contains("bound to a different conversation");
+        assert!(refused.iter().all(is_bound), "{refused:?}");
+        assert!(refused.len() <= self.made().len(), "{refused:?}");
+        self.rig.used();
+        self.to_gemini();
+    }
+}
+
+/// The parts of a request's messages in order, each with who speaks; Claude's without cache marks.
+pub fn parts(body: &Value) -> Vec<(String, Value)> {
+    if body.get("messages").is_some() {
+        let all = cl::blocks(body).filter(|(holder, _)| ["user", "assistant"].contains(holder));
+        return all
+            .map(|(holder, block)| (holder.to_owned(), cl::bare(block)))
+            .collect();
+    }
+    let contents = body["contents"].as_array().expect("contents");
+    let parts = contents.iter().flat_map(|content| {
+        let role = content["role"].as_str().expect("a role").to_owned();
+        let parts = content["parts"].as_array().expect("parts");
+        parts.iter().map(move |part| (role.clone(), part.clone()))
+    });
+    parts.collect()
+}
+
+/// Whether a request asks for a summary.
+pub fn asks(body: &Value) -> bool {
+    let last = parts(body).pop();
+    last.is_some_and(|(_, part)| part["text"] == REQUEST_NOTE)
+}
+
+pub fn first_text(body: &Value) -> String {
+    let all = parts(body);
+    all[0].1["text"].as_str().expect("a text").to_owned()
 }
 
 /// Does `act` at the `nth` event of a kind.
@@ -150,6 +209,11 @@ pub fn without(body: &Value, fields: &[&str]) -> Value {
         body.as_object_mut().expect("a body").remove(*field);
     }
     body
+}
+
+/// Claude's reasoning in a request, by its signatures.
+pub fn reasoning(body: &Value) -> Vec<String> {
+    turns::seals(body)
 }
 
 pub fn too_long() -> Value {

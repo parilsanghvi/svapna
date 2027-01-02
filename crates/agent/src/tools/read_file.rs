@@ -8,9 +8,7 @@ use serde::Deserialize;
 use super::decode::{TextFile, open_text};
 use super::lines::scan_lines;
 use super::paths::Sandbox;
-use super::text::{
-    Body, Cut, FULL_CAPPED_NOTE, MAX_RESULT_TOKENS, cut_chars, one_line, plural, thousands,
-};
+use super::text::{Body, Cut, FULL_CAPPED_NOTE, cut_chars, one_line, plural, thousands};
 use super::{ToolRun, read_error};
 
 /// The default and largest `limit` (R1).
@@ -90,7 +88,7 @@ pub fn run(sandbox: &Sandbox, args: &ReadFileArgs, stop: super::Stop<'_>) -> Too
     let offset = u64::from(args.offset.unwrap_or(1).max(1));
     let limit = u64::from(args.limit.unwrap_or(MAX_LIMIT).clamp(1, MAX_LIMIT));
     let end = offset.saturating_add(limit);
-    let mut body = Body::new();
+    let mut body = Body::new(sandbox.result_tokens());
     let mut lossy = false;
     let mut cut_lines: u64 = 0;
     let full_open = std::cell::Cell::new(true);
@@ -154,7 +152,7 @@ pub fn run(sandbox: &Sandbox, args: &ReadFileArgs, stop: super::Stop<'_>) -> Too
             let _ = writeln!(
                 out,
                 "(output capped at {} tokens: lines {offset}-{last} of {total_s} shown. Continue with offset {}.)",
-                thousands(MAX_RESULT_TOKENS as u64),
+                thousands(sandbox.result_tokens() as u64),
                 last + 1
             );
         } else if last < total {

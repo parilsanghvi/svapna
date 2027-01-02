@@ -1,6 +1,6 @@
 //! Chats: the chat methods, their subscriptions, the agent loops, start-up repair and resumes (P1.4 M1 to M5; P1.5 M1 to M3, S1 to S5, P1 to P6, R1 to R5, T1 to T3).
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
@@ -18,7 +18,7 @@ use svapna_agent::workspace::{
     check_choices,
 };
 use svapna_agent::{
-    AnswerRequest, CancelToken, ChatHistory, EventSink, MarkDone, MarkDoneFault, OpenAsk,
+    AnswerRequest, CancelToken, ChatHistory, EventSink, Fullness, MarkDone, MarkDoneFault, OpenAsk,
     RepairSettings, RulesError, RunMode, RunOutcome, RunSettings, Tail, TaskMark, TaskRun,
     continued_record, gate, new_message_id, new_task_id, onboarding_prompt, records,
     repair_history, repair_onboarding, repair_tail, run_task, state_of, system_prompt, task_record,
@@ -27,21 +27,23 @@ use svapna_dream::{Records, Remembered};
 use svapna_memory::NodeId;
 use svapna_protocol::{
     AutoDegraded, BranchAt, BringBackChoice, BringBackHeldReason, ChatCancelResult,
-    ChatDeleteParams, ChatDeleteResult, ChatDeletedParams, ChatEvent, ChatGetResult, ChatInfo,
-    ChatKind, ChatListResult, ChatMode, ChatQueueChangedParams, ChatQueueResult, ChatRenameParams,
-    ChatRenameResult, ChatResumeResult, ChatSendResult, ChatSetModeParams, ChatSetModeResult,
-    ChatSetModelParams, ChatSetModelResult, ChatSetThinkingLevelParams, ChatSetThinkingLevelResult,
-    ChatStateChangedParams, ChatSubscribeResult, ChatToolResultResult, ChatUnqueueResult,
-    ChatUnsubscribeResult, ChatWaitsFor, GateAnswerParams, GateAnswerResult, GateCardAnswer,
-    GateResult, InvalidParamsData, InvalidParamsReason, JsonRpcVersion, Notification,
-    PermissionAnswerParams, PlanAcceptParams, PlanAcceptResult, ProviderId, QueueNotice,
-    QueuedMessage, ResumeCause, ReviewAnswer, ReviewAnswerParams, ReviewDiffParams,
-    ReviewDiffResult, RulesAcknowledgeParams, RulesAcknowledgeResult, RulesRemoveParams,
-    RulesRemoveResult, RulesStatusParams, ShellName, StopReason, StoredChatEvent,
-    SubscriptionEndedParams, SubscriptionEndedReason, TaskActionResult, TaskBringBackParams,
-    TaskBringBackResult, TaskClosedAs, TaskClosedBy, TaskRunState, UserMessageSpan, method,
+    ChatDeleteParams, ChatDeleteResult, ChatDeletedParams, ChatEvent, ChatFullness,
+    ChatFullnessParams, ChatGetResult, ChatInfo, ChatKind, ChatListResult, ChatMode,
+    ChatQueueChangedParams, ChatQueueResult, ChatRenameParams, ChatRenameResult, ChatResumeResult,
+    ChatSendResult, ChatSetModeParams, ChatSetModeResult, ChatSetModelParams, ChatSetModelResult,
+    ChatSetThinkingLevelParams, ChatSetThinkingLevelResult, ChatStateChangedParams,
+    ChatSubscribeResult, ChatToolResultResult, ChatUnqueueResult, ChatUnsubscribeResult,
+    ChatWaitsFor, GateAnswerParams, GateAnswerResult, GateCardAnswer, GateResult,
+    InvalidParamsData, InvalidParamsReason, JsonRpcVersion, Notification, PermissionAnswerParams,
+    PlanAcceptParams, PlanAcceptResult, ProviderId, QueueNotice, QueuedMessage, ResumeCause,
+    ReviewAnswer, ReviewAnswerParams, ReviewDiffParams, ReviewDiffResult, RulesAcknowledgeParams,
+    RulesAcknowledgeResult, RulesRemoveParams, RulesRemoveResult, RulesStatusParams, ShellName,
+    StopReason, StoredChatEvent, SubscriptionEndedParams, SubscriptionEndedReason,
+    TaskActionResult, TaskBringBackParams, TaskBringBackResult, TaskClosedAs, TaskClosedBy,
+    TaskRunState, UserMessageSpan, method,
 };
 use svapna_provider::levels::{has_level, level_of, thinking_of};
+use svapna_provider::sizes::OWN_HISTORY;
 use svapna_provider::{OFFERED_MODELS, provider_of};
 use svapna_store::{
     Appended, ChatId, ChatMeta, ChatQueue, ChatState, ProjectId, Purge, QUEUE_ID_FIELD, QueueEntry,
@@ -65,6 +67,9 @@ use crate::workspaces;
 
 /// The copy and reason of a Stop (S4), also used for Quit (T3).
 const USER_STOPPED: &str = svapna_agent::copy::USER_STOPPED;
+
+/// Windows are told how full a chat is from this percent on (b5 FL1).
+const TOLD_FROM_PERCENT: u64 = 60;
 
 /// How a subscription delivers.
 #[derive(Debug)]
@@ -150,6 +155,8 @@ struct ChatRt {
     thinking: Option<String>,
     /// `thinking` as it changes, for a run between two requests (TH6).
     thinking_tx: Option<watch::Sender<Option<String>>>,
+    /// How full it is, from 60 percent on (b5 FL3).
+    fullness: Option<ChatFullness>,
     /// The first model it was given since the daemon started, for want of a key before (Claude C3 M1).
     first_model: Option<String>,
     /// The task and place from which on Claude takes its own reasoning, once it refused some (Claude C3 R4).
@@ -1218,6 +1225,33 @@ impl ChatHub {
             .subscribe()
     }
 
+    /// How full the chat is, from 60 percent on (b5 FL3).
+    pub fn fullness(&self, chat: &ChatId) -> Option<ChatFullness> {
+        self.lock().chats.get(chat).and_then(|rt| rt.fullness)
+    }
+
+    /// Takes a new measure and tells every window of it, if it differs.
+    fn set_fullness(&self, chat: &ChatId, told: Fullness) {
+        let fullness = (told.percent >= TOLD_FROM_PERCENT).then(|| ChatFullness {
+            percent: u32::try_from(told.percent).unwrap_or(u32::MAX),
+            can_summarise: told.can_summarise,
+        });
+        let mut state = self.lock();
+        let rt = state.chats.entry(chat.clone()).or_default();
+        if rt.fullness == fullness {
+            return;
+        }
+        rt.fullness = fullness;
+        drop(state);
+        let params = ChatFullnessParams {
+            chat_id: chat.as_str().to_owned(),
+            fullness,
+        };
+        let line = notification_line(method::CHAT_FULLNESS, serde_json::to_value(params).ok());
+        let key = format!("{}:{chat}", method::CHAT_FULLNESS);
+        self.broadcast(&key, method::CHAT_FULLNESS, &line);
+    }
+
     /// The chat's mode as it changes (A3 M9).
     fn mode_watch(&self, chat: &ChatId) -> watch::Receiver<ChatMode> {
         let mut state = self.lock();
@@ -2105,6 +2139,10 @@ impl EventSink for RunSink {
         Some(self.hub.model_watch(chat_id))
     }
 
+    fn fullness(&self, chat_id: &ChatId, fullness: Fullness) {
+        self.hub.set_fullness(chat_id, fullness);
+    }
+
     fn thinking_watch(&self, chat_id: &ChatId) -> Option<watch::Receiver<Option<String>>> {
         Some(self.hub.thinking_watch(chat_id))
     }
@@ -2499,6 +2537,7 @@ pub fn chat_info(meta: &ChatMeta, hub: &ChatHub, models: &ModelBook) -> ChatInfo
         start_model: models.unlisted_start(meta),
         thinking_pick: hub.thinking(&meta.chat_id),
         waits_for: hub.waits_for(&meta.chat_id),
+        fullness: hub.fullness(&meta.chat_id),
     }
 }
 
@@ -2664,11 +2703,14 @@ struct RunPlan {
 
 /// A run's settings from the config, on the chat's model.
 fn run_settings(config: &svapna_store::Config, model: Option<String>) -> RunSettings {
+    let own = OWN_HISTORY.iter().filter(|_| !config.is_history_set());
+    let mut history_tokens: BTreeMap<_, _> = own.map(|(m, n)| ((*m).to_owned(), *n)).collect();
+    history_tokens.extend(config.history_tokens().clone());
     RunSettings {
         model,
         layer1_retries: config.layer1_retries(),
         budgets: config.context_budgets(),
-        history_tokens: config.history_tokens().clone(),
+        history_tokens,
     }
 }
 

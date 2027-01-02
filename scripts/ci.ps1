@@ -1422,6 +1422,7 @@ $dailyTests = @{
         @{ Name = 'perf64_stalled_reader_does_not_grow_the_buffer'; File = 'crates/ipc/tests/perf_buffer.rs' }
     )
     'svapna-mcp/mcp2' = @(
+        @{ Name = 'p_find::s61_many_rights_before_the_link'; File = 'crates/mcp/tests/mcp2/p_find.rs' }
         @{ Name = 'p_net::s17_not_taken_at_a_renewal'; File = 'crates/mcp/tests/mcp2/p_net.rs' }
         @{ Name = 'p_net::s17_not_taken_at_the_exchange'; File = 'crates/mcp/tests/mcp2/p_net.rs' }
         @{ Name = 'p_net::s17_taken_at_a_renewal'; File = 'crates/mcp/tests/mcp2/p_net.rs' }

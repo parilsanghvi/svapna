@@ -8,6 +8,7 @@ mod memory_tools;
 pub(crate) mod onboarding;
 pub(crate) mod outside;
 mod stops;
+mod summary;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -34,7 +35,9 @@ use svapna_store::{
 use tokio::sync::{oneshot, watch};
 
 use crate::cancel::CancelToken;
-use crate::context::{ANSWER_RESERVE_TOKENS, Slots, check_budgets, system_instruction};
+use crate::context::{
+    ANSWER_RESERVE_TOKENS, Slots, check_budgets, history_budget, system_instruction,
+};
 use crate::copy;
 use crate::gate as gates;
 use crate::history::ChatHistory;
@@ -47,7 +50,7 @@ use crate::records::{
 use crate::rules::RulesBook;
 use crate::shell::{AgentJob, Shell};
 use crate::tail::mark_stop;
-use crate::task::{self, CloseError, CloseKind};
+use crate::task::{self, AGENT_ROLE, CloseError, CloseKind};
 use crate::tools::propose_plan::plan_text;
 use crate::tools::{self, FINISH_TASK, PROPOSE_PLAN, finish_task};
 use crate::workspace::{TakenTree, WorkspaceEnv, WorkspaceError};
@@ -55,6 +58,7 @@ use crate::workspace::{TakenTree, WorkspaceEnv, WorkspaceError};
 use escalate::Escalated;
 use gate::{Begun, Gated};
 pub use outside::OutsideTools;
+use summary::Summarised;
 
 /// Text deltas of one part are coalesced into one record per window (M8, H30).
 pub const DELTA_WINDOW: Duration = Duration::from_millis(100);
@@ -110,6 +114,11 @@ pub trait EventSink: Send + Sync {
     fn thinking_watch(&self, chat_id: &ChatId) -> Option<watch::Receiver<Option<String>>> {
         let _ = chat_id;
         None
+    }
+
+    /// How full the chat is for the request about to be made, or for the next task (b5 FL3).
+    fn fullness(&self, chat_id: &ChatId, fullness: Fullness) {
+        let _ = (chat_id, fullness);
     }
 
     /// The place in the history from which on Claude takes its own reasoning in this task, once it refused some (Claude C3 R4).
@@ -375,6 +384,15 @@ impl RunSettings {
             ..self.budgets
         }
     }
+}
+
+/// How full a chat's history is (b5 FL).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fullness {
+    /// In percent of the budget of the chat's model.
+    pub percent: u64,
+    /// Whether a summary can still make room.
+    pub can_summarise: bool,
 }
 
 /// Which loop a run takes.
@@ -1293,7 +1311,7 @@ impl Loop {
             let started_at = self.rec.now_rfc3339();
             let mut turn = self.model_call(request.clone(), message_id.take()).await?;
             let level = request.thinking_level.as_deref();
-            self.account(&turn, started_at, level).await;
+            self.account(&turn, started_at, level, AGENT_ROLE).await;
             let is_refused = self.drops_refused(&turn, &mut request);
             if self.is_moved() && turn.failed_early() {
                 turn.ending = Ending::Moved;
@@ -1318,9 +1336,8 @@ impl Loop {
             {
                 tracing::warn!(chat = %chat, task, refused_message = message, "earlier reasoning was refused; the request is sent again without it");
                 request.options.reasoning_from = request.messages.len();
-                self.rec
-                    .sink
-                    .reasoning_refused(chat, task, request.messages.len());
+                let place = self.rec.history.messages().len();
+                self.rec.sink.reasoning_refused(chat, task, place);
                 true
             }
             ProviderError::SettingRefused if request.options.notes => {
@@ -1565,7 +1582,7 @@ impl Loop {
     }
 
     /// The meter row, the `modelCall` log record and the diagnostics line of one call (L5, L6, H3).
-    async fn account(&self, turn: &Turn, started_at: String, level: Option<&str>) {
+    async fn account(&self, turn: &Turn, started_at: String, level: Option<&str>, role: &str) {
         let usage = &turn.usage;
         let ended_with = match &turn.ending {
             Ending::Finished(reason, _) => reason.clone(),
@@ -1584,7 +1601,7 @@ impl Loop {
                 cache_write_tokens: usage.cache_write_tokens,
                 output_tokens: usage.output_tokens,
                 tokens_complete: usage.complete,
-                role: "wake".to_owned(),
+                role: role.to_owned(),
                 owner: self.rec.task_id.clone(),
                 chat_id: Some(self.rec.chat_id.clone()),
                 tier: None,
@@ -1612,6 +1629,9 @@ impl Loop {
                 "endedWith": ended_with,
                 "startedAt": started_at,
         });
+        if role != AGENT_ROLE {
+            record["role"] = json!(role);
+        }
         if let Some(written) = usage.cache_write_tokens {
             record["usage"]["cacheWriteTokens"] = json!(written);
         }
@@ -1696,9 +1716,10 @@ impl Loop {
     /// What Claude is told of its own reasoning, its notes and what comes again (Claude C3 R1, R3, T1), and Gemini of the calls it didn't make (Claude C4 H4).
     fn options(&self) -> CallOptions {
         let history = &self.rec.history;
-        let current_task = history.place_of(self.task_start);
+        let place = |place| history.request_place(place);
+        let current_task = place(history.place_of(self.task_start));
         let cache = CacheUse::Conversation {
-            previous_task: history.place_of(self.previous_start),
+            previous_task: place(history.place_of(self.previous_start)),
             current_task,
         };
         if provider_of(&self.model) != ProviderId::Claude {
@@ -1710,8 +1731,11 @@ impl Loop {
         }
         let sink = &self.rec.sink;
         let refused = sink.reasoning_from(&self.rec.chat_id, &self.rec.task_id);
+        let reasoning_from = refused
+            .unwrap_or(0)
+            .max(history.summaries().reasoning_from());
         CallOptions {
-            reasoning_from: current_task.max(refused.unwrap_or(0)),
+            reasoning_from: current_task.max(place(reasoning_from)),
             notes: !sink.are_notes_refused(&self.model),
             cache,
             ..CallOptions::default()
@@ -2321,10 +2345,21 @@ impl Loop {
 
     /// Whether the request fits the model's context size by its provider's measure (Claude C1 N11): the provider's estimate, and its count only when that is close; false also once the user stopped.
     async fn fits(&self, request: &CallRequest, context_tokens: Option<u64>) -> bool {
+        self.fits_with(request, context_tokens, ANSWER_RESERVE_TOKENS)
+            .await
+    }
+
+    /// As [`Self::fits`], with this much kept free for the answer.
+    async fn fits_with(
+        &self,
+        request: &CallRequest,
+        context_tokens: Option<u64>,
+        answer: u64,
+    ) -> bool {
         let Some(size) = context_tokens else {
             return true;
         };
-        let room = size.saturating_sub(ANSWER_RESERVE_TOKENS);
+        let room = size.saturating_sub(answer);
         let estimate = self.provider.estimate(request);
         if u128::from(estimate) * 100 <= u128::from(size) * COUNT_FROM_PERCENT {
             return true;
@@ -2422,6 +2457,9 @@ impl Loop {
         let mut instead = None;
         let prompt = self.system_prompt.clone();
         let settings = self.settings.clone();
+        let held = |model: &str, size: Option<u64>| {
+            history_budget(&prompt, &slots, &settings.budgets_of(model), size)
+        };
         let over = |request: &CallRequest| {
             let budgets = settings.budgets_of(&request.model);
             check_budgets(&prompt, &slots, request, &budgets, None).is_err()
@@ -2432,6 +2470,20 @@ impl Loop {
             }
             if !self.take_model() {
                 return self.no_model().await;
+            }
+            let context_tokens = self.provider.capabilities(&self.model).context_tokens;
+            if at_boundary {
+                let budget = held(&self.model, context_tokens);
+                match self.summarise(&system, &declarations, budget).await? {
+                    Summarised::No => {}
+                    Summarised::Again => continue,
+                    Summarised::Ended(outcome) => {
+                        if let Some(entries) = instead {
+                            self.rec.sink.restore_queued(&self.rec.chat_id, entries);
+                        }
+                        return Ok(outcome);
+                    }
+                }
             }
             // O3 E3 to E5, E9: past the allowance only the user's messages go on.
             let mut taken = instead.take();
@@ -2445,7 +2497,6 @@ impl Loop {
             if at_boundary || taken.is_some() {
                 self.tell_plan().await?;
             }
-            let context_tokens = self.provider.capabilities(&self.model).context_tokens;
             let mut request = self.request(&system, &declarations);
             // C5, H9, H10: over budget stops before any call.
             if over(&request) {
@@ -2700,6 +2751,7 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         }
     }
     .unwrap_or(RunOutcome::Failed);
+    agent.tell_next_fullness(outcome);
     // A store failure leaves the run cut off for the next repair (P1.5 R2, H38); `stopped` until then.
     if !agent.rec.finished && set_state(ChatState::Stopped).await {
         let last = store.last_seq(&chat_id).unwrap_or(0);

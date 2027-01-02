@@ -26,7 +26,7 @@ use serde_json::{Map, Value};
 use svapna_protocol::Secret;
 use tokio::sync::watch;
 
-use crate::fault::{CallFailure, Fault, server_words, without_escapes};
+use crate::fault::{CallFailure, Fault};
 use crate::hides::Hides;
 use crate::live::MAX_MESSAGE_BYTES;
 use crate::program::{Admitted, Pipes, Program};

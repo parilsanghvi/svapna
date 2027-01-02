@@ -39,16 +39,16 @@ pub use changes::{HiddenWhy, TaskChange, TaskChangesParams, TaskChangesResult, T
 pub use chat::{
     BringBackChoice, BringBackClash, BringBackClashKind, BringBackHeldReason, BringBackKeep,
     ChatCancelParams, ChatCancelResult, ChatCreateParams, ChatCreateResult, ChatEvent,
-    ChatGetParams, ChatGetResult, ChatInfo, ChatKind, ChatListParams, ChatListResult,
-    ChatQueueChangedParams, ChatQueueParams, ChatQueueResult, ChatRenameParams, ChatRenameResult,
-    ChatResumeParams, ChatResumeResult, ChatSendParams, ChatSendResult, ChatState,
-    ChatStateChangedParams, ChatSubscribeParams, ChatSubscribeResult, ChatToolResultParams,
-    ChatToolResultResult, ChatUnqueueParams, ChatUnqueueResult, ChatUnsubscribeParams,
-    ChatUnsubscribeResult, ChatWaitsFor, HarnessNoteKind, MessageRole, QueueNotice, QueuedMessage,
-    ResumeCause, RetryingReason, ShellName, StopReason, StoredChatEvent, SubscriptionEndedParams,
-    SubscriptionEndedReason, TaskActionParams, TaskActionResult, TaskBringBackParams,
-    TaskBringBackResult, TaskChecks, TaskClosedAs, TaskClosedBy, TaskMemory, TaskMemoryScope,
-    TaskRunState, ToolResultOutcome,
+    ChatFullness, ChatFullnessParams, ChatGetParams, ChatGetResult, ChatInfo, ChatKind,
+    ChatListParams, ChatListResult, ChatQueueChangedParams, ChatQueueParams, ChatQueueResult,
+    ChatRenameParams, ChatRenameResult, ChatResumeParams, ChatResumeResult, ChatSendParams,
+    ChatSendResult, ChatState, ChatStateChangedParams, ChatSubscribeParams, ChatSubscribeResult,
+    ChatToolResultParams, ChatToolResultResult, ChatUnqueueParams, ChatUnqueueResult,
+    ChatUnsubscribeParams, ChatUnsubscribeResult, ChatWaitsFor, HarnessNoteKind, MessageRole,
+    QueueNotice, QueuedMessage, ResumeCause, RetryingReason, ShellName, StopReason,
+    StoredChatEvent, SubscriptionEndedParams, SubscriptionEndedReason, TaskActionParams,
+    TaskActionResult, TaskBringBackParams, TaskBringBackResult, TaskChecks, TaskClosedAs,
+    TaskClosedBy, TaskMemory, TaskMemoryScope, TaskRunState, ToolResultOutcome,
 };
 pub use dream::{
     DreamActivity, DreamNowParams, DreamNowRefusal, DreamNowResult, DreamStatus, DreamStatusParams,
@@ -182,8 +182,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 28 since a tool server can have a sign-in (#409).
-pub const PROTOCOL_VERSION: u32 = 28;
+/// The protocol version, raised on any incompatible wire change: 29 since a tool server can have a sign-in (#409).
+pub const PROTOCOL_VERSION: u32 = 29;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -278,6 +278,8 @@ pub mod method {
     pub const MODELS_SET: &str = "models.set";
     /// The notification of the model each job uses now (Claude C4 J5).
     pub const MODELS_CHANGED: &str = "models.changed";
+    /// The notification of how full a chat is (b5 FL3).
+    pub const CHAT_FULLNESS: &str = "chat.fullness";
     /// Gives a chat the user's own name (pol6 RN6).
     pub const CHAT_RENAME: &str = "chat.rename";
     /// The notification of a project's rules state (P2.4 R7).

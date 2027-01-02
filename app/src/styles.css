@@ -1886,6 +1886,11 @@ input[type="checkbox"] {
   text-overflow: ellipsis;
 }
 
+.status-line > .chat-full {
+  flex: none;
+  white-space: nowrap;
+}
+
 .status-line > .usage {
   flex-shrink: 10000000000;
 }
