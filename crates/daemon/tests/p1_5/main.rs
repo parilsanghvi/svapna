@@ -26,6 +26,7 @@ mod crash;
 mod meta;
 mod repair;
 mod resume;
+mod rewrite;
 mod shutdown;
 mod stop;
 mod subscribe;

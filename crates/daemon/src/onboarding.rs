@@ -16,6 +16,8 @@ use crate::workspaces;
 /// The active onboarding chat of each project (G5).
 #[derive(Debug, Default)]
 pub struct OnboardingHub {
+    /// Held while an onboarding chat is made; taken before `active`.
+    making: Mutex<()>,
     active: Mutex<HashMap<ProjectId, ChatId>>,
 }
 
@@ -26,17 +28,17 @@ impl OnboardingHub {
 
     /// Runs `f` while no onboarding chat can be made (UI-2 UC5).
     pub fn held<R>(&self, f: impl FnOnce() -> R) -> R {
-        let _active = self.lock();
+        let _making = self.making.lock().unwrap_or_else(PoisonError::into_inner);
         f()
     }
 
     /// Frees the slot this chat holds, if any (G4, G5).
     pub fn free(&self, chat: &ChatId) {
-        self.lock().retain(|_, active| active != chat);
+        self.lock().retain(|_, held| held != chat);
     }
 }
 
-/// `onboarding.start` once its folder resolved (G2, G3): the checks in order, then, under the one lock, the project file, the chat and its slot; the token ends its run's wait for the clone. Blocking.
+/// `onboarding.start` once its folder resolved (G2, G3): the checks in order, then, under the hub's locks, the project file, the chat and its slot; the token ends its run's wait for the clone. Blocking.
 pub fn create(
     shared: &Shared,
     project: &Unwritten,
@@ -55,7 +57,9 @@ pub fn create(
             ProjectConfigState::Ok => {}
         }
     }
-    let mut active = shared.onboarding.lock();
+    let hub = &shared.onboarding;
+    let _making = hub.making.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut active = hub.lock();
     if project
         .project_id()
         .is_some_and(|id| active.contains_key(id))

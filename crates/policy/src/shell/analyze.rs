@@ -8,6 +8,7 @@ use super::tree::{
 };
 use super::word::{self, Word, WordEnv};
 use crate::context::Resolver;
+use crate::engine::Ctx;
 use crate::model::{ParseCause, ParseIssue, PathProblem};
 use crate::path::{self, Flavor, NormPath, PathEnv, Resolved};
 use crate::secret;
@@ -124,6 +125,30 @@ impl Scope {
         matches!(self, Self::Top | Self::Subshell | Self::Group(true))
     }
 }
+
+/// Options of `git subtree push` whose value may be the next word.
+const SUBTREE_WITH_VALUE: [&str; 8] = [
+    "--prefix",
+    "--annotate",
+    "--branch",
+    "--message",
+    "--onto",
+    "-P",
+    "-b",
+    "-m",
+];
+
+/// Options of `git push` whose value may be the next word.
+const PUSH_WITH_VALUE: [&str; 5] = [
+    "--repo",
+    "--push-option",
+    "--recurse-submodules",
+    "--receive-pack",
+    "--exec",
+];
+
+/// Signs for which bash reads the word behind `>&` a second time.
+const READ_TWICE: [char; 10] = ['$', '`', '\'', '"', '\\', '*', '?', '[', '<', '>'];
 
 const BUILTINS: [&str; 12] = [
     "eval", "source", ".", "exec", "coproc", "alias", "trap", "set", "shopt", "enable", "hash",
@@ -313,17 +338,248 @@ fn short_cluster_has(word: &str, letter: char) -> bool {
         .is_some_and(|rest| !rest.starts_with('-') && rest.contains(letter))
 }
 
+/// Whether `text` can name a variable.
+fn is_name(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 /// Whether `word` is the long option `full`, with or without a value, or a start of it as git accepts.
 fn is_start_of(word: &str, full: &str) -> bool {
     let name = word.split('=').next().unwrap_or("");
     name.len() > 2 && name.starts_with("--") && full.starts_with(name)
 }
 
+/// Whether the first letter of a short-option group that is one of `hits` or takes a value is one of `hits`.
+fn has_short(word: &str, hits: &str, takes: &str) -> bool {
+    let group = word.strip_prefix('-').filter(|r| !r.starts_with('-'));
+    let first = group.and_then(|r| r.chars().find(|c| hits.contains(*c) || takes.contains(*c)));
+    first.is_some_and(|c| hits.contains(c))
+}
+
 /// Whether a `git grep` word is `-O`, also behind letters that take no value, or its long form, which open the results in a program.
 fn opens_pager(word: &str) -> bool {
-    let short = word.strip_prefix('-').filter(|r| !r.starts_with('-'));
-    let letter = short.and_then(|r| r.chars().find(|c| "OefABCm".contains(*c)));
-    letter == Some('O') || is_start_of(word, "--open-files-in-pager")
+    has_short(word, "O", "efABCm") || is_start_of(word, "--open-files-in-pager")
+}
+
+/// Whether a `git difftool` word gives the command that shows each file, also behind letters that take no value.
+fn runs_difftool(word: &str) -> bool {
+    let short = word.strip_prefix('-').unwrap_or("");
+    short.trim_start_matches(['g', 'd', 'y']).starts_with('x') || is_start_of(word, "--extcmd")
+}
+
+/// Whether a `git clone` word gives a setting or a template folder, or names the program on the other side.
+fn is_clone_form(word: &str) -> bool {
+    let is_long = ["--config", "--template"]
+        .iter()
+        .any(|o| is_start_of(word, o));
+    is_long || has_short(word, "c", "bjou") || short_cluster_has(word, 'u')
+}
+
+/// Where git's subcommand stands, behind its global options.
+fn git_sub(args: &[Word]) -> Option<usize> {
+    let mut i = 0;
+    while let Some(word) = args.get(i).map(|a| a.text.as_str()) {
+        match word {
+            "--" => return Some(i + 1),
+            _ if !word.starts_with('-') => return Some(i),
+            _ => i += 1 + usize::from(GIT_GLOBAL_WITH_VALUE.contains(&word)),
+        }
+    }
+    None
+}
+
+/// The words that a git command may take as the repository it pushes to, now or later.
+fn push_targets(args: &[Word]) -> Vec<&str> {
+    let sub = git_sub(args).unwrap_or(args.len());
+    let mut texts = args.iter().skip(sub).map(|a| a.text.as_str());
+    match texts.next().unwrap_or("").to_lowercase().as_str() {
+        "push" | "send-pack" => push_repositories(&args[sub + 1..], &PUSH_WITH_VALUE),
+        "subtree" => {
+            let is_push = |i: &usize| args[*i].text == "push";
+            (sub + 1..args.len())
+                .filter(is_push)
+                .flat_map(|i| push_repositories(&args[i + 1..], &SUBTREE_WITH_VALUE))
+                .collect()
+        }
+        "remote" => {
+            let mut words = texts.filter(|w| !w.starts_with('-'));
+            match words.next() {
+                Some("add" | "set-url") => words.skip(1).collect(),
+                _ => Vec::new(),
+            }
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The last value of `--repo`, and the first word that isn't an option or an option's value.
+fn push_repositories<'w>(args: &'w [Word], with_value: &[&str]) -> Vec<&'w str> {
+    let mut rest = args.iter().map(|a| a.text.as_str());
+    let (mut targets, mut given) = (Vec::new(), None);
+    while let Some(word) = rest.next() {
+        if word == "--" {
+            targets.extend(rest.next());
+            break;
+        }
+        if !word.starts_with('-') || word == "-" {
+            targets.push(word);
+            break;
+        }
+        let is_group = has_short(word, "o", "") && word.find('o') == Some(word.len() - 1);
+        let takes_next = with_value
+            .iter()
+            .any(|o| word == *o || is_start_of(word, o));
+        let value = match word.split_once('=') {
+            Some((_, value)) => Some(value),
+            None if is_group || takes_next => rest.next(),
+            None => None,
+        };
+        given = value.filter(|_| is_start_of(word, "--repo")).or(given);
+    }
+    targets.extend(given);
+    targets
+}
+
+/// The values of the options in `named`, and the words behind all options, as bash's own commands read them; `takes` have a value too.
+fn bash_options<'w>(args: &'w [Word], named: &str, takes: &str) -> (Vec<&'w str>, Vec<&'w str>) {
+    let mut values = Vec::new();
+    let mut i = 0;
+    while let Some(word) = args.get(i).map(|a| a.text.as_str()) {
+        if word == "-" || !word.starts_with('-') {
+            break;
+        }
+        i += 1;
+        if word == "--" {
+            break;
+        }
+        let Some(at) = word.find(|c: char| named.contains(c) || takes.contains(c)) else {
+            continue;
+        };
+        let (letter, glued) = word[at..].split_at(1);
+        let value = if glued.is_empty() {
+            i += 1;
+            args.get(i - 1).map(|a| a.text.as_str())
+        } else {
+            Some(glued)
+        };
+        values.extend(value.filter(|_| named.contains(letter)));
+    }
+    let behind = args.get(i..).unwrap_or_default();
+    (values, behind.iter().map(|a| a.text.as_str()).collect())
+}
+
+/// The words in which a command names what it sets: `read x`, `printf -v x` and the like.
+fn set_names<'w>(name: &str, args: &'w [Word]) -> Vec<&'w str> {
+    match name {
+        "read" => {
+            let (mut values, behind) = bash_options(args, "a", "dinNptu");
+            values.extend(behind);
+            values
+        }
+        "mapfile" | "readarray" => bash_options(args, "", "dnOsuCc").1,
+        "getopts" => bash_options(args, "", "")
+            .1
+            .get(1)
+            .copied()
+            .into_iter()
+            .collect(),
+        "let" => args.iter().map(|a| a.text.as_str()).collect(),
+        "printf" => {
+            let (mut values, behind) = bash_options(args, "v", "");
+            if behind.first().is_some_and(|f| writes_count(f)) {
+                values.extend(&behind[1..]);
+            }
+            values
+        }
+        "wait" => bash_options(args, "p", "").0,
+        _ => Vec::new(),
+    }
+}
+
+/// Whether a `printf` format holds `%n`, which sets the name given for it.
+fn writes_count(format: &str) -> bool {
+    let plain = format.replace("%%", "");
+    plain.split('%').skip(1).any(|part| {
+        part.trim_start_matches(|c: char| "#0- +'.*hlLjzt".contains(c) || c.is_ascii_digit())
+            .starts_with('n')
+    })
+}
+
+/// The words that `let` and `declare -i` work out as a number.
+fn number_words<'w>(name: &str, args: &'w [Word]) -> &'w [Word] {
+    let is_number =
+        STATE_CHANGERS.contains(&name) && args.iter().any(|a| short_cluster_has(&a.text, 'i'));
+    if name == "let" || is_number {
+        args
+    } else {
+        &[]
+    }
+}
+
+/// Whether a word worked out as a number reads no name: a name may hold text that bash then runs.
+fn reads_no_name(word: &str) -> bool {
+    let value = word
+        .split_once('=')
+        .filter(|(name, v)| is_name(name.trim()) && !v.starts_with('='));
+    !value
+        .map_or(word, |(_, v)| v)
+        .contains(|c: char| c.is_alphabetic() || c == '_')
+}
+
+/// The words of a command that sets nothing for later, or asks for it anyway, in which bash still runs an index.
+fn index_words<'w>(name: &str, args: &'w [Word]) -> Vec<&'w str> {
+    let texts = args.iter().map(|a| a.text.as_str());
+    match name {
+        "test" | "[" => texts
+            .clone()
+            .zip(texts.skip(1))
+            .filter_map(|(before, word)| (before == "-v").then_some(word))
+            .collect(),
+        _ if STATE_CHANGERS.contains(&name) => texts.collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether an unquoted heredoc holds an expansion other than `$name` and `${name}`.
+fn is_unsure_heredoc(text: &str) -> bool {
+    let unescaped = text.replace("\\\\", "");
+    let mut parts = unescaped.split('$');
+    let mut before = parts.next().unwrap_or("");
+    parts.any(|part| {
+        let is_escaped = before.ends_with('\\');
+        before = part;
+        let braced = part
+            .strip_prefix('{')
+            .map(|p| p.split('}').next().unwrap_or(""));
+        !is_escaped && (part.starts_with('[') || braced.is_some_and(|n| !is_name(n)))
+    })
+}
+
+/// The parts of `name=value` that bash expands from `~`: after the `=`, and after each `:`, when neither is quoted.
+fn home_values(raw: &str) -> Vec<&str> {
+    let Some((name, value)) = raw.split_once('=') else {
+        return Vec::new();
+    };
+    let is_set = is_name(name.strip_suffix('+').unwrap_or(name));
+    let mut parts = Vec::new();
+    let (mut quote, mut start, mut escaped) = (None, 0, false);
+    for (i, c) in value.char_indices() {
+        match (c, quote) {
+            _ if escaped => escaped = false,
+            ('\\', None | Some('"')) => escaped = true,
+            ('\'' | '"', None) => quote = Some(c),
+            (_, Some(q)) if q == c => quote = None,
+            (':', None) => {
+                parts.push(&value[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&value[start..]);
+    parts.retain(|p| is_set && p.starts_with('~'));
+    parts
 }
 
 /// The git form that makes the action not fully parsed, if any (P4, W15, W22).
@@ -334,25 +590,13 @@ fn git_form(args: &[Word]) -> Option<String> {
             return Some(a.text.clone());
         }
     }
-    let mut i = 0;
-    while i < args.len() {
-        let a = args[i].text.as_str();
-        if a == "--" {
-            i += 1;
-            break;
-        }
-        if !a.starts_with('-') {
-            break;
-        }
-        let name = a.split('=').next().unwrap_or("");
-        let attached = !a.starts_with("--") && (a.starts_with("-c") || a.starts_with("-C"));
+    let i = git_sub(args).unwrap_or(args.len());
+    for word in args[..i].iter().map(|a| a.text.as_str()) {
+        let name = word.split('=').next().unwrap_or("");
+        let attached = word.starts_with("-c") || word.starts_with("-C");
         if GIT_GLOBAL_REFUSED.contains(&name) || attached {
-            return Some(a.to_owned());
+            return Some(word.to_owned());
         }
-        if GIT_GLOBAL_WITH_VALUE.contains(&a) {
-            i += 1;
-        }
-        i += 1;
     }
     let sub = args.get(i)?.text.to_lowercase();
     let rest = &args[i + 1..];
@@ -363,12 +607,15 @@ fn git_form(args: &[Word]) -> Option<String> {
         return Some(form);
     }
     match sub.as_str() {
-        "config" => Some(sub),
+        "config" | "filter-branch" => Some(sub),
         "submodule" => any(&|w| w == "foreach"),
         "bisect" => any(&|w| w == "run"),
         "rebase" => any(&|w| short_cluster_has(w, 'x')),
         "grep" => any(&opens_pager),
-        "clone" | "fetch" | "pull" | "ls-remote" => any(&|w| short_cluster_has(w, 'u')),
+        "difftool" => any(&runs_difftool),
+        "clone" => any(&is_clone_form),
+        "init" | "init-db" => any(&|w| is_start_of(w, "--template")),
+        "fetch" | "pull" | "ls-remote" => any(&|w| short_cluster_has(w, 'u')),
         _ => None,
     }
 }
@@ -437,6 +684,7 @@ fn is_duration(text: &str) -> bool {
 pub(crate) struct Walker<'a> {
     pub(crate) env: &'a PathEnv,
     pub(crate) words_env: &'a WordEnv,
+    workspace: &'a NormPath,
     pub(crate) resolver: &'a dyn Resolver,
     pub(crate) commands: Vec<CommandFacts>,
     pub(crate) issues: Vec<ParseIssue>,
@@ -452,15 +700,11 @@ pub(crate) struct Walker<'a> {
 }
 
 impl<'a> Walker<'a> {
-    pub(crate) fn new(
-        env: &'a PathEnv,
-        words_env: &'a WordEnv,
-        resolver: &'a dyn Resolver,
-        auto: bool,
-    ) -> Self {
+    pub(crate) fn new(ctx: &'a Ctx, resolver: &'a dyn Resolver, auto: bool) -> Self {
         Self {
-            env,
-            words_env,
+            env: &ctx.env,
+            words_env: &ctx.words,
+            workspace: &ctx.workspace,
             resolver,
             commands: Vec::new(),
             issues: Vec::new(),
@@ -669,6 +913,32 @@ impl<'a> Walker<'a> {
         }
     }
 
+    /// The names a command sets, which count as a loop's do; an index, or the callback of `mapfile`, is run as text.
+    fn names(&mut self, command: &str, args: &[Word]) {
+        for word in number_words(command, args) {
+            let is_option = command != "let" && word.text.starts_with('-');
+            if !is_option && !reads_no_name(&word.text) {
+                self.note(ParseCause::UnknownWord, &word.text);
+            }
+        }
+        let names = set_names(command, args);
+        for word in names.iter().chain(&index_words(command, args)) {
+            if word.contains('[') {
+                self.note(ParseCause::UnknownWord, word);
+            }
+        }
+        for word in names {
+            self.loop_name(word);
+            let parts = word.split(|c: char| !c.is_alphanumeric() && c != '_');
+            self.loop_names.extend(parts.map(str::to_owned));
+        }
+        if matches!(command, "mapfile" | "readarray") {
+            for callback in bash_options(args, "C", "dnOsuc").0 {
+                self.note(ParseCause::UnknownWord, callback);
+            }
+        }
+    }
+
     /// A `for ((…))` header: each name is known only when the header's first part sets it to a plain number.
     fn loop_header(&mut self, parts: &[String]) {
         let set: Vec<&str> = parts
@@ -842,6 +1112,7 @@ impl<'a> Walker<'a> {
         if STATE_CHANGERS.contains(&name.as_str()) {
             self.state_changes.push(self.commands.len());
         }
+        self.names(&name, args);
         if is_interpreter(&name) {
             match args.first() {
                 Some(first) if !is_interpreter_option(&name, &first.text) => {
@@ -880,6 +1151,22 @@ impl<'a> Walker<'a> {
         (script, auto_script)
     }
 
+    /// Whether git takes a repository name as a folder of the workspace, whose hooks a push runs; one outside asks as a path.
+    fn is_local_repository(&mut self, target: &str, cwd: &NormPath) -> bool {
+        let is_remote = target.split_once(':').is_some_and(|(host, _)| {
+            host.len() > 1 && !host.contains(path::is_sep) && !host.eq_ignore_ascii_case("file")
+        });
+        let workspace = self.workspace;
+        let is_one = |r: Resolved| {
+            r.final_path.starts_with(workspace)
+                && (looks_like_path(target) || (r.exists && r.is_folder))
+        };
+        let is_folder = [target, &format!("{target}.git")]
+            .iter()
+            .any(|t| self.resolve(t, cwd).is_ok_and(is_one));
+        !is_remote && (is_url(target) || is_folder)
+    }
+
     /// Records a path problem as a parse issue when it makes the action not fully parsed.
     fn path_issue(&mut self, kind: UseKind, text: &str, problem: PathProblem) {
         if problem == PathProblem::RemoteLink {
@@ -898,6 +1185,20 @@ impl<'a> Walker<'a> {
         for (idx, w) in words.iter().enumerate().skip(from) {
             if !w.known {
                 continue;
+            }
+            for part in home_values(&w.raw) {
+                let value = self.eval(part);
+                self.check_words(std::slice::from_ref(&value));
+                let outcome = self.resolve(&value.text, cwd);
+                if let Err(problem) = outcome {
+                    self.path_issue(UseKind::Argument, part, problem);
+                }
+                facts.paths.push(PathUse {
+                    kind: UseKind::Argument,
+                    text: part.to_owned(),
+                    outcome,
+                    word_index: Some(idx),
+                });
             }
             let t = w.text.as_str();
             let candidate = if !after_dashes && t == "--" {
@@ -942,8 +1243,9 @@ impl<'a> Walker<'a> {
     fn redirects(&mut self, redirects: &[Redirect], cwd: &NormPath, facts: &mut CommandFacts) {
         for r in redirects {
             match (&r.op, &r.target) {
-                (_, Target::Body { text, end }) => {
-                    if text.contains("$(") || text.contains('`') {
+                (_, Target::Body { text, end, expands }) => {
+                    let is_unsure = *expands && is_unsure_heredoc(text);
+                    if text.contains("$(") || text.contains('`') || is_unsure {
                         self.issues.push(issue(ParseCause::HeredocSubstitution));
                     }
                     if end.contains(['$', '`']) {
@@ -972,11 +1274,32 @@ impl<'a> Walker<'a> {
                     let descriptor =
                         t == "-" || (!t.is_empty() && t.chars().all(|c| c.is_ascii_digit()));
                     if matches!(op, RedirOp::DupInput | RedirOp::DupOutput) && descriptor {
+                        if w.raw.len() > 1 && w.raw.starts_with('-') {
+                            self.note(ParseCause::UnknownWord, &w.raw);
+                        }
                         continue;
                     }
                     facts
                         .secrets
                         .extend(Self::secrets_of(std::slice::from_ref(&w)));
+                    let duplicates = matches!(op, RedirOp::DupInput | RedirOp::DupOutput);
+                    let home = self
+                        .words_env
+                        .tilde
+                        .as_deref()
+                        .filter(|_| raw.starts_with('~'));
+                    let own = home.and_then(|h| t.strip_prefix(h)).unwrap_or(t);
+                    if duplicates && (own.starts_with('~') || own.contains(READ_TWICE)) {
+                        self.note(ParseCause::UnknownWord, &w.raw);
+                    }
+                    if duplicates && t.starts_with('-') {
+                        let word = self.eval(&t[1..]);
+                        facts.secrets.extend(Self::secrets_of(&[word]));
+                        self.note(ParseCause::UnknownWord, &w.raw);
+                        if raw.starts_with('-') {
+                            continue;
+                        }
+                    }
                     if is_special_target(t) {
                         continue;
                     }
@@ -1029,6 +1352,13 @@ impl<'a> Walker<'a> {
             {
                 (script, facts.script_word) = self.command_checks(&words, e, cd_ok);
                 self.arguments(&words, e + 1, cwd, &mut facts);
+                if command_key(&words[e].text) == "git" {
+                    for target in push_targets(&words[e + 1..]) {
+                        if self.is_local_repository(target, cwd) {
+                            self.note(ParseCause::GitForm, target);
+                        }
+                    }
+                }
                 if let Some(idx) = facts.script_word
                     && words[idx].known
                     && !facts.paths.iter().any(|p| p.word_index == Some(idx))

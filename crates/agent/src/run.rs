@@ -46,6 +46,7 @@ use crate::records::{
 };
 use crate::rules::RulesBook;
 use crate::shell::{AgentJob, Shell};
+use crate::tail::mark_stop;
 use crate::task::{self, CloseError, CloseKind};
 use crate::tools::propose_plan::plan_text;
 use crate::tools::{self, FINISH_TASK, PROPOSE_PLAN, finish_task};
@@ -1068,6 +1069,7 @@ impl Recorder {
         if let Some(action) = self.verdicted.remove(&call.call_id) {
             stored.insert(crate::auto::book::ACTION_FIELD.to_owned(), action);
         }
+        mark_stop(&mut stored, self.cancel.is_cancelled());
         self.put(event, stored).await.map(|_| ())
     }
 
@@ -1738,10 +1740,14 @@ impl Loop {
         self.messages_of(&preview)
     }
 
-    /// Records the taken queued messages, in order, then lets the queue file drop them (P1.6 Q3, Q5).
-    async fn deliver_queued(&mut self, entries: Vec<QueueEntry>) -> Result<(), Fault> {
-        for entry in entries {
-            self.rec.queued_message(entry).await?;
+    /// Records the taken queued messages, in order, then lets the queue file drop them (P1.6 Q3, Q5); one that can't be stored goes back with those after it (C13).
+    async fn deliver_queued(&mut self, mut entries: Vec<QueueEntry>) -> Result<(), Fault> {
+        for at in 0..entries.len() {
+            if let Err(fault) = self.rec.queued_message(entries[at].clone()).await {
+                let left = entries.split_off(at);
+                self.rec.sink.restore_queued(&self.rec.chat_id, left);
+                return Err(fault);
+            }
         }
         let sink = Arc::clone(&self.rec.sink);
         let chat = self.rec.chat_id.clone();

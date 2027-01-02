@@ -44,7 +44,7 @@ use crate::outbox::Outbox;
 pub use again::check_again_loop;
 pub use outside::secret_values;
 pub use serve::{
-    CHANGE_LIMIT, Call, Kind, MemoryCalls, Method, READ_LIMIT, Refusal, answer, start,
+    CHANGE_LIMIT, Call, Kind, MemoryCalls, Method, READ_LIMIT, Refusal, answer, is_method, start,
 };
 #[cfg(feature = "test-support")]
 pub use tidy::Working;
