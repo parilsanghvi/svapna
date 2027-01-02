@@ -12,7 +12,7 @@ pub use crate::fixture::{git, unique};
 pub use crate::h24::{Opts, World, long, new_chat, one, run_with, start};
 pub use crate::support::{Client, D, Root, all_files, call, of_type, reason, say, turn};
 
-const LONG: Duration = Duration::from_secs(120);
+pub const LONG: Duration = Duration::from_secs(120);
 
 /// What every secret value of RO starts with.
 pub const SECRET: &str = "SECRET-";

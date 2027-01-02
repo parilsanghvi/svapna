@@ -40,7 +40,10 @@ mod e_reminder;
 mod f_actions;
 mod g_p24;
 mod h_bring;
+#[path = "../p1_5/rewrite.rs"]
+mod rewrite;
 mod s_static;
+mod u_words;
 mod v_prompt_v4;
 mod w_boundary;
 mod x_o0p;

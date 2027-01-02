@@ -374,7 +374,7 @@ fn evaluate_bash(judge: &Judge<'_>, text: &str) -> Verdict {
     let auto = judge.auto();
     let parsed = shell::parse(text);
     let mut issues: Vec<ParseIssue> = parsed.issues;
-    let mut walker = Walker::new(&ctx.env, &ctx.words, judge.input.resolver, auto);
+    let mut walker = Walker::new(ctx, judge.input.resolver, auto);
     if let Some(script) = &parsed.script {
         walker.walk(script, &ctx.start);
     }

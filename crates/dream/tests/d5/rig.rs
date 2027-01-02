@@ -1,6 +1,7 @@
 //! A night's grouping and debates on real dream state: SC, the scripted model behind the real provider and the real caller, and what must hold after every night.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Value, json};
@@ -31,6 +32,8 @@ use crate::say::*;
 pub const MODEL: &str = "gemini-helium";
 /// The skeptic's, for the cases in which it has one of its own.
 pub const OTHER: &str = "gemini-other";
+/// What stands in the place of a hidden value.
+pub const HIDDEN: &str = "[redacted:svapna key]";
 /// A night's tokens, for every case that isn't about them.
 const PLENTY: u64 = 1_000_000_000;
 
@@ -507,6 +510,8 @@ pub struct Rig {
     pub name: String,
     /// The values that may go nowhere.
     pub values: RedactionValues,
+    /// The values that a grouping call hides; none when a case isn't about them.
+    pub hidden: Vec<&'static str>,
     said_at: BTreeMap<(ChatId, u64), SaidAt>,
     standing: Arc<Standing>,
     pub provider: Arc<dyn Provider>,
@@ -566,6 +571,7 @@ impl Rig {
             texts: BTreeMap::new(),
             name: "demo-shop".to_owned(),
             values: RedactionValues::default(),
+            hidden: Vec::new(),
             said_at: BTreeMap::new(),
             standing: Arc::default(),
             provider: Arc::new(provider),
@@ -676,6 +682,18 @@ impl Rig {
         all
     }
 
+    /// Where a hidden value stands in `text`, with its marker.
+    fn hides(&self, text: &str) -> Vec<(Range<usize>, String)> {
+        let all = self.hidden.iter();
+        let found = all.flat_map(|value| text.match_indices(value));
+        let mut found: Vec<Range<usize>> = found.map(|(at, value)| at..at + value.len()).collect();
+        found.sort_by_key(|range| range.start);
+        found
+            .into_iter()
+            .map(|range| (range, HIDDEN.to_owned()))
+            .collect()
+    }
+
     /// Groups on this state in this run, and changes nothing.
     pub async fn group(
         &self,
@@ -710,6 +728,7 @@ impl Rig {
             days: &days,
             read: &read,
             library: &self.library,
+            redact: &|text| self.hides(text),
             corrections: &self.corrections,
             is_corrected: &|task| self.corrected.contains(task),
             had: &|_, task, memory| {

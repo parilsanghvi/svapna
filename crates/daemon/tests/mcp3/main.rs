@@ -45,6 +45,8 @@ mod h24;
 mod ks;
 #[path = "../../../agent/tests/mcp3/marks.rs"]
 mod marks;
+#[path = "../p1_5/rewrite.rs"]
+mod rewrite;
 mod s;
 #[expect(
     dead_code,
