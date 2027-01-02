@@ -11,7 +11,7 @@ use crate::h6::*;
 const WAIT: Duration = Duration::from_secs(60);
 
 /// QA run to its end on its own daemon; returns the reference and its two queue ids.
-async fn qa_ref(label: &str) -> (Ref, String, String) {
+pub async fn qa_ref(label: &str) -> (Ref, String, String) {
     let f = F0::new(&format!("{label}-qa"));
     let d = start(&format!("{label}-qa"), &Opts::default());
     let g = gate();

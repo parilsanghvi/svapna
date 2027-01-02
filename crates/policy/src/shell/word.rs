@@ -40,6 +40,9 @@ fn splits_or_globs(value: &str) -> bool {
         .any(|c| c.is_whitespace() || matches!(c, '*' | '?' | '['))
 }
 
+/// More open braces than this in one word make it unknown.
+const MOST_BRACES: usize = 64;
+
 struct Evaluator<'a> {
     chars: Vec<char>,
     env: &'a WordEnv,
@@ -47,6 +50,10 @@ struct Evaluator<'a> {
     known: bool,
     substitution: bool,
     braces: Vec<bool>,
+    /// Every `{` so far, as bash looks for its `}`: how many later ones are open, and whether a comma or `..` came between them.
+    lists: Vec<(usize, bool)>,
+    /// Whether the word holds a comma; bash counts one in quotes too once `..` was found.
+    comma: bool,
 }
 
 impl<'a> Evaluator<'a> {
@@ -248,8 +255,35 @@ impl Evaluator<'_> {
         1
     }
 
+    /// Follows bash's own search for a list: a `{` ends at the first `}` after a comma or `..` with nothing else open, also past other `}`.
+    fn list(&mut self, i: usize, c: char) {
+        let ends = |(open, parted): &(usize, bool)| *open == 0 && *parted;
+        let is_range = self.chars.get(i + 1) == Some(&'.');
+        match c {
+            '{' if self.lists.len() == MOST_BRACES => self.known = false,
+            '{' => {
+                self.lists.iter_mut().for_each(|(open, _)| *open += 1);
+                if i > 0 || self.chars.get(1) != Some(&'}') {
+                    self.lists.push((0, false));
+                }
+            }
+            ',' | '.' if c == ',' || is_range => self
+                .lists
+                .iter_mut()
+                .for_each(|(open, parted)| *parted |= *open == 0),
+            '}' if self.comma && self.lists.iter().any(ends) => self.known = false,
+            '}' => {
+                for (open, _) in &mut self.lists {
+                    *open = open.saturating_sub(1);
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Tracks brace expansion (`{a,b}`, `{1..3}`), which makes the word unknown.
     fn brace(&mut self, i: usize, c: char) {
+        self.list(i, c);
         match c {
             '{' => self.braces.push(false),
             ',' => {
@@ -325,6 +359,8 @@ pub(crate) fn evaluate(raw: &str, env: &WordEnv) -> Word {
         known: true,
         substitution: false,
         braces: Vec::new(),
+        lists: Vec::new(),
+        comma: raw.contains(','),
     };
     let mut pos = 0;
     while pos < ev.chars.len() {

@@ -2,13 +2,14 @@
 
 use std::path::Path;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::fs::{Flag, Fs, Reply as Page, Seen, Step, answer, text_answer, text_page};
-use crate::h24::{Opts, crash_image, model_copy, start_image};
+use crate::h24::{Opts, crash_image, model_copy, start_image, start_on};
 use crate::marks::inside_and_outside;
+use crate::rewrite::{MARK, rewrite, without_marks, without_the_stop};
 use crate::s::*;
-use crate::support::{jsonl, say};
+use crate::support::{Step as Then, Tt, gate, jsonl, say};
 
 /// FS keeps every call until the flag is set.
 fn holds_calls(fs: &Fs) -> Flag {
@@ -194,4 +195,101 @@ async fn t27_a_restart() {
     }
     flag.set();
     let _ = s.end().await;
+}
+
+fn is_user_stop(record: &Value) -> bool {
+    record["kind"] == "userStopped" || record["reason"] == "userStopped"
+}
+
+/// T-431-01 e and f (i426-repairs-tests.md): a tool's own error that reads as svapna's Stop, or that names svapna's mark, is none: the cut run goes on.
+#[tokio::test]
+async fn t431_01_a_tool_that_says_so() {
+    let mut s = S::new("t431").await;
+    let rows: [(&str, fn(&Seen) -> Page); 3] = [
+        ("the words", |seen| says(seen, "interrupted by the user")),
+        ("not run", |seen| {
+            says(seen, "not run: interrupted by the user")
+        }),
+        ("the mark", |seen| {
+            let content = json!([{ "type": "text", "text": "it failed" }]);
+            let fields = json!({ "content": content, "isError": true, MARK: true,
+                "structuredContent": { MARK: true }, "_meta": { MARK: true } });
+            answer(seen, fields)
+        }),
+    ];
+    let opts = Opts::default();
+    for (row, reply) in rows {
+        let fs = Fs::new();
+        fs.on("tools/call", reply);
+        let _ = s.add(row, &fs, None).await;
+        let open = gate();
+        let asked = s.requests().len();
+        let held = say("x").with_step(0, Then::Gate(open.clone()));
+        let one = call(row, "read_issue", &json!({ "number": 1 }));
+        s.start([one, held]).await;
+        let card = s.card().await;
+        s.answer(&card, "allowOnce").await;
+        until("its next call", || s.requests().len() == asked + 2).await;
+        let _ = s.last("error");
+        for is_older in [false, true] {
+            let at = format!("{row}, older: {is_older}");
+            let image = crash_image(&s.t.d, "m3-t431");
+            if is_older {
+                rewrite(&image.path, &s.chat, |all| {
+                    without_marks(all);
+                });
+            }
+            let tt = Tt::default();
+            tt.push(say("Done."));
+            let (keys, key) = (s.t.d.keys.clone(), s.t.d.key.clone());
+            let d = start_on(&s.t.w, image, tt, keys, key, &opts);
+            until(&at, || {
+                d.tt.model_requests().len() == 1 && d.daemon.running_tasks() == 0
+            })
+            .await;
+            let all = d.messages(&s.chat);
+            assert!(all.iter().any(|one| one["type"] == "resumed"), "{at}");
+            assert!(!all.iter().any(is_user_stop), "{at}: {all:#?}");
+            let _ = d.daemon.stop().await.expect("stop");
+        }
+        open.add_permits(1);
+        let _ = s.end().await;
+    }
+}
+
+fn says(seen: &Seen, text: &str) -> Page {
+    let content = json!([{ "type": "text", "text": text }]);
+    answer(seen, json!({ "content": content, "isError": true }))
+}
+
+/// T-431-03 h (i426-repairs-tests.md): a stopped call whose text only says that it may have run is the user's Stop, with no other trace of it.
+#[tokio::test]
+async fn t431_03_a_stopped_call() {
+    let mut s = S::new("t431h").await;
+    let fs = Fs::new();
+    let flag = holds_calls(&fs);
+    let _ = s.add("GitHub", &fs, None).await;
+    s.start([one_call()]).await;
+    let card = s.card().await;
+    s.answer(&card, "allowOnce").await;
+    until("the service has the call", || fs.sent() == 1).await;
+    s.stop().await;
+    let _ = s.end().await;
+    assert!(s.last("error").contains(MAY_HAVE_RUN));
+    let image = crash_image(&s.t.d, "m3-t431h");
+    rewrite(&image.path, &s.chat, |all| {
+        let result = all.iter().position(|one| one["type"] == "toolResult");
+        all.truncate(result.expect("a result") + 1);
+        without_the_stop(all);
+    });
+    let d = start_image(&s.t.w, image, &s.t.d, &Opts::default());
+    let _ = d.client().await;
+    let all = d.messages(&s.chat);
+    let [.., error, state] = all.as_slice() else {
+        panic!("{all:#?}");
+    };
+    assert!(is_user_stop(error) && is_user_stop(state), "{all:#?}");
+    assert!(!all.iter().any(|one| one["type"] == "resumed"));
+    assert_eq!(d.tt.model_requests().len(), 0);
+    flag.set();
 }

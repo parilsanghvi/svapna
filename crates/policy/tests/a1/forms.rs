@@ -21,14 +21,14 @@ fn specs(rules: &str) -> Vec<String> {
 }
 
 /// A setup with these rules, where every run file is known or none is.
-fn setup(rules: &str, mode: Mode, p: P) -> S {
+pub fn setup(rules: &str, mode: Mode, p: P) -> S {
     let specs = specs(rules);
     let specs: Vec<&str> = specs.iter().map(String::as_str).collect();
     S::auto().fs(Fsv::Plus).mode(mode).p(p).r(&specs)
 }
 
 /// Checks one command in the three modes, with and without its rules.
-fn check(rows: &mut Rows, rules: &str, want: &str, text: &str) {
+pub fn check(rows: &mut Rows, rules: &str, want: &str, text: &str) {
     let ids: Vec<String> = (0..specs(rules).len()).map(|i| format!("u-{i}")).collect();
     let all = format!("ev[{}]", ids.join(", "));
     let (kind, cause) = want.split_once(' ').unwrap_or((want, ""));
@@ -74,9 +74,9 @@ fn check(rows: &mut Rows, rules: &str, want: &str, text: &str) {
 }
 
 /// Rows of rules, expectation and commands.
-type Table<'a> = &'a [(&'a str, &'a str, &'a [&'a str])];
+pub type Table<'a> = &'a [(&'a str, &'a str, &'a [&'a str])];
 
-fn run(table: Table) {
+pub fn run(table: Table) {
     let mut rows = Rows::new();
     for (rules, want, texts) in table {
         for text in *texts {
@@ -86,7 +86,7 @@ fn run(table: Table) {
     rows.done();
 }
 
-const UNKNOWN: &str = "STOP unknownWord";
+pub const UNKNOWN: &str = "STOP unknownWord";
 
 #[test]
 fn coded_characters_it_cannot_be_sure_of_ask() {
@@ -384,10 +384,10 @@ fn plain_coded_characters_are_read() {
     ]);
 }
 
-const GIT: &str = "STOP gitForm";
+pub const GIT: &str = "STOP gitForm";
 
 /// Every start of a long option from its first letter on.
-fn starts(full: &str) -> Vec<&str> {
+pub fn starts(full: &str) -> Vec<&str> {
     (3..=full.len()).map(|n| &full[..n]).collect()
 }
 
@@ -662,7 +662,7 @@ fn ordinary_git_options_keep_their_rule() {
     ]);
 }
 
-const NAME: &str = "STOP assignment";
+pub const NAME: &str = "STOP assignment";
 
 #[test]
 fn loops_with_a_capital_name_ask() {
