@@ -181,7 +181,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// The protocol version, raised on any incompatible wire change: 26 since a chat can be in Plan mode (b7).
-pub const PROTOCOL_VERSION: u32 = 27;
+pub const PROTOCOL_VERSION: u32 = 28;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;

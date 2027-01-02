@@ -97,6 +97,25 @@ async fn t26_refused_reasoning() {
     assert!(before.is_empty(), "{before:?}");
 }
 
+/// T-B5-26 d (SU7, C3 R3): reasoning refused after a summary is refused once, and not again by each later call of the task.
+#[tokio::test]
+async fn t26_refused_after_a_summary() {
+    let mut long = Long::new("b5t26f", SONNET);
+    long.reads(SONNET, FIRST);
+    long.says(SONNET, "SUMMARY-1");
+    long.reads(SONNET, 2);
+    long.rig.push([crate::turns::down()]);
+    long.say("go").await;
+    assert_eq!(long.rig.cl.refused(), Vec::<String>::new());
+    long.rig.rules = "\nA new rule.\n".to_owned();
+    long.reads(SONNET, 3);
+    long.says(SONNET, "Done.");
+    assert_eq!(long.rig.resume(&long.chat).await.outcome, DONE);
+    long.rig.used();
+    assert_eq!(long.rig.cl.refused().len(), 1);
+    assert_eq!(long.made(), [SONNET]);
+}
+
 /// T-B5-26 e (SU12): a summary that Claude declines leaves the way back to Gemini.
 #[tokio::test]
 async fn t26_a_summary_claude_declines() {
