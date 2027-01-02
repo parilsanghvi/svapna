@@ -43,7 +43,7 @@ const PROMPT_V8: [(&str, &str); 3] = [
 /// What a request that is no chat's has had since then (gemini-v1-store.md CW1).
 const NO_WRITES: &str = r#""cacheControl":{"mode":"OFF"},"#;
 
-/// A request evened out, without NO_WRITES and with version 7's three lines put back: hashes of the whole, of the system text and of the tools, and the rest as it is.
+/// A request evened out, without `NO_WRITES` and with version 7's three lines put back: hashes of the whole, of the system text and of the tools, and the rest as it is.
 fn sent(even: &Even, req: &Req) -> Value {
     let whole = even.out(&String::from_utf8_lossy(&req.raw));
     let whole = whole.replacen(NO_WRITES, "", 1);

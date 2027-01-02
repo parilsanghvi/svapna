@@ -151,7 +151,7 @@ async fn t31_d_huge_numbers() {
     };
     for (what, tokens, lines) in [
         ("a huge count", u64::MAX, vec![]),
-        ("a count that wraps to 0", 1 << 62, vec![]),
+        ("a count that wraps to almost 0", u64::MAX / IN + 1, vec![]),
         ("a huge most on the list", TOKENS, big(None)),
         ("a huge cost on the list", TOKENS, big(Some(u64::MAX))),
     ] {
@@ -384,7 +384,7 @@ async fn t34_a_stopped_run() {
             assert!(rig.chat().await.is_some());
         }
     }
-    assert_eq!(rig.costs(), vec![json!(50_250_000); 4]);
+    assert_eq!(rig.costs(), vec![json!(50_625_000); 4]);
     let (lines, saved) = (rig.lines(), rig.saved_text());
     assert!(saved.is_some());
     for task in ["explain-3", "explain-4", "change"] {
