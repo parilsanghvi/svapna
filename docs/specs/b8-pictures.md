@@ -88,13 +88,13 @@ Items marked **[Q2]** to **[Q4]** depend on an open question to Paril and are wr
 - **Unsaved input:** pictures belong to the draft: kept per chat while the app runs, lost when it closes, like the text.
 - **Worst case:** 5 pictures and 20 lines of text in a 720x480 window at double text size, with a queue above the box and a run going.
 
-- **WI1** Pictures stand in one row above the text in the box, 48 pixels high, each with its number and an x. Until the daemon has taken it in, a picture shows that it is being read, and Send is off; nothing is sent later by itself.
-- **WI2** In the chat they stand above the message's text, at most 160 pixels high, never wider than the message. A click opens one large; Escape closes it and focus goes back.
+- **WI1** Pictures stand in one row above the text in the box, 48 pixels high, each with its number and an x. Until the daemon has taken it in, a picture shows that it is being read, the line under the box says "Reading a picture." after a second, and Send is off; nothing is sent later by itself. In a chat that is low for its text size they stand beside the text, so that the chat keeps its room.
+- **WI2** In the chat they stand above the message's text, at most 160 pixels high, never wider than the message. A click opens one large; Escape closes it, also while it asks about deleting, and focus goes back.
 - **WI3** Each has the spoken name "Picture 2, 1920 by 1080". The keyboard reaches each picture and its actions: open, use again, delete.
 - **WI4** A picture out of view is loaded when it comes near. A chat with 200 pictures opens as fast as one without (best of three within 10%).
 - **WI5** The content policy allows pictures from `blob:` only, which the window makes from the daemon's bytes. No picture is ever loaded from an address, and an answer's markdown makes no picture at all, as today (its text stands there instead). The window gives each `blob:` address back once its picture is out of use.
-- **WI6** Drawn before the code. Box, Send, Stop and the model's name stay visible in the worst case.
-- **WI7** If a send fails, text and pictures stay in the box.
+- **WI6** Drawn before the code. Box, Send, Stop and the model's name stay visible in the worst case. Where the chat is low, the warning about passwords gives way while another line says why Send is off.
+- **WI7** If a send fails, text and pictures stay in the box. If the connection goes before the answer comes, Send waits until the chat and its queue are known again; a message that got through leaves the box, so it is never sent twice.
 - **WI8** With a picture in the box, one of svapna's own commands doesn't run and a line says that it takes no pictures (text that only starts with `/`, such as a path, is sent as always), Up in an empty text does nothing, and an empty Enter resumes nothing. The Up key brings back a message's text without its pictures; "Use again" is for those.
 
 ## Must nots

@@ -1370,6 +1370,12 @@ input[type="checkbox"] {
   }
 }
 
+/* These would only flash when the file is read or gone at once. */
+.picture-reading,
+.picture-held {
+  animation: show-late 1s step-end;
+}
+
 .row-slot:is(:hover, :focus-within) {
   z-index: 1;
 }
@@ -1940,12 +1946,6 @@ input[type="checkbox"] {
   margin: 0;
   color: var(--muted);
   font-size: var(--text-sm);
-}
-
-/* These would only flash when the file is read or gone at once. */
-.picture-reading,
-.picture-held {
-  animation: show-late 1s step-end;
 }
 
 .card:has(> .large-picture) {
