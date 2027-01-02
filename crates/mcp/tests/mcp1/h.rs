@@ -312,6 +312,8 @@ pub fn said(e: &ToolServerError) -> String {
         ToolServerError::EnterKeyAgain(field) => format!("enterKeyAgain {field}"),
         ToolServerError::KeyNotStored => "keyNotStored".to_owned(),
         ToolServerError::KeyUnavailable => "keyUnavailable".to_owned(),
+        ToolServerError::NotAService => "notAService".to_owned(),
+        ToolServerError::HasKey => "hasKey".to_owned(),
         ToolServerError::Store(_) => "store".to_owned(),
     }
 }

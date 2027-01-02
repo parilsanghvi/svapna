@@ -155,8 +155,8 @@ impl ServiceClient {
         F: Future<Output = Outcome<T>> + Send,
     {
         let Some(sign_in) = &self.sign_in else {
-            let sent = send(auth_header).await;
-            return sent
+            return send(auth_header)
+                .await
                 .inspect(|_| (self.tell)(News::Fine { by_call }))
                 .map_err(|e| self.without_sign_in(e, by_call));
         };

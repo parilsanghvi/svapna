@@ -11,7 +11,7 @@ use super::find::{self, Found, OFFLINE, words};
 use super::http::Http;
 use super::keep::{Client, Kept, Start, millis, view};
 use super::wait::{Port, What};
-use super::{News, Running, SignIn, SignInEntry, Tell, lock};
+use super::{Challenge, News, Running, SignIn, SignInEntry, Tell, lock};
 use crate::book::{ReadySetup, ToolServerError};
 use crate::fault::{Fault, server_words};
 use crate::link::{Hides, Link, Why};
@@ -56,7 +56,7 @@ impl Drop for Over {
 struct Before {
     kept: Option<Kept>,
     lacks: Vec<String>,
-    challenge: Option<Option<String>>,
+    challenge: Option<Challenge>,
     asks_less: bool,
     registers_anew: bool,
 }
@@ -230,15 +230,12 @@ impl ToolConnections {
         let http = Http::new(address.expose(), self.limits.answer, &self.sign_ins.around);
         let http = Arc::new(http.ok_or(SignInFault::NoSignIn)?);
         let finding = self.find(project, entry, &before, &http);
-        let (found, ready, port, rights, added) =
-            match tokio::time::timeout(self.limits.find, finding).await {
-                Ok(found) => found?,
-                Err(_) => {
-                    let asked = http.last().map(|last| last.host);
-                    let host = asked.unwrap_or_else(|| host_of(address));
-                    return Err(SignInFault::NotReached { host }.into());
-                }
-            };
+        let Ok(found) = tokio::time::timeout(self.limits.find, finding).await else {
+            let asked = http.last().map(|last| last.host);
+            let host = asked.unwrap_or_else(|| host_of(address));
+            return Err(SignInFault::NotReached { host }.into());
+        };
+        let (found, ready, port, rights, added) = found?;
         self.show(
             id,
             ToolServerSignIn {
@@ -346,8 +343,8 @@ impl ToolConnections {
         let challenge = match self.knock(project, entry).await {
             Knock::Refused(challenge) => challenge,
             // It works without, but a use wanted one, or the one there is isn't enough.
-            Knock::Works if before.kept.is_some() => before.challenge.clone().flatten(),
-            Knock::Works => before.challenge.clone().ok_or(End::NoneNeeded)?,
+            Knock::Works if before.kept.is_some() => before.challenge.clone().and_then(|c| c.0),
+            Knock::Works => before.challenge.clone().ok_or(End::NoneNeeded)?.0,
             Knock::Failed => return Err(End::NoneNeeded),
         };
         let challenge = challenge.as_deref();
@@ -364,12 +361,11 @@ impl ToolConnections {
         if let Some(client) = known {
             taken = Port::this(client.port).await.map(|port| (port, client));
         }
-        let (port, known) = match taken {
-            Some((port, client)) => (port, Some(client)),
-            None => {
-                let port = Port::any(&self.sign_ins.around.ports).await;
-                (port.ok_or(SignInFault::NoPort)?, None)
-            }
+        let (port, known) = if let Some((port, client)) = taken {
+            (port, Some(client))
+        } else {
+            let port = Port::any(&self.sign_ins.around.ports).await;
+            (port.ok_or(SignInFault::NoPort)?, None)
         };
         if known.is_some() {
             // Until it has worked; a service that forgot svapna may say so only in the browser.
@@ -390,12 +386,12 @@ impl ToolConnections {
         let ReadySetup::Service { address, headers } = &server.setup else {
             return Knock::Failed;
         };
-        let heard: Arc<Mutex<Option<Option<String>>>> = Arc::default();
+        let heard: Arc<Mutex<Option<String>>> = Arc::default();
         let tell: Tell = {
             let heard = Arc::clone(&heard);
             Arc::new(move |news| {
                 if let News::Needed { challenge, .. } = news {
-                    *lock(&heard) = Some(challenge);
+                    *lock(&heard) = challenge;
                 }
             })
         };
@@ -405,7 +401,7 @@ impl ToolConnections {
             Err(fault) => Err(fault),
         };
         if matches!(link, Err(Fault::NeedsSignIn)) {
-            return Knock::Refused(lock(&heard).take().flatten());
+            return Knock::Refused(lock(&heard).take());
         }
         let read = link.as_ref().map(|link| (*link.tools()).clone());
         // A connection that only works without the sign-in says nothing about the one with it.

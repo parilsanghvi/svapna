@@ -82,7 +82,14 @@ impl SavedLists {
     /// What is saved for this entry; a list of another state of the entry counts as none.
     pub(crate) fn read(&self, of: &ListOf) -> Option<SavedList> {
         let bytes = read_whole_file_capped(&self.path(of)?, MAX_FILE_BYTES).ok()??;
-        let saved: SavedList = serde_json::from_slice(&bytes).ok()?;
+        let mut saved: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+        // The name this failure had before svapna could sign in (V2.6 MCP6 part 8).
+        if let Some(kind) = saved.pointer_mut("/failure/kind")
+            && kind == "needsBrowserLogin"
+        {
+            *kind = "needsSignIn".into();
+        }
+        let saved: SavedList = serde_json::from_value(saved).ok()?;
         (saved.v == VERSION && saved.fingerprint == of.fingerprint).then_some(saved)
     }
 

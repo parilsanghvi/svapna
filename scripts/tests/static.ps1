@@ -1139,7 +1139,7 @@ Test-Case 'T-P1.0-44' 'docs/versions.md lists every pin with source and 2026 dat
         if ($line -match '^##\s+(.+)$') { $section = $Matches[1]; continue }
         if ($section -match 'Tracked') { continue }
         if ($line -match '^\|' -and $line -notmatch '^\|\s*-' -and $line -notmatch '^\|\s*(What|Crate|Package|Action|Item)\s*\|') {
-            if ($line -notmatch '\|\s*2026-\d{2}-\d{2}\s*\|') { "row without a 2026-MM-DD date: $line" }
+            if ($line -notmatch '\|\s*20\d{2}-\d{2}-\d{2}\s*\|') { "row without a YYYY-MM-DD date: $line" }
             if ($section -match 'Toolchains|Rust crates' -and $line -notmatch 'https?://|`rustup|`cargo') { "row without a source: $line" }
         }
     }

@@ -170,13 +170,13 @@ pub(crate) struct Hides {
     seen: Option<Seen>,
 }
 
-fn is_long(value: &&Secret) -> bool {
+fn is_long(value: &Secret) -> bool {
     value.expose().chars().count() >= MIN_HIDDEN_CHARS
 }
 
 impl Hides {
     pub(crate) fn new(values: impl IntoIterator<Item = Secret>) -> Self {
-        let mut values: Vec<Secret> = values.into_iter().filter(|v| is_long(&v)).collect();
+        let mut values: Vec<Secret> = values.into_iter().filter(is_long).collect();
         values.sort_by_key(|v| std::cmp::Reverse(v.expose().len()));
         Self {
             fixed: Arc::new(values),
@@ -197,7 +197,7 @@ impl Hides {
             None => text.to_owned(),
             Some(seen) => {
                 let seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
-                let mut seen: Vec<Secret> = seen.iter().filter(is_long).cloned().collect();
+                let mut seen: Vec<Secret> = seen.iter().filter(|v| is_long(v)).cloned().collect();
                 seen.sort_by_key(|v| std::cmp::Reverse(v.expose().len()));
                 seen.iter().fold(text.to_owned(), blanked)
             }

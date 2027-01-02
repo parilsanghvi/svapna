@@ -258,16 +258,15 @@ impl SignIn {
             Some("invalid_client" | "unauthorized_client") => Some(true),
             _ => None,
         };
-        let (new, outcome) = match forgets_client {
-            Some(forgets) => (kept.ended(forgets), Err(Fault::SignInAgain)),
-            None => {
-                let renewed = (status == 200)
-                    .then(|| answer_of(answer.body(), self.time()))
-                    .flatten()
-                    .map(|answer| kept.renewed(answer))
-                    .filter(|kept| kept.text().is_some());
-                (renewed.ok_or(Fault::SignInNotReached)?, Ok(()))
-            }
+        let (new, outcome) = if let Some(forgets) = forgets_client {
+            (kept.ended(forgets), Err(Fault::SignInAgain))
+        } else {
+            let renewed = (status == 200)
+                .then(|| answer_of(answer.body(), self.time()))
+                .flatten()
+                .map(|answer| kept.renewed(answer))
+                .filter(|kept| kept.text().is_some());
+            (renewed.ok_or(Fault::SignInNotReached)?, Ok(()))
         };
         let (me, new) = (Arc::clone(self), self.next(new));
         // Seen before it is used, so that every text of the server is blanked out.

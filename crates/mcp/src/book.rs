@@ -831,8 +831,7 @@ impl ToolServerBook {
                 }
             }
         }
-        let secrets = lock(&seen).clone();
-        secrets
+        lock(&seen).clone()
     }
 
     /// The list of a server's secrets, which grows with each renewal.

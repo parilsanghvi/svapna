@@ -91,7 +91,7 @@ impl Http {
     }
 
     fn last_host(&self) -> String {
-        self.last().map(|last| last.host).unwrap_or_default()
+        self.last().map_or_else(String::new, |last| last.host)
     }
 
     /// The error in the last answer, if it has one in the standard's form.
@@ -131,7 +131,7 @@ fn find_fault(http: &Http, e: &AuthError) -> SignInFault {
         | AuthError::AuthorizationServerMissingIssuer { .. } => SignInFault::Unsafe(Danger::Issuer),
         AuthError::AuthorizationServersUnavailable { .. } => {
             // The library passes over addresses it doesn't take, so svapna looks why.
-            let servers = http.details().map(|d| d.servers).unwrap_or_default();
+            let servers = http.details().map_or_else(Vec::new, |d| d.servers);
             let refused = servers.iter().find_map(|s| http.check(s).err());
             refused.map_or(
                 SignInFault::Failed { host, text: None },
@@ -280,9 +280,8 @@ fn way_for(metadata: &AuthorizationMetadata, named: Option<&str>) -> Way {
     match named {
         Some("none") => Way::Id,
         Some("client_secret_post") => Way::Body,
-        Some(_) => Way::Header,
         None if lists("client_secret_post") && !lists("client_secret_basic") => Way::Body,
-        None => Way::Header,
+        _ => Way::Header,
     }
 }
 
@@ -308,9 +307,8 @@ impl Found {
             .manager
             .register_client("svapna", &port.callback(), rights)
             .await;
-        let config = match registered {
-            Ok(config) => config,
-            Err(_) => return Err(self.not_registered()),
+        let Ok(config) = registered else {
+            return Err(self.not_registered());
         };
         let body = self.http.last().and_then(|last| last.outcome.ok());
         let fields: Value = body
@@ -339,20 +337,19 @@ impl Found {
         if let Some(fault) = self.http.fault_of_last() {
             return fault;
         }
-        match self.http.last().map(|last| last.outcome) {
-            Some(Ok((400..=499, body))) => {
-                let text = match error_of(&body) {
-                    Some((error, text)) => Some(words(&error, text)),
-                    None => {
-                        let text = String::from_utf8_lossy(&body).into_owned();
-                        Some(text).filter(|text| !text.trim_start().starts_with('<'))
-                    }
-                };
-                SignInFault::NoRegistration {
-                    text: text.filter(|text| !text.trim().is_empty()),
-                }
-            }
-            _ => self.failed(None),
+        let outcome = self.http.last().map(|last| last.outcome);
+        let Some(Ok((400..=499, body))) = outcome else {
+            return self.failed(None);
+        };
+        let text = if let Some((error, text)) = error_of(&body) {
+            words(&error, text)
+        } else {
+            String::from_utf8_lossy(&body).into_owned()
+        };
+        // A whole page isn't a reason.
+        let is_reason = !text.trim().is_empty() && !text.trim_start().starts_with('<');
+        SignInFault::NoRegistration {
+            text: is_reason.then_some(text),
         }
     }
 
@@ -364,9 +361,10 @@ impl Found {
         rights: &[String],
     ) -> Result<Ready, SignInFault> {
         let rights: Vec<&str> = rights.iter().map(String::as_str).collect();
-        let client = match kept {
-            Some(client) => client,
-            None => self.register(port, &rights).await?,
+        let client = if let Some(client) = kept {
+            client
+        } else {
+            self.register(port, &rights).await?
         };
         self.configure(&client, port)
             .map_err(|_| self.failed(None))?;

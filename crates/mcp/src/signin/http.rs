@@ -225,7 +225,8 @@ impl Http {
             None => return Err(Danger::Http),
             Some(Host::Domain(name)) => {
                 let name = plain_host(name);
-                name == "localhost" || name.ends_with(".localhost") || name.ends_with(".local")
+                let last = name.rsplit('.').next();
+                last == Some("localhost") || (last == Some("local") && name != "local")
             }
             Some(_) => !public().is_some_and(|policy| policy.allows_url(url)),
         };

@@ -28,6 +28,10 @@ use crate::book::{ReadyServer, ReadySetup, ToolServerBook};
 /// The most characters of rights that a 403 may leave behind (S5).
 const MAX_MORE_CHARS: usize = 2_000;
 
+/// What came with a 401; some services send nothing.
+#[derive(Debug, Clone)]
+struct Challenge(Option<String>);
+
 /// What a use of a service says about its sign-in.
 #[derive(Debug, Clone)]
 pub(crate) enum News {
@@ -83,7 +87,7 @@ struct Desk {
     /// The rights refused calls asked for (S5).
     lacks: Vec<String>,
     /// The challenge of the last use without a sign-in (S2).
-    challenge: Option<Option<String>>,
+    challenge: Option<Challenge>,
     last_use: LastUse,
     /// Whether the service refused the rights svapna added (S4); until the daemon ends.
     asks_less: bool,
@@ -107,7 +111,7 @@ impl Desk {
     fn hear(&mut self, news: News) -> bool {
         let last_use = match news {
             News::Needed { challenge, by_call } => {
-                self.challenge = Some(challenge);
+                self.challenge = Some(Challenge(challenge));
                 LastUse::Needed { by_call }
             }
             News::Again => LastUse::Again,

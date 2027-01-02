@@ -325,7 +325,6 @@ pub enum ToolServerFaultKind {
     /// The service refused the key.
     WrongKey,
     /// The service wants a sign-in in the browser.
-    #[serde(alias = "needsBrowserLogin")]
     NeedsSignIn,
     /// The sign-in has run out.
     SignInAgain,
