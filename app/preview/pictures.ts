@@ -2,6 +2,8 @@
 import type { ChatEvent } from "../src/generated/ChatEvent";
 import type { ChatPicture } from "../src/generated/ChatPicture";
 import type { ChatPictureResult } from "../src/generated/ChatPictureResult";
+import type { JobModel } from "../src/generated/JobModel";
+import type { JobModels } from "../src/generated/JobModels";
 import type { QueuedMessage } from "../src/generated/QueuedMessage";
 import type { AppStore } from "../src/model/store";
 
@@ -97,14 +99,53 @@ export function pictureEvents(scenario: string): ChatEvent[] {
   ];
 }
 
+const JOB: JobModel = {
+  picked: null,
+  onGemini: "gemini-helium",
+  onClaude: "gemini-helium",
+  offered: ["gemini-helium"],
+};
+// With these the message box names its model.
+export const PICTURE_JOBS: JobModels = {
+  autoChecks: JOB,
+  endCheck: JOB,
+  dreams: JOB,
+  keys: ["gemini"],
+};
+
 export const HELD_PICTURES = ["p7"];
+
+// A check can name a picture of any shape in an event: "shape-1920-1080-7" is number 7.
+function shaped(id: string): ChatPicture | undefined {
+  const found = /^shape-(\d+)-(\d+)-(\d+)$/.exec(id);
+  if (found === null) {
+    return undefined;
+  }
+  const [width = 1, height = 1, number = 1] = found.slice(1).map(Number);
+  return { ...picture(number, width, height), id };
+}
+
+const refused = (reason: string): Error =>
+  Object.assign(new Error("invalid params"), {
+    code: -32602,
+    data: { reason },
+  });
 
 // What the daemon would answer about pictures; anything else is undefined.
 export class PictureWorld {
   private added = 0;
+  private readonly files = new Map<string, string>();
   private readonly known = new Map(
     [...SENT, ...MANY, ...GONE].map((p) => [p.id, p]),
   );
+
+  // Drawn once, so that a check of the speed doesn't time the drawing.
+  private fileOf({ id, width, height, number }: ChatPicture): string {
+    const file =
+      this.files.get(id) ?? drawn(width, height, (number * 70) % 360);
+    this.files.set(id, file);
+    return file;
+  }
 
   request(method: string, params: object): Promise<unknown> | undefined {
     const { pictureId = "" } = params as { pictureId?: string };
@@ -116,22 +157,20 @@ export class PictureWorld {
       return Promise.resolve({ picture: made });
     }
     if (method === "chat.picture") {
-      const of = this.known.get(pictureId);
+      const of = this.known.get(pictureId) ?? shaped(pictureId);
       if (of === undefined || pictureId === "p8") {
-        return Promise.reject(
-          Object.assign(new Error("invalid params"), {
-            code: -32602,
-            data: { reason: "pictureUnreadable" },
-          }),
-        );
+        return Promise.reject(refused("pictureUnreadable"));
       }
       const answer: ChatPictureResult = {
         type: of.type,
-        data: drawn(of.width, of.height, (of.number * 70) % 360),
+        data: this.fileOf(of),
       };
       return pictureId === "p9"
         ? new Promise(() => undefined)
-        : Promise.resolve(answer);
+        : // Through the daemon's pipe no answer comes at once.
+          new Promise((done) => {
+            window.setTimeout(done, 10, answer);
+          });
     }
     if (method === "chat.dropPicture" || method === "chat.deletePicture") {
       return Promise.resolve({});
@@ -166,8 +205,15 @@ export function setUpPictures(
         queueId: "q2",
         spans: [{ text: "And run the tests", origin: "typed" }],
       },
+      {
+        queueId: "q3",
+        spans: [{ text: "Then tell me what changed", origin: "typed" }],
+      },
     ]);
-    store.addPictures("c1", [file(), file(), file(), file(), file()]);
+    store.addPictures("c1", [
+      ...[file(), file(), file()],
+      ...[file(), file(), file()],
+    ]);
     write(
       Array.from(
         { length: 20 },

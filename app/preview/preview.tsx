@@ -38,6 +38,7 @@ import { STATES } from "./states";
 import { planEvents } from "./plan";
 import {
   HELD_PICTURES,
+  PICTURE_JOBS,
   PictureWorld,
   isPictures,
   pictureEvents,
@@ -2081,6 +2082,7 @@ class MockRelay implements Relay {
           autoAvailability: "on",
           shell: "gitBash",
           pictureModels: scenario === "pictures-blind" ? [] : ["gemini-helium"],
+          ...(isPictures(scenario) ? { models: PICTURE_JOBS } : {}),
         });
       case "provider.hasKey":
         return Promise.resolve({ hasKey: scenario !== "key" });
