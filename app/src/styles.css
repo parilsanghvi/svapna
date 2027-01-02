@@ -806,10 +806,16 @@ input[type="checkbox"] {
 .ts-line > .fold {
   flex: 1 1 14rem;
   min-width: 0;
+  margin-left: calc(-1 * var(--space-1));
+  padding-left: var(--space-1);
   display: flex;
   align-items: flex-start;
   gap: var(--space-1);
   min-height: var(--hit-min);
+}
+/* Inside, since the next line stands close below. */
+.ts-line > .fold:focus-visible {
+  outline-offset: -2px;
 }
 .ts-acts .tick {
   margin: 0;
@@ -4873,6 +4879,27 @@ dialog.card h3 {
 .ts-state .next {
   color: var(--text);
 }
+.ts-sign {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  color: var(--text);
+}
+.ts-sign:empty {
+  display: none;
+}
+.ts-state,
+.ts-rights {
+  overflow-wrap: anywhere;
+}
+.ts-state code,
+.ts-rights code {
+  font-family: var(--font-mono);
+}
+.ts-rights code {
+  color: var(--text);
+}
 .ts-host {
   display: inline-block;
   max-width: min(24rem, 100% - 13rem);
@@ -5416,6 +5443,41 @@ dialog.card h3 {
 }
 .out-rules td[colspan] {
   white-space: normal !important;
+}
+.out-sign {
+  position: absolute;
+  top: var(--space-2);
+  right: 0;
+}
+.row.out-lines:has(> .out-sign) {
+  padding-right: 9.5rem;
+}
+.row.out-lines:has(> .out-sign) .tool-detail {
+  margin-right: -9.5rem;
+}
+.row.out-lines > .out-sign ~ .row-time {
+  top: calc(var(--space-2) + var(--hit-min));
+  line-height: 1;
+}
+@container chat (width < 40rem) {
+  .row.out-lines:has(> .out-sign) {
+    padding-right: 5rem;
+  }
+  .row.out-lines:has(> .out-sign) .tool-detail {
+    margin-right: -5rem;
+  }
+  .row.out-lines > .out-sign {
+    position: static;
+    display: block;
+    margin-left: 1.143rem;
+  }
+  .row.out-lines > .out-sign ~ .row-time {
+    top: var(--space-2);
+    line-height: var(--hit-min);
+  }
+}
+.out-line code {
+  font-family: var(--font-mono);
 }
 .out-line .gap {
   color: var(--muted);

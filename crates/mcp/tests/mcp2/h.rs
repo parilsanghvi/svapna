@@ -35,6 +35,7 @@ pub fn limits() -> Limits {
         start: LONG,
         call: LONG,
         idle: Duration::from_mins(10),
+        ..Limits::default()
     }
 }
 

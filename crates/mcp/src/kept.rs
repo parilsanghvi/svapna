@@ -117,6 +117,16 @@ impl KeptValues {
         self.head(id).map(|h| h.chars)
     }
 
+    /// Whether anything of a value is there; what a cut left has no part 0, or no part 1.
+    pub fn has_any(&self, id: &KeptId) -> Result<bool, NoValue> {
+        for part in [0, 1] {
+            if self.store.get(&self.entry(id, part))?.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// The whole value, only for the purpose it was entered for (K3, K4).
     pub fn read(&self, id: &KeptId, purpose: &str) -> Result<Secret, NoValue> {
         let head = self.head(id)?;

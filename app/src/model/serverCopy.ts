@@ -17,6 +17,8 @@ export const SERVER_COPY = {
   "page.countOne": "1 MCP server.",
   "page.bad": "{n} have a problem.",
   "page.badOne": "1 has a problem.",
+  "page.signIn": "{n} need a sign-in.",
+  "page.signInOne": "1 needs a sign-in.",
   "page.on": "On",
   "page.edit": "Edit",
   "page.service": "Service",
@@ -43,6 +45,35 @@ export const SERVER_COPY = {
   "state.enterKeyAgain":
     "The saved key of {server} can't be used. Press Edit and enter the key again.",
   "state.tryAgain": "Try again",
+  // The sign-in in the browser, on a server's row (V2.6 MCP6).
+  "sign.needed": "{server} needs you to sign in.",
+  "sign.orKey": "If you have a key for it, press Edit and enter that instead.",
+  "sign.in": "Sign in",
+  "sign.finding": "Asking {server} where to sign in…",
+  "sign.waiting": "Waiting for you in the browser, at {host}.",
+  "sign.openAgain": "Open again",
+  "sign.copyLink": "Copy link",
+  "sign.cancel": "Cancel",
+  "sign.finishing": "Finishing the sign-in…",
+  "sign.again": "The sign-in at {server} has run out.",
+  "sign.againAsks":
+    "After you sign in, svapna asks again about the tools you allowed on it.",
+  "sign.inAgain": "Sign in again",
+  "sign.more": "A call needed more than this sign-in covers: {rights}.",
+  "sign.unavailable":
+    "svapna can't read the sign-in from Windows Credential Manager right now. It tries again at the next use.",
+  "sign.off": "Off. Its sign-in is kept.",
+  // The sign-in in a server's details.
+  "sign.title": "Sign-in",
+  "sign.done": "Signed in at {host} on {date}.",
+  "sign.kept": "It is kept in Windows Credential Manager.",
+  "sign.renews": "svapna renews it by itself.",
+  "sign.runsOut":
+    "The service lets it run out after a while, and then you sign in again.",
+  "sign.rights": "What {server} says it covers:",
+  "sign.out": "Sign out",
+  "sign.outAsk":
+    "Sign out of {server}? Chats can't use its tools until you sign in again, and then svapna asks again about the tools you allowed on it. If a chat is calling it now, svapna stops waiting, but the call may already have run.",
   // What to do about a problem, after the daemon's sentence.
   "fix.notInstalled": "Install the program, or correct the command.",
   "fix.startFailed": "Check the command and its arguments.",
@@ -90,7 +121,7 @@ export const SERVER_COPY = {
   "more.delete": "Delete this server",
   // Delete a server.
   "del.text":
-    "Delete {server}? Its saved key, its secret values and every tool you allowed on it go too. If a chat is calling it now, svapna stops waiting, but the call may already have run. Rules of yours that block it or always ask stay in the rules file, but they won't hold for a server you add later.",
+    "Delete {server}? Its saved key or sign-in, its secret values and every tool you allowed on it go too. If a chat is calling it now, svapna stops waiting, but the call may already have run. Rules of yours that block it or always ask stay in the rules file, but they won't hold for a server you add later.",
   "del.yes": "Delete",
   "del.failed": "svapna couldn't do that. Try again.",
   "del.cancel": "Cancel",
@@ -207,7 +238,9 @@ export const SERVER_COPY = {
   "form.addressSecret": "Secret: hide everything after the host",
   "form.key": "Key",
   "form.keyHelp":
-    "It goes to Windows Credential Manager and is never shown again. Leave this empty if the service needs no key.",
+    "It goes to Windows Credential Manager and is never shown again. Leave this empty if the service needs no key or has you sign in through the browser.",
+  "form.signedIn":
+    "You are signed in at {host}. Entering a key here or changing the URL signs you out.",
   "form.more": "More options",
   "form.keySent": "svapna sends the key as {example}.",
   "form.header": "Header the key is sent in",
@@ -430,6 +463,13 @@ export const SERVER_COPY = {
   "line.broke": "May have run: {tool} on {server}. The call broke off.",
   "line.restart": "May have run: {tool} on {server}. svapna restarted.",
   "line.notSent": "Not sent: {tool} on {server}",
+  "line.needsSignIn": "Not sent: {tool} on {server}. It needs a sign-in.",
+  "line.needsMore":
+    "Not done: {tool} on {server}. The sign-in doesn't cover it.",
+  "line.signInAgain": "Not sent: {tool} on {server}. Its sign-in has run out.",
+  "line.notPermitted": "Not done: {tool} on {server}. The server refused it.",
+  "line.lookupSignIn": "{server} needs a sign-in",
+  "line.lookupSignIns": "{n} servers need a sign-in",
   "line.notStarted": "You didn't let {server} start",
   "line.lookup": "Looked for an MCP tool: {query}",
   "line.lookupAll": "Looked for MCP tools",

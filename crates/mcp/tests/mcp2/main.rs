@@ -11,6 +11,7 @@ mod disk;
 #[expect(dead_code, reason = "serves the mcp1 tests too")]
 #[path = "../mcp1/env.rs"]
 mod env;
+mod fa;
 #[expect(
     dead_code,
     reason = "the fixture module is shared with the agent's P1.4 tests"
@@ -31,6 +32,7 @@ mod h1;
 #[expect(dead_code, reason = "the store serves the mcp1 tests too")]
 #[path = "../mcp1/ks.rs"]
 mod ks;
+mod p;
 #[expect(dead_code, reason = "SWEEP serves the mcp1 tests too")]
 #[path = "../mcp1/sweep.rs"]
 mod sweep;
@@ -48,3 +50,9 @@ mod k_older;
 mod l_headers;
 mod m_shared;
 mod n_faults;
+mod p_browser;
+mod p_find;
+mod p_kept;
+mod p_net;
+mod p_out;
+mod p_use;

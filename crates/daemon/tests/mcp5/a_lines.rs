@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use crate::fs::{Flag, Fs, Reply as Page, Seen, Step, answer, error, text_answer, text_page};
+use crate::fs::{Flag, Fs, Reply as Page, Seen, Step, answer, error, text_answer};
 use crate::h::Window;
 use crate::h24::{one, rid};
 use crate::r::*;
@@ -21,7 +21,6 @@ fn by_number(seen: &Seen) -> Page {
         Some(2) => answer(seen, json!({ "content": content, "isError": true })),
         Some(3) => error(seen, 200, -32000, "MARK-1 wrong", &Value::Null),
         Some(4) => Vec::new(),
-        Some(5) => text_page(401, ""),
         _ => text_answer(seen, "fine"),
     }
 }
@@ -37,7 +36,6 @@ async fn t25_after_the_card() {
         (1, "allowOnce", "done"),
         (2, "allowOnce", "failed"),
         (3, "allowOnce", "failed"),
-        (5, "allowOnce", "failed"),
         (4, "allowOnce", "brokeOff"),
         (1, "deny", "denied"),
     ];

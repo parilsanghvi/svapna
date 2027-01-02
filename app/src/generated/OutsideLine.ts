@@ -2,6 +2,8 @@
 import type { OutsideCut } from "./OutsideCut";
 import type { OutsideHow } from "./OutsideHow";
 import type { OutsideLeftOut } from "./OutsideLeftOut";
+import type { OutsideSignIn } from "./OutsideSignIn";
+import type { ToolServerFaultKind } from "./ToolServerFaultKind";
 
 /**
  * How a use of an outside tool went, for the line in the chat; no text of the server but the tool's name (V2.6 MCP5 D4).
@@ -42,4 +44,12 @@ cut?: OutsideCut | null,
 /**
  * Whether the answer had no content.
  */
-isEmpty: boolean, };
+isEmpty: boolean, 
+/**
+ * Why a call was refused, when that is about the sign-in: `needsSignIn`, `signInAgain`, `needsMoreRights` or `notPermitted` (V2.6 MCP6).
+ */
+fault?: ToolServerFaultKind | null, 
+/**
+ * The servers a sign-in would help: the one of a call, all that a lookup met (V2.6 MCP6).
+ */
+signIn?: Array<OutsideSignIn> | null, };

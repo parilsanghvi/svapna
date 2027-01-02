@@ -30,10 +30,14 @@ pub fn is_parser_target(target: &str) -> bool {
     target == "brush_parser" || target.starts_with("brush_parser::")
 }
 
-/// Whether an event comes from the MCP library, whose events hold addresses and a server's own words; both stay out of the diagnostics log (V2.6 MCP2 part 10).
+/// Whether an event comes from the MCP library or the sign-in library under it, whose events hold addresses, a server's own words, codes and tokens; all stay out of the diagnostics log (V2.6 MCP2 part 10, MCP6 W3).
 #[must_use]
 pub fn is_tool_library_target(target: &str) -> bool {
-    target == "rmcp" || target.starts_with("rmcp::")
+    let of = |library: &str| {
+        let rest = target.strip_prefix(library);
+        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
+    };
+    of("rmcp") || of("oauth2")
 }
 
 /// Writes each event as one JSON line.

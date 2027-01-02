@@ -36,8 +36,16 @@ pub enum Fault {
     EnterKeyAgain { field: String },
     /// The service refused the key.
     WrongKey,
-    /// The service wants a login in the browser.
-    NeedsBrowserLogin,
+    /// The service wants a sign-in, and there is none (V2.6 MCP6).
+    NeedsSignIn,
+    /// The sign-in has run out.
+    SignInAgain,
+    /// The sign-in doesn't cover what was asked.
+    NeedsMoreRights,
+    /// The signed-in account may not do it.
+    NotPermitted,
+    /// The sign-in couldn't be renewed now.
+    SignInNotReached,
     /// The service sends svapna to another address.
     MovedTo { address: String },
     /// Nothing answered at the address.
@@ -111,7 +119,11 @@ impl Fault {
             Self::KeyUnavailable => Kind::KeyUnavailable,
             Self::EnterKeyAgain { .. } => Kind::EnterKeyAgain,
             Self::WrongKey => Kind::WrongKey,
-            Self::NeedsBrowserLogin => Kind::NeedsBrowserLogin,
+            Self::NeedsSignIn => Kind::NeedsSignIn,
+            Self::SignInAgain => Kind::SignInAgain,
+            Self::NeedsMoreRights => Kind::NeedsMoreRights,
+            Self::NotPermitted => Kind::NotPermitted,
+            Self::SignInNotReached => Kind::SignInNotReached,
             Self::MovedTo { .. } => Kind::MovedTo,
             Self::NotReached { .. } => Kind::NotReached,
             Self::ConnectionBroke => Kind::ConnectionBroke,
@@ -175,8 +187,20 @@ impl Fault {
                 format!("The saved key of {server} can't be used. Enter it again in Settings.")
             }
             Self::WrongKey => format!("{server} refused the key."),
-            Self::NeedsBrowserLogin => format!(
-                "{server} asks for a login in the browser, which svapna can't do yet. If it also takes a key, check the one you entered."
+            Self::NeedsSignIn => format!(
+                "{server} needs a sign-in in the browser first. It starts on svapna's MCP servers page."
+            ),
+            Self::SignInAgain => format!(
+                "The sign-in at {server} has run out. A new one starts on svapna's MCP servers page."
+            ),
+            Self::NeedsMoreRights => format!(
+                "{server} refused this, because the sign-in doesn't cover it. A new sign-in on svapna's MCP servers page can add what is missing."
+            ),
+            Self::NotPermitted => {
+                format!("{server} refused this. The signed-in account may not be allowed to do it.")
+            }
+            Self::SignInNotReached => format!(
+                "The sign-in at {server} couldn't be renewed, because its sign-in server didn't answer as it should."
             ),
             Self::MovedTo { .. } => format!(
                 "{server} sends svapna on to another address. Nothing was sent there. If that address is right, enter it for this server."
@@ -239,7 +263,11 @@ impl Fault {
         matches!(
             self,
             Self::WrongKey
-                | Self::NeedsBrowserLogin
+                | Self::NeedsSignIn
+                | Self::SignInAgain
+                | Self::NeedsMoreRights
+                | Self::NotPermitted
+                | Self::SignInNotReached
                 | Self::NotReached { .. }
                 | Self::NotProved
                 | Self::Busy { .. }

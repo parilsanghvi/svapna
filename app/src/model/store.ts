@@ -270,6 +270,8 @@ export type MainView =
       hasForm: boolean;
       // The held change over an open form.
       showsChange: boolean;
+      // The server it was opened for, from a line in a chat.
+      at?: string | undefined;
     }
   | { kind: "onboardingForm"; projectId: string }
   | { kind: "memory"; scope: MemoryScope; page: MemoryPage }
@@ -792,6 +794,7 @@ export class AppStore {
     shown: () => this.serversProject() ?? this.settingsProject(),
     page: () => this.serversProject(),
     chat: () => this.heldShown(),
+    openUrl: (url) => this.relay.openUrl(url),
   });
   // An open form with unsaved input; it asks before anything takes its place (V2.6 MCP5).
   private hold: ((go: () => unknown) => void) | null = null;
@@ -2632,11 +2635,11 @@ export class AppStore {
     return this.settingsProject() ?? this.formProject();
   }
 
-  // To the change of the MCP servers' list, from a chat.
-  openHeldServers(): void {
+  // To the change of the MCP servers' list or to one of the servers, from a chat.
+  openHeldServers(at?: string): void {
     const project = this.heldShown();
     if (project !== null) {
-      this.openServers(project);
+      this.openServers(project, at);
     }
   }
 
@@ -5026,15 +5029,19 @@ export class AppStore {
   }
 
   // V2.6 MCP5: the MCP servers page; Back leads to what it was opened from.
-  openServers(projectId: string): void {
+  openServers(projectId: string, at?: string): void {
     if (this.state.mainView.kind === "servers") {
       return;
     }
     this.hideReviewSecrets();
-    this.showServers(projectId, this.originNow(null));
+    this.showServers(projectId, this.originNow(null), at);
   }
 
-  private showServers(projectId: string, origin: MemoryOrigin): void {
+  private showServers(
+    projectId: string,
+    origin: MemoryOrigin,
+    at?: string,
+  ): void {
     this.set({
       mainView: {
         kind: "servers",
@@ -5042,6 +5049,7 @@ export class AppStore {
         origin,
         hasForm: false,
         showsChange: false,
+        at,
       },
       draftDeleted: false,
     });

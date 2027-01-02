@@ -1,5 +1,5 @@
 // The chat header's workspace line, its details and the bring-back commands (P2.6 W1 to W4).
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import type { ChatWorkspaceParams } from "../generated/ChatWorkspaceParams";
 import type { ReadOnlyReason } from "../generated/ReadOnlyReason";
 import type { WorkspaceState } from "../generated/WorkspaceState";
@@ -22,7 +22,7 @@ import { Escaped } from "./AskCard";
 import { Words } from "./CatchUp";
 import { announce } from "./Live";
 import { SERVER_COPY } from "../model/serverCopy";
-import { Button } from "./parts/Button";
+import { Button, type ButtonKind } from "./parts/Button";
 
 // W3: what a read-only, failed or damaged chat says, in the header and on a refused edit.
 export function readOnlyLine(
@@ -49,7 +49,15 @@ function quote(arg: string): string {
 }
 
 // U4: says Copied for 1.5 s after the text reaches the clipboard.
-export function CopyButton({ text }: { text: string }) {
+export function CopyButton({
+  text,
+  kind = "link",
+  label = WORKSPACE_COPY.copy,
+}: {
+  text: string;
+  kind?: ButtonKind;
+  label?: ReactNode;
+}) {
   const [said, setSaid] = useState<string | null>(null);
   useEffect(() => {
     if (said === null) {
@@ -64,8 +72,8 @@ export function CopyButton({ text }: { text: string }) {
   }, [said]);
   return (
     <Button
-      kind="link"
-      className="copy"
+      kind={kind}
+      className={kind === "link" ? "copy" : ""}
       onClick={() => {
         const say = (words: string) => {
           setSaid(words);
@@ -81,7 +89,7 @@ export function CopyButton({ text }: { text: string }) {
         );
       }}
     >
-      {said ?? WORKSPACE_COPY.copy}
+      {said ?? label}
     </Button>
   );
 }

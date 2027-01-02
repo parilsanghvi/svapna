@@ -296,7 +296,8 @@ pub fn header(raw: &str) -> Checked<String> {
     Ok(header.to_owned())
 }
 
-fn is_authorization(header: &str) -> bool {
+/// Whether a header is the one a sign-in's token goes in.
+pub fn is_authorization(header: &str) -> bool {
     header.eq_ignore_ascii_case(DEFAULT_HEADER)
 }
 

@@ -12,6 +12,10 @@ doctest = false
 test-support = []
 
 [dependencies]
+# Looks for every kept value in one pass (MCP2 part 10); the agent uses it already.
+aho-corasick = "1.1.5"
+# A client's id and secret in a header (V2.6 MCP6 U4); the library brings this version already.
+base64 = { version = "0.23.1", default-features = false, features = ["alloc"] }
 # Waits for several programs to end at once, and the library's stream type (V2.6 MCP2).
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 # The library's types of headers (V2.6 MCP2 S3).
@@ -20,7 +24,7 @@ http = "1.5.0"
 icu_properties = "2.4.0"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
 # The official MCP library; svapna starts programs and opens addresses itself (V2.6 MCP2 part 1).
-rmcp = { version = "3.17.0", default-features = false, features = ["client", "transport-async-rw", "transport-streamable-http-client-reqwest"] }
+rmcp = { version = "3.17.0", default-features = false, features = ["auth", "client", "transport-async-rw", "transport-streamable-http-client-reqwest"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 # The list's, an entry's and a kept value's hash (MCP1 R3, R5, K2).
@@ -32,7 +36,7 @@ svapna-protocol = { path = "../protocol" }
 svapna-provider = { path = "../provider" }
 svapna-store = { path = "../store" }
 svapna-winsys = { path = "../winsys" }
-tokio = { version = "1.54.1", features = ["fs", "macros", "rt", "sync", "time"] }
+tokio = { version = "1.54.1", features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }
 # The list kept as the user wrote it: comments, order and unknown keys (MCP1 L1).
 toml_edit = "0.25.21"
 tracing = "0.1.44"

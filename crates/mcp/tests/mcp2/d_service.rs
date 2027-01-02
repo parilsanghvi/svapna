@@ -410,7 +410,7 @@ async fn t19_other_addresses_in_answers() {
     });
     let id = w.add(&service("Login", &login.url(), Some(KEY)));
     let e = failed(w.call(&chat, &id, json!({})).await);
-    assert_eq!(e, (Kind::NeedsBrowserLogin, false));
+    assert_eq!(e, (Kind::WrongKey, false));
 
     let two = Fs::of(Era::TwoAddresses);
     offer_endpoint(&two, &other.url_of("/messages"));
@@ -506,7 +506,7 @@ async fn t20_a_wrong_key_or_a_login() {
         ("401", 401, Some("Bearer"), Kind::WrongKey),
         ("401 alone", 401, None, Kind::WrongKey),
         ("403", 403, None, Kind::WrongKey),
-        ("login", 401, Some(LOGIN), Kind::NeedsBrowserLogin),
+        ("login", 401, Some(LOGIN), Kind::WrongKey),
     ];
     for (row, status, challenge, want) in rows {
         for method in ["*", "tools/call"] {

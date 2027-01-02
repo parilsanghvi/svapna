@@ -12,8 +12,9 @@ use svapna_protocol::{
     InvalidParamsData, InvalidParamsReason as Reason, ToolServerTool, ToolServerView,
     ToolServersAddParams, ToolServersAddResult, ToolServersDecideParams, ToolServersDone,
     ToolServersEditParams, ToolServersListParams, ToolServersListRead, ToolServersRefreshParams,
-    ToolServersRefreshResult, ToolServersRemoveParams, ToolServersSetOnParams, ToolServersStatus,
-    ToolServersToolsParams, ToolServersToolsResult, method,
+    ToolServersRefreshResult, ToolServersRemoveParams, ToolServersSetOnParams,
+    ToolServersSignInParams, ToolServersSignInResult, ToolServersStatus, ToolServersToolsParams,
+    ToolServersToolsResult, method,
 };
 use svapna_store::{ProjectId, Store};
 
@@ -37,6 +38,8 @@ fn refused(e: ToolServerError) -> ChatError {
         ToolServerError::NotOffered => Reason::NotOffered,
         ToolServerError::KeyNotStored => Reason::KeyNotStored,
         ToolServerError::KeyUnavailable => Reason::KeyUnavailable,
+        ToolServerError::NotAService => Reason::NotAService,
+        ToolServerError::HasKey => Reason::HasKey,
         ToolServerError::EnterKeyAgain(field) => return with_field(Reason::EnterKeyAgain, field),
         ToolServerError::Refused(Refused {
             field,
@@ -191,6 +194,38 @@ pub async fn refresh(shared: Arc<Shared>, params: Option<Value>) -> Result<Value
     serde_json::to_value(ToolServersRefreshResult { connection }).map_err(|_| ChatError::Internal)
 }
 
+/// `toolServers.signIn` and `toolServers.cancelSignIn` (V2.6 MCP6 part 7), which don't hold up the window's other requests.
+pub fn sign_in(
+    shared: Arc<Shared>,
+    name: &str,
+    params: Option<Value>,
+) -> (
+    &'static str,
+    impl Future<Output = Result<Value, ChatError>> + Send + 'static,
+) {
+    let begins = name == method::TOOL_SERVERS_SIGN_IN;
+    let run = async move {
+        let p: ToolServersSignInParams = params_as(params.as_ref())?;
+        let (at, id) = (Arc::clone(&shared), p.project_id);
+        let project = blocking(move || known_project(&at, &id)).await??;
+        let connections = &shared.tool_connections;
+        if !begins {
+            connections.cancel_sign_in(&p.server_id).await;
+            return serde_json::to_value(ToolServersDone {}).map_err(|_| ChatError::Internal);
+        }
+        let link = connections.sign_in(&project, &p.server_id).await;
+        let (link, host) = link.map_err(refused)?.unzip();
+        let result = ToolServersSignInResult { link, host };
+        serde_json::to_value(result).map_err(|_| ChatError::Internal)
+    };
+    let name = if begins {
+        method::TOOL_SERVERS_SIGN_IN
+    } else {
+        method::TOOL_SERVERS_CANCEL_SIGN_IN
+    };
+    (name, run)
+}
+
 /// The status a new connection has to know, if there is one.
 pub fn greeting(book: &ToolServerBook, store: &Store) -> Option<ToolServersStatus> {
     let mut status = book.greeting()?;
@@ -215,6 +250,7 @@ pub async fn answer(
                     server.connection = shared
                         .tool_connections
                         .connection(&project, &server.server_id);
+                    server.sign_in = shared.tool_connections.sign_in_view(&project, server);
                 }
                 Ok(result)
             })
@@ -232,7 +268,8 @@ pub async fn answer(
         }
         method::TOOL_SERVERS_EDIT => {
             run(shared, params, |shared, p: ToolServersEditParams| {
-                done(shared.tool_servers.edit(&p.server_id, &p.base, &p.server))
+                let connections = &shared.tool_connections;
+                done(connections.edit(&p.server_id, &p.base, &p.server))
             })
             .await
         }
@@ -244,7 +281,14 @@ pub async fn answer(
         }
         method::TOOL_SERVERS_REMOVE => {
             run(shared, params, |shared, p: ToolServersRemoveParams| {
-                done(shared.tool_servers.remove(&p.server_id))
+                done(shared.tool_connections.remove(&p.server_id))
+            })
+            .await
+        }
+        method::TOOL_SERVERS_SIGN_OUT => {
+            run(shared, params, |shared, p: ToolServersSignInParams| {
+                known_project(shared, &p.project_id)?;
+                done(shared.tool_connections.sign_out(&p.server_id))
             })
             .await
         }

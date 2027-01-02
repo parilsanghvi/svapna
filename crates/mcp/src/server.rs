@@ -10,6 +10,7 @@ use svapna_protocol::{
 };
 
 use crate::check;
+use crate::signin::Places;
 
 /// The SHA-256 of `bytes` in lowercase hex.
 #[must_use]
@@ -49,6 +50,8 @@ pub enum Setup {
         key: Option<String>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         headers: Vec<(String, Arg)>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        sign_in: Option<Places>,
     },
     Program {
         command: String,
@@ -78,6 +81,7 @@ pub enum Place<'a> {
     Header(&'a str),
     Argument,
     Env(&'a str),
+    SignIn,
 }
 
 impl Server {
@@ -98,18 +102,57 @@ impl Server {
             && (self.all_projects || other.all_projects || self.project == other.project)
     }
 
+    /// Whether an `Authorization` header was entered, which leaves no room for a sign-in (V2.6 MCP6 K2).
+    pub fn has_authorization(&self) -> bool {
+        match &self.setup {
+            Setup::Service {
+                header,
+                key,
+                headers,
+                ..
+            } => {
+                let key = key.iter().map(|_| header);
+                let mut names = key.chain(headers.iter().map(|(name, _)| name));
+                names.any(|name| check::is_authorization(name))
+            }
+            Setup::Program { .. } => false,
+        }
+    }
+
+    /// Where its sign-in is kept.
+    pub const fn sign_in(&self) -> Option<&Places> {
+        match &self.setup {
+            Setup::Service { sign_in, .. } => sign_in.as_ref(),
+            Setup::Program { .. } => None,
+        }
+    }
+
+    /// The same server with another sign-in, or none.
+    pub fn with_sign_in(mut self, places: Option<Places>) -> Self {
+        if let Setup::Service { sign_in, .. } = &mut self.setup {
+            *sign_in = places;
+        }
+        self
+    }
+
     /// The kept values it names, with their places.
     pub fn kept(&self) -> Vec<(&str, Place<'_>)> {
         match &self.setup {
             Setup::Service {
-                rest, key, headers, ..
+                rest,
+                key,
+                headers,
+                sign_in,
+                ..
             } => {
                 let rest = rest.iter().map(|id| (id.as_str(), Place::Rest));
                 let key = key.iter().map(|id| (id.as_str(), Place::Key));
                 let headers = headers
                     .iter()
                     .filter_map(|(name, value)| Some((value.kept()?, Place::Header(name))));
-                rest.chain(key).chain(headers).collect()
+                let sign_in = sign_in.iter().flat_map(Places::both);
+                let sign_in = sign_in.map(|id| (id, Place::SignIn));
+                rest.chain(key).chain(headers).chain(sign_in).collect()
             }
             Setup::Program { args, env, .. } => {
                 let args = args
@@ -151,6 +194,7 @@ impl Server {
             Place::Header(name) => format!("header\n{}", name.to_lowercase()),
             Place::Argument => "argument".to_owned(),
             Place::Env(name) => format!("env\n{}", name.to_uppercase()),
+            Place::SignIn => "signIn".to_owned(),
         };
         sha256_hex(format!("{of}\n{place}").as_bytes())
     }
@@ -176,6 +220,7 @@ impl Server {
                 header,
                 key,
                 headers,
+                ..
             } => ToolServerSetup::Service {
                 address: address.clone(),
                 address_secret: *hides_path,
@@ -213,6 +258,7 @@ impl Server {
             created_at: self.created_at.clone(),
             setup,
             connection: None,
+            sign_in: None,
         }
     }
 }

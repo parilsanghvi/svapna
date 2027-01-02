@@ -154,6 +154,8 @@ fn service(sent: &SentService<'_>, old: Option<&Server>, entered: &mut Entered) 
         header,
         key,
         headers,
+        // Whether the old one stays is the list's matter (V2.6 MCP6 O3).
+        sign_in: None,
     })
 }
 

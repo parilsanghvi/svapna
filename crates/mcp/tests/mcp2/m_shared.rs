@@ -4,6 +4,7 @@ use std::future::poll_fn;
 use std::pin::pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use svapna_mcp::Fault;
@@ -37,10 +38,15 @@ impl Asker {
         Self { steps, task }
     }
 
-    /// Its first step asks for the entry; after the second it waits for a reading.
+    /// Its first step asks for the entry; after the second it waits for a reading. On a busy PC one step may do both, and then no more comes.
     async fn waits(&self) {
+        let (mut last, mut since) = (0, Instant::now());
         until("the asker waits for a reading", LONG, || {
-            self.steps.load(Ordering::SeqCst) >= 2
+            let steps = self.steps.load(Ordering::SeqCst);
+            if steps != last {
+                (last, since) = (steps, Instant::now());
+            }
+            steps >= 2 || (steps == 1 && since.elapsed() > Duration::from_millis(500))
         })
         .await;
     }

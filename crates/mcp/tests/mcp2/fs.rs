@@ -38,7 +38,11 @@ pub struct Seen {
     pub path: String,
     /// The request without its body.
     pub head: String,
+    /// Null when it isn't JSON.
     pub body: Value,
+    /// The body as it came.
+    pub raw: String,
+    pub at: Instant,
 }
 
 impl Seen {
@@ -120,7 +124,7 @@ impl Drop for Fs {
     }
 }
 
-fn plain_tool(name: &str) -> Value {
+pub fn plain_tool(name: &str) -> Value {
     json!({
         "name": name, "description": format!("The tool {name}."),
         "inputSchema": { "type": "object", "properties": { "number": { "type": "integer" } } },
@@ -318,6 +322,8 @@ fn read(stream: &mut TcpStream) -> Option<Seen> {
         path,
         head,
         body: Value::Null,
+        raw: String::new(),
+        at: Instant::now(),
     };
     let length = seen.header("content-length").map(str::parse::<usize>);
     let length = length.and_then(Result::ok).unwrap_or(0);
@@ -325,7 +331,9 @@ fn read(stream: &mut TcpStream) -> Option<Seen> {
         let read = stream.read(&mut chunk).ok().filter(|n| *n > 0)?;
         bytes.extend_from_slice(&chunk[..read]);
     }
-    seen.body = serde_json::from_slice(&bytes[end..end + length]).unwrap_or(Value::Null);
+    let body = &bytes[end..end + length];
+    seen.body = serde_json::from_slice(body).unwrap_or(Value::Null);
+    seen.raw = String::from_utf8_lossy(body).into_owned();
     Some(seen)
 }
 

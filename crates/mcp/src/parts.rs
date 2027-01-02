@@ -5,13 +5,13 @@ use svapna_protocol::Secret;
 use crate::server::Place;
 
 /// The shortest value that is looked for elsewhere, as for a command's own list (P2.3 E3).
-const MIN_CHARS: usize = 8;
+pub(crate) const MIN_CHARS: usize = 8;
 
 /// The name that a refusal gives: the variable's or the header's own, else the one of every key that svapna holds (M2 SE1).
 pub(crate) fn name(place: Place<'_>) -> &str {
     match place {
         Place::Env(name) | Place::Header(name) => name,
-        Place::Key | Place::Rest | Place::Argument => "svapna key",
+        Place::Key | Place::Rest | Place::Argument | Place::SignIn => "svapna key",
     }
 }
 
@@ -68,6 +68,8 @@ pub(crate) fn of(kept: &Secret, place: Place<'_>, name: &str) -> Vec<Secret> {
                 parts.extend(of_header(text, known));
             }
         }
+        // Its tokens are taken out of it one by one.
+        Place::SignIn => {}
         Place::Key | Place::Header(_) => parts.extend(of_header(text, known)),
         Place::Rest => parts.extend(text.split(['/', '?', '&', '#']).map(|p| value_of(p, known))),
         Place::Argument => {

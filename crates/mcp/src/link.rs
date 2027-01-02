@@ -26,16 +26,12 @@ use serde_json::{Map, Value};
 use svapna_protocol::Secret;
 use tokio::sync::watch;
 
-use crate::fault::{CallFailure, Fault, server_words, without_escapes};
+use crate::fault::{CallFailure, Fault};
+use crate::hides::Hides;
 use crate::live::MAX_MESSAGE_BYTES;
 use crate::program::{Admitted, Pipes, Program};
 use crate::service::{ServiceClient, fault_in, is_nameless};
 use crate::tools::{Pages, ToolList};
-
-/// The values shorter than this aren't blanked out: they are words like `true` (point 34).
-const MIN_HIDDEN_CHARS: usize = 8;
-/// What stands where a kept value was.
-const HIDDEN: &str = "[hidden by svapna]";
 
 /// One part of a result.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -160,75 +156,6 @@ fn only_knows_old(e: &ClientInitializeError) -> bool {
         if server_supported.iter().any(|v| v.has_initialize() && ProtocolVersion::KNOWN_VERSIONS.contains(v)))
 }
 
-/// Blanks out the values svapna keeps for a server, wherever its words repeat them.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct Hides(Arc<Vec<Secret>>);
-
-impl Hides {
-    pub(crate) fn new(values: impl IntoIterator<Item = Secret>) -> Self {
-        let mut values: Vec<Secret> = values
-            .into_iter()
-            .filter(|v| v.expose().chars().count() >= MIN_HIDDEN_CHARS)
-            .collect();
-        values.sort_by_key(|v| std::cmp::Reverse(v.expose().len()));
-        Self(Arc::new(values))
-    }
-
-    pub(crate) fn blank(&self, text: &str) -> String {
-        self.0.iter().fold(text.to_owned(), |text, value| {
-            text.replace(value.expose(), HIDDEN)
-        })
-    }
-
-    fn blank_all(&self, value: &mut Value) {
-        match value {
-            Value::String(text) => *text = self.blank(text),
-            Value::Array(items) => items.iter_mut().for_each(|item| self.blank_all(item)),
-            Value::Object(map) => {
-                *map = std::mem::take(map)
-                    .into_iter()
-                    .map(|(key, mut item)| {
-                        self.blank_all(&mut item);
-                        (self.blank(&key), item)
-                    })
-                    .collect();
-            }
-            _ => {}
-        }
-    }
-
-    /// Text without kept values and control characters; blanked out twice, so an escape inside a value doesn't hide it.
-    fn clean(&self, text: &str) -> String {
-        self.blank(&without_escapes(&self.blank(text)))
-    }
-
-    /// The server's raw words in a fault made fit to show.
-    fn fault(&self, fault: Fault) -> Fault {
-        let end = |text: &str| server_words(&self.clean(text), true);
-        let start = |text: &str| server_words(&self.clean(text), false);
-        match fault {
-            Fault::StartFailed { code, text } => Fault::StartFailed {
-                code,
-                text: end(&text),
-            },
-            Fault::EndedByItself { code, text } => Fault::EndedByItself {
-                code,
-                text: end(&text),
-            },
-            Fault::ServerSaid { text } => Fault::ServerSaid { text: start(&text) },
-            Fault::MovedTo { address } => Fault::MovedTo {
-                address: start(&address),
-            },
-            fault => fault,
-        }
-    }
-}
-
-/// Blanks out `hidden` in every text of a value, names included.
-pub fn blank_out(hidden: &[Secret], value: &mut Value) {
-    Hides::new(hidden.iter().cloned()).blank_all(value);
-}
-
 /// Why a connection was ended from svapna's side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Why {
@@ -345,11 +272,11 @@ impl Link {
 
     /// Connects to a service and reads its list.
     pub(crate) async fn service(
+        client: ServiceClient,
         address: &Secret,
         headers: &[(String, Secret)],
         hides: Hides,
     ) -> Result<Self, Fault> {
-        let client = ServiceClient::new(address)?;
         let me = Svapna::default();
         let start = async |how| {
             let config = ServiceClient::config(address, headers)?;

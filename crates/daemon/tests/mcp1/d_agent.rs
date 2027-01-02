@@ -9,7 +9,7 @@ use crate::h::*;
 use crate::h24::{Probe, always, clone_chat, hello_frame, one, run_with};
 use crate::support::say;
 
-/// T-MCP1-02: a process in the agent's job gets -32004 on every method before anything it sends is read.
+/// T-MCP1-02, T-MCP6-36: a process in the agent's job gets -32004 on every method before anything it sends is read.
 #[tokio::test]
 async fn t02_agent_processes_refused() {
     let (t, mut a, _b) = T::new("t02").await;
@@ -32,11 +32,24 @@ async fn t02_agent_processes_refused() {
         ("refresh", json!({ "serverId": id })),
     ];
     let before = t.disk();
-    let probes = rows.map(|(name, params)| {
+    let frame_of = |name: &str, params: &Value| {
         let method = format!("toolServers.{name}");
-        let frame = json!({ "jsonrpc": "2.0", "id": 2, "method": method, "params": params });
+        json!({ "jsonrpc": "2.0", "id": 2, "method": method, "params": params })
+    };
+    let each = rows.iter().map(|(name, params)| {
+        let frame = frame_of(name, params);
         Probe::new(&t.w, &t.d, name, &[hello_frame(), frame])
     });
+    let mut probes: Vec<Probe> = each.collect();
+    // The three of the sign-in share a process, with a right id and a wrong one.
+    let mut frames = vec![hello_frame()];
+    for name in ["signIn", "cancelSignIn", "signOut"] {
+        for id in [id.as_str(), NO_ID] {
+            let params = json!({ "projectId": project, "serverId": id });
+            frames.push(frame_of(name, &params));
+        }
+    }
+    probes.push(Probe::new(&t.w, &t.d, "signIns", &frames));
     for probe in &probes {
         let command = json!({ "command": probe.command() });
         t.d.tt.push(one("run_shell", &command));

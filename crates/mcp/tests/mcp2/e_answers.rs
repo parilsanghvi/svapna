@@ -26,7 +26,7 @@ fn nine_megabytes(seen: &Seen) -> Value {
 }
 
 const FAILURES: [Row; 14] = [
-    ("401", Kind::WrongKey, false, |_| text_page(401, "")),
+    ("401", Kind::NeedsSignIn, false, |_| text_page(401, "")),
     ("403", Kind::WrongKey, false, |_| text_page(403, "")),
     ("429", Kind::Busy, false, |_| text_page(429, "")),
     ("an error", Kind::ServerSaid, false, |seen| {
