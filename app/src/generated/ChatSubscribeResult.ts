@@ -7,4 +7,8 @@ export type ChatSubscribeResult = {
 /**
  * The highest stored seq at subscribe time; events up to it are replayed, later ones are live.
  */
-lastSeq: number, };
+lastSeq: number, 
+/**
+ * Deleted pictures whose file is still on the disk (b8 ST8).
+ */
+picturesHeld?: Array<string>, };

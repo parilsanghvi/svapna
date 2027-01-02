@@ -1,12 +1,16 @@
 # Spec PC: pictures in chats (issue 269)
 
-Read by: Neon 2 Jan 2027 v3, v6 and v7 (v7 approved), Fable 2 Jan 2027 v4 (approved with changes). This is v7, 2 Jan 2027 (Neon's second reading of v6, two points, is worked in: [changes-v7.md](changes-v7.md)). Before that, both reviews were worked in, and 13 small gaps the test author found in v5 were closed (Neon read those, Fable didn't): [changes-after-reviews.md](changes-after-reviews.md).
+Read by: Neon 2 Jan 2027 v3, v6 and v7 (v7 approved), Fable 2 Jan 2027 v4 (approved with changes). This is v7, 2 Jan 2027. Both reviews are worked in, and so are 13 small gaps that the test author found in v5 (Neon read those, Fable didn't).
 
-**Status:** draft for Paril. No code until Paril approves. Batch 8 of v3. Base: prelive dd842bf. Test cases: [pictures-tests.md](pictures-tests.md).
+**Status:** draft. Paril hasn't read it yet. He is away on 2 Jan 2027 and left decisions to the coordinator, which had it built on the recommended answers as a working basis: they aren't Paril's calls, and nothing merges before he has seen this. Batch 8 of v3. Base: prelive dd842bf. Test cases: [b8-pictures-tests.md](b8-pictures-tests.md).
 
-**Decided (Paril):** everything that works with Gemini works with Claude (29 Dec 2026); records are append-only files in the chat's folder (28-29 Nov). **Amends:** P1.2 (chat folder, user message record), P1.4 H and T, P1.6 S6, Q7 and Q9, C1 N11, C3 D4, task-boundary CB5 and CB6, D4 (reading chats), B1 DR2 and DR3, the window's content policy. **Meets:** batch 5 (summaries of long chats) and [local-models.md](local-models.md).
+**Decided (Paril):** everything that works with Gemini works with Claude (29 Dec 2026); records are append-only files in the chat's folder (28-29 Nov). **Amends:** P1.2 (chat folder, user message record), P1.4 H and T, P1.6 S6, Q7 and Q9, C1 N11, C3 D4, task-boundary CB5 and CB6, D4 (reading chats), B1 DR2 and DR3, the window's content policy. **Meets:** batch 5 (summaries of long chats) and models on the user's PC (issue 50, not built yet).
 
-Items marked **[Q2]** to **[Q4]** depend on the question with that number in [questions.md](questions.md) and are written for the recommended answer.
+Items marked **[Q2]** to **[Q4]** depend on an open question to Paril and are written for the recommended answer:
+
+- **[Q2] How pictures are kept.** Recommended: each picture is its own file in a `pictures` folder inside the chat's folder, and the message only names it. Else: the picture inside the message's line.
+- **[Q3] Passwords in a screenshot.** Recommended: one line under the box while a picture is in it, and "Delete picture" on each sent one. Else: only the line, or also a question before every send.
+- **[Q4] How long the model keeps seeing a picture.** Recommended: through the task it came in and the next one. Else: until the chat is summarised.
 
 ## What this package delivers
 

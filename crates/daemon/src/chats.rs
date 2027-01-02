@@ -4061,8 +4061,11 @@ pub async fn subscribe(
         return Err(ChatError::SeqAhead(last));
     }
     hub.set_upto(&id, sub, last);
-    let result = serde_json::to_value(ChatSubscribeResult { last_seq: last })
-        .map_err(|_| ChatError::Internal)?;
+    let result = ChatSubscribeResult {
+        last_seq: last,
+        pictures_held: hub.pictures.held(&id),
+    };
+    let result = serde_json::to_value(result).map_err(|_| ChatError::Internal)?;
     let queue_line = queue_changed_line(hub, &id);
     let line_hub = Arc::clone(&shared.workspaces);
     let line_store = Arc::clone(&shared.store);

@@ -489,6 +489,10 @@ pub struct ChatSubscribeResult {
     /// The highest stored seq at subscribe time; events up to it are replayed, later ones are live.
     #[ts(type = "number")]
     pub last_seq: u64,
+    /// Deleted pictures whose file is still on the disk (b8 ST8).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub pictures_held: Vec<String>,
 }
 
 /// Params of `chat.unsubscribe` (P1.5 P4).

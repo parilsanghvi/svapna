@@ -2,9 +2,9 @@
 
 Read by: Neon 2 Jan 2027 v3. Draft v5, 2 Jan 2027, in line with spec v7.
 
-Written from the spec before any code, by the test agent. No product code was read. Source: [pictures.md](pictures.md), v7, and the earlier specs a case names.
+Written from the spec before any code, by the test agent. No product code was read. Source: [b8-pictures.md](b8-pictures.md), v7, and the earlier specs a case names.
 
-These cases follow the recommended answers in [questions.md](questions.md) and change if Paril picks another option: question 2 (storage) T-PC-13 to 15 and 21; question 3 (warning and delete) T-PC-22 and 40; question 4 (how long a picture stays) T-PC-28, 29, 31 and 35.
+These cases follow the recommended answers named at the top of the spec and change if Paril picks another option: question 2 (storage) T-PC-13 to 15 and 21; question 3 (warning and delete) T-PC-22 and 40; question 4 (how long a picture stays) T-PC-28, 29, 31 and 35.
 
 **What must hold for the user**
 
@@ -18,7 +18,7 @@ These cases follow the recommended answers in [questions.md](questions.md) and c
 
 Tags [U] [S] [F] [C] [B] [R], **Plant**, the rules for every case, the helpers and the stand-ins CL and GM are those of `docs/specs/claude1-neutral-tests.md`. The test sets which models read pictures (MG10). New here:
 
-- **CL and GM with pictures.** Both unpack every picture in a request and refuse one whose type doesn't fit its bytes. GM refuses a request over 20 MB. CL refuses the 21st picture. **BLIND** is a model that can't read pictures: one that the table doesn't name, and one on the user's PC (LS in [local-models-tests.md](local-models-tests.md)).
+- **CL and GM with pictures.** Both unpack every picture in a request and refuse one whose type doesn't fit its bytes. GM refuses a request over 20 MB. CL refuses the 21st picture. **BLIND** is a model that can't read pictures: one that the table doesn't name, and one on the user's PC (not built yet).
 - **Time.** Every wait of seconds or minutes, IN7's 10 seconds included, runs on FC.
 - **Pictures are made at run time.** Each has a different colour in each corner. **PHOTO(n)** is a JPEG with turn flag n (1 to 8), place, time, camera, comment, preview and colour profile. **NOISE(w,h)** is random and hardly shrinks. **LEAK-n** are unique words put into the hidden places of a picture.
 - **PICSWEEP** runs at the end of every [F] and [C] case. No LEAK word is below TH or in NET. No 48 characters of a picture's Base64, and no 32 bytes of its file, stand in a log, an event, the meter or dream state. Every picture a record names is on disk with its `sha256`, unless the case deletes or damages it. No `.tmp` file is left in `pictures\`.
