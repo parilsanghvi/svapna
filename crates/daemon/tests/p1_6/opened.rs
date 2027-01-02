@@ -181,7 +181,7 @@ async fn t435_01_again_and_again() {
     let mut c = d.client().await;
     let chat = d.create(&mut c, &f.repo).await;
     let _ = d.send(&mut c, &chat, "hi").await;
-    wait_record(&d, &chat, "taskState", WAIT).await;
+    wait_record(&d, &chat, "messageStarted", WAIT).await;
     let mut window = d.client().await;
     for _ in 0..40 {
         let (r, queued) = tokio::join!(subscribe(&mut window, &chat, 0), queue(&mut c, &chat, a()));
@@ -232,15 +232,19 @@ async fn t435_04_one_notice() {
         assert_eq!(told, 1, "the notice goes to one window");
         let open = gate();
         d.tt.push(held_say(&open, "x"));
+        let calls = |all: &[Value]| all.iter().filter(|r| r["type"] == "messageStarted").count();
+        let before = calls(&d.messages(&r.chat));
         let _ = d.send(&mut one, &r.chat, "go").await;
-        let _ = qid(&queue(&mut one, &r.chat, a()).await, false);
+        wait_until(&d, &r.chat, WAIT, |all| calls(all) > before).await;
+        let id = qid(&queue(&mut one, &r.chat, a()).await, false);
         let _ = subscribe(&mut two, &r.chat, 0).await;
         for window in [&mut one, &mut two] {
             let notes = pull(window, Duration::from_secs(1)).await;
             let states = of(&notes, "chat.queueChanged", Some(&r.chat));
             assert_eq!(notices(&states), 0, "{states:?}");
+            assert_eq!(ids(states.last(), "pending"), [id.as_str()]);
             let file = queue_file(&d, &r.chat);
-            assert_eq!(ids(states.last(), "pending"), ids(file.as_ref(), "pending"));
+            assert_eq!(ids(file.as_ref(), "pending"), [id.as_str()]);
         }
         let _ = cancel(&mut one, &r.chat).await;
         settle(&d, &r.chat).await;
@@ -259,7 +263,7 @@ async fn t435_05_one_of_each() {
     let quiet = d.create(&mut c, &f.repo).await;
     let busy = d.create(&mut c, &f.repo).await;
     let _ = d.send(&mut c, &busy, "hi").await;
-    wait_record(&d, &busy, "taskState", WAIT).await;
+    wait_record(&d, &busy, "messageStarted", WAIT).await;
     let deadline = Instant::now() + WAIT;
     loop {
         let list = c.call("chat.list", json!({})).await;
