@@ -15,13 +15,12 @@ pub(crate) fn name(place: Place<'_>) -> &str {
     }
 }
 
-/// What a name ends in, or a word of it, when a plain word behind it is a secret too.
-const SECRET_ENDINGS: [&str; 14] = [
+/// What a word of a name ends in, apart from a number or an S, when a plain word behind it is a secret too.
+const SECRET_ENDINGS: [&str; 13] = [
     "AUTH",
     "AUTHORIZATION",
     "COOKIE",
     "CREDENTIAL",
-    "CREDENTIALS",
     "KEY",
     "PASS",
     "PASSCODE",
@@ -33,46 +32,84 @@ const SECRET_ENDINGS: [&str; 14] = [
     "TOKEN",
 ];
 
-/// A piece of a value, and whether its name or its place says that it is a secret, so that it counts as a plain word too.
+/// A piece of a value, and whether it counts as a plain word too.
 type Piece = (bool, String);
+
+/// What is known of a value before its pieces are looked at.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Known {
+    /// It is a key or a login, whatever the names in it.
+    Secret,
+    /// A name outside it says that it is a secret or that it isn't, for the pieces without a name of their own.
+    Outer(bool),
+}
+
+impl Known {
+    /// Whether a piece with this name counts as a plain word too.
+    fn is_sure(self, name: Option<&str>) -> bool {
+        match self {
+            Self::Secret => true,
+            Self::Outer(is_secret) => name.map_or(is_secret, says_secret),
+        }
+    }
+}
 
 /// The whole value and its parts that are long enough to look for; a name before `=`, the first word of a header, and a plain word under an ordinary name aren't secret. `name` is what the value goes by: of an argument, the one before it.
 pub(crate) fn of(kept: &Secret, place: Place<'_>, name: &str) -> Vec<Secret> {
     let text = kept.expose().trim();
-    let is_sure = place == Place::Key || says_secret(name);
-    let mut parts = vec![(is_sure, text.to_owned())];
+    let known = match place {
+        Place::Key => Known::Secret,
+        _ => Known::Outer(says_secret(name)),
+    };
+    let mut parts = vec![(known.is_sure(None), text.to_owned())];
     match place {
         Place::Env(_) => {
             if is_login(text) {
-                parts.extend(of_header(text, true));
+                parts.extend(of_header(text, known));
             }
         }
-        Place::Key | Place::Header(_) => parts.extend(of_header(text, is_sure)),
-        Place::Rest => parts.extend(text.split(['/', '?', '&', '#']).map(|p| value_of(p, false))),
+        Place::Key | Place::Header(_) => parts.extend(of_header(text, known)),
+        Place::Rest => parts.extend(text.split(['/', '?', '&', '#']).map(|p| value_of(p, known))),
         Place::Argument => {
             if let Some((name, rest)) = text.split_once('=') {
-                let is_sure = says_secret(name);
-                parts.push((is_sure, rest.to_owned()));
-                parts.extend(rest.split('=').map(|part| (is_sure, part.to_owned())));
+                parts.push((says_secret(name), rest.to_owned()));
+                let pairs = text.split('=').zip(rest.split('='));
+                parts.extend(pairs.map(|(name, part)| (ends_secret(name), part.to_owned())));
             }
             if let Some((name, header)) = header_in(text) {
-                let is_sure = says_secret(name);
-                parts.push((is_sure, header.to_owned()));
-                parts.extend(of_header(header, is_sure));
+                let known = Known::Outer(says_secret(name));
+                parts.push((known.is_sure(None), header.to_owned()));
+                parts.extend(of_header(header, known));
             }
         }
     }
     let counts = |(is_sure, part): &Piece| {
-        part.chars().count() >= MIN_CHARS && (*is_sure || !part.chars().all(char::is_lowercase))
+        part.chars().count() >= MIN_CHARS && (*is_sure || !is_plain(part))
     };
     let parts = parts.into_iter().filter(counts);
     parts.map(|(_, part)| Secret::new(part)).collect()
 }
 
+/// Whether it is one word of small letters, also with a slash around it.
+fn is_plain(part: &str) -> bool {
+    part.trim_matches('/').chars().all(char::is_lowercase)
+}
+
 fn says_secret(name: &str) -> bool {
     let name = name.to_ascii_uppercase();
     let mut words = name.split(|c: char| !c.is_ascii_alphanumeric());
-    words.any(|word| SECRET_ENDINGS.iter().any(|ending| word.ends_with(ending)))
+    words.any(|word| {
+        let word = word.trim_end_matches(|c: char| c.is_ascii_digit());
+        let one = word.strip_suffix('S').unwrap_or(word);
+        let mut endings = SECRET_ENDINGS.iter();
+        endings.any(|ending| word.ends_with(ending) || one.ends_with(ending))
+    })
+}
+
+/// The same of the last name in a text, as of `lang` in `Cookie: lang`.
+fn ends_secret(text: &str) -> bool {
+    let last = text.rsplit([' ', ';', ',', ':']).next();
+    says_secret(last.unwrap_or_default())
 }
 
 /// Whether the first word says that a login follows.
@@ -93,16 +130,16 @@ fn header_in(argument: &str) -> Option<(&str, &str)> {
 }
 
 /// What follows the first word of a header, and each word, without a first word that only says what kind it is.
-fn of_header(text: &str, is_sure: bool) -> Vec<Piece> {
-    let is_sure = is_sure || is_login(text);
+fn of_header(text: &str, known: Known) -> Vec<Piece> {
+    let known = if is_login(text) { Known::Secret } else { known };
     let (first, rest) = text.split_once(' ').unwrap_or((text, ""));
-    let mut parts = vec![(is_sure, rest.trim().to_owned())];
+    let mut parts = vec![(known.is_sure(None), rest.trim().to_owned())];
     let is_kind = !rest.is_empty() && first.chars().all(|c| c.is_alphabetic() || c == '-');
     let words = if is_kind { rest } else { text };
     parts.extend(
         words
             .split([' ', ';', ','])
-            .map(|word| value_of(word, is_sure)),
+            .map(|word| value_of(word, known)),
     );
     if first.eq_ignore_ascii_case("basic") {
         parts.extend(login(rest).into_iter().map(|part| (true, part)));
@@ -111,15 +148,12 @@ fn of_header(text: &str, is_sure: bool) -> Vec<Piece> {
 }
 
 /// The value of `name=value`, without quotes, else the whole.
-fn value_of(text: &str, is_sure: bool) -> Piece {
+fn value_of(text: &str, known: Known) -> Piece {
     let (name, value) = match text.split_once('=') {
-        Some((name, value)) if !value.trim_matches('=').is_empty() => (name, value),
-        _ => ("", text),
+        Some((name, value)) if !value.trim_matches('=').is_empty() => (Some(name), value),
+        _ => (None, text),
     };
-    (
-        is_sure || says_secret(name),
-        value.trim_matches('"').to_owned(),
-    )
+    (known.is_sure(name), value.trim_matches('"').to_owned())
 }
 
 /// What a `Basic` header holds: the password, and a user name that looks like a key.
