@@ -54,8 +54,7 @@ async fn t13_the_files_and_the_record() {
     switch(&mut b.c, &chat, HELIUM).await;
     let mut b = b.restart(&on(SONNET)).await;
     b.tt.push(say("Here."));
-    let chat_again = json!({ "chatId": chat, "afterSeq": 0 });
-    done(&b.c.call("chat.subscribe", chat_again).await);
+    b.c = b.t.window(&chat).await;
     done(&send(&mut b.c, &chat, "and now?", &[]).await);
     b.t.wait_idle(&chat).await;
     until("the answer", || b.tt.remaining() == 0).await;
