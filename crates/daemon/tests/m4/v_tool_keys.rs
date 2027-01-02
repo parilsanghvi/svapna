@@ -12,11 +12,10 @@ use crate::w::{Keys, Opts, W};
 
 const MK: &str = "TESTONLY-key-WsLpQnAzXkEdCjRfViTgBhYuNmOxJw";
 
-/// A service of this project whose key is MK; its id.
+/// A program of this project with MK as an argument; its id.
 async fn with_server(a: &mut C, project: &str) -> String {
     let setup = json!({
-        "kind": "service", "address": "https://localhost:1/mcp", "addressSecret": false,
-        "header": "Authorization", "key": { "value": MK },
+        "kind": "program", "command": "npx", "args": [{ "secret": { "value": MK } }], "env": [],
     });
     with_setup(a, project, &setup).await
 }
