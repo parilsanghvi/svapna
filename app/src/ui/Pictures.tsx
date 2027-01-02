@@ -167,15 +167,9 @@ function LargePicture({
     <Card
       title={PICTURE_COPY.name(picture.number)}
       initialFocus={closer}
-      onClose={() => {
-        if (asks) {
-          setPhase("look");
-        } else {
-          onClose();
-        }
-      }}
+      onClose={onClose}
     >
-      <div className="large-picture">
+      <div className={asks ? "large-picture asks" : "large-picture"}>
         <img src={address} alt={nameOf(picture)} />
       </div>
       {error !== null && <p className="composer-error">{error}</p>}
@@ -183,6 +177,14 @@ function LargePicture({
       <div className="actions">
         {asks ? (
           <>
+            <Button
+              ref={keeper}
+              onClick={() => {
+                setPhase("look");
+              }}
+            >
+              {PICTURE_COPY.keep}
+            </Button>
             <Button
               kind="danger"
               aria-describedby={askId}
@@ -192,14 +194,6 @@ function LargePicture({
               }}
             >
               {PICTURE_COPY.delete}
-            </Button>
-            <Button
-              ref={keeper}
-              onClick={() => {
-                setPhase("look");
-              }}
-            >
-              {PICTURE_COPY.keep}
             </Button>
           </>
         ) : (

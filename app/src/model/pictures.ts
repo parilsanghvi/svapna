@@ -21,6 +21,12 @@ interface Lost {
   bytes: ReadonlyMap<string, ChatPictureResult>;
 }
 
+// A message whose answer went down with the connection; the daemon may have it or not.
+interface Unanswered {
+  text: string;
+  sent: readonly DraftPicture[];
+}
+
 export interface PicturesHost {
   req: <T>(method: AllowedMethod, params: object) => Promise<T>;
   addDropped: Relay["addDroppedPicture"];
@@ -28,6 +34,8 @@ export interface PicturesHost {
   drafts: () => Iterable<[string, Draft]>;
   // One line over the message box, or none.
   tell: (chatId: string, text: string | null) => void;
+  // A message with this text got through after all.
+  arrived: (chatId: string, text: string) => void;
 }
 
 const refused = (reason: string): Error =>
@@ -60,6 +68,7 @@ export class Pictures {
   private reads: Promise<void> = Promise.resolve();
   private keys = 0;
   private readonly lost = new Map<string, Lost[]>();
+  private readonly unanswered = new Map<string, Unanswered>();
 
   constructor(private readonly host: PicturesHost) {}
 
@@ -307,12 +316,51 @@ export class Pictures {
     draft.setPictures([...draft.getPictures(), ...back]);
   }
 
+  // WI7: what was sent stays in the box until the daemon says whether it has it.
+  onUnanswered(
+    chatId: string,
+    text: string,
+    sent: readonly DraftPicture[],
+  ): void {
+    this.unanswered.set(chatId, { text, sent });
+  }
+
+  isUnanswered(chatId: string): boolean {
+    return this.unanswered.has(chatId);
+  }
+
+  private findUnanswered(
+    chatId: string,
+    isThere: (pictureId: string) => boolean,
+  ): void {
+    const found = this.unanswered.get(chatId);
+    if (found === undefined) {
+      return;
+    }
+    this.unanswered.delete(chatId);
+    if (found.sent.some(({ picture }) => picture && isThere(picture.id))) {
+      for (const { key } of found.sent) {
+        this.takeOut(chatId, key);
+      }
+      this.host.arrived(chatId, found.text);
+    }
+    // The box looks again whether it can send.
+    const draft = this.host.draft(chatId);
+    draft.setPictures([...draft.getPictures()]);
+  }
+
   // ST5: once the queue and the chat are known again, a message that stands in neither had left the queue for this box.
   findLost(
     chatId: string,
     queued: readonly QueuedMessage[],
     isInChat: (pictureId: string) => boolean,
   ): void {
+    this.findUnanswered(
+      chatId,
+      (id) =>
+        isInChat(id) ||
+        queued.some((q) => q.pictures?.some((p) => p.id === id) === true),
+    );
     const lost = this.lost.get(chatId);
     if (lost === undefined) {
       return;
@@ -345,6 +393,7 @@ export class Pictures {
 
   onChatGone(chatId: string): void {
     this.lost.delete(chatId);
+    this.unanswered.delete(chatId);
     this.host.draft(chatId).setPictures([]);
   }
 

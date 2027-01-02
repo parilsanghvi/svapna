@@ -703,6 +703,8 @@ export class AppStore {
   private readonly left = new Set<string>();
   private swept = false;
   private connectionNo = 0;
+  // The chats whose queue this connection has told of (b8 ST5).
+  private readonly freshQueues = new Set<string>();
   // The deleted pictures whose file is known to be gone (b8 ST8).
   private readonly goneFiles = new Set<string>();
   private readonly pictures: Pictures = new Pictures({
@@ -717,6 +719,13 @@ export class AppStore {
       } else {
         this.failWith(chatId, "picture", text);
       }
+    },
+    arrived: (chatId, text) => {
+      const draft = this.draft(chatId);
+      if (draft.display() === text) {
+        this.clearDraft(draft);
+      }
+      this.settle(chatId, "send");
     },
   });
   readonly memory: MemoryPages = new MemoryPages({
@@ -1101,6 +1110,7 @@ export class AppStore {
       this.noted.onDisconnected();
       this.dreaming.onDisconnected();
       this.picks.onDisconnected();
+      this.freshQueues.clear();
       this.pictures.onDisconnected();
       this.set({ deleteAsk: { ...this.state.deleteAsk, busy: false } });
     }
@@ -1597,6 +1607,7 @@ export class AppStore {
     const view = this.state.views[chatId];
     if (
       view !== undefined &&
+      this.freshQueues.has(chatId) &&
       !view.resubscribing &&
       view.replayTo !== null &&
       view.lastSeq >= view.replayTo
@@ -1650,6 +1661,8 @@ export class AppStore {
       queueNotice: v.queueNotice || p.notice === "queueUnreadable",
     }));
     this.checkHeld(p.chatId);
+    this.freshQueues.add(p.chatId);
+    this.findLostPictures(p.chatId);
     this.restoreReturned(p.chatId);
   }
 
@@ -1997,11 +2010,14 @@ export class AppStore {
 
   // b8 IN3: the chat whose message box is on screen and takes pictures.
   pictureChat(): string | null {
+    return this.state.connection === "connected" ? this.pictureBox() : null;
+  }
+
+  private pictureBox(): string | null {
     const chatId = this.shownChat();
     const info = chatId === null ? undefined : this.state.sidebar[chatId]?.info;
     return chatId !== null &&
       info?.kind === "chat" &&
-      this.state.connection === "connected" &&
       this.state.views[chatId]?.deleted !== true &&
       this.state.leaving[chatId] !== true &&
       !this.isReadOnly(chatId)
@@ -2084,7 +2100,10 @@ export class AppStore {
         model === null ? "This chat's model" : modelName(model),
       );
     }
-    if (pictures.some((p) => !p.isReady)) {
+    if (
+      pictures.some((p) => !p.isReady) ||
+      this.pictures.isUnanswered(chatId)
+    ) {
       return "";
     }
     return draft.isBlank() ? PICTURE_COPY.needsWords : null;
@@ -2223,7 +2242,7 @@ export class AppStore {
       this.picks.thinkingAt(openChatId) !== null
         ? (["thinking"] as const)
         : []),
-      ...(this.pictureChat() === null ? [] : (["addPicture"] as const)),
+      ...(this.pictureBox() === null ? [] : (["addPicture"] as const)),
       ...(isChat ? (["settings"] as const) : []),
       "memory",
       ...(this.state.dreams.on ? (["dreams"] as const) : []),
@@ -2947,6 +2966,7 @@ export class AppStore {
     const withPictures = ids.length > 0 ? { pictures: ids } : {};
     const queue = state === "running" || state === "interrupted";
     const runs = this.runsOf(chatId);
+    const { connectionNo } = this;
     this.sending.add(chatId);
     try {
       if (queue) {
@@ -2977,6 +2997,14 @@ export class AppStore {
         this.settle(chatId, "send");
       } else {
         this.fail(chatId, "send", e);
+      }
+      if (relayTag(e) === "disconnected" && ids.length > 0) {
+        this.pictures.onUnanswered(chatId, sent, pictures);
+        // The news of the lost connection may come after this error.
+        if (this.connectionNo === connectionNo) {
+          this.freshQueues.delete(chatId);
+        }
+        this.findLostPictures(chatId);
       }
     } finally {
       this.sending.delete(chatId);
