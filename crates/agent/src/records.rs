@@ -52,6 +52,7 @@ pub fn stored_only_fields(record_type: &str) -> &'static [&'static str] {
         "taskFinished" | "taskDiscarded" => &[crate::task::MIRROR_FIELD],
         "reviewCard" => &[crate::workspace::review::RISKY_PATHS_FIELD],
         "harnessNote" => &crate::workspace::NOTE_FIELDS,
+        "planProposed" => &[crate::plan::CALL_FIELD],
         REMEMBERED_TYPE => &[REMEMBERED_TASK_FIELD],
         _ => &[],
     }

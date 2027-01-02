@@ -797,10 +797,8 @@ impl Loop {
                 self.workspace.writable != Writable::Yes,
                 OutsideWhy::ReadOnly,
             ),
-            (
-                !matches!(mode, ChatMode::Ask | ChatMode::AcceptEdits),
-                OutsideWhy::Auto,
-            ),
+            (mode == ChatMode::Auto, OutsideWhy::Auto),
+            (mode == ChatMode::Plan, OutsideWhy::Plan),
             (
                 rules.state == RulesState::Unreadable,
                 OutsideWhy::RulesUnreadable,

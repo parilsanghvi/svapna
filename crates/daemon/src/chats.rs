@@ -33,12 +33,13 @@ use svapna_protocol::{
     ChatSetModelParams, ChatSetModelResult, ChatStateChangedParams, ChatSubscribeResult,
     ChatToolResultResult, ChatUnqueueResult, ChatUnsubscribeResult, ChatWaitsFor, GateAnswerParams,
     GateAnswerResult, GateCardAnswer, GateResult, InvalidParamsData, InvalidParamsReason,
-    JsonRpcVersion, Notification, PermissionAnswerParams, ProviderId, QueueNotice, QueuedMessage,
-    ResumeCause, ReviewAnswer, ReviewAnswerParams, ReviewDiffParams, ReviewDiffResult,
-    RulesAcknowledgeParams, RulesAcknowledgeResult, RulesRemoveParams, RulesRemoveResult,
-    RulesStatusParams, ShellName, StopReason, StoredChatEvent, SubscriptionEndedParams,
-    SubscriptionEndedReason, TaskActionResult, TaskBringBackParams, TaskBringBackResult,
-    TaskClosedAs, TaskClosedBy, TaskRunState, UserMessageSpan, method,
+    JsonRpcVersion, Notification, PermissionAnswerParams, PlanAcceptParams, PlanAcceptResult,
+    ProviderId, QueueNotice, QueuedMessage, ResumeCause, ReviewAnswer, ReviewAnswerParams,
+    ReviewDiffParams, ReviewDiffResult, RulesAcknowledgeParams, RulesAcknowledgeResult,
+    RulesRemoveParams, RulesRemoveResult, RulesStatusParams, ShellName, StopReason,
+    StoredChatEvent, SubscriptionEndedParams, SubscriptionEndedReason, TaskActionResult,
+    TaskBringBackParams, TaskBringBackResult, TaskClosedAs, TaskClosedBy, TaskRunState,
+    UserMessageSpan, method,
 };
 use svapna_provider::{OFFERED_MODELS, provider_of};
 use svapna_store::{
@@ -116,8 +117,21 @@ struct PendingAsk {
     offers: Vec<svapna_protocol::PermissionAnswer>,
     /// The chat's mode when it was raised (A3 P10).
     mode: ChatMode,
+    /// Plan leaves it allow once and deny (b7 MD4).
+    narrows_in_plan: bool,
     /// Taken by the first valid answer (A3).
     tx: Option<oneshot::Sender<AnswerRequest>>,
+}
+
+impl PendingAsk {
+    /// Keeps allow once and deny only, for good, if the chat is in Plan (b7 MD4).
+    fn narrow(&mut self, mode: ChatMode) {
+        use svapna_protocol::PermissionAnswer::{AllowOnce, Deny};
+        if self.narrows_in_plan && mode == ChatMode::Plan {
+            self.always_allow = false;
+            self.offers = vec![AllowOnce, Deny];
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -168,6 +182,10 @@ struct ChatRt {
 
 /// What a chat's records say it waits for besides a card (pol3 CE5).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each says one thing about the records, and any of them can hold"
+)]
 struct Rest {
     /// The last brought-back or held event is a held one.
     is_held: bool,
@@ -175,11 +193,15 @@ struct Rest {
     has_failed_gate: bool,
     /// The last run ended `waiting`.
     has_ended_waiting: bool,
+    /// The newest plan has no answer (b7 PL4).
+    has_open_plan: bool,
 }
 
 impl Rest {
     fn waits_for(self) -> Option<ChatWaitsFor> {
-        if self.is_held {
+        if self.has_open_plan && self.has_ended_waiting {
+            Some(ChatWaitsFor::Plan)
+        } else if self.is_held {
             Some(ChatWaitsFor::BringBack)
         } else {
             (self.has_failed_gate && self.has_ended_waiting).then_some(ChatWaitsFor::FailedCheck)
@@ -188,10 +210,20 @@ impl Rest {
 
     /// Follows a stored record, read whole only when it can change anything.
     fn follow_record(&mut self, record: &Map<String, Value>) {
+        let kind = record.get("type").and_then(Value::as_str);
+        if kind == Some("userMessage") {
+            self.has_open_plan = false;
+        }
         let is_one = matches!(
-            record.get("type").and_then(Value::as_str),
+            kind,
             Some(
-                "taskBroughtBack"
+                "planProposed"
+                    | "planAccepted"
+                    | "modeChanged"
+                    | "resumed"
+                    | "taskFinished"
+                    | "taskDiscarded"
+                    | "taskBroughtBack"
                     | "taskBringBackHeld"
                     | "gateStarted"
                     | "gateFinished"
@@ -217,6 +249,13 @@ impl Rest {
                 self.has_ended_waiting = *state == TaskRunState::Waiting;
                 self.has_failed_gate &= self.has_ended_waiting;
             }
+            ChatEvent::PlanProposed { .. } => self.has_open_plan = true,
+            ChatEvent::ModeChanged { mode } => self.has_open_plan &= *mode == ChatMode::Plan,
+            ChatEvent::PlanAccepted { .. }
+            | ChatEvent::UserMessage { .. }
+            | ChatEvent::Resumed { .. }
+            | ChatEvent::TaskFinished { .. }
+            | ChatEvent::TaskDiscarded { .. } => self.has_open_plan = false,
             _ => {}
         }
     }
@@ -1068,6 +1107,9 @@ impl ChatHub {
         let mut state = self.lock();
         let rt = state.chats.entry(chat.clone()).or_default();
         rt.mode = Some(mode);
+        if let Some(ask) = &mut rt.ask {
+            ask.narrow(mode);
+        }
         if let Some(tx) = &rt.mode_tx {
             tx.send_replace(mode);
         }
@@ -1145,13 +1187,18 @@ impl ChatHub {
     /// Holds a prompt for `permission.answer` (P2.4 A1, A2).
     fn open_ask(&self, chat: &ChatId, ask: OpenAsk) -> oneshot::Receiver<AnswerRequest> {
         let (tx, rx) = oneshot::channel();
-        self.lock().chats.entry(chat.clone()).or_default().ask = Some(PendingAsk {
+        let mut state = self.lock();
+        let rt = state.chats.entry(chat.clone()).or_default();
+        let mut pending = PendingAsk {
             ask_id: ask.ask_id,
             always_allow: ask.always_allow,
             offers: ask.offers,
             mode: ask.mode,
+            narrows_in_plan: ask.narrows_in_plan,
             tx: Some(tx),
-        });
+        };
+        pending.narrow(rt.mode.unwrap_or_default());
+        rt.ask = Some(pending);
         rx
     }
 
@@ -5152,6 +5199,143 @@ fn store_retry(
     }))
 }
 
+/// `plan.accept` (b7 PL5): the waiting plan accepted and the chat's mode set by one record, then the run goes on.
+pub async fn plan_accept(
+    shared: &Arc<Shared>,
+    conn: u64,
+    outbox: &Arc<Outbox>,
+    params: Option<&Value>,
+) -> Result<Accepted, ChatError> {
+    let p: PlanAcceptParams = params_as(params)?;
+    let id = ChatId::parse(&p.chat_id).map_err(|_| ChatError::InvalidParams)?;
+    known_plain(shared, &id).await?;
+    if p.mode == ChatMode::Plan {
+        return Err(ChatError::InvalidParams);
+    }
+    ensure_queue(shared, &id).await?;
+    let store = Arc::clone(&shared.store);
+    let hub = Arc::clone(&shared.chats);
+    let target = id.clone();
+    let waiting = blocking(move || {
+        let lock = hub.write_lock(&target);
+        let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        read_history(&store, &target).map(|h| h.tail().waiting_plan().map(str::to_owned))
+    })
+    .await??;
+    if waiting.as_deref() != Some(p.plan_id.as_str()) {
+        return Err(ChatError::Reason(InvalidParamsReason::UnknownCard));
+    }
+    let outcome = accept_plan(shared, conn, outbox, &id, p).await;
+    send_returned(shared, &id).await;
+    outcome
+}
+
+async fn accept_plan(
+    shared: &Arc<Shared>,
+    conn: u64,
+    outbox: &Arc<Outbox>,
+    id: &ChatId,
+    p: PlanAcceptParams,
+) -> Result<Accepted, ChatError> {
+    let hub = Arc::clone(&shared.chats);
+    let (claim, cancel, _) = hub
+        .claim_send(id)
+        .map_err(ChatError::Reason)?
+        .ok_or(ChatError::Reason(InvalidParamsReason::UnknownCard))?;
+    hub.ensure_live(id, conn, outbox);
+    let prompt = system_prompt().map_err(|_| {
+        hub.release(id, claim);
+        ChatError::Internal
+    })?;
+    let accept_shared = Arc::clone(shared);
+    let target = id.clone();
+    let stored = blocking(move || {
+        if p.mode == ChatMode::Auto {
+            auto::check_auto(&accept_shared, &target)?;
+        }
+        let settings = repair_settings(&accept_shared, &target, prompt.version)?;
+        let (store, hub) = (&accept_shared.store, &accept_shared.chats);
+        let stored = store_accepted(store, hub, &target, claim, &p, &settings)?
+            .ok_or(ChatError::Reason(InvalidParamsReason::UnknownCard))?;
+        auto::refresh(&accept_shared, &target);
+        Ok::<Stored, ChatError>(stored)
+    })
+    .await;
+    let stored = match stored {
+        Ok(Ok(stored)) => stored,
+        Ok(Err(e)) | Err(e) => {
+            hub.release(id, claim);
+            return Err(e);
+        }
+    };
+    let plan = RunPlan {
+        claim,
+        cancel,
+        task_id: stored.task_id,
+        history: stored.history,
+        folder: stored.folder,
+        project_id: stored.project_id,
+        resume: None,
+        memory: None,
+    };
+    Ok(Accepted {
+        result: serde_json::to_value(PlanAcceptResult {}).map_err(|_| ChatError::Internal)?,
+        run: Some((id.clone(), plan)),
+    })
+}
+
+/// The look whether the plan still waits and its record, in one step under the write lock (b7 PL4, PL5); `None` when it doesn't. Blocking.
+fn store_accepted(
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    claim: u64,
+    p: &PlanAcceptParams,
+    settings: &RepairSettings,
+) -> Result<Option<Stored>, StoreError> {
+    let lock = hub.write_lock(chat);
+    let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut history = repaired_history(store, hub, chat, settings, false)?;
+    let tail = history.tail();
+    let task_id = tail.task_id.clone();
+    let task_id = task_id.filter(|_| tail.waiting_plan() == Some(p.plan_id.as_str()));
+    let Some(task_id) = task_id else {
+        return Ok(None);
+    };
+    let meta = store.chat_meta(chat)?;
+    let mut write = || -> Result<u64, StoreError> {
+        store.hold_chat_state(chat, ChatState::Running)?;
+        hub.set_run_task(chat, claim, &task_id);
+        let accepted = ChatEvent::PlanAccepted {
+            plan_id: p.plan_id.clone(),
+            mode: p.mode,
+        };
+        let seq = append_applied(store, hub, chat, &mut history, &accepted, Map::new())?;
+        hub.set_mode(chat, p.mode);
+        hub.broadcast_state(chat, ChatState::Running, seq, store.sidebar_fields(chat));
+        let now = rfc3339_utc(store.clock().now());
+        store.append_task(chat, &continued_record(&task_id, seq, &now))?;
+        Ok(seq)
+    };
+    let seq = match write() {
+        Ok(seq) => seq,
+        Err(e) => {
+            if let Err(e) = store.hold_chat_state(chat, meta.state) {
+                tracing::warn!(chat = %chat, error = %e, "the chat's state could not be put back");
+            }
+            return Err(e);
+        }
+    };
+    Ok(Some(Stored {
+        seq,
+        task_id,
+        history,
+        folder: PathBuf::from(&meta.folder),
+        project_id: meta.project_id.clone(),
+        memory: None,
+    }))
+}
+
 /// E8: the answer and nothing else.
 async fn keep_working(
     shared: &Arc<Shared>,
@@ -5597,8 +5781,14 @@ fn store_mode(
     let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
     let event = ChatEvent::ModeChanged { mode };
     let stored = store.append_message_quiet(chat, &records::record_body(&event, Map::new()))?;
+    let waited_for = hub.waits_for(chat);
     hub.set_mode(chat, mode);
     hub.publish_event(chat, &stored, &event);
+    if hub.waits_for(chat) != waited_for {
+        // b7 PL4: another mode than Plan answers the plan.
+        let state = store.chat_meta(chat)?.state;
+        hub.broadcast_state(chat, state, stored.seq, store.sidebar_fields(chat));
+    }
     Ok(())
 }
 
@@ -5653,6 +5843,7 @@ const fn mode_name(mode: ChatMode) -> &'static str {
         ChatMode::Ask => "ask",
         ChatMode::AcceptEdits => "acceptEdits",
         ChatMode::Auto => "auto",
+        ChatMode::Plan => "plan",
     }
 }
 

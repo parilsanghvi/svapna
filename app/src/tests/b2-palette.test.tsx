@@ -352,18 +352,27 @@ describe("T-B2-05 which actions are there (PA2)", () => {
 
   test("a chat with no open task, and the mode it is in is left out", async () => {
     await win({ chats: [chatOf("c1", 9, { mode: "acceptEdits" })] });
-    expect(await actions()).toEqual(own("Mode: Ask", "Mode: Auto"));
+    expect(await actions()).toEqual(
+      own("Mode: Plan", "Mode: Ask", "Mode: Auto"),
+    );
   });
 
   test("Auto isn't on offer", async () => {
     await win({ chats: [chatOf("c1", 9)], availability: "off" });
-    expect(await actions()).toEqual(own("Mode: Accept edits"));
+    expect(await actions()).toEqual(own("Mode: Plan", "Mode: Accept edits"));
   });
 
   test("an open task, idle", async () => {
     await withTask();
     expect(await actions()).toEqual(
-      own(DONE, CLOSE, DISCARD, "Mode: Accept edits", "Mode: Auto"),
+      own(
+        DONE,
+        CLOSE,
+        DISCARD,
+        "Mode: Plan",
+        "Mode: Accept edits",
+        "Mode: Auto",
+      ),
     );
   });
 
@@ -371,7 +380,9 @@ describe("T-B2-05 which actions are there (PA2)", () => {
     const s = await withTask();
     await push(s, [stateChanged("c1", "running", 20)]);
     expect(document.querySelector(".task-actions button")).toBeNull();
-    expect(await actions()).toEqual(own("Mode: Accept edits", "Mode: Auto"));
+    expect(await actions()).toEqual(
+      own("Mode: Plan", "Mode: Accept edits", "Mode: Auto"),
+    );
   });
 
   test("a chat waits", async () => {
@@ -588,7 +599,11 @@ describe("T-B2-09 filtering (PA4, PA6)", () => {
   test("actions and chats together, but no name made of both", async () => {
     await titled("Zebra mode");
     expect(await found("mode")).toEqual(["Zebra mode"]);
-    expect(group("Actions")).toEqual(["Mode: Accept edits", "Mode: Auto"]);
+    expect(group("Actions")).toEqual([
+      "Mode: Plan",
+      "Mode: Accept edits",
+      "Mode: Auto",
+    ]);
     await typeIn("new zebra");
     expect(names()).toEqual([]);
   });

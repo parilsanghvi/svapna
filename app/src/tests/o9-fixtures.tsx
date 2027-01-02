@@ -662,6 +662,7 @@ export const WRITES: readonly AllowedMethod[] = [
   "onboarding.start",
   "autoNotice.acknowledge",
   "gate.answer",
+  "plan.accept",
   "review.answer",
   "task.markDone",
   "task.close",

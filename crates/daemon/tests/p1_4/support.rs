@@ -927,6 +927,7 @@ const STORED_ONLY: &[(&str, &[&str])] = &[
         ],
     ),
     ("gateCardAnswered", &["at"]),
+    ("planProposed", &["callId"]),
     ("autoVerdict", &["actionKey", "summary"]),
     ("userMessage", &["queueId"]),
     ("userMessage", &["author"]),

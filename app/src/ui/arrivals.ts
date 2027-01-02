@@ -8,6 +8,7 @@ import { fadeIn } from "./parts/motion";
 const ARRIVES: readonly Row["kind"][] = [
   "ask",
   "gateCard",
+  "planCard",
   "reviewCard",
   "note",
   "stop",

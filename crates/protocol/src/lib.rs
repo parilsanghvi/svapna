@@ -14,6 +14,7 @@ mod models;
 mod nights;
 mod pending;
 mod permission;
+mod plan;
 mod project;
 mod project_config;
 mod provider;
@@ -134,6 +135,7 @@ pub use permission::{
     RulesListParams, RulesListResult, RulesRemoveParams, RulesRemoveResult, RulesState,
     RulesStatusParams,
 };
+pub use plan::{PlanAcceptParams, PlanAcceptResult};
 pub use project::{
     ANSWER_NEW_PROJECT, ConfigWarningParams, FolderGitState, InvalidParamsData,
     InvalidParamsReason, ProjectAnswerParams, ProjectAnswerResult, ProjectAskParams,
@@ -178,8 +180,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 25 since the app asks for what a task changed (b4); 24 is the Claude models.
-pub const PROTOCOL_VERSION: u32 = 25;
+/// The protocol version, raised on any incompatible wire change: 26 since a chat can be in Plan mode (b7).
+pub const PROTOCOL_VERSION: u32 = 26;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -310,6 +312,8 @@ pub mod method {
     pub const CHAT_MOVE_BRANCH: &str = "chat.moveBranch";
     /// Answers a pending gate card (O3 P4).
     pub const GATE_ANSWER: &str = "gate.answer";
+    /// Accepts a chat's waiting plan (b7 PL5).
+    pub const PLAN_ACCEPT: &str = "plan.accept";
     /// Answers a pending review card (O6 P3).
     pub const REVIEW_ANSWER: &str = "review.answer";
     /// One path's diff over a pending review card's change (O6 P4).

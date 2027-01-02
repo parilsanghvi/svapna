@@ -100,6 +100,15 @@ pub struct PendingGate {
     pub end: Option<GateEnd>,
 }
 
+/// The newest plan, while nothing has answered it (b7 PL4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenPlan {
+    /// Its id.
+    pub plan_id: String,
+    /// The `propose_plan` call.
+    pub call_id: String,
+}
+
 /// The last run's state.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[expect(
@@ -159,6 +168,10 @@ pub struct Tail {
     pub proposed: bool,
     /// Whether the run stored its last-call note (O7 R7).
     pub last_call_noted: bool,
+    /// The newest plan, if nothing came after it that answers it (b7 PL4).
+    pub open_plan: Option<OpenPlan>,
+    /// Whether the last note on it told the model that the chat is in Plan (b7 PL1).
+    pub is_plan_told: bool,
     /// The task's gate runs and cards (O3 R5).
     gate: GateBook,
     /// The chat's memory calls (M3 IF4).
@@ -226,6 +239,14 @@ impl Tail {
     #[must_use]
     pub fn finish_failed(&self, task_id: &str) -> bool {
         self.finish_failed.as_deref() == Some(task_id)
+    }
+
+    /// The plan that waits for the user (b7 PL4).
+    #[must_use]
+    pub fn waiting_plan(&self) -> Option<&str> {
+        let is_waiting = matches!(self.terminal, Some((TaskRunState::Waiting, _)));
+        let plan = self.open_plan.as_ref().filter(|_| is_waiting);
+        plan.map(|plan| plan.plan_id.as_str())
     }
 
     /// The task's gate runs and cards from the same records (O3 R5).
@@ -329,6 +350,12 @@ impl Tail {
         }
         self.gate.apply(record);
         self.memory.apply(record);
+        if matches!(
+            kind.as_str(),
+            "userMessage" | "resumed" | "taskFinished" | "taskDiscarded"
+        ) {
+            self.open_plan = None;
+        }
         match kind.as_str() {
             // P1.6 C14: a user message is a run start only when no run is open.
             "userMessage" if self.run_start.is_some() && self.terminal.is_none() => {}
@@ -406,6 +433,8 @@ impl Tail {
                     self.user_since_terminal = true;
                 }
                 match record.get("kind").and_then(Value::as_str) {
+                    Some("planBegan") => self.is_plan_told = true,
+                    Some("planEnded") => self.is_plan_told = false,
                     Some("onboardingListing") => self.start_run(RunStart::Onboarding {
                         seq: record.get("seq").and_then(Value::as_u64).unwrap_or(0),
                     }),
@@ -418,6 +447,22 @@ impl Tail {
                 {
                     self.reminded.push(task);
                 }
+            }
+            "planProposed" => {
+                self.open_plan = text("planId").map(|plan_id| OpenPlan {
+                    plan_id,
+                    call_id: text(crate::plan::CALL_FIELD).unwrap_or_default(),
+                });
+            }
+            "planAccepted" => {
+                self.open_plan = None;
+                self.set_mode(record);
+                let task = self.task_id.clone();
+                self.start_run(RunStart::User {
+                    seq: record.get("seq").and_then(Value::as_u64).unwrap_or(0),
+                });
+                self.continued_task = task;
+                self.user_since_terminal = true;
             }
             "cancelRequested" => self.user_stopped = true,
             "onboardingProposal" => self.proposed = true,
@@ -552,12 +597,9 @@ impl Tail {
                 }
             }
             "modeChanged" => {
-                if let Some(mode) = record
-                    .get("mode")
-                    .cloned()
-                    .and_then(|v| serde_json::from_value(v).ok())
-                {
-                    self.mode = mode;
+                self.set_mode(record);
+                if self.mode != ChatMode::Plan {
+                    self.open_plan = None;
                 }
                 return;
             }
@@ -571,6 +613,13 @@ impl Tail {
             _ => {}
         }
         self.last_type = Some(kind);
+    }
+
+    fn set_mode(&mut self, record: &Map<String, Value>) {
+        let mode = record.get("mode").cloned();
+        if let Some(mode) = mode.and_then(|v| serde_json::from_value(v).ok()) {
+            self.mode = mode;
+        }
     }
 
     fn apply_task_state(&mut self, record: &Map<String, Value>) {

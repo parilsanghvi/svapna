@@ -541,9 +541,10 @@ impl Connection {
         self.reply_chat(id, method::CHAT_SET_MODEL, outcome).await;
     }
 
-    /// `autoNotice.acknowledge` and `permission.scriptText` (A3 M5, S8), `chat.moveBranch` (catch-up M1), `review.answer` and `review.diff` (O6 P3, P4), then the project's methods.
+    /// `autoNotice.acknowledge` and `permission.scriptText` (A3 M5, S8), `chat.moveBranch` (catch-up M1), `review.answer` and `review.diff` (O6 P3, P4), `plan.accept` (b7 PL5), then the project's methods.
     async fn auto_method(&mut self, id: RequestId, method: &str, params: Option<Value>) {
         match method {
+            method::PLAN_ACCEPT => self.plan_accept(id, params).await,
             method::AUTO_NOTICE_ACKNOWLEDGE => {
                 let outcome = crate::auto::acknowledge(&self.shared, params.as_ref()).await;
                 self.reply_chat(id, method::AUTO_NOTICE_ACKNOWLEDGE, outcome)
@@ -659,6 +660,14 @@ impl Connection {
         let outcome = chats::gate_answer(&shared, self.conn, &self.outbox, params.as_ref()).await;
         self.drain_outbox().await;
         self.accepted(id, method::GATE_ANSWER, outcome).await;
+    }
+
+    /// `plan.accept` (b7 PL5): the events it stored, its answer, then the run.
+    async fn plan_accept(&mut self, id: RequestId, params: Option<Value>) {
+        let shared = Arc::clone(&self.shared);
+        let outcome = chats::plan_accept(&shared, self.conn, &self.outbox, params.as_ref()).await;
+        self.drain_outbox().await;
+        self.accepted(id, method::PLAN_ACCEPT, outcome).await;
     }
 
     /// `chat.send` (P1.4 M2, G3): the answer, then the `userMessage` event, then the loop.

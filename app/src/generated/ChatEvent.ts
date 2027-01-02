@@ -486,7 +486,27 @@ cardId: string,
 /**
  * The answer.
  */
-answer: GateCardAnswer, } | { "type": "taskFinished", 
+answer: GateCardAnswer, } | { "type": "planProposed", 
+/**
+ * The task.
+ */
+taskId: string, 
+/**
+ * The plan.
+ */
+planId: string, 
+/**
+ * Its text, in Markdown.
+ */
+text: string, } | { "type": "planAccepted", 
+/**
+ * The plan.
+ */
+planId: string, 
+/**
+ * The chat's new mode.
+ */
+mode: ChatMode, } | { "type": "taskFinished", 
 /**
  * The task.
  */

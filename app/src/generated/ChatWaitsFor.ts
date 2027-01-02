@@ -3,4 +3,4 @@
 /**
  * What a chat waits for besides a card (pol3 CE5).
  */
-export type ChatWaitsFor = "bringBack" | "failedCheck";
+export type ChatWaitsFor = "bringBack" | "failedCheck" | "plan";

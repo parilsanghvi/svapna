@@ -300,6 +300,8 @@ pub enum ChatWaitsFor {
     BringBack,
     /// Its last run ended with a failed check and an open task.
     FailedCheck,
+    /// A plan waits for the user (b7 CD4).
+    Plan,
 }
 
 /// Who closed a task (P2.5 C3).
@@ -389,6 +391,10 @@ pub enum HarnessNoteKind {
     CaughtUp,
     /// The folder is on another branch than the chat's (catch-up B4).
     FolderBranch,
+    /// The chat is in Plan mode from here on (b7 PL1).
+    PlanBegan,
+    /// The chat has left Plan mode (b7 PL1).
+    PlanEnded,
 }
 
 /// Why a run stopped (L7, V3, C5, K2): `taskState stopped`'s `reason` and the `error` event's `kind`.
@@ -1052,6 +1058,22 @@ pub enum ChatEvent {
         card_id: String,
         /// The answer.
         answer: GateCardAnswer,
+    },
+    /// The agent proposed a plan, and the run ends (b7 PL2).
+    PlanProposed {
+        /// The task.
+        task_id: String,
+        /// The plan.
+        plan_id: String,
+        /// Its text, in Markdown.
+        text: String,
+    },
+    /// The user accepted a plan, which also sets the chat's mode (b7 PL5).
+    PlanAccepted {
+        /// The plan.
+        plan_id: String,
+        /// The chat's new mode.
+        mode: ChatMode,
     },
     /// A task was closed and its changes committed: the close's commit point (P2.5 C1).
     TaskFinished {

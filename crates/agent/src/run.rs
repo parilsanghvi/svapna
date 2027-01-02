@@ -46,7 +46,8 @@ use crate::records::{
 use crate::rules::RulesBook;
 use crate::shell::{AgentJob, Shell};
 use crate::task::{self, CloseError, CloseKind};
-use crate::tools::{self, FINISH_TASK, finish_task};
+use crate::tools::propose_plan::plan_text;
+use crate::tools::{self, FINISH_TASK, PROPOSE_PLAN, finish_task};
 use crate::workspace::{TakenTree, WorkspaceEnv, WorkspaceError};
 
 use escalate::Escalated;
@@ -220,6 +221,8 @@ pub struct OpenAsk {
     pub offers: Vec<PermissionAnswer>,
     /// The chat's mode when the prompt was raised (A3 P10).
     pub mode: ChatMode,
+    /// Whether only allow once and deny are taken from the moment the chat is in Plan (b7 MD4).
+    pub narrows_in_plan: bool,
 }
 
 /// The first valid answer to a prompt, with where its method result goes once the call is judged again (P2.4 A3).
@@ -593,6 +596,14 @@ async fn model_left(watch: &mut Option<watch::Receiver<Option<String>>>, from: &
     }
 }
 
+/// What became of a plan the model proposed (b7 PL2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Proposed {
+    Stored,
+    LeftPlan,
+    Stopped,
+}
+
 /// The text so far of each part of a model message.
 type TextParts = BTreeMap<usize, String>;
 
@@ -770,6 +781,51 @@ impl Recorder {
         }
         self.sync_book();
         Ok(Some(seq))
+    }
+
+    /// Stores a plan, if the chat is still in Plan and no Stop was accepted, in one step with that look (b7 PL2).
+    async fn propose(&mut self, call: &TurnCall, text: &str) -> Result<Proposed, Fault> {
+        let event = ChatEvent::PlanProposed {
+            task_id: self.task_id.clone(),
+            plan_id: new_message_id(),
+            text: text.to_owned(),
+        };
+        let mut stored_only = Map::new();
+        let call_id = Value::from(call.call_id.clone());
+        stored_only.insert(crate::plan::CALL_FIELD.to_owned(), call_id);
+        let (store, sink) = (Arc::clone(&self.store), Arc::clone(&self.sink));
+        let (chat, cancel) = (self.chat_id.clone(), Arc::clone(&self.cancel));
+        let stored = blocking(move || {
+            let lock = sink.write_lock(&chat);
+            let _guard = lock
+                .as_ref()
+                .map(|l| l.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+            if cancel.is_cancelled() {
+                return Ok(Err(Proposed::Stopped));
+            }
+            if sink.mode(&chat) != ChatMode::Plan {
+                return Ok(Err(Proposed::LeftPlan));
+            }
+            let mut body = record_body(&event, stored_only);
+            let stored = store.append_message_quiet(&chat, &body)?;
+            sink.publish(&chat, &stored, &event);
+            body.insert("seq".to_owned(), Value::from(stored.seq));
+            Ok(Ok(body))
+        })
+        .await
+        .ok_or(Fault)?;
+        let stored = stored.map_err(|e: StoreError| {
+            tracing::error!(chat = %self.chat_id, error = %e, "a plan could not be stored; the run stops");
+            Fault
+        })?;
+        Ok(match stored {
+            Ok(body) => {
+                self.history.apply(&body);
+                self.sync_book();
+                Proposed::Stored
+            }
+            Err(end) => end,
+        })
     }
 
     /// Stores one queued message as its own user message record with its `queueId`, then publishes it (P1.6 Q3, Q5).
@@ -2134,6 +2190,59 @@ impl Loop {
         Ok(None)
     }
 
+    /// Whether the chat is in Plan now (b7 MD4).
+    fn is_in_plan(&self) -> bool {
+        self.rec.sink.mode(&self.rec.chat_id) == ChatMode::Plan
+    }
+
+    /// Tells the model that Plan began or ended, if the last note says otherwise (b7 PL1).
+    async fn tell_plan(&mut self) -> Result<(), Fault> {
+        let is_plan = self.is_in_plan();
+        if is_plan == self.rec.history.tail().is_plan_told {
+            return Ok(());
+        }
+        let (text, kind) = if is_plan {
+            (crate::plan::BEGAN_NOTE, HarnessNoteKind::PlanBegan)
+        } else {
+            (crate::plan::ENDED_NOTE, HarnessNoteKind::PlanEnded)
+        };
+        let note = ChatEvent::HarnessNote {
+            task_id: self.rec.task_id.clone(),
+            text: text.to_owned(),
+            kind: Some(kind),
+        };
+        self.rec.put(note, Map::new()).await.map(|_| ())
+    }
+
+    /// The turn's last valid plan, stored, and a result for each of its calls (b7 PL2); `LeftPlan` when there is none to store.
+    async fn propose(&mut self, calls: &[TurnCall]) -> Result<Proposed, Fault> {
+        let plans = calls.iter().rev().filter(|c| c.name == PROPOSE_PLAN);
+        let mut valid = plans.filter_map(|c| Some((c, plan_text(&c.args).ok()?)));
+        let Some((chosen, text)) = valid.next().filter(|_| self.is_in_plan()) else {
+            return Ok(Proposed::LeftPlan);
+        };
+        let proposed = self.rec.propose(chosen, text).await?;
+        if proposed != Proposed::Stored {
+            return Ok(proposed);
+        }
+        for call in calls {
+            if call.call_id != chosen.call_id {
+                self.rec
+                    .not_run(call, crate::plan::NOT_RUN.to_owned())
+                    .await?;
+                continue;
+            }
+            let shown = ToolOutcome::Ok {
+                output: Value::from(crate::plan::SHOWN),
+            };
+            let display = crate::plan::SHOWN.to_owned();
+            self.rec
+                .result(call, ToolResultOutcome::Ok, &shown, display)
+                .await?;
+        }
+        Ok(proposed)
+    }
+
     /// K2's stop after the third identical failure, with `notRun` for the turn's later calls.
     async fn repeated_stop(
         &mut self,
@@ -2268,6 +2377,8 @@ impl Loop {
         let mut repeat = RepeatGuard::default();
         // P1.6 Q5: the run's start and every finished tool turn are boundaries; a re-ask is not.
         let mut at_boundary = true;
+        // b7 PL3: the messages that go in instead of the wait for a plan.
+        let mut instead = None;
         let prompt = self.system_prompt.clone();
         let budgets = self.settings.budgets;
         let over = |request: &CallRequest| {
@@ -2281,13 +2392,16 @@ impl Loop {
                 return self.no_model().await;
             }
             // O3 E3 to E5, E9: past the allowance only the user's messages go on.
-            let mut taken = None;
-            if self.rec.history.gate().card_due(&self.rec.task_id) {
+            let mut taken = instead.take();
+            if taken.is_none() && self.rec.history.gate().card_due(&self.rec.task_id) {
                 match self.escalate(&system, &declarations, &over).await? {
                     Escalated::Ended(outcome) => return Ok(outcome),
                     Escalated::Queued(entries) => taken = Some(entries),
                 }
                 repeat = RepeatGuard::default();
+            }
+            if at_boundary || taken.is_some() {
+                self.tell_plan().await?;
             }
             let context_tokens = self.provider.capabilities(&self.model).context_tokens;
             let mut request = self.request(&system, &declarations);
@@ -2380,6 +2494,21 @@ impl Loop {
                 continue;
             }
             reasks = 0;
+            match self.propose(&turn.calls).await? {
+                Proposed::LeftPlan => {}
+                Proposed::Stopped => return self.user_stop(&turn.calls).await,
+                Proposed::Stored => {
+                    instead = self.take_queued();
+                    if instead.is_some() {
+                        at_boundary = true;
+                        continue;
+                    }
+                    if !self.rec.task_state(TaskRunState::Waiting, None).await? {
+                        return self.rec.user_stopped().await;
+                    }
+                    return Ok(RunOutcome::Waiting);
+                }
+            }
             // P2.5 F2: `finish_task` closes only if every earlier call of its turn ended `ok`.
             let mut turn_ok = true;
             // L2: the turn's calls, one after another, in the model's order.

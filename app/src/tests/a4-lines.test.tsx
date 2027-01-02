@@ -721,6 +721,7 @@ describe("Protocol and must-nots", () => {
         "chat.search",
         "chat.stopSearch",
         "gate.answer",
+        "plan.accept",
         "memory.acknowledge",
         "memory.cancelCheck",
         "memory.chatNotices",

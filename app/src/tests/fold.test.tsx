@@ -458,6 +458,10 @@ describe("TF1: what folds [CM]", () => {
           },
         ],
       ],
+      [
+        "planCard",
+        [{ type: "planProposed", taskId: "t1", planId: "p1", text: "a" }],
+      ],
     ];
     const kinds = new Set<string>();
     for (const [kind, x] of splitters) {
@@ -485,6 +489,7 @@ describe("TF1: what folds [CM]", () => {
       taskDiscarded: true,
       proposal: true,
       gateCard: true,
+      planCard: true,
       reviewCard: true,
       ask: true,
       pickedUp: true,
