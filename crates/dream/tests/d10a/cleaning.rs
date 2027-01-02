@@ -7,7 +7,8 @@ use serde_json::{Value, json};
 use svapna_dream::view::Refused;
 use svapna_dream::{BenchState, Change, DreamError, Event, ItemStore, Trigger};
 use svapna_memory::{
-    Action, DeleteReason, Evidence, Kind, NodeFile, Record, Source, TreeView as _,
+    Action, DeleteReason, Evidence, Kind, NodeFile, Record, RedactionValues, Source, Tombstone,
+    TreeView as _,
 };
 use svapna_protocol::ChatStays;
 use svapna_store::{ChatId, Purge, RunId};
@@ -211,6 +212,69 @@ fn t39_a_memory_on_the_bench_by_what_it_rests_on() {
     }
     pc.night(3, |t| t.promote("PA/bbbb0001"));
     assert!(pc.has(&live("bbbb0001")), "its approval still fits");
+}
+
+/// T-433-02 of i426-repairs-tests.md: one that goes for a secret is buried as it was, or memory's checker refuses the commit; one that only had it in CH1's words stays.
+#[test]
+fn t433_02_a_secret_on_the_bench() {
+    const VAL: &str = "TESTONLY-key-DrMbQeZtYwHnUaKsGcVxPiJfLo";
+    let text = format!("Log in with {VAL}");
+    let of_both = [one(1), two(1)];
+    let in_body = NodeFile {
+        body: format!("{text}\n"),
+        ..convention("In the body", &of_both)
+    };
+    let in_kept = [one(2), typed(CH2, 2, &text)];
+    let in_gone = [typed(CH1, 3, &text), two(3)];
+    let rows = [
+        ("aaaa0001", in_body, &of_both, false),
+        (
+            "bbbb0001",
+            convention("In CH2's words", &in_kept),
+            &in_kept,
+            false,
+        ),
+        (
+            "cccc0001",
+            convention("In CH1's words", &in_gone),
+            &in_gone,
+            true,
+        ),
+    ];
+    let mut files = base();
+    let mut seed = base_seed();
+    for (node, file, said, _) in &rows {
+        files = files.with(|t| t.add(&bench(node), file.clone()));
+        seed.extend(on_the_bench(node, &files.node(&bench(node)), *said));
+        let claim = Claim::new(node, "convention", "MARK-CL a claim", *said);
+        seed.push(claim.benched(false).put("PA"));
+    }
+    let pc = Pc::of("t433-02", &files, seed);
+    let secrets = RedactionValues::new(vec![("KEY".to_owned(), VAL.to_owned())]);
+    *pc.values.lock().expect("the values") = Some(secrets);
+    let (before, was) = (pc.files(), commits(&pc));
+    deleted(&pc, CH1, &[], &[]);
+    assert_eq!(commits(&pc), was + 1, "all of it in one commit");
+    let after = pc.files();
+    for (node, _, said, stays) in &rows {
+        let old = before.node(&bench(node));
+        if *stays {
+            assert_eq!(
+                after.node(&bench(node)).evidence,
+                [said[1].evidence()],
+                "{node}"
+            );
+            assert!(!pc.has(&stone(node)), "{node}");
+            continue;
+        }
+        assert!(!pc.has(&bench(node)), "{node}");
+        let buried = after.view().record(&full(&stone(node))).expect("a file");
+        let Some(Record::Tombstone(buried)) = buried else {
+            panic!("{node}: {buried:?}");
+        };
+        let want = Tombstone::because(&old, buried.deleted.clone(), vec![DeleteReason::Dropped]);
+        assert_eq!(buried, want, "{node}: as it was");
+    }
 }
 
 /// CH1 is behind L1 alone and behind L2 with CH2; nothing else of BASE rests on it but NEW.

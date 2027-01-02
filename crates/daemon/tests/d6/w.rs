@@ -1,5 +1,6 @@
 //! DD: a daemon that dreams on a fake PC, with one window's connection A, and what a test does to it.
 
+use std::collections::BTreeSet;
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -8,10 +9,12 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use svapna_daemon_lib::provider::{
-    GeminiOptions, KeyEntry, KeyStore, KeyStoreError, MemoryKeyStore, Transport,
+    GeminiOptions, KeyEntry, KeyStore, KeyStoreError, MemoryKeyStore, Transport, keychain::SERVICE,
 };
 use svapna_daemon_lib::test_support::{TestDaemon, TestOptions, TestParts};
-use svapna_daemon_lib::{DreamChoice, DreamSeams, MemorySeams, ModelSeams, ResumeGate, StepsMaker};
+use svapna_daemon_lib::{
+    DreamChoice, DreamSeams, MemorySeams, ModelSeams, ResumeGate, StepsMaker, gemini_entry,
+};
 use svapna_dream::DreamState;
 use svapna_memory::{CommitId, MemoryRepo};
 use svapna_protocol::Secret;
@@ -153,7 +156,11 @@ struct Keys {
     inner: MemoryKeyStore,
     locked: Arc<AtomicBool>,
     reads: Arc<Mutex<Vec<String>>>,
+    names: Names,
 }
+
+/// Every name a key was ever stored under.
+type Names = Arc<Mutex<BTreeSet<String>>>;
 
 impl KeyStore for Keys {
     fn get(&self, entry: &KeyEntry) -> Result<Option<Secret>, KeyStoreError> {
@@ -170,6 +177,9 @@ impl KeyStore for Keys {
         if self.locked.load(Ordering::SeqCst) {
             return Err(KeyStoreError::Unavailable);
         }
+        let mut names = self.names.lock().unwrap_or_else(PoisonError::into_inner);
+        names.insert(entry.user.clone());
+        drop(names);
         self.inner.set(entry, key)
     }
 
@@ -188,6 +198,7 @@ pub struct Off {
     pub seam: Seam,
     folders: Arc<Root>,
     keys: MemoryKeyStore,
+    key_names: Names,
 }
 
 pub struct Dd {
@@ -233,6 +244,7 @@ impl Off {
             home,
             fc,
             keys,
+            key_names: Names::default(),
         }
     }
 
@@ -250,6 +262,33 @@ impl Off {
     /// The home that a trial's nights work on.
     pub fn copy(&self) -> PathBuf {
         self.home.lab.home.join("dream-trial")
+    }
+
+    /// A tool server's key is stored under its home's hash, so a copy of this home gets its own.
+    fn keys_of_tools_for(&self, copy: &Path) {
+        let start = |home: &Path| {
+            let gemini = gemini_entry(home).expect("the home's hash").user;
+            gemini.replacen("gemini-", "mcp-", 1) + "-"
+        };
+        let (from, to) = (start(&self.home.lab.home), start(copy));
+        let mut names = self
+            .key_names
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let own: Vec<String> = names
+            .iter()
+            .filter(|name| name.starts_with(&from))
+            .cloned()
+            .collect();
+        for name in own {
+            let copy = name.replacen(&from, &to, 1);
+            let key = self.keys.get(&KeyEntry::new(SERVICE, &name));
+            if let Some(key) = key.expect("a read") {
+                let stored = self.keys.set(&KeyEntry::new(SERVICE, &copy), &key);
+                stored.expect("a write");
+                names.insert(copy);
+            }
+        }
     }
 
     pub fn try_start(&self, how: &How, exits: &Arc<AtomicUsize>) -> std::io::Result<TestDaemon> {
@@ -298,6 +337,7 @@ impl Off {
                     inner: self.keys.clone(),
                     locked: Arc::clone(&how.locked),
                     reads: Arc::clone(&how.reads),
+                    names: Arc::clone(&self.key_names),
                 }),
                 transport: Arc::new(self.tf.clone()),
                 clock: Arc::new(self.fc.clone()),
@@ -728,6 +768,7 @@ impl Dd {
         std::fs::remove_dir_all(&lab.home).expect("an empty home");
         copy(self.home(), &lab.home);
         let _ = std::fs::remove_dir_all(lab.home.join("daemon"));
+        off.keys_of_tools_for(&lab.home);
         let home = Home::of(lab);
         Off {
             seam: Seam::new(&home.lab.home),
@@ -738,6 +779,7 @@ impl Dd {
             script: off.script.elsewhere(),
             folders: Arc::clone(&off.folders),
             keys: off.keys.clone(),
+            key_names: Arc::clone(&off.key_names),
         }
     }
 

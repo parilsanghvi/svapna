@@ -499,13 +499,7 @@ impl Setup {
         let crate::rec::Nights { w, home } = pc.nights;
         drop(w);
         let off = Off::on(home, now);
-        let folder = crate::h24::long(&off.folder("pa")).display().to_string();
-        let record = json!({
-            "v": 1, "projectId": PA, "rootCommits": [], "lastKnownPath": folder,
-            "createdAt": "2026-12-09T09:00:00Z",
-        });
-        let projects = off.home.lab.home.join("projects");
-        put(&projects.join(format!("{PA}.json")), record.to_string());
+        has_pa(&off);
         off
     }
 
@@ -528,6 +522,17 @@ impl Setup {
     pub async fn at_once(self, label: &str, now: &str) -> Story {
         Story::begins(self.off(label, now)).await
     }
+}
+
+/// PA is a project that svapna knows.
+pub fn has_pa(off: &Off) {
+    let folder = crate::h24::long(&off.folder("pa")).display().to_string();
+    let record = json!({
+        "v": 1, "projectId": PA, "rootCommits": [], "lastKnownPath": folder,
+        "createdAt": "2026-12-09T09:00:00Z",
+    });
+    let projects = off.home.lab.home.join("projects");
+    put(&projects.join(format!("{PA}.json")), record.to_string());
 }
 
 /// A daemon on BASE whose nights the test writes.

@@ -22,7 +22,7 @@ fn with_real_steps(mut setup: Setup) -> Setup {
     setup
 }
 
-async fn started(setup: Setup, label: &str, now: &str) -> Dd {
+pub async fn started(setup: Setup, label: &str, now: &str) -> Dd {
     let how = How {
         real_steps: true,
         ..How::default()
@@ -65,7 +65,7 @@ async fn a_day_of_work(dd: &mut Dd, day: u32) -> String {
     opening
 }
 
-fn is_there(dd: &Dd, at: &str) -> bool {
+pub fn is_there(dd: &Dd, at: &str) -> bool {
     let lab = dd.lab();
     let full = crate::build::full(at);
     lab.tree(lab.live())
@@ -125,7 +125,12 @@ async fn t18_when_an_accept_takes_effect() {
 const TK3: &str = "5ac361a7-9f82-4e53-8cb6-c1723d4e5f66";
 
 /// A PC with chats of PA, each with one closed task.
-fn some_chats<const N: usize>(label: &str) -> (Off, [String; N]) {
+pub fn some_chats<const N: usize>(label: &str) -> (Off, [String; N]) {
+    some_chats_with(label, "")
+}
+
+/// The same, whose users say this too.
+pub fn some_chats_with<const N: usize>(label: &str, more: &str) -> (Off, [String; N]) {
     let home = Home::new(label);
     let pc = Pc::on(Nights {
         w: home.open(),
@@ -134,7 +139,7 @@ fn some_chats<const N: usize>(label: &str) -> (Off, [String; N]) {
     let tasks = [TK1, TK2, TK3];
     let chats = std::array::from_fn(|n| {
         let chat = pc.chat(PA);
-        let said = format!("tokens=500 key=n1 end. MARK-CHAT{n} words");
+        let said = format!("tokens=500 key=n1 end. MARK-CHAT{n} words{more}");
         let first = pc.say_text(&chat, STARTED, &said);
         pc.open(&chat, tasks[n], STARTED, first);
         let finished = json!({ "type": "taskFinished", "taskId": tasks[n] });
@@ -147,7 +152,7 @@ fn some_chats<const N: usize>(label: &str) -> (Off, [String; N]) {
     (Off::on(home, "22 21:55"), chats)
 }
 
-fn traces(dd: &Dd) -> String {
+pub fn traces(dd: &Dd) -> String {
     let runs = dd.home().join("dreams").join("runs");
     let files = crate::support::all_files(&runs).into_iter();
     files
@@ -251,10 +256,8 @@ async fn t44_deleted_while_a_dream_reads_it() {
     }
 }
 
-/// T-D10a-44 e: a debate on a claim from both chats is in flight.
-#[tokio::test(flavor = "multi_thread")]
-async fn t44_deleted_during_a_debate() {
-    let (off, chats) = some_chats::<2>("t44e");
+/// An open candidate with a source from each of these chats, whose claim ends with `more`.
+pub fn a_claim_of_both(off: &Off, chats: &[String; 2], more: &str) {
     let proof = |n: usize, task: &str| {
         json!({
             "place": { "chat": chats[n], "task": task, "message": 1, "span": 0 },
@@ -267,7 +270,7 @@ async fn t44_deleted_during_a_debate() {
     };
     let item = json!({
         "id": "c0000001", "chats": chats, "state": "open", "project": PA, "kind": "preference",
-        "claim": format!("{MARK} tokens=2000 key=d1 end."), "path": null,
+        "claim": format!("{MARK} tokens=2000 key=d1 end.{more}"), "path": null,
         "appliesWhen": "When it matters.", "made": "2026-12-21T16:35:00.000Z",
         "fresh": "2026-12-21", "unseen": false, "failed": null,
         "compared": "2026-12-21T16:35:00.000Z", "proofs": [proof(0, TK1), proof(1, TK2)],
@@ -286,6 +289,13 @@ async fn t44_deleted_during_a_debate() {
         })
         .expect("the claim");
     drop(state);
+}
+
+/// T-D10a-44 e: a debate on a claim from both chats is in flight.
+#[tokio::test(flavor = "multi_thread")]
+async fn t44_deleted_during_a_debate() {
+    let (off, chats) = some_chats::<2>("t44e");
+    a_claim_of_both(&off, &chats, "");
     off.tf.always(A::Good(60));
     let how = How {
         real_steps: true,
@@ -333,7 +343,7 @@ fn read_so_far(dd: &Dd) -> usize {
 }
 
 /// Lets the night go on until reading has stored this many answers, no further than `limit`, and holds it there.
-async fn held_after(dd: &Dd, answers: usize, limit: &str) -> crate::own::Gate {
+pub async fn held_after(dd: &Dd, answers: usize, limit: &str) -> crate::own::Gate {
     let line = "appended runs/R/observations.jsonl";
     let mut gate = dd.seam.gate(line);
     loop {
@@ -377,7 +387,7 @@ fn read_marks(dd: &Dd, chat: &str) -> usize {
     marks.filter(|line| line.to_string().contains(chat)).count()
 }
 
-fn real() -> How {
+pub fn real() -> How {
     How {
         real_steps: true,
         ..How::default()
@@ -421,13 +431,18 @@ async fn t41_a_stopped_night_goes_on() {
 }
 
 /// On the bench from CH1 alone, and due on the night of 25 Dec.
-const DUE: &str = "mrdw0001";
+pub const DUE: &str = "mrdw0001";
 
 fn due_tonight() -> Setup {
+    due_as("Due tonight")
+}
+
+/// The same with this title.
+pub fn due_as(title: &str) -> Setup {
     let mut setup = super::reject::benched();
     let said = typed(CH1, 9, "MARK-DUE keep log lines short");
     setup.words[0][8].clone_from(&said.words);
-    let file = convention("Due tonight", std::slice::from_ref(&said));
+    let file = convention(title, std::slice::from_ref(&said));
     setup.files.add(&bench(DUE), file);
     let file = setup.files.node(&bench(DUE));
     let claim = Claim::new(
@@ -484,10 +499,8 @@ async fn t44_what_was_due_that_night() {
     }
 }
 
-/// T-D10a-44 d: the call that sorts claims of both chats is in flight.
-#[tokio::test(flavor = "multi_thread")]
-async fn t44_deleted_while_claims_are_sorted() {
-    let (off, chats) = some_chats::<2>("t44d");
+/// A claim from each of these chats that waits to be sorted, and ends with `more`.
+pub fn a_claim_of_each(off: &Off, chats: &[String; 2], more: &str) {
     let state = off.home.open();
     let items = [TK1, TK2].iter().enumerate().map(|(n, task)| {
         let citation = json!({
@@ -497,7 +510,7 @@ async fn t44_deleted_while_claims_are_sorted() {
         });
         let observation = json!({
             "id": format!("ob{n}"), "project": PA, "kind": "convention",
-            "claim": format!("{MARK} tokens=4000 key=g2 end. MARK-CLAIM{n}"),
+            "claim": format!("{MARK} tokens=4000 key=g2 end. MARK-CLAIM{n}{more}"),
             "path": null, "appliesWhen": "always", "standingRule": false, "everywhere": false,
             "correctsAgent": false, "memory": null, "noTypedSupport": false,
             "citations": [citation],
@@ -517,6 +530,13 @@ async fn t44_deleted_while_claims_are_sorted() {
     let seeded = state.change(svapna_dream::By::User, |_| items);
     seeded.expect("the claims");
     drop(state);
+}
+
+/// T-D10a-44 d: the call that sorts claims of both chats is in flight.
+#[tokio::test(flavor = "multi_thread")]
+async fn t44_deleted_while_claims_are_sorted() {
+    let (off, chats) = some_chats::<2>("t44d");
+    a_claim_of_each(&off, &chats, "");
     off.tf.always(A::Good(60));
     let mut dd = off.start(&real()).await;
     let mut waited = 0;

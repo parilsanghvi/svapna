@@ -5,12 +5,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use svapna_agent::gate::ReviewServices;
+use svapna_agent::shell::redaction_values;
 use svapna_agent::workspace::{
     self, InstallServices, MAX_ATTEMPTS, PrepareRequest, Prepared, ReadConfig, WorkspaceEnv,
 };
 use svapna_agent::{
     CancelToken, HeldKeysSource, InitFuture, InitGit, RunServices, RunWorkspace, Writable,
 };
+use svapna_mcp::ToolServerBook;
 use svapna_protocol::{
     BranchAt, ChatKind, ChatWorkspaceParams, WorkspaceKind, WorkspaceState, method,
 };
@@ -448,6 +450,25 @@ pub fn provider_keys(providers: &svapna_provider::Providers) -> HeldKeysSource {
         }
         Some(providers.secrets().keys())
     })
+}
+
+/// What memory and dreams may hold none of, each value with its name: a command's own list, and the secrets of the tool servers of every project.
+pub fn memory_secrets(shared: &Shared) -> Option<Vec<(String, String)>> {
+    with_servers(&held_keys(shared), &shared.tool_servers)
+}
+
+/// A command's own list with these keys, and the tool servers' secrets; none while one of either can't be read.
+pub fn with_servers(
+    keys: &HeldKeysSource,
+    servers: &ToolServerBook,
+) -> Option<Vec<(String, String)>> {
+    let mut all = redaction_values(&keys()?);
+    for (name, secret) in servers.secrets()? {
+        if !all.iter().any(|(_, value)| value == secret.expose()) {
+            all.push((name, secret.expose().to_owned()));
+        }
+    }
+    Some(all)
 }
 
 /// The tools' services for one run (P2.4 L1, T4). Blocking: the shell may be found now.
