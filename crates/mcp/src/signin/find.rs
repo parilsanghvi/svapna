@@ -14,7 +14,7 @@ use serde_json::Value;
 use svapna_protocol::Secret;
 use url::Url;
 
-use super::fault::{SignInFault, Unsafe};
+use super::fault::{Danger, SignInFault};
 use super::http::{ForLibrary, Http, NoAnswer};
 use super::keep::{self, Client, Way, error_of, rights_in};
 use super::wait::Port;
@@ -125,10 +125,10 @@ fn find_fault(http: &Http, e: &AuthError) -> SignInFault {
     match e {
         AuthError::ProtectedResourceMetadataInvalid { reason, .. } => match **reason {
             BadDetails::NotAMetadataDocument => SignInFault::Failed { host, text: None },
-            _ => SignInFault::Unsafe(Unsafe::Resource),
+            _ => SignInFault::Unsafe(Danger::Resource),
         },
         AuthError::AuthorizationServerMismatch { .. }
-        | AuthError::AuthorizationServerMissingIssuer { .. } => SignInFault::Unsafe(Unsafe::Issuer),
+        | AuthError::AuthorizationServerMissingIssuer { .. } => SignInFault::Unsafe(Danger::Issuer),
         AuthError::AuthorizationServersUnavailable { .. } => {
             // The library passes over addresses it doesn't take, so svapna looks why.
             let servers = http.details().map(|d| d.servers).unwrap_or_default();
@@ -166,7 +166,7 @@ pub async fn find(
         (Source::ProtectedResourceMetadata, Some(details)) => (details.resource, details.rights),
         // The service describes another one at its own address.
         (_, Some(details)) if !details.servers.is_empty() => {
-            return Err(SignInFault::Unsafe(Unsafe::Resource));
+            return Err(SignInFault::Unsafe(Danger::Resource));
         }
         // The older way: only a sign-in server at the very same address (S2a).
         (Source::AuthorizationServerMetadata, _) => {
@@ -189,9 +189,9 @@ pub async fn find(
             });
         }
     };
-    let named = Url::parse(&resource).map_err(|_| SignInFault::Unsafe(Unsafe::Resource))?;
+    let named = Url::parse(&resource).map_err(|_| SignInFault::Unsafe(Danger::Resource))?;
     if named.query().is_some() {
-        return Err(SignInFault::Unsafe(Unsafe::Resource));
+        return Err(SignInFault::Unsafe(Danger::Resource));
     }
     if hides_path && named.path() != "/" {
         return Err(SignInFault::NoSignIn);
@@ -222,7 +222,7 @@ fn checked(
     let issuer = metadata
         .issuer
         .clone()
-        .ok_or(SignInFault::Unsafe(Unsafe::Issuer))?;
+        .ok_or(SignInFault::Unsafe(Danger::Issuer))?;
     refused(&issuer)?;
     let page = refused(&metadata.authorization_endpoint)?;
     refused(&metadata.token_endpoint)?;
@@ -234,7 +234,7 @@ fn checked(
         .as_ref()
         .is_some_and(|methods| methods.iter().any(|m| m == "S256"));
     if !has_s256 {
-        return Err(SignInFault::Unsafe(Unsafe::Pkce));
+        return Err(SignInFault::Unsafe(Danger::Pkce));
     }
     let registers = metadata
         .registration_endpoint
@@ -417,7 +417,7 @@ impl Found {
             None => !self.names_issuer,
         };
         fits.then_some(())
-            .ok_or(SignInFault::Unsafe(Unsafe::Issuer))
+            .ok_or(SignInFault::Unsafe(Danger::Issuer))
     }
 
     /// Turns the code into tokens (S9).
@@ -443,7 +443,7 @@ impl Found {
                 AuthError::AuthorizationServerMismatch { .. }
                     | AuthError::AuthorizationServerMissingIssuer { .. }
             ) {
-                return Err(SignInFault::Unsafe(Unsafe::Issuer));
+                return Err(SignInFault::Unsafe(Danger::Issuer));
             }
             let said = self.http.last_error();
             return Err(self.failed(said.map(|(error, text)| words(&error, text))));

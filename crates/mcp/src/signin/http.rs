@@ -14,7 +14,7 @@ use rmcp::transport::auth::{
 };
 use url::{Host, Url};
 
-use super::fault::Unsafe;
+use super::fault::Danger;
 use crate::check::is_this_pc;
 
 /// The largest answer (A4).
@@ -61,7 +61,7 @@ impl fmt::Debug for Around {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoAnswer {
     /// svapna doesn't go to this address (A1).
-    Refused(Unsafe),
+    Refused(Danger),
     /// Nothing answered in time.
     NotReached,
     /// It was over the limit, or a redirect that svapna doesn't follow.
@@ -130,7 +130,7 @@ impl Resolve for PublicOnly {
                 .collect();
             if allowed.is_empty() && count > 0 {
                 refused.store(true, Ordering::SeqCst);
-                return Err(NoAnswer::Refused(Unsafe::Private).into());
+                return Err(NoAnswer::Refused(Danger::Private).into());
             }
             Ok(Box::new(allowed.into_iter()) as Addrs)
         })
@@ -200,8 +200,8 @@ impl Http {
     }
 
     /// Whether svapna may use an address by its text alone (A1, A2, A4).
-    pub fn check(&self, text: &str) -> Result<Url, Unsafe> {
-        let url = Url::parse(text).map_err(|_| Unsafe::Http)?;
+    pub fn check(&self, text: &str) -> Result<Url, Danger> {
+        let url = Url::parse(text).map_err(|_| Danger::Http)?;
         self.check_url(&url)?;
         Ok(url)
     }
@@ -210,19 +210,19 @@ impl Http {
         url.origin() == self.server.origin() || (self.is_this_pc && is_this_pc(url.host().as_ref()))
     }
 
-    fn check_url(&self, url: &Url) -> Result<(), Unsafe> {
+    fn check_url(&self, url: &Url) -> Result<(), Danger> {
         let is_plain =
             url.username().is_empty() && url.password().is_none() && url.fragment().is_none();
         let is_near = self.is_near(url);
         let scheme_fits = url.scheme() == "https" || (url.scheme() == "http" && is_near);
         if !is_plain || !scheme_fits {
-            return Err(Unsafe::Http);
+            return Err(Danger::Http);
         }
         if is_near {
             return Ok(());
         }
         let is_local = match url.host() {
-            None => return Err(Unsafe::Http),
+            None => return Err(Danger::Http),
             Some(Host::Domain(name)) => {
                 let name = plain_host(name);
                 name == "localhost" || name.ends_with(".localhost") || name.ends_with(".local")
@@ -230,7 +230,7 @@ impl Http {
             Some(_) => !public().is_some_and(|policy| policy.allows_url(url)),
         };
         if is_local {
-            return Err(Unsafe::Private);
+            return Err(Danger::Private);
         }
         Ok(())
     }
@@ -274,7 +274,7 @@ impl Http {
 
     async fn follow(&self, request: Request<Vec<u8>>) -> Result<Response<Vec<u8>>, NoAnswer> {
         let mut request =
-            reqwest::Request::try_from(request).map_err(|_| NoAnswer::Refused(Unsafe::Http))?;
+            reqwest::Request::try_from(request).map_err(|_| NoAnswer::Refused(Danger::Http))?;
         let is_get = request.method() == Method::GET;
         for _ in 0..=MAX_MOVES {
             self.check_url(request.url()).map_err(NoAnswer::Refused)?;
@@ -312,7 +312,7 @@ impl Http {
         self.refused.store(false, Ordering::SeqCst);
         client.execute(request).await.map_err(|_| {
             if self.refused.load(Ordering::SeqCst) {
-                NoAnswer::Refused(Unsafe::Private)
+                NoAnswer::Refused(Danger::Private)
             } else {
                 NoAnswer::NotReached
             }

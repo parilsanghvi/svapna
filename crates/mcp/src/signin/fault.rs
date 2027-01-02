@@ -4,7 +4,7 @@ use svapna_protocol::{ToolServerSignInFault, ToolServerSignInFaultKind as Kind};
 
 /// Which of svapna's checks failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Unsafe {
+pub enum Danger {
     /// An address without `https`, or with more in it than an address.
     Http,
     /// No `S256`.
@@ -17,7 +17,7 @@ pub enum Unsafe {
     Private,
 }
 
-impl Unsafe {
+impl Danger {
     const fn why(self) -> &'static str {
         match self {
             Self::Http => "the sign-in page isn't encrypted",
@@ -34,7 +34,7 @@ impl Unsafe {
 pub enum SignInFault {
     NoSignIn,
     NoRegistration { text: Option<String> },
-    Unsafe(Unsafe),
+    Unsafe(Danger),
     NotReached { host: String },
     AsksTooMuch { host: String },
     Denied { host: String, text: Option<String> },
