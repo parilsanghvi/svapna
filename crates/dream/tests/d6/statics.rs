@@ -24,6 +24,12 @@ const OWN_OPTIONS: [(&str, &[&str]); 2] = [
     ("judge/src/judge.rs", &["cache", "max_output_tokens"]),
 ];
 
+/// The one option that a chat's summary sets on the chat's own request: the limit of its answer (b5 SU).
+const SUMMARY_LIMIT: (&str, &str) = (
+    "agent/src/run/summary.rs",
+    "request.options.max_output_tokens = most;",
+);
+
 /// The text without its `CallOptions { .. }` values, and what stood inside each.
 fn without_options(text: &str) -> (String, Vec<String>) {
     const OPEN: &str = "CallOptions {";
@@ -83,6 +89,12 @@ fn t38_chats_and_judges_leave_the_new_fields_alone() {
             }
             let own = OWN_OPTIONS.iter().find(|(file, _)| *file == path);
             let (rest, inside) = without_options(&text);
+            let (file, line) = SUMMARY_LIMIT;
+            let rest = if path == file {
+                rest.replacen(line, "", 1)
+            } else {
+                rest
+            };
             assert!(!rest.contains("max_output_tokens"), "{path}");
             if let Some((_, may)) = own {
                 for one in &inside {

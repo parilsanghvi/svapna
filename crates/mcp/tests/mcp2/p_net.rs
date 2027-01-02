@@ -394,11 +394,10 @@ fn web_page() -> Reply {
 /// T-MCP6-17 at the exchange: what svapna takes is kept and used; without rights, those it asked for count.
 #[tokio::test]
 async fn s17_taken_at_the_exchange() {
-    let p = P::new("s17");
-    let p = &p;
     let long: Change = |a| a["access_token"] = json!("L".repeat(12_000));
     let rows = TAKEN.into_iter().chain([("a long one", long)]);
     join_all(rows.map(|(name, change)| async move {
+        let p = P::new("s17");
         let site = Site::new();
         site.fa.gives(change);
         let id = p.add_site(name, &site);
@@ -420,9 +419,9 @@ async fn s17_taken_at_the_exchange() {
 /// T-MCP6-17 at the exchange: what it doesn't take ends the attempt, goes out once, and leaves the old sign-in as it was.
 #[tokio::test]
 async fn s17_not_taken_at_the_exchange() {
-    let p = P::new("s17b");
-    let p = &p;
     join_all(NOT_TAKEN.map(|(name, change)| async move {
+        // A list of its own for each row: one long list makes every step of all slower.
+        let p = P::new("s17b");
         let site = Site::new();
         let id = p.add_site(name, &site);
         p.sign(&site, &id).await;
@@ -463,41 +462,33 @@ async fn s17_broken_off() {
 
 /// Renews each row's sign-in with ten seconds left, and looks at what was used and kept.
 async fn renewed(label: &str, rows: Vec<(&'static str, Option<Change>)>, is_taken: bool) {
-    let p = P::new(label);
-    let p = &p;
-    let signed = join_all(rows.iter().map(|(name, _)| p.signed(name))).await;
-    // With the connection open, the call is one request and so one renewal.
-    for (_, id) in &signed {
-        assert_eq!(p.look("ch1", id).await, Ok(2));
-    }
-    p.clock.on(3_590);
-    join_all(
-        rows.into_iter()
-            .zip(signed)
-            .map(|(row, (site, id))| async move {
-                let (name, change) = row;
-                match change {
-                    Some(change) => site.fa.gives(change),
-                    None => site.fa.after(Door::Renewal, |_, _| web_page()),
-                }
-                let before = p.kept(&id);
-                assert_eq!(text(p.call("ch1", &id).await), "issue 1", "{name}");
-                let used = site.tokens().pop().expect("a request");
-                let token = if is_taken { at(2) } else { at(1) };
-                assert_eq!(used, format!("Bearer {token}"), "{name}");
-                let kept = p.kept(&id);
-                assert_eq!(kept == before, !is_taken, "{name}");
-                let keeps_old = !is_taken || name == "no renewal token";
-                let renewal = if keeps_old { rt(1) } else { rt(2) };
-                assert_eq!(kept["tokens"]["renewal"], renewal, "{name}");
-                let rights = if name == "fewer rights" {
-                    json!(["read"])
-                } else {
-                    json!(["read", "offline_access"])
-                };
-                assert_eq!(kept["granted"], rights, "{name}");
-            }),
-    )
+    join_all(rows.into_iter().map(|(name, change)| async move {
+        let p = P::new(label);
+        let (site, id) = p.signed(name).await;
+        // With the connection open, the call is one request and so one renewal.
+        assert_eq!(p.look("ch1", &id).await, Ok(2));
+        p.clock.on(3_590);
+        match change {
+            Some(change) => site.fa.gives(change),
+            None => site.fa.after(Door::Renewal, |_, _| web_page()),
+        }
+        let before = p.kept(&id);
+        assert_eq!(text(p.call("ch1", &id).await), "issue 1", "{name}");
+        let used = site.tokens().pop().expect("a request");
+        let token = if is_taken { at(2) } else { at(1) };
+        assert_eq!(used, format!("Bearer {token}"), "{name}");
+        let kept = p.kept(&id);
+        assert_eq!(kept == before, !is_taken, "{name}");
+        let keeps_old = !is_taken || name == "no renewal token";
+        let renewal = if keeps_old { rt(1) } else { rt(2) };
+        assert_eq!(kept["tokens"]["renewal"], renewal, "{name}");
+        let rights = if name == "fewer rights" {
+            json!(["read"])
+        } else {
+            json!(["read", "offline_access"])
+        };
+        assert_eq!(kept["granted"], rights, "{name}");
+    }))
     .await;
 }
 

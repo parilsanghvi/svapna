@@ -276,9 +276,15 @@ impl P {
     /// Waits until `done`, looking again at each thing that windows are told.
     pub async fn wait(&self, what: &str, mut done: impl FnMut() -> bool) {
         let waiting = async {
-            while !done() {
+            loop {
+                let began = Instant::now();
+                if done() {
+                    return;
+                }
+                // A look reads files, so many that wait side by side leave the thread free in between.
+                let pause = Duration::from_millis(5).max(began.elapsed() * 20);
                 let told = self.heard.notified();
-                let _ = tokio::time::timeout(Duration::from_millis(5), told).await;
+                let _ = tokio::time::timeout(pause, told).await;
             }
         };
         let waited = tokio::time::timeout(GUARD, waiting).await;
