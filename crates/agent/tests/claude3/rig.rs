@@ -12,9 +12,10 @@ use svapna_agent::memory::RunMemory;
 use svapna_agent::shell::{AgentJob, Shell};
 use svapna_agent::workspace::WorkspaceEnv;
 use svapna_agent::{
-    CancelToken, ChatHistory, EventSink, InitFuture, InitGit, ProjectConfigBook, RepairSettings,
-    RulesBook, RunMode, RunOutcome, RunServices, RunSettings, RunWorkspace, TaskRun, Writable,
-    continued_record, new_task_id, repair_history, run_task, system_prompt, task_record,
+    CancelToken, ChatHistory, EventSink, Fullness, InitFuture, InitGit, ProjectConfigBook,
+    RepairSettings, RulesBook, RunMode, RunOutcome, RunServices, RunSettings, RunWorkspace,
+    TaskRun, Writable, continued_record, new_task_id, repair_history, run_task, system_prompt,
+    task_record,
 };
 use svapna_judge::{ClassTable, CompletionJudge, JudgeInput, JudgeOutcome, MeterHandle};
 use svapna_protocol::{
@@ -124,6 +125,8 @@ pub struct Kept {
     picked: Mutex<HashMap<String, watch::Sender<Option<String>>>>,
     /// As `picked`, for the thinking level.
     levels: Mutex<HashMap<String, watch::Sender<Option<String>>>>,
+    /// Every measure of how full the chat is, in order.
+    pub measured: Mutex<Vec<Fullness>>,
     /// Whether the chat is in Plan mode.
     pub is_planning: AtomicBool,
 }
@@ -207,6 +210,9 @@ impl EventSink for Sink {
     fn thinking_watch(&self, chat: &ChatId) -> Option<watch::Receiver<Option<String>>> {
         let levels = lock(&self.kept.levels);
         levels.get(chat.as_str()).map(watch::Sender::subscribe)
+    }
+    fn fullness(&self, _: &ChatId, fullness: Fullness) {
+        lock(&self.kept.measured).push(fullness);
     }
     fn mode(&self, _: &ChatId) -> ChatMode {
         if self.kept.is_planning.load(Ordering::SeqCst) {

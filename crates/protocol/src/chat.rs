@@ -175,6 +175,31 @@ pub struct ChatInfo {
     /// What it waits for besides a card (pol3 CE5); absent for nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits_for: Option<ChatWaitsFor>,
+    /// How full it is, from 60 percent on (b5 FL3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fullness: Option<ChatFullness>,
+}
+
+/// How full a chat is for its model (b5 FL).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatFullness {
+    /// The history, in percent of what the model may be sent, at most 100.
+    pub percent: u32,
+    /// Whether a summary of older messages can still make room.
+    pub can_summarise: bool,
+}
+
+/// Params of the `chat.fullness` notification (b5 FL3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatFullnessParams {
+    /// The chat.
+    pub chat_id: String,
+    /// Null once it is under 60 percent again.
+    pub fullness: Option<ChatFullness>,
 }
 
 /// The shell commands and checks run in (O7 P2, P2.3 B2).
@@ -985,6 +1010,30 @@ pub enum ChatEvent {
     ThinkingLevelChanged {
         /// The level, by the provider's name for it; null when the chat follows each model's default again.
         level: Option<String>,
+    },
+    /// The model is asked for a summary of the chat's older messages (b5 SU9); each one is a try (SU8).
+    SummaryStarted {
+        /// The task.
+        task_id: String,
+    },
+    /// No summary came of it, and the chat goes on as it is (b5 SU8).
+    SummaryFailed {
+        /// The task.
+        task_id: String,
+        /// Whether the model declined, so it isn't asked again.
+        declined: bool,
+    },
+    /// From here on the model gets this summary in the place of every record before `upToSeq`; the records stay (b5 SU7).
+    HistorySummarised {
+        /// The task.
+        task_id: String,
+        /// The `seq` of the first record that is still sent as it is.
+        #[ts(type = "number")]
+        up_to_seq: u64,
+        /// The summary.
+        text: String,
+        /// The model that wrote it.
+        model: String,
     },
     /// Auto asks the user about each command that svapna's rules don't settle, for as long as the check's model stays; once per chat and model of the chat (Claude C3 J5, J6).
     AutoCheckOff {

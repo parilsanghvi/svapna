@@ -101,6 +101,8 @@ type RowBody =
       text: string;
     }
   | { kind: "model"; id: string; model: string; before: string | null }
+  // Older messages were summarised for the model here (B5 SU10).
+  | { kind: "summary"; id: string; text: string }
   | { kind: "note"; id: string; text: string; run?: "starts" | "ended" }
   | { kind: "noted"; id: string; itemId: string; text: string }
   | {
@@ -366,6 +368,8 @@ export interface ChatView {
   folderLine: string | null;
   pickedUp: boolean;
   justMoved: boolean;
+  // The model is writing a summary of the older messages (B5 SU9).
+  isSummarising: boolean;
 }
 
 export function emptyView(chatId: string): ChatView {
@@ -395,6 +399,7 @@ export function emptyView(chatId: string): ChatView {
     folderLine: null,
     pickedUp: false,
     justMoved: false,
+    isSummarising: false,
   };
 }
 
@@ -727,6 +732,16 @@ function applyBody(
         model: event.model,
         before: event.before ?? null,
       });
+    case "summaryStarted":
+      return { ...v, isSummarising: true };
+    case "summaryFailed":
+      return { ...v, isSummarising: false };
+    case "historySummarised":
+      return push({ ...v, isSummarising: false }, id, {
+        kind: "summary",
+        id,
+        text: event.text,
+      });
     case "autoCheckOff":
       return push(v, id, {
         kind: "note",
@@ -781,10 +796,11 @@ function applyBody(
     case "taskState": {
       if (event.state !== "running") {
         const ended = event.state === "stopped" ? endPlans(v) : v;
-        return { ...ended, gate: null };
+        return { ...ended, gate: null, isSummarising: false };
       }
       const running = {
         ...v,
+        isSummarising: false,
         lastStop: null,
         stopId: null,
         taskOpen: true,

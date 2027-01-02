@@ -12,6 +12,7 @@ use crate::decline::{DECLINED_MESSAGE, DECLINED_RESULT, DeclineBook};
 use crate::memory::{MemoryBook, holds_memory};
 use crate::records::{DECLINED, MODEL_COPY_FIELD, MODEL_FIELD, PROVIDER_FIELD};
 use crate::repair::ends_waiting;
+use crate::summary::{CALLED_TOOL_FIELD, CUT_OFF_FIELD, SummaryBook};
 use crate::tail::Tail;
 use crate::tools::outside_tools::{CALL_TOOL, FIND_TOOL};
 use crate::tools::{FINISH_TASK, outside};
@@ -29,6 +30,12 @@ pub struct TaskMark {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ChatHistory {
     messages: Vec<Message>,
+    /// The seq each message began with, in the same order.
+    seqs: Vec<u64>,
+    /// The seq of the record being applied; the largest for one that isn't stored.
+    now: u64,
+    /// The seq the open model message began with.
+    open_seq: u64,
     /// The parts of a model message still open, each with its place in the message.
     open_model: Option<Vec<(u64, Part)>>,
     /// The model that writes it, where its record says so.
@@ -41,6 +48,7 @@ pub struct ChatHistory {
     opened_memories: HashSet<String>,
     auto: crate::auto::AutoBook,
     declines: DeclineBook,
+    summaries: SummaryBook,
 }
 
 /// The harness note a resume stores after its `taskState running` (P1.5 R3, W4).
@@ -371,7 +379,17 @@ impl ChatHistory {
     /// As [`Self::request_messages`], for `provider`: Claude gets a short text in the place of each entry it declined (Claude C3 D4).
     #[must_use]
     pub fn messages_for(&self, provider: ProviderId, task_start: Option<u64>) -> Vec<Message> {
-        let boundary = self.place_of(task_start);
+        self.messages_from(provider, self.place_of(task_start))
+    }
+
+    /// As the next task would send it, every task so far being an earlier one (b5 FL3).
+    #[must_use]
+    pub fn messages_after(&self, provider: ProviderId) -> Vec<Message> {
+        self.messages_from(provider, self.messages.len())
+    }
+
+    /// The summary in the older messages' place, then the kept ones, those before `boundary` shortened (b5 SU7).
+    fn messages_from(&self, provider: ProviderId, boundary: usize) -> Vec<Message> {
         let sizes = ResultSizes::of(&self.messages[..boundary]);
         let hides = provider == ProviderId::Claude;
         let part_for = |at: usize, part: &Part| {
@@ -384,17 +402,44 @@ impl ChatHistory {
                 }
             })
         };
-        let messages = self.messages.iter().enumerate();
-        messages
-            .map(|(at, message)| Message {
-                role: message.role,
-                parts: message
-                    .parts
-                    .iter()
-                    .map(|part| part_for(at, part))
-                    .collect(),
-            })
-            .collect()
+        let is_declined = |at: usize| hides && self.declines.has_message(at);
+        let kept = self.messages.iter().enumerate().skip(self.summaries.cut());
+        let kept = kept.map(|(at, message)| Message {
+            role: message.role,
+            parts: message
+                .parts
+                .iter()
+                .map(|part| part_for(at, part))
+                .collect(),
+        });
+        let summary = self.summaries.message(is_declined);
+        summary.into_iter().chain(kept).collect()
+    }
+
+    /// Where the history's message `place` stands in a request: the summary's message holds all before the cut (b5 SU7).
+    #[must_use]
+    pub fn request_place(&self, place: usize) -> usize {
+        match self.summaries.cut() {
+            0 => place,
+            cut if place < cut => 0,
+            cut => place - cut + 1,
+        }
+    }
+
+    /// The seq that the message at this place of a request began with.
+    #[must_use]
+    pub fn seq_at(&self, request_place: usize) -> Option<u64> {
+        let place = match self.summaries.cut() {
+            0 => request_place,
+            cut => request_place.checked_sub(1)? + cut,
+        };
+        self.seqs.get(place).copied()
+    }
+
+    /// The chat's summaries (b5 SU).
+    #[must_use]
+    pub const fn summaries(&self) -> &SummaryBook {
+        &self.summaries
     }
 
     /// The place in the history of the user message with this seq; the start for none or an unknown one.
@@ -545,6 +590,7 @@ impl ChatHistory {
         {
             // Claude's calls are recorded after the parts that follow them.
             parts.sort_by_key(|(place, _)| *place);
+            self.seqs.push(self.open_seq);
             self.messages.push(Message {
                 role: Role::Model,
                 parts: parts.into_iter().map(|(_, part)| part).collect(),
@@ -554,6 +600,7 @@ impl ChatHistory {
 
     fn push_user_text(&mut self, text: String) {
         self.close_model();
+        self.seqs.push(self.now);
         self.messages.push(Message {
             role: Role::User,
             parts: vec![Part::Text {
@@ -571,6 +618,7 @@ impl ChatHistory {
             last.parts.push(part);
             return;
         }
+        self.seqs.push(self.now);
         self.messages.push(Message {
             role: Role::Tool,
             parts: vec![part],
@@ -613,6 +661,10 @@ impl ChatHistory {
     pub fn apply(&mut self, record: &Map<String, Value>) {
         self.tail.apply(record);
         self.auto.apply(record);
+        self.now = record
+            .get("seq")
+            .and_then(Value::as_u64)
+            .unwrap_or(u64::MAX);
         let text = |key: &str| record.get(key).and_then(Value::as_str).map(str::to_owned);
         let provider = record.get(PROVIDER_FIELD).filter(|v| !v.is_null()).cloned();
         let place = record.get("partIndex").and_then(Value::as_u64).unwrap_or(0);
@@ -622,21 +674,14 @@ impl ChatHistory {
                 if let Some(seq) = record.get("seq").and_then(Value::as_u64) {
                     self.user_starts.push((seq, self.messages.len()));
                 }
-                let joined: String = record.get("spans").and_then(Value::as_array).map_or_else(
-                    String::new,
-                    |spans| {
-                        spans
-                            .iter()
-                            .filter_map(|s| s.get("text").and_then(Value::as_str))
-                            .collect()
-                    },
-                );
                 self.declines.user_message(self.messages.len());
-                self.push_user_text(joined);
+                self.summaries.user_message(self.messages.len(), record);
+                self.push_user_text(joined_spans(record));
             }
             Some("messageStarted") => {
                 self.close_model();
                 self.open_model = Some(Vec::new());
+                self.open_seq = self.now;
                 self.open_by = text(MODEL_FIELD);
             }
             Some("partEnd") => {
@@ -681,9 +726,18 @@ impl ChatHistory {
             }
             Some("toolResult") => self.apply_tool_result(record),
             Some("harnessNote") => {
+                if text("kind").as_deref() == Some("planBegan") {
+                    self.summaries.plan_began(self.messages.len());
+                }
                 self.push_user_text(text("text").unwrap_or_default());
             }
-            Some("planAccepted") => self.push_user_text(crate::plan::ACCEPTED_NOTE.to_owned()),
+            Some("planAccepted") => {
+                self.close_model();
+                let plan_id = text("planId");
+                self.summaries
+                    .accepted(self.messages.len(), plan_id.as_deref());
+                self.push_user_text(crate::plan::ACCEPTED_NOTE.to_owned());
+            }
             Some("layer1Reask") => {
                 self.declines.asked_again();
                 let error = text("error").unwrap_or_default();
@@ -698,7 +752,46 @@ impl ChatHistory {
                     self.last_task = Some(TaskMark { task_id, state });
                 }
             }
+            _ => self.apply_to_summaries(record),
+        }
+    }
+
+    /// The records that only the summaries read (b5 SU).
+    fn apply_to_summaries(&mut self, record: &Map<String, Value>) {
+        let text = |key: &str| record.get(key).and_then(Value::as_str).map(str::to_owned);
+        match record.get("type").and_then(Value::as_str) {
+            Some("planProposed") => self.summaries.proposed(text("planId"), text("text")),
+            Some("taskFinished" | "taskDiscarded") => self.summaries.task_over(),
+            Some("modelChanged") => self.summaries.model_changed(),
+            Some("summaryStarted") => self.summaries.started(),
+            Some("summaryFailed") => {
+                let is = |key: &str| record.get(key).and_then(Value::as_bool) == Some(true);
+                if is(CUT_OFF_FIELD) {
+                    self.summaries.cut_off();
+                } else {
+                    self.summaries.failed(is("declined"), is(CALLED_TOOL_FIELD));
+                }
+            }
+            Some("historySummarised") => {
+                let up_to = record.get("upToSeq").and_then(Value::as_u64).unwrap_or(0);
+                let cut = self.seqs.partition_point(|seq| *seq < up_to);
+                if cut > 0 {
+                    let is_in_plan = self.tail.is_plan_told;
+                    self.summaries
+                        .made((cut, self.messages.len()), record, is_in_plan);
+                }
+            }
             _ => {}
         }
     }
+}
+
+/// The whole text of a stored user message.
+fn joined_spans(record: &Map<String, Value>) -> String {
+    let spans = record.get("spans").and_then(Value::as_array);
+    spans
+        .into_iter()
+        .flatten()
+        .filter_map(|span| span.get("text").and_then(Value::as_str))
+        .collect()
 }

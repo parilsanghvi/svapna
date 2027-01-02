@@ -133,6 +133,7 @@ pub struct Config {
     shell_max_timeout_seconds: u32,
     budgets: ContextBudgets,
     history_tokens: BTreeMap<String, u64>,
+    is_history_set: bool,
     gemini_input_tpm: BTreeMap<String, u64>,
     dreams: DreamSettings,
 }
@@ -147,6 +148,7 @@ impl Default for Config {
             shell_max_timeout_seconds: DEFAULT_SHELL_MAX_TIMEOUT_SECONDS,
             budgets: ContextBudgets::default(),
             history_tokens: BTreeMap::new(),
+            is_history_set: false,
             gemini_input_tpm: BTreeMap::new(),
             dreams: DreamSettings::default(),
         }
@@ -204,6 +206,12 @@ impl Config {
     #[must_use]
     pub fn context_budgets(&self) -> ContextBudgets {
         self.budgets
+    }
+
+    /// Whether the file sets `context.budget_tokens.history`, which then holds for every model without its own line (b5 BM2).
+    #[must_use]
+    pub fn is_history_set(&self) -> bool {
+        self.is_history_set
     }
 
     /// The valid lines of `context.history_tokens`: a model's own budget for the history (b5 BM2).
@@ -366,6 +374,7 @@ fn load_inner(path: &Path) -> LoadedConfig {
             ) && let Some(slot) = config.budgets.slot(part)
             {
                 *slot = v;
+                config.is_history_set |= part == "history";
             }
         }
     }

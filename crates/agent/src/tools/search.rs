@@ -13,9 +13,7 @@ use super::decode::{TextFile, open_text};
 use super::lines::scan_lines;
 use super::list::{glob_matcher, glob_matches};
 use super::paths::Sandbox;
-use super::text::{
-    Body, Cut, FULL_CAPPED_NOTE, MAX_RESULT_TOKENS, cut_chars, one_line, plural, thousands, to_u64,
-};
+use super::text::{Body, Cut, FULL_CAPPED_NOTE, cut_chars, one_line, plural, thousands, to_u64};
 use super::walk::{EntryKind, WalkSettings, walk};
 
 /// The default `maxMatches` (R1).
@@ -279,7 +277,7 @@ pub fn run(
                 .unwrap_or(DEFAULT_MAX_MATCHES)
                 .clamp(1, 1_000),
         ),
-        body: Body::new(),
+        body: Body::new(sandbox.result_tokens()),
         matches: 0,
         files_with_matches: 0,
         more: false,
@@ -337,7 +335,7 @@ pub fn run(
             let _ = writeln!(
                 out,
                 "(output capped at {} tokens after {shown} matches; more remain. Narrow pattern, path or glob.)",
-                thousands(MAX_RESULT_TOKENS as u64)
+                thousands(sandbox.result_tokens() as u64)
             );
         } else if more {
             let _ = writeln!(

@@ -378,7 +378,35 @@ before?: string | null, } | { "type": "thinkingLevelChanged",
 /**
  * The level, by the provider's name for it; null when the chat follows each model's default again.
  */
-level: string | null, } | { "type": "autoCheckOff", 
+level: string | null, } | { "type": "summaryStarted", 
+/**
+ * The task.
+ */
+taskId: string, } | { "type": "summaryFailed", 
+/**
+ * The task.
+ */
+taskId: string, 
+/**
+ * Whether the model declined, so it isn't asked again.
+ */
+declined: boolean, } | { "type": "historySummarised", 
+/**
+ * The task.
+ */
+taskId: string, 
+/**
+ * The `seq` of the first record that is still sent as it is.
+ */
+upToSeq: number, 
+/**
+ * The summary.
+ */
+text: string, 
+/**
+ * The model that wrote it.
+ */
+model: string, } | { "type": "autoCheckOff", 
 /**
  * Why: `notReady` or `notMeasured`.
  */

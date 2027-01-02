@@ -1,10 +1,36 @@
 //! Tool result limits (P1.4 R1, H32): one full result for the log, cut at a whole unit for the model.
 
-/// Every result given to the model is capped at this many estimated tokens (R1, C4).
+/// Every result given to the model is capped at this many estimated tokens (R1, C4), for a model with a small history at fewer.
 pub const MAX_RESULT_TOKENS: usize = 20_000;
+/// The least any model gets of a result (b5 BM4).
+const MIN_RESULT_TOKENS: usize = 1_000;
 
 /// The same cap in UTF-8 bytes, by C4's estimate (bytes ÷ 3, rounded up).
 pub const MAX_RESULT_BYTES: usize = MAX_RESULT_TOKENS * 3;
+
+/// The cap of one result for a model whose history may take this many tokens: a tenth of them (b5 BM4).
+#[must_use]
+pub fn result_tokens(history: u64) -> usize {
+    let tenth = usize::try_from(history / 10).unwrap_or(usize::MAX);
+    tenth.clamp(MIN_RESULT_TOKENS, MAX_RESULT_TOKENS)
+}
+
+/// The text, or its two ends with a mark between them, each at most half of `most` bytes.
+#[must_use]
+pub fn both_ends(text: &str, most: usize) -> String {
+    if text.len() <= most {
+        return text.to_owned();
+    }
+    let half = most / 2;
+    let head = text.floor_char_boundary(half);
+    let tail = text.ceil_char_boundary(text.len() - half);
+    format!(
+        "{}\n[... {} characters left out ...]\n{}",
+        &text[..head],
+        text[head..tail].chars().count(),
+        &text[tail..]
+    )
+}
 
 /// Room kept free under the cap for a result's closing notes.
 pub const FOOTER_RESERVE: usize = 1_000;
@@ -19,9 +45,11 @@ pub const FULL_RESULT_BYTES: usize = 1024 * 1024;
 pub const FULL_CAPPED_NOTE: &str = "(full result bounded to 1 MB; the rest is not logged)\n";
 
 /// A result body built unit by unit.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Body {
     text: String,
+    /// The most bytes of the model copy.
+    most: usize,
     /// The end byte of the last unit that fits the model copy, and its key.
     model_end: Option<(usize, u64)>,
     /// Whether a unit did not fit the model copy.
@@ -44,10 +72,17 @@ pub struct Cut<'a> {
 }
 
 impl Body {
-    /// An empty body.
+    /// An empty body, whose model copy takes at most this many tokens with its notes.
     #[must_use]
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(tokens: usize) -> Self {
+        Self {
+            text: String::new(),
+            most: (tokens * 3).saturating_sub(FOOTER_RESERVE),
+            model_end: None,
+            model_capped: false,
+            last_key: None,
+            full_capped: false,
+        }
     }
 
     /// Adds one unit with a key; false once the full result is at its bound.
@@ -63,7 +98,7 @@ impl Body {
         self.text.push_str(unit);
         self.last_key = Some(key);
         if !self.model_capped {
-            if self.text.len() <= BODY_BYTES {
+            if self.text.len() <= self.most {
                 self.model_end = Some((self.text.len(), key));
             } else {
                 self.model_capped = true;

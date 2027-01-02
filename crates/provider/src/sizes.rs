@@ -7,6 +7,9 @@ use serde_json::Value;
 use crate::gemini::request::{call_ids, contents, function_response, request_body};
 use crate::types::{CallRequest, Message, Part};
 
+/// The models whose history is kept shorter than config.toml's general number, with theirs (b5 BM1): Haiku costs five times as much for a request over 100,000 tokens.
+pub const OWN_HISTORY: [(&str, u64); 1] = [("claude-haiku-5-5", 65_000)];
+
 /// The estimated tokens of this many bytes: divided by 3, rounded up.
 #[must_use]
 pub fn text_tokens(bytes: usize) -> u64 {
@@ -18,6 +21,16 @@ pub fn text_tokens(bytes: usize) -> u64 {
 pub fn history_tokens(request: &CallRequest) -> u64 {
     let form = contents(&request.messages, request.options.signed_from);
     text_tokens(serde_json::to_vec(&form).map_or(0, |bytes| bytes.len()))
+}
+
+/// The estimated tokens of each message by itself; together they are a little over [`history_tokens`].
+#[must_use]
+pub fn message_tokens(messages: &[Message]) -> Vec<u64> {
+    let one = |message: &Message| {
+        let form = contents(std::slice::from_ref(message), None);
+        text_tokens(serde_json::to_vec(&form).map_or(0, |bytes| bytes.len()))
+    };
+    messages.iter().map(one).collect()
 }
 
 /// The estimated tokens of a whole request.

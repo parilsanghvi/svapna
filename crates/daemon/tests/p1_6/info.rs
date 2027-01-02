@@ -576,7 +576,7 @@ async fn t86_resume_refused() {
         &mut c,
         &f,
         vec![turn(
-            &[call("read_file", &json!({ "path": "big.txt" }))],
+            &vec![call("read_file", &json!({ "path": "big.txt" })); 20],
             "STOP",
         )],
         "contextLimit",

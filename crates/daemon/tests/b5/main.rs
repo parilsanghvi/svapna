@@ -1,8 +1,9 @@
-//! B5 daemon tests (T-B5-05), written by the test agent from b5-long-chats-tests.md: two windows that pick a chat's thinking level, in-process with both providers' stand-ins; no real daemon, Credential Manager, key or network.
+//! B5 daemon tests (T-B5-05, 30), written by the test agent from b5-long-chats-tests.md: two windows that pick a chat's thinking level, and a chat long enough for a summary, in-process with both providers' stand-ins; no real daemon, Credential Manager, key or network.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_collect,
     clippy::format_push_string,
+    clippy::many_single_char_names,
     reason = "the shared harnesses build their text with plain formatting"
 )]
 
@@ -43,3 +44,4 @@ mod schema;
 mod support;
 
 mod levels;
+mod long;
