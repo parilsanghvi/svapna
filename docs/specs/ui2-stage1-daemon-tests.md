@@ -468,11 +468,11 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 
 **U2-67 A message against the delete** (N2) [D]
 - Rows, 200 times each: on one connection, `chat.send` then the delete without waiting; the two on two connections at once; `chat.queue` in place of send; the same while the copy is being made; held by a seam at each step of the delete.
-- Expect: never both a send that succeeded and `deleted: true`. Sent first on the same connection, the message always wins. A send that lost gets `unknownChat`, and no folder, run or meter row of a dead chat is left (Q4).
+- Expect: never both a send that succeeded and `deleted: true`. Sent first on the same connection, the message always wins. Held before the chat's record goes, it wins too: the delete answers `deleted: false` (UC3 as amended by issue 426; T-426-10). A send that lost gets `unknownChat`, and no folder, run or meter row of a dead chat is left (Q4).
 
 **U2-68 Another window against the delete** [D]
 - As U2-67 with `chat.subscribe`, `chat.setMode` and a second `ifUnused` delete.
-- Expect: a subscribe that succeeded means the chat is there and stays; one that lost gets `unknownChat`. Of two deletes one says true. A mode change never brings the chat back.
+- Expect: a subscribe that succeeded means the chat is there and stays; one that lost gets `unknownChat`. Of two deletes one says true. While the record is there, a subscribe and a mode change keep the chat (T-426-10), a second delete doesn't (T-426-11); after it none brings the chat back.
 
 **U2-90 Who has it open** (UC3) [D]
 - Do: W1 makes a chat; W2 sends the `ifUnused` delete.
